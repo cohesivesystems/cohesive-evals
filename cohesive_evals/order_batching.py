@@ -4,6 +4,7 @@ import argparse
 import json
 import shutil
 from dataclasses import dataclass, replace
+from enum import Enum, auto
 from pathlib import Path
 from statistics import median
 
@@ -27,6 +28,15 @@ PHASES = (
 )
 
 
+class EvidenceProfile(Enum):
+    """Distinguish repeated reads of warm evidence from first access to fresh decisions."""
+
+    JSON = auto()
+    PREPARED = auto()
+    TRACE_STAGES = auto()
+    TRACE_PAIR = auto()
+
+
 @dataclass(frozen=True)
 class Study:
     """Pin an implementation, its matched control and its physical command contract."""
@@ -45,7 +55,7 @@ class Study:
     evidence_arms: tuple[str, ...] = ()
     crossover: bool = False
     trials: tuple[str, ...] = TRIALS
-    decoders: tuple[str, ...] = ()
+    reader: EvidenceProfile | None = None
 
     @property
     def scenarios(self):
@@ -59,7 +69,7 @@ class Study:
     @property
     def schedules(self):
         """Profiles record individual command clocks separately from ordinary throughput."""
-        return {"profile": False} if self.timed_commands or self.decoders else SCHEDULES
+        return {"profile": False} if self.timed_commands or self.reader else SCHEDULES
 
 
 CREATIONS = Study(
@@ -198,19 +208,38 @@ PREPARED_EVIDENCE = replace(
     revision="035d5d1ab696320080452a756e0814ee9cd4632e",
     overlays=(*EF_EVIDENCE.overlays, "decode/prepared.patch"),
 )
+TRACE_VIEW = replace(
+    PREPARED_EVIDENCE,
+    folder="traversal",
+    revision="0d1891bf8bf4f22481e00ca91602a0d73944952b",
+    overlays=(*PREPARED_EVIDENCE.overlays, "traversal/view.patch"),
+)
+TRACE_STAGES = replace(
+    PREPARED_EVIDENCE,
+    folder="traversal/base",
+    overlays=(*PREPARED_EVIDENCE.overlays, "traversal/profile.patch"),
+    reader=EvidenceProfile.TRACE_STAGES,
+)
+TRACE_PAIR = replace(
+    TRACE_STAGES,
+    folder="traversal/compare",
+    revision=TRACE_VIEW.revision,
+    overlays=(*TRACE_STAGES.overlays, "traversal/pair.patch", "traversal/view.patch"),
+    reader=EvidenceProfile.TRACE_PAIR,
+)
 DECODE_BASE = replace(
     EF_EVIDENCE,
     folder="decode/base",
     revision="058fb481fd6a0c51c6faebb02aca09ff2237b648",
     overlays=(*EF_EVIDENCE.overlays, "decode/stages.patch"),
-    decoders=("json",),
+    reader=EvidenceProfile.JSON,
 )
 DECODE_PAIR = replace(
     DECODE_BASE,
     folder="decode/compare",
     revision=PREPARED_EVIDENCE.revision,
     overlays=(*DECODE_BASE.overlays, "decode/compare.patch"),
-    decoders=("prepared", "json"),
+    reader=EvidenceProfile.PREPARED,
 )
 PAIR = Study(
     "result/pair",
@@ -249,6 +278,9 @@ STUDIES = {
     SINGLE_TAIL.folder: SINGLE_TAIL,
     EF_REPEAT.folder: EF_REPEAT,
     PREPARED_EVIDENCE.folder: PREPARED_EVIDENCE,
+    TRACE_VIEW.folder: TRACE_VIEW,
+    "trace-stages": TRACE_STAGES,
+    "trace-pair": TRACE_PAIR,
     "decode-base": DECODE_BASE,
     "decode-compare": DECODE_PAIR,
     "result": RESULT,
@@ -687,20 +719,25 @@ DECODE_CALLS = {
 }
 
 
+def check_clock(clock, calls):
+    """Reject incomplete, negative or malformed synchronous cost counters."""
+    if (
+        type(clock.get("Calls")) is not int
+        or clock["Calls"] != calls
+        or type(clock.get("Ticks")) is not int
+        or clock["Ticks"] <= 0
+        or type(clock.get("Bytes")) is not int
+        or clock["Bytes"] < 0
+    ):
+        raise ValueError("Invalid decoder clock or operation count")
+
+
 def decode_costs(plain, blocks):
     """Require complete disjoint clocks and normalize one round by full record decodes."""
     if set(blocks) != set(DECODE_CALLS):
         raise ValueError("Incomplete decoder stages")
     for key, clock in {"Plain": plain, **blocks}.items():
-        if (
-            type(clock.get("Calls")) is not int
-            or clock["Calls"] != DECODE_CALLS.get(key, 1)
-            or type(clock.get("Ticks")) is not int
-            or clock["Ticks"] <= 0
-            or type(clock.get("Bytes")) is not int
-            or clock["Bytes"] < 0
-        ):
-            raise ValueError("Invalid decoder clock or operation count")
+        check_clock(clock, DECODE_CALLS.get(key, 1))
     costs = {}
     for source, unit in (("Ticks", "Ns"), ("Bytes", "Bytes")):
         remaining = blocks["Total"][source]
@@ -716,10 +753,8 @@ def decode_costs(plain, blocks):
     return costs
 
 
-def decoder_report(trials, study):
-    """Check real retained results, then pair old and prepared readers within each round."""
-    rows = []
-    paired = len(study.decoders) == 2
+def profile_samples(trials, study, field):
+    """Require fixed trial order, workload, timing resolution and independent evidence checks."""
     for index, name in enumerate(study.trials):
         data = trials[name]
         if (
@@ -727,19 +762,94 @@ def decoder_report(trials, study):
             or data["frequency"] != 1_000_000_000
             or data["count"] != matrix.COUNT
             or data["rounds"] != matrix.ROUNDS
-            or len(data["profile"]) != matrix.ROUNDS
+            or len(data[field]) != matrix.ROUNDS
+            or (field == "samples" and data.get("warmups") != 2)
         ):
             raise ValueError("Unexpected evidence profile setup")
         check_rules(data, study)
-        for number, sample in enumerate(data["profile"]):
-            if sample["round"] != number or any(
-                (key in sample) != paired for key in ("legacy", "legacyBlocks")
+        for number, sample in enumerate(data[field]):
+            if sample["round"] != number:
+                raise ValueError("Reordered decoder round")
+            yield sample
+
+
+def profile_effects(rows, candidate, control, metrics):
+    """Compare round totals and keep the three independent process ratios."""
+    effects = {}
+    for key in metrics:
+        values = [row[candidate][key] for row in rows]
+        controls = [row[control][key] for row in rows]
+        effects[key] = {
+            **compare(values, controls),
+            "trialRatios": [
+                compare(values[i : i + matrix.ROUNDS], controls[i : i + matrix.ROUNDS])[
+                    "pairedRatio"
+                ]
+                for i in range(0, len(rows), matrix.ROUNDS)
+            ],
+        }
+    return effects
+
+
+def traversal_report(trials, study):
+    """Separate diagnostic scans from the balanced first-access comparison on fresh orders."""
+    paired = study.reader == EvidenceProfile.TRACE_PAIR
+    clocks = (
+        ("direct", "expanded")
+        if paired
+        else ("expand", "walk", "validate", "decode", "construct", "check")
+    )
+    expected = {"round", *clocks}
+    if paired:
+        expected.add("verified")
+    calls = matrix.COUNT // 2 if paired else matrix.COUNT
+    rows = []
+    verified = 0
+    for sample in profile_samples(trials, study, "samples"):
+        if set(sample) != expected:
+            raise ValueError("Incomplete trace profile")
+        if paired:
+            if (
+                type(sample["verified"]) is not int
+                or sample["verified"] != 32 * matrix.COUNT
             ):
-                raise ValueError("Missing or reordered decoder pair")
-            row = {study.decoders[0]: decode_costs(sample["plain"], sample["blocks"])}
-            if paired:
-                row["json"] = decode_costs(sample["legacy"], sample["legacyBlocks"])
-            rows.append(row)
+                raise ValueError("Incomplete event comparison")
+            verified += sample["verified"]
+        row = {}
+        for key in clocks:
+            clock = sample[key]
+            check_clock(clock, calls)
+            row[key] = {"ns": clock["Ticks"] / calls, "bytes": clock["Bytes"] / calls}
+        rows.append(row)
+    result = {
+        "orders": len(rows) * matrix.COUNT,
+        "medians": {
+            key: {
+                unit: median(row[key][unit] for row in rows) for unit in ("ns", "bytes")
+            }
+            for key in clocks
+        },
+    }
+    if paired:
+        result["verifiedEvents"] = verified
+        result["directOverExpanded"] = profile_effects(
+            rows, "direct", "expanded", ("ns", "bytes")
+        )
+    return result
+
+
+def decoder_report(trials, study):
+    """Check real retained results, then pair old and prepared readers within each round."""
+    rows = []
+    paired = study.reader == EvidenceProfile.PREPARED
+    readers = ("prepared", "json") if paired else ("json",)
+    for sample in profile_samples(trials, study, "profile"):
+        if any((key in sample) != paired for key in ("legacy", "legacyBlocks")):
+            raise ValueError("Missing or reordered decoder pair")
+        row = {readers[0]: decode_costs(sample["plain"], sample["blocks"])}
+        if paired:
+            row["json"] = decode_costs(sample["legacy"], sample["legacyBlocks"])
+        rows.append(row)
 
     result = {
         "orders": len(trials) * matrix.COUNT,
@@ -749,24 +859,13 @@ def decoder_report(trials, study):
                 metric: median(row[reader][metric] for row in rows)
                 for metric in rows[0][reader]
             }
-            for reader in study.decoders
+            for reader in readers
         },
     }
     if paired:
-        # Compare total passes without per-stage clocks. Keep all three process ratios.
-        result["preparedOverJson"] = {}
-        for key in ("plainNs", "plainBytes"):
-            values = [row["prepared"][key] for row in rows]
-            controls = [row["json"][key] for row in rows]
-            result["preparedOverJson"][key] = {
-                **compare(values, controls),
-                "trialRatios": [
-                    compare(
-                        values[i : i + matrix.ROUNDS], controls[i : i + matrix.ROUNDS]
-                    )["pairedRatio"]
-                    for i in range(0, len(rows), matrix.ROUNDS)
-                ],
-            }
+        result["preparedOverJson"] = profile_effects(
+            rows, "prepared", "json", ("plainNs", "plainBytes")
+        )
     return result
 
 
@@ -777,12 +876,14 @@ def summarize(probe, folder, expanded, study=CREATIONS):
         probe / "matrix",
         inputs_for(probe, study),
         study.trials,
-        strategy_key="rules" if study.decoders else "strategies",
+        strategy_key="rules" if study.reader else "strategies",
     )
     inputs = read_json(folder / "inputs.json")
     if inputs["sdk"] != study.revision or "environment" in inputs:
         raise ValueError("Unexpected SDK or runtime override")
-    if study.decoders:
+    if study.reader in (EvidenceProfile.TRACE_STAGES, EvidenceProfile.TRACE_PAIR):
+        return traversal_report(trials, study)
+    if study.reader:
         return decoder_report(trials, study)
     if study.crossover:
         return tail_report(trials, expanded, study)

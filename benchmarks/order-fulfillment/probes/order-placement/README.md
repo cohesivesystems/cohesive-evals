@@ -1,5 +1,65 @@
 # Native order placement
 
+## First access to an execution trace
+
+The [earlier profile](#reading-typed-execution-evidence) repeatedly decoded evidence that had already been expanded. This follow-up measures the first read of each fresh order. A compact decision can store the 32 events of a successful placement as selections from immutable metadata. Asking for the full event array constructs a separate record for every event.
+
+### Where the first read spends time
+
+The [baseline](traversal/base/profile/summary.json) used [035d5d1a](https://github.com/cohesivesystems/cohesive/commit/035d5d1ab696320080452a756e0814ee9cd4632e) with prepared typed results. Three native Linux processes each measured 12 rounds of 128 distinct placements after two warmups. All clocks run synchronously after the database operations. The [probe](traversal/profile.patch) times first expansion, scans the expanded trace, decodes the real result and separately reconstructs a record from the resolved marks. The scan and reconstruction measurements overlap work in the complete decode. Do not add the rows.
+
+| Operation | Median ns/order | Bytes/order |
+|---|---:|---:|
+| Expand the full event array for the first time | 3,851 | 4,472 |
+| Walk 32 events and sum their sequence numbers | 44 | 0 |
+| Walk and check sequence, continuation, activation and definition | 121 | 0 |
+| Build a new immutable record from resolved marks | 184 | 272 |
+| Decode the already expanded trace, including operation lookups and outputs | 5,477 | 906 |
+| Check the decoded placement against its request | 240 | 47 |
+
+Expansion was the largest isolated cost of reading the trace. [SDK #1074](https://github.com/cohesivesystems/cohesive/pull/1074) adds an indexed [trace view](https://github.com/cohesivesystems/cohesive/blob/0d1891bf8bf4f22481e00ca91602a0d73944952b/src/Cohesive.Processes/Execution/ProcessTraceView.cs). The [consumer](traversal/view.patch) reads each step directly and still checks all identity fields, branch choices, operation occurrences and results. A caller can obtain a complete event or request the whole trace later. Decisions with a private suffix, including protected receipt data or paths beyond the compact capacity, use full expansion. No saving is assumed for those paths.
+
+### Matched first reads
+
+On [0d1891bf](https://github.com/cohesivesystems/cohesive/commit/0d1891bf8bf4f22481e00ca91602a0d73944952b), the [paired diagnostic](traversal/pair.patch) assigns one placement in each adjacent pair to each arm and alternates the order. Both arms run the same view-based decoder. One forces full expansion inside the timer before checking the placement. Using separate results prevents one arm from warming the other’s trace. After timing, both arms reconstruct and compare every event with the complete array. All **147,456 events** matched across 4,608 placements. SDK tests independently compare the view to eager interpretation.
+
+| First decode and validation | Median µs/order | Bytes/order |
+|---|---:|---:|
+| Force full expansion, then read | 10.82 | 5,447 |
+| Read directly | 7.59 | 975 |
+
+Direct access used **29.8% less time** (35/36 rounds) and **82.1% fewer bytes** (36/36). The three trial time reductions were 30.4%, 30.0% and 29.1%. The [summary](traversal/compare/profile/summary.json) uses medians of within-round ratios. This isolates the cost of requiring the full array on the new SDK. The workload exercises first reads of successful compact traces, excluding SQL and network time.
+
+### Native order placement with the view
+
+The [ordinary](traversal/ordinary/summary.json) and [expanded](traversal/expanded/summary.json) schedules retain their historical names. Ordinary consumes the business outcome and verifies evidence after timing. Expanded includes reading and validating the full placement record through the view inside the timer. The name describes the timed work and no longer implies allocating an array of SDK events.
+
+Six native Linux/PostgreSQL 17.10 trials measured 110,592 orders. All 55,296 retained records passed verification. The 13 deterministic histories and SQL matched the prepared-reader study. Each row shows the median of 36 paired changes for Cohesive relative to EF Core with evidence. Lower costs and higher throughput favor Cohesive.
+
+| Schedule and workload | CPU/order | p50 | p99 | Orders/s | Bytes/order |
+|---|---:|---:|---:|---:|---:|
+| Ordinary, one client | −3.80% | −0.50% | −1.63% | −0.09% | −65.62% |
+| Ordinary, eight independent SKUs | −7.90% | −3.51% | +5.27% | +2.01% | −64.66% |
+| Ordinary, eight sharing one SKU | −12.04% | −13.22% | −6.29% | +13.85% | −65.56% |
+| Expanded, one client | −7.42% | −7.72% | +12.06% | +2.97% | −64.42% |
+| Expanded, eight independent SKUs | −11.94% | −4.26% | −8.35% | +5.89% | −63.51% |
+| Expanded, eight sharing one SKU | −6.01% | −4.44% | +0.63% | +5.39% | −64.29% |
+
+With eight clients sharing a SKU and validation in the timer, median SDK allocation was 25,636 bytes/order. The [prior prepared reader](decode/expanded/summary.json) used 30,096 in a separate run. Here EF with evidence used 71,795 and raw Npgsql used 13,618. The latter omits execution evidence. The SDK won 21/36 throughput pairs and 18/36 p99 pairs against EF with evidence.
+
+Single-client p99 with validation was 12.06% higher than EF with evidence. The trial differences were +19.68%, −8.86% and +10.21%. The SDK won 15 of 36 pairs. The retention-only independent-SKU p99 was 5.27% higher. Absolute rates varied substantially between runs for all arms. These comparisons against EF do not establish an SDK regression or improvement in end-to-end latency from the view itself. Only the first-read diagnostic isolates expansion.
+
+### Reproduction
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study trace-stages
+python3 -m cohesive_evals.order_batching "$probe" --study trace-pair
+python3 -m cohesive_evals.order_batching "$probe" --study traversal
+```
+
+Add `--sdk /path/to/cohesive --work /new/output/directory` for fresh collection. Use a separate directory per study. The earlier studies and their pinned revisions remain available below.
+
 ## Reading typed execution evidence
 
 [SDK #1074](https://github.com/cohesivesystems/cohesive/pull/1074) adds `ProcessOperationResult.RequireValue<T>()`. The [placement reader](decode/prepared.patch) now uses it for two point reads and three Boolean transition results. The debit string, terminal policy and ordered checks on all 32 events stay in place. The SDK prepares a projection for the CLR type. Portable values, receipt references and the original trace remain available. No additional result cache is used for mutable projections.

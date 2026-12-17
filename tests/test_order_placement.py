@@ -43,6 +43,34 @@ class PlacementTests(unittest.TestCase):
                     self.assertEqual(metrics["cpuUs"]["pairs"], 36)
                     self.assertEqual(len(metrics["ordersPerSecond"]["trialRatios"]), 3)
 
+    def test_first_trace_access(self):
+        """Replay both profiles and require a full set of comparisons after the timer."""
+        baseline = order_batching.replay(PROBE, order_batching.TRACE_STAGES)["profile"]
+        self.assertEqual(baseline["orders"], 4608)
+        report = order_batching.replay(PROBE, order_batching.TRACE_PAIR)["profile"]
+        self.assertEqual(report["verifiedEvents"], 147456)
+        for effect in report["directOverExpanded"].values():
+            self.assertEqual(effect["pairs"], 36)
+            self.assertEqual(len(effect["trialRatios"]), 3)
+
+    def test_trace_first_access_rejects_incomplete_profiles(self):
+        """Catch lost traces and unbalanced first reads even if total calls still match."""
+        study = order_batching.TRACE_PAIR
+        trials = read_trials(PROBE / study.folder / "profile")
+        row = trials["first"]["samples"][0]
+        row["verified"] -= 1
+        with self.assertRaisesRegex(ValueError, "event comparison"):
+            order_batching.traversal_report(trials, study)
+        row["verified"] += 1
+        row["direct"]["Calls"] -= 1
+        row["expanded"]["Calls"] += 1
+        with self.assertRaisesRegex(ValueError, "operation count"):
+            order_batching.traversal_report(trials, study)
+
+    def test_trace_view_keeps_histories_and_commands(self):
+        """Compare each trace-view trial to the published prepared decoder on the same inputs."""
+        self.check_evidence_rerun(order_batching.TRACE_VIEW, "decode")
+
     def test_decode_profiles(self):
         """Check the two replay paths and every matched decoder pair."""
         for study in (order_batching.DECODE_BASE, order_batching.DECODE_PAIR):
@@ -74,11 +102,14 @@ class PlacementTests(unittest.TestCase):
 
     def test_prepared_reader_keeps_evidence_and_commands(self):
         """Verify all histories and SQL against the previous domain comparison."""
-        study = order_batching.PREPARED_EVIDENCE
+        self.check_evidence_rerun(order_batching.PREPARED_EVIDENCE, "ef-repeat")
+
+    def check_evidence_rerun(self, study, previous):
+        """Require unchanged statements, deterministic evidence and checked batch sizes."""
         reports = order_batching.replay(PROBE, study)
         self.assertEqual(sum(item["orders"] for item in reports.values()), 110592)
         for name in reports:
-            original = read_trials(PROBE / "ef-repeat" / name)
+            original = read_trials(PROBE / previous / name)
             for trial, data in read_trials(PROBE / study.folder / name).items():
                 self.assertEqual(data["examples"], original[trial]["examples"])
                 self.assertEqual(data["commands"], original[trial]["commands"])

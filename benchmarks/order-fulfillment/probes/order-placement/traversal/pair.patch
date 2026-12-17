@@ -1,0 +1,90 @@
+--- a/Evidence.cs
++++ b/Evidence.cs
+@@ -143,57 +143,40 @@
+     }
+
+-    // No asynchronous work or database activity inside a measured block.
++    // Alternate which member of each adjacent pair pays for full expansion.
++    // Each retained result is read for the first time in exactly one arm.
+     internal static object Profile(Capture[] captures, Request[] requests, int round, int trial)
+     {
+-        var expand = new Clock();
+-        var walk = new Clock();
+-        var validate = new Clock();
+-        var decode = new Clock();
+-        var construct = new Clock();
+-        var check = new Clock();
++        var direct = new Clock();
++        var expanded = new Clock();
++        int verified = 0;
+         for (int i = 0; i < captures.Length; i++)
+         {
+             var capture = captures[i];
+-            var result = capture.sdk!;
+-            var decision = result.Decision;
+-            expand.Start();
+-            var evidence = decision.Evidence;
+-            expand.Stop();
+-
+-            // Isolated scans are diagnostics, not additive parts of the decoder.
+-            int sum = 0;
+-            walk.Start();
+-            foreach (var item in evidence.Trace)
+-                sum += item.Sequence;
+-            walk.Stop();
+-            if (sum != 496 || evidence.Trace.Length != 32)
+-                throw new InvalidDataException("Incomplete successful trace");
+-            validate.Start();
+-            int sequence = 0;
+-            foreach (var item in evidence.Trace)
+-                if (item.Sequence != sequence++ || item.Continuation != result.Evidence.Continuation ||
+-                    item.Activation != evidence.Activation || item.Definition != result.Evidence.Definition)
+-                    throw new InvalidDataException("Discontinuous execution");
+-            validate.Stop();
+-
+-            decode.Start();
+-            var record = capture.Read();
+-            decode.Stop();
+-            check.Start();
++            var decision = capture.sdk!.Decision;
++            bool full = ((trial + round + i / 2 + i) & 1) == 0;
++            var clock = full ? expanded : direct;
++            clock.Start();
++            if (full) _ = decision.Evidence;
+             capture.CheckPlaced(requests[i]);
+-            check.Stop();
+-
+-            // Construct the same immutable record from already resolved ordered marks.
+-            construct.Start();
+-            var builder = ImmutableArray.CreateBuilder<Mark>(record.Events.Length);
+-            foreach (var mark in record.Events)
+-                builder.Add(mark);
+-            var copy = record with { Events = builder.MoveToImmutable() };
+-            construct.Stop();
+-            if (!copy.Events.AsSpan().SequenceEqual(Placed))
+-                throw new InvalidDataException("Incomplete placement record");
+-            GC.KeepAlive(copy);
+-        }
+-        return new { round, expand, walk, validate, decode, construct, check };
++            clock.Stop();
++        }
++
++        // Compare every field, including the source and any protected metadata.
++        // A view acquired before expansion must remain valid after it.
++        foreach (var capture in captures)
++        {
++            var decision = capture.sdk!.Decision;
++            var view = decision.ReadTrace();
++            var events = decision.Evidence.Trace;
++            if (view.Count != events.Length || view.Count != 32)
++                throw new InvalidDataException("Unexpected trace length");
++            for (int i = 0; i < events.Length; i++)
++            {
++                if (view[i].ToEvent() != events[i])
++                    throw new InvalidDataException("Trace reconstruction mismatch");
++                verified++;
++            }
++        }
++        return new { round, direct, expanded, verified };
+     }
+
