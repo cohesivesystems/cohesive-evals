@@ -2,6 +2,9 @@
 
 [Tracking #360](https://github.com/cohesivesystems/cohesive-evals/issues/360) · [Task](../task.md) · [Summary](evidence/report.json) · [Measurements and build hashes](evidence/timings.json.gz) · [Separate SQL traces](evidence/plans.json) · [Authoring pilot](AUTHORING.md)
 
+The [transactional pushdown rerun](PUSHDOWN.md) compares the new Rust host
+with a fresh control. The tables below preserve the original baseline.
+
 This local benchmark measures the three **complete services**. The conventional
 Npgsql and Cohesive C# local-transition repairs come from the
 [transaction replay](../README.md#local-transaction-replay). The third service
