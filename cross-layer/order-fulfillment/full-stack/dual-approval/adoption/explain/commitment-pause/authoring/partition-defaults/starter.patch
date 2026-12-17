@@ -1,0 +1,55 @@
+--- a/COHESIVE-EXAMPLE.md
++++ b/COHESIVE-EXAMPLE.md
+@@ -8,25 +8,30 @@
+
+ ## SDK capabilities
+
++- entity-delivery (Cohesive.Adapters.Postgres.Integrations) — Deliver durable HTTP requests from persisted entity state with RequestEffect and DeliverFrom.
++- provider-requests (Cohesive.Integrations) — Call an external HTTP provider with typed rejection and keyed recovery using BindIdempotentJson.
++- external-postgres (Cohesive.Adapters.Postgres) — Query external PostgreSQL tables with ReadTable, composite keys, LeftJoin, GroupBy, Sum and All.
++- rooted-view (Cohesive.Adapters.Postgres) — Maintain a nested document index with PostgresRootedView and order children by sequence.
++- transition-admission (Cohesive.Transitions) — Reject a command without changing state using Requires for transition admission.
++- caller-authorization (Cohesive.Adapters.AspNet) — Authorize a caller at the HTTP boundary and enforce service grants.
++- atomic-service (Cohesive.Adapters.Postgres.Services) — Atomic commands and protected reads. CreatesFrom, Storage.Postgres, Subjects, PostAs, ParticipantGrant, TryTransition, GetMany, AddPostgresPartition.
++- postgres-transactions (Cohesive.Adapters.Postgres) — Apply transitions atomically with InTransactionAsync and PrepareTransition.
++- machine-replay (Cohesive.Transitions) — Handle repeated actions in a state machine using NoChange.
++- query-export (Cohesive.Relations) — Export registered relations with QueryModel.Definition.
+ - assurance (Cohesive.Transitions.Assurance) — Test transitions offline and generate cases with TransitionAssurance.
+-- entity-delivery (Cohesive.Adapters.Postgres.Integrations) — Deliver durable HTTP requests from persisted entity state with RequestEffect and DeliverFrom.
+-- external-postgres (Cohesive.Adapters.Postgres) — Query external PostgreSQL tables with ReadTable, composite keys, LeftJoin, GroupBy, Sum and All.
++- durable-execution (Cohesive.Adapters.DurableTask) — Resume a workflow after a crash with durable execution on Azure Durable Task.
++- processes (Cohesive.Processes) — Compensate a failed payment or cancel a shipment with confirmed receipts using process.Scope.
++- validation (Cohesive) — Validate typed inputs with InputValidator.
+ - http-api (Cohesive.Adapters.AspNet) — Bind an HTTP endpoint to an entity transition with FromBody.
+-- machine-replay (Cohesive.Transitions) — Handle repeated actions in a state machine using NoChange.
+ - materialization (Cohesive.Adapters.Postgres) — Maintain a persisted view asynchronously with MaterializeAsyncRows.
+-- postgres-transactions (Cohesive.Adapters.Postgres) — Apply transitions atomically with InTransactionAsync and PrepareTransition.
+-- processes (Cohesive.Processes) — Coordinate workflow effects and compensation with process.Scope.
+-- provider-requests (Cohesive.Integrations) — Call an external HTTP provider with typed rejection and keyed recovery using BindIdempotentJson.
+-- query-export (Cohesive.Relations) — Export registered relations with QueryModel.Definition.
+-- validation (Cohesive) — Validate typed inputs with InputValidator.
+
+ # Offline checks with Cohesive
+
+ This example exercises the existing inventory limit. It needs no host or database. Ensure these references appear once inside the existing ItemGroup in `tests/Fulfillment.Tests/Fulfillment.Tests.csproj`. Keep the framework and application references.
+
+ ```xml
+-<PackageReference Include="Cohesive.Transitions.Assurance" Version="[0.1.0-eval.6d792c0b]" />
+-<PackageReference Include="Cohesive.Simulation" Version="[0.1.0-eval.6d792c0b]" />
++<PackageReference Include="Cohesive.Transitions.Assurance" Version="[0.1.0-eval.ca7af52e]" />
++<PackageReference Include="Cohesive.Simulation" Version="[0.1.0-eval.ca7af52e]" />
+ ```
+
+ Try this in a disposable copy of the test project. Prepare the transition once. Each call takes an explicit starting state and returns the candidate state, typed outcome and execution decision.
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -35,6 +35,9 @@
+         new(sp.GetRequiredService<PostgresPersistenceRegistration>().ForServices()));
+     builder.Services.AddSingleton<FulfillmentStorage>();
+     builder.Services.AddSingleton(sp => sp.GetRequiredService<FulfillmentStorage>().Bind());
++    // For a required row at startup, pair a mapping default with the host key. Library example:
++    // storage.Entity(members, mapping, initialForPartition: key => new Member("ada", key, 2));
++    // builder.Services.AddPostgresPartition(campus);
+     builder.Services.AddHttpClient(PartnerDelivery.ClientName, client => client.BaseAddress =
+             new Uri(builder.Configuration["PartnerInventory:BaseAddress"] ?? "http://127.0.0.1:8181/"))
+         .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
