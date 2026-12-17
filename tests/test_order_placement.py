@@ -17,6 +17,7 @@ from cohesive_evals import (
     order_inserts,
     order_placement,
     order_reduction,
+    order_write_plans,
 )
 from cohesive_evals.evidence import dump, read_json
 from cohesive_evals.order_details.load import read_trials
@@ -40,6 +41,32 @@ class PlacementTests(unittest.TestCase):
                 for metrics in case["sdkOver"].values():
                     self.assertEqual(metrics["cpuUs"]["pairs"], 36)
                     self.assertEqual(len(metrics["ordersPerSecond"]["trialRatios"]), 3)
+
+    def test_primary_key_write_plans(self):
+        """Replay the command, throughput and SQL controls without depending on a speedup."""
+        for study, orders in (("primary", 110592), ("commands", 18432)):
+            reports = order_batching.replay(PROBE, order_batching.STUDIES[study])
+            self.assertEqual(sum(r["orders"] for r in reports.values()), orders)
+            for report in reports.values():
+                self.assertEqual(
+                    report["commands"]["guarded"], report["commands"]["sdk"]
+                )
+        folder = PROBE / "primary/plans"
+        self.assertEqual(
+            order_write_plans.summarize(folder, PROBE),
+            read_json(folder / "summary.json"),
+        )
+        server = read_json(folder / "server.json")
+        sql = server["queries"]["baseline"]
+        server["samples"][12]["calls"] -= 1
+        with self.assertRaisesRegex(ValueError, "Incomplete prepared"):
+            order_write_plans.paired(server, sql)
+
+    def test_primary_key_chain_must_match(self):
+        """Never diagnose a different number of identity guards as this three-insert chain."""
+        server = read_json(PROBE / "primary/plans/server.json")
+        with self.assertRaisesRegex(ValueError, "Unexpected write shape"):
+            order_write_plans.variants(server["queries"]["plain"])
 
     def test_combined_write_and_profiles(self):
         """Keep the instrumented transactions separate from throughput and trace trials."""

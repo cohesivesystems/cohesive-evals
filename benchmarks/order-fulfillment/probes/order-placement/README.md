@@ -1,5 +1,73 @@
 # Native order placement
 
+## Verified primary keys for order placement
+
+[SDK 121f555d](https://github.com/cohesivesystems/cohesive/commit/121f555d48c9f016d277536ba5447449456a5b82) keeps the locked update and three dependent inserts in one statement. **Speculative insertion for `ON CONFLICT DO NOTHING` was the largest avoidable server cost.** The dependency chain is what prevents a failed stock fence from creating any children. We kept it.
+
+### Where the write time went
+
+The previous [profile](locked/after/profile/summary.json) measured a 48.2 µs/order write gap to EF Core. In a separate diagnostic run of that executable, [PostgreSQL counters and sampled plans](primary/plans/prior.json.gz) showed 53.1 µs of execution for the SDK write versus 26.1 µs across EF's four statements. Mean planning cost per call, including reuse, was 2.4 vs 0.6 µs. The plan showed three conflict arbiters, three predecessor scans and four prefix counts.
+
+The [server-only comparison](primary/plans/server.json) prepared the captured statement and three diagnostic variants on one backend. Each used 128 successful writes per round, a fresh locked `xmin`, fixed synthetic post-update values, the fixture tables and a forced generic plan. We rotated the four arms for two warmups and 12 measured rounds. This isolates write SQL on the success path. The unlinked variant would violate the conflict contract in production.
+
+| Prepared statement | Median execution µs/order | Buffer hits/order | WAL bytes/order |
+|---|---:|---:|---:|
+| Original | 38.15 | 16.25 | 722 |
+| Ordinary inserts with dependencies | 19.31 | 10.23 | 578 |
+| Ordinary inserts without dependencies | 19.23 | 10.23 | 578 |
+| Ordinary inserts with reverse prefix lookup | 18.38 | 10.23 | 578 |
+
+Removing speculative conflict handling saved 19.4 µs in the median paired round and won all 12. Removing dependencies or replacing the counts changed the paired median by less than 1 µs each. The SDK retains both the dependencies and the counts.
+
+In the [new server profile](primary/plans/summary.json), average PostgreSQL execution was **41.8 µs with conflict guards, 24.5 µs with verified keys and 22.3 µs for EF**. Planning added 3.6, 2.6 and 0.7 µs respectively. [Sampled plans and raw counters](primary/plans/final.json.gz) cover both SDK modes in the same run.
+
+In [three instrumented native trials](primary/profile/summary.json), the old policy's write gap was 71.0 µs in this run and the new policy's was 41.9 µs. Combining matched rounds directly, the new write saved **26.9 µs** (32/36 wins, trial savings of 31.3, 19.5 and 29.4 µs). The two SDK arms and EF each used two locked reads and one write dispatch. The EF dispatch contains four SQL statements. These Npgsql activity durations include provider, network, scheduling and server work. They come from separate executions from the server diagnostics, so subtracting one from the other cannot identify the client cost.
+
+### Correctness boundary
+
+The [driver](primary/primary.patch) selects `LockedUpdateAndPrimaryKeyCreations` or the previous `LockedUpdateAndCreations` on the same SDK. The new mode checks the actual primary-key names on first use per batch, outside the warmed measurements. It requires stable schema-qualified ordinary creation tables, an immediate primary key on the mapped identity and partition, no other unique or exclusion index, and no rules or user triggers. Drain and rebind around DDL. The independence and authorization requirements below still apply. The sequential default is unchanged.
+
+For example, a duplicate reservation aborts the transaction. Only a direct 23505 matching the verified schema, table and index is recognized. The predecessor rows prove the debit and order succeeded provisionally. The reducer receives that prefix and the reservation conflict, with no outbox success. SQL faults remain interruptions. SDK tests compare serialized decision evidence and per-operation values with sequential execution, exercise suppressed updates and both conflict positions, and reject ambiguous uniqueness and unrelated constraint failures.
+
+### Matched native results
+
+Three Linux trials per schedule with PostgreSQL 17.10 under Docker Desktop used the same [fixture](matrix/Fixture.cs), handoff, EF Core and hand-written Npgsql as the study below. Each entry is the median of 36 within-round ratios, new SDK relative to the control. Higher orders/s is better. CPU covers the application process. Each p99 covers 128 orders.
+
+| [Ordinary trace](primary/ordinary/summary.json) | Control | CPU/order | p50 | p99 | Orders/s | Bytes/order |
+|---|---|---:|---:|---:|---:|---:|
+| Single client | Previous SDK policy | −0.2% | −3.5% | −10.2% | +3.8% | 0.0% |
+| Eight independent SKUs | Previous SDK policy | −1.1% | −3.0% | +0.6% | +2.7% | 0.0% |
+| Eight sharing one SKU | Previous SDK policy | −2.9% | −9.4% | +0.3% | +9.1% | 0.0% |
+| Single client | EF Core | −7.9% | −3.3% | −0.7% | +2.8% | −60.4% |
+| Eight independent SKUs | EF Core | −8.7% | −0.6% | −3.7% | +3.5% | −59.5% |
+| Eight sharing one SKU | EF Core | −6.9% | −2.7% | −5.3% | +2.7% | −60.0% |
+| Single client | Npgsql | −17.6% | −3.3% | −0.9% | +3.9% | +95.2% |
+| Eight independent SKUs | Npgsql | −8.6% | −11.8% | +7.6% | +13.6% | +97.9% |
+| Eight sharing one SKU | Npgsql | −21.0% | −14.4% | +5.5% | +13.7% | +109.1% |
+
+Shared throughput won 26/36 rounds over the previous policy (+8.4%, +11.7%, +3.6% by trial). Its p99 split 18/36. The old policy trailed EF by 4.9% in this schedule. The new policy won 20/36 against EF (+2.7%, +10.3%, −2.4% by trial), consistent with near parity. Median allocation was 28,441 B/order against 28,443 for the previous policy, 71,138 for EF and 13,603 for raw Npgsql. The raw driver retains a tail latency and allocation advantage on the shared key.
+
+| [Expanded trace](primary/expanded/summary.json) vs previous policy | CPU/order | p50 | p99 | Orders/s | Bytes/order |
+|---|---:|---:|---:|---:|---:|
+| Single client | −0.2% | −3.8% | −3.3% | +3.9% | 0.0% |
+| Eight independent SKUs | −0.1% | −3.1% | −4.0% | +4.1% | 0.0% |
+| Eight sharing one SKU | +0.1% | −5.0% | +1.3% | +3.3% | 0.0% |
+
+Both SDK policies retain the complete trace. Expanding and checking all six operations inside the timer gave shared throughput gains of 4.3%, 2.8% and 3.7% by trial (23/36 rounds). Expanded throughput was +0.6% vs EF and +7.5% vs raw Npgsql. Neither conventional implementation builds a process trace. Tail differences between SDK modes are inconclusive. Each shared arm used 4,572 revision handoffs per schedule with zero retries.
+
+The [ordinary](primary/ordinary/inputs.json) and [expanded](primary/expanded/inputs.json) schedules each include 55,296 measured placements. The [command profile](primary/profile/inputs.json) adds 18,432, for 129,024 verified placements. These totals exclude the separate server diagnostics, synthetic SQL and warmups.
+
+### Replay and collection
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3.13 -B -m cohesive_evals.order_batching "$probe" --study commands
+python3.13 -B -m cohesive_evals.order_batching "$probe" --study primary
+python3.13 -B -m cohesive_evals.order_write_plans "$probe"
+```
+
+For new runs, collect `after` (previous instrumented driver), `commands` and `primary` using the first command with the appropriate study and `--sdk /path/to/cohesive --work "/tmp/fresh-$study"`. Then add `--collect /tmp/fresh-plans /tmp/fresh-after /tmp/fresh-commands` to the last command. Use new directories. Server diagnostics use `pg_stat_statements` with planning enabled and a 1.5% `auto_explain` sample. Counters include setup checks, warmups and the post-run SQL probe. The plan samples identify executed shapes. Timing comparisons use all matching counters. These diagnostics are separate from the headline trials.
+
 ## Combining the locked update with creates
 
 With eight clients sharing one SKU, the previous creation-only policy trailed EF Core by 18.8% in the earlier study below. In the new [matched run](locked/ordinary/summary.json) it trailed by 19.9%. Combining the locked stock debit and the three creates cut that gap to **5.9%**. Throughput improved 11.3% against the previous policy on the same SDK, winning 31/36 rounds (+13.5%, +25.6% and +9.9% by trial).

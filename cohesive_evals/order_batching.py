@@ -70,11 +70,26 @@ LOCKED = Study(
 )
 
 
+PRIMARY = Study(
+    "primary",
+    "121f555d48c9f016d277536ba5447449456a5b82",
+    "guarded",
+    {
+        "sdk": "LockedUpdateAndPrimaryKeyCreations",
+        "guarded": "LockedUpdateAndCreations",
+        "ef": "EF Core",
+        "csharp": "Npgsql",
+    },
+    {"sdk": 3, "guarded": 3, "ef": 3, "csharp": 6},
+    (*LOCKED.overlays, "primary/primary.patch"),
+)
+
+
 def profile(study, name):
     """Instrument either pinned study in a separate binary with the same controls."""
     return replace(
         study,
-        folder=f"locked/{name}",
+        folder=name,
         timed_commands=True,
         overlays=("locked/profile.patch", *study.overlays),
     )
@@ -83,8 +98,10 @@ def profile(study, name):
 STUDIES = {
     "batching": CREATIONS,
     "locked": LOCKED,
-    "before": profile(CREATIONS, "before"),
-    "after": profile(LOCKED, "after"),
+    "before": profile(CREATIONS, "locked/before"),
+    "after": profile(LOCKED, "locked/after"),
+    "primary": PRIMARY,
+    "commands": profile(PRIMARY, "primary"),
 }
 
 
@@ -246,11 +263,11 @@ def summarize(probe, folder, expanded, study=CREATIONS):
                 },
                 **(
                     {
-                        "createsOverEf": effect(
-                            batches, "ef", metrics, candidate_arm="creates"
+                        f"{study.control}OverEf": effect(
+                            batches, "ef", metrics, candidate_arm=study.control
                         )
                     }
-                    if study.control == "creates"
+                    if study.control != "serial"
                     else {}
                 ),
                 "sdkOver": {
