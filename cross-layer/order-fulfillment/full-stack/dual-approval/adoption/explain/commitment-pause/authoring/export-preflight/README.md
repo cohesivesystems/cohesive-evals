@@ -4,6 +4,8 @@ The clearest change was in [2 source](submissions/2-source.patch). The author ra
 
 [Protocol](protocol.md) · [Assignment](pins.json) · [First grades](results.json) · [Command evidence](export-evidence.json) · [Reproduce](REPRODUCE.md)
 
+The [post-session SDK replay](registration/README.md) caught two startup failures offline and the third with read-only PostgreSQL preparation. It preserves all first grades.
+
 ## What changed
 
 The [starter](starter.patch) opts into service checks for the partner and payment APIs. The exporter runs the built host in offline check mode before writing documents. The host binds the real services and exits before migration, listener startup or worker execution. A failed build or check leaves the existing snapshot in place.

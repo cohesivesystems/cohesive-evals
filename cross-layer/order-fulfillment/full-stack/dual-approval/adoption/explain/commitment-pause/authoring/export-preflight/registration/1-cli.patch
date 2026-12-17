@@ -1,0 +1,31 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -77,2 +77,9 @@
+         .Service<PaymentApi>("payment");
++    if (builder.Configuration.GetConnectionString("Validation") is { } target)
++        checks.Validate<FulfillmentStorage>("delivery-schema", async (storage, ct) =>
++        {
++            await using var validation = NpgsqlDataSource.Create(target);
++            await using var command = storage.DeliverySchemaCommand(site);
++            await PostgresMigrationPreflight.PrepareAsync(validation, command, ct);
++        });
+ });
+--- a/src/Fulfillment.Application/FulfillmentStorage.cs
++++ b/src/Fulfillment.Application/FulfillmentStorage.cs
+@@ -63,5 +63,5 @@
+
+-    public async Task PrepareDeliverySchema(PostgresDeliveryWorker partner, PostgresDeliveryWorker payment, string site)
++    internal NpgsqlCommand DeliverySchemaCommand(string site)
+     {
+-        await using var command = database.CreateCommand("""
++        var command = database.CreateCommand("""
+             CREATE TABLE IF NOT EXISTS public.cohesive_partner_commitment_policies (
+@@ -145,2 +145,8 @@
+         command.Parameters.AddWithValue(PartnerCommitmentPolicy.PolicyId);
++        return command;
++    }
++
++    public async Task PrepareDeliverySchema(PostgresDeliveryWorker partner, PostgresDeliveryWorker payment, string site)
++    {
++        await using var command = DeliverySchemaCommand(site);
+         await command.ExecuteNonQueryAsync();
