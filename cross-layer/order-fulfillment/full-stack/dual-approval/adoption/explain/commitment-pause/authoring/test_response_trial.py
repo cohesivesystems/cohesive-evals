@@ -31,3 +31,40 @@ class ResponseTrialTests(TestCase):
         self.assertEqual(sha(PRIOR / "DEVELOPMENT.md"), old["hashes"]["starter-guide/DEVELOPMENT.md"])
         for name, digest in new["hashes"].items():
             self.assertEqual(sha(DATA.parent / name), digest, name)
+
+    def test_replay(self):
+        """Only the SDK changes in the maintainer replay. Preserve the original startup block."""
+        from verify_pause import panel
+
+        old = read_json(PRIOR / "results.json")[-1]
+        replay = read_json(DATA / "replay.json")
+        self.assertEqual(old["checks"]["control.authority"]["kind"], "setup")
+        self.assertEqual(replay["original"], old["tree"])
+        self.assertEqual(replay["publicPatch"], sha(PRIOR / "submissions/2-source.patch"))
+        self.assertEqual(replay["export"]["tree"], replay["updated"])
+        self.assertEqual(replay["export"]["exit"], 0)
+        self.assertEqual(replay["checks"], dict.fromkeys(panel(None), "passed"))
+        self.assertEqual(replay["secondWarehouse"]["kind"], "passed")
+
+    def test_frozen_comparison(self):
+        """Link each observation, postrun and public patch to exactly one frozen author turn."""
+        from test_repeat import submission_digest
+
+        current = read_json(DATA / "results.json")
+        paired = read_json(DATA / "comparison.json")
+        notes = read_json(DATA / "observations.json")
+        post = read_json(DATA / "postrun.json")
+        self.assertEqual([row["slot"] for row in current], list(baseline.ORDER))
+        for old, row in zip(read_json(PRIOR / "results.json"), current, strict=True):
+            slot = row["slot"]
+            self.assertEqual((old["slot"], old["reader"]), (slot, row["reader"]))
+            self.assertEqual(submission_digest(DATA, slot), row["patch"])
+            self.assertEqual(row["charged"], row["output"] + row["uncached"])
+            self.assertEqual(set(old["checks"]), set(row["checks"]))
+            for label, run in (("previous", old), ("current", row)):
+                self.assertEqual(paired[slot][label]["trace"], run["trace"])
+                self.assertEqual(notes[slot][label]["trace"], run["trace"])
+                self.assertLess(notes[slot][label]["firstEdit"]["chargedBefore"], run["charged"])
+            for observations in post.values():
+                if slot in observations:
+                    self.assertEqual(row["tree"], observations[slot]["tree"])
