@@ -36,10 +36,14 @@ class WrongObservation(AssertionError):
     def __init__(self, label, expected, observed):
         """Retain JSON-serializable evidence for the failing observation."""
         super().__init__(label)
+        self.assertion = label
         self.result = dict(kind="behavioral", assertion=label, expected=expected, observed=observed)
 
 
-def scenario(name, variant, seed, *, runtime=DOTNET, oracle=None):
+SCHEDULES = tuple(enumerate(("cancel-first", "ship-first", "race", "race", "race"), 1071))
+
+
+def scenario(name, variant, seed, *, runtime=DOTNET, oracle=None, serve=serve, http=http, get=get):
     """Check sequential orders or a simultaneous pair, inject deterministic duplicates and restart the host."""
     checks = []
 
@@ -117,7 +121,7 @@ def grade(work, seed_dir, migration, sql, *, oracle=None):
     with compiled_host(work) as (host, build):
         if build.returncode:
             return dict(kind="build", detail=(build.stdout + build.stderr)[-2400:])
-        for seed, variant in enumerate(("cancel-first", "ship-first", "race", "race", "race"), 1071):
+        for seed, variant in SCHEDULES:
             with carried_database(host, seed_dir / "database.dump", digest) as db:
                 for _ in range(2):
                     if sql:
