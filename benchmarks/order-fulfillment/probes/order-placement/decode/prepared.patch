@@ -1,0 +1,11 @@
+--- a/Evidence.cs
++++ b/Evidence.cs
+@@ -236,7 +236,5 @@
+     }
+
+-    static T Value<T>(ProcessOperationResult operation) =>
+-        operation.Value?.Value is { } value && value.Deserialize<T>() is { } result
+-            ? result : throw new InvalidDataException("Missing operation payload");
++    static T Value<T>(ProcessOperationResult operation) => operation.RequireValue<T>();
+
+     static readonly Mark[] Placed =

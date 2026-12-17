@@ -76,22 +76,22 @@ def batches(data, trial):
                 yield name, arm, batch_metrics(row, clients, skus, data["frequency"])
 
 
-def batch_metrics(row, clients, skus, frequency):
+def batch_metrics(row, clients, skus, frequency, *, count=matrix.COUNT):
     """Validate one order batch and measure latency, retries, allocation and throughput."""
     ticks = row["ticks"]
     retries = row["retries"]
     elapsed = row["elapsed"]
     allocated = row["allocated"]
     if (
-        len(ticks) != matrix.COUNT
-        or len(retries) != matrix.COUNT
+        len(ticks) != count
+        or len(retries) != count
         or any(type(t) is not int or t <= 0 for t in ticks)
         or type(elapsed) is not int
         or max(ticks) > elapsed
         or sum(ticks) > clients * elapsed
         or type(allocated) is not int
         or allocated <= 0
-        or any(type(r) is not int or not 0 <= r < matrix.COUNT for r in retries)
+        or any(type(r) is not int or not 0 <= r < count for r in retries)
         or (clients == skus and any(retries))
     ):
         raise ValueError("Invalid placement timing, allocation or retry count")
@@ -101,8 +101,8 @@ def batch_metrics(row, clients, skus, frequency):
         "p50Us": median(ticks) / 1000,
         "p99Us": tail / 1000,
         "p99Retries": retries[ticks.index(tail)],
-        "bytes": allocated / matrix.COUNT,
-        "ordersPerSecond": matrix.COUNT * frequency / elapsed,
+        "bytes": allocated / count,
+        "ordersPerSecond": count * frequency / elapsed,
         "retries": sum(retries),
     }
 

@@ -33,3 +33,7 @@ jobs:
             -k native_matrix -k relative_regressions -k transaction_allocations \
             -k transaction_mapping -k write_result_controls -k sibling_index_replay
           python -B -m unittest tests.test_order_placement
+          for study in traversal traversal-repeat; do
+            python -B -m cohesive_evals.order_batching \
+              benchmarks/order-fulfillment/probes/order-placement --study "$study" --check-budgets
+          done

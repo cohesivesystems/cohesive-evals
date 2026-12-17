@@ -311,7 +311,7 @@ def summarize(folder, source, *, patches=()):
     return matrix_summary(groups, first)
 
 
-def verified_trials(folder, source, patches, names):
+def verified_trials(folder, source, patches, names, *, strategy_key="strategies"):
     """Verify all hashes and require identical execution settings across independent processes."""
     manifest = read_json(folder / "inputs.json")
     if (
@@ -327,7 +327,7 @@ def verified_trials(folder, source, patches, names):
     first = trials[names[0]]
     for data in trials.values():
         if data["client"] != manifest["binaries"]["matrix.dll"] or any(
-            data[k] != first[k] for k in ("postgresImage", "runtimes", "strategies")
+            data[k] != first[k] for k in ("postgresImage", "runtimes", strategy_key)
         ):
             raise ValueError("Changed runtime or projection strategy")
     return trials

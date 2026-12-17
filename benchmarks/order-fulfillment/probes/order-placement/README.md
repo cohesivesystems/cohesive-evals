@@ -1,5 +1,186 @@
 # Native order placement
 
+## Single-client variability and performance budgets
+
+**No reproducible trace-view regression.** The higher single-client p99 against EF remains a risk in short batches. We kept [SDK #1074](https://github.com/cohesivesystems/cohesive/pull/1074) at [0d1891bf](https://github.com/cohesivesystems/cohesive/commit/0d1891bf8bf4f22481e00ca91602a0d73944952b) after testing the reader directly and repeating the full uninstrumented benchmark. The two follow-ups measured 258,048 new placements.
+
+### Exact binary repeat
+
+The repeat reused the [original benchmark](#first-access-to-an-execution-trace) assemblies and SQL in fresh processes and databases. It measured 110,592 orders across three trials per schedule. Each of 12 rounds per trial used 128 orders per arm per workload. The [retention](traversal-repeat/ordinary/summary.json) and [validation](traversal-repeat/expanded/summary.json) reports compare Cohesive with the EF Core domain model with evidence. All headline numbers include the first requests after each truncate and reseed.
+
+| Single-client p99 vs EF | Original | Repeat | Combined, 72 pairs | Skip first order | Skip first eight |
+|---|---:|---:|---:|---:|---:|
+| Retain evidence | −1.63% | +6.93% | +1.27% | −1.99% | −2.11% |
+| Read and validate | +12.06% | −1.24% | +9.37% | +5.37% | −2.72% |
+
+Combined results use all 72 within-round ratios. The last two columns are sensitivity checks on the same pairs. In validated runs, the first eight requests made up 6.25% of each batch but supplied the p99 request in 34/72 SDK and 30/72 EF batches. The SDK won 33 of 72 pairs. Repeat trial medians were +17.39%, −14.00% and +14.51%.
+
+**The reset does not explain everything.** Pooling all 1,536 single-client validated orders per arm within each process gave higher SDK p99 in five of six trials, with a median difference of +8.29%. Omitting the first eight per batch still gave +9.57% by that measure. This signal warrants monitoring. The direct comparison below does not implicate the new reader. The data cannot rule out a smaller workload-specific tail cost.
+
+| Fresh run vs EF | SDK bytes/order | Bytes | CPU/order | p50 | p99 | Orders/s |
+|---|---:|---:|---:|---:|---:|---:|
+| Retain, one client | 25,841 | −65.73% | −3.78% | −3.75% | +6.93% | +2.10% |
+| Retain, eight independent SKUs | 26,630 | −64.82% | −8.95% | −3.29% | +8.57% | +1.96% |
+| Retain, eight sharing one SKU | 24,683 | −65.64% | −9.98% | −8.18% | −8.16% | +9.14% |
+| Validate, one client | 26,795 | −64.43% | −5.20% | −2.72% | −1.24% | −1.60% |
+| Validate, eight independent SKUs | 27,578 | −63.46% | −6.38% | −2.29% | −3.08% | +3.63% |
+| Validate, eight sharing one SKU | 25,636 | −64.26% | −5.99% | −1.03% | −4.91% | +2.48% |
+
+Both uninstrumented runs pass the budgets below. The repeat’s single-client validation throughput fell 1.60% below EF while every workload used less CPU and allocated at least 63% fewer bytes.
+
+### Paired single-client diagnostic
+
+The [diagnostic](variability/profile/summary.json) ran 147,456 checked placements on native Linux with PostgreSQL 17.10, separate from the headline schedules. Each of six fresh processes and databases ran two warmups and 12 measured rounds. Each round rotated four 512-order batches in a balanced Latin square. Every order included evidence validation, stock read, atomic commit and order readback. The [driver](variability/paired.patch) runs the prior array consumer and the current trace view on the **same SDK**. A second identical view arm measures variation without a code change. The previous consumer isolates the reader choice on the current runtime. It does not replay a historical SDK.
+
+| View compared with | First 128 p99 | Remaining 384 p99 | All 512 p99 | Lower p99 in rounds | Lower trial medians |
+|---|---:|---:|---:|---:|---:|
+| Prior array consumer | −6.03% | −4.70% | −7.61% | 43/72 | 5/6 |
+| Identical view | −4.37% | −2.79% | −2.80% | 39/72 | 5/6 |
+| EF with evidence | −11.21% | −15.94% | −19.70% | 49/72 | 5/6 |
+
+The nearest-rank p99 moves from the second-slowest order in 128 to the sixth-slowest in 512. The table gives medians of within-round ratios. The identical readers differed by **26.45%** in the median absolute per-round p99 change, despite a signed median of −2.80%. The former measures individual round variability, not uncertainty in the overall median. Pooling 6,144 orders per arm per process instead gives three wins and three losses against the array reader and against EF. Even identical-reader pooled differences ranged from −21.13% to +40.07%. These measures weight bursts differently. The diagnostic supports no consistent reader penalty and cannot establish an end-to-end speedup.
+
+For each view batch we found the request at the p99 rank. Its median time share in the atomic commit was **74.76%** and in evidence validation **0.57%**. Relative to the typical request in that batch, median excess was 1,147 µs in the commit and 6.2 µs in validation. Stage medians need not sum. Recomputing p99 after subtracting each request’s measured validation time shifted the view vs array difference from −7.61% to −6.19%. This sensitivity check leaves indirect effects such as scheduling in place. Eight of 72 ranked requests were in the first eight orders after reset and four overlapped a generation-zero collection. The clocks locate most delay inside the commit but cannot separate PostgreSQL, network and continuation time there.
+
+### Performance budgets
+
+Use **EF Core with the same domain rules and execution evidence** as the reference. The raw Npgsql implementation does less work. These are engineering limits for this pinned placement fixture. They do not predict production service levels.
+
+| Metric | Limit in every workload | Failure rule |
+|---|---:|---|
+| SDK bytes/order, retain only | ≤28,000 | Median of 36 batches |
+| SDK bytes/order, read and validate | ≤29,000 | Median of 36 batches |
+| SDK bytes/order relative to EF | ≤40% | Median of 36 paired ratios |
+| CPU/order relative to EF | ≤105% | All three trial medians above limit |
+| Orders/s relative to EF | ≥95% | All three trial medians below limit |
+| p99 relative to EF | ≤125% | All three trial medians above limit |
+
+The [checks](../../../../cohesive_evals/order_budgets.py) apply separately to single-client, eight-client runs with independent SKUs and eight-client runs sharing one SKU on each schedule. They require complete paired data. Each timing trial is a separate process and database with 12 rounds. A sustained p99 breach should trigger a matched investigation before changing the SDK.
+
+The [original view run](#first-access-to-an-execution-trace) peaked at 26,615 and 27,532 median bytes/order across the two schedules. The caps leave about 5% headroom. Keeping an absolute cap prevents an EF allocation increase from masking an SDK regression. As a negative control, the [array reader](decode/expanded/summary.json) exceeds both allocation limits in all three expanded workloads. Timing limits allow 5% sustained CPU or throughput drift from parity and a wider margin for the volatile p99 statistic. We selected them using the previous evidence, repeat, typed decoder and trace-view runs before collecting the uninstrumented repeat.
+
+### Replay and collection
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study variability
+for study in traversal traversal-repeat; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study" --check-budgets
+done
+```
+
+[CI](../../../../.github/workflows/order-performance.yml) verifies archived trials and enforces the budgets. Fresh measurements need the native harness. Add `--sdk /path/to/cohesive --work /new/path` to `variability` or `traversal`. For `traversal-repeat`, use `--reuse /original/traversal/work --work /new/repeat/path` with a build matching the archived assembly hashes. The repeat also checks runtime, PostgreSQL image, SQL and distinct trial hashes. Keep `--check-budgets` on full comparisons to evaluate new samples after saving both schedules. Instrumented runs are diagnostic only.
+
+## First access to an execution trace
+
+The [earlier profile](#reading-typed-execution-evidence) repeatedly decoded evidence that had already been expanded. This follow-up measures the first read of each fresh order. A compact decision can store the 32 events of a successful placement as selections from immutable metadata. Asking for the full event array constructs a separate record for every event.
+
+### Where the first read spends time
+
+The [baseline](traversal/base/profile/summary.json) used [035d5d1a](https://github.com/cohesivesystems/cohesive/commit/035d5d1ab696320080452a756e0814ee9cd4632e) with prepared typed results. Three native Linux processes each measured 12 rounds of 128 distinct placements after two warmups. All clocks run synchronously after the database operations. The [probe](traversal/profile.patch) times first expansion, scans the expanded trace, decodes the real result and separately reconstructs a record from the resolved marks. The scan and reconstruction measurements overlap work in the complete decode. Do not add the rows.
+
+| Operation | Median ns/order | Bytes/order |
+|---|---:|---:|
+| Expand the full event array for the first time | 3,851 | 4,472 |
+| Walk 32 events and sum their sequence numbers | 44 | 0 |
+| Walk and check sequence, continuation, activation and definition | 121 | 0 |
+| Build a new immutable record from resolved marks | 184 | 272 |
+| Decode the already expanded trace, including operation lookups and outputs | 5,477 | 906 |
+| Check the decoded placement against its request | 240 | 47 |
+
+Expansion was the largest isolated cost of reading the trace. [SDK #1074](https://github.com/cohesivesystems/cohesive/pull/1074) adds an indexed [trace view](https://github.com/cohesivesystems/cohesive/blob/0d1891bf8bf4f22481e00ca91602a0d73944952b/src/Cohesive.Processes/Execution/ProcessTraceView.cs). The [consumer](traversal/view.patch) reads each step directly and still checks all identity fields, branch choices, operation occurrences and results. A caller can obtain a complete event or request the whole trace later. Decisions with a private suffix, including protected receipt data or paths beyond the compact capacity, use full expansion. No saving is assumed for those paths.
+
+### Matched first reads
+
+On [0d1891bf](https://github.com/cohesivesystems/cohesive/commit/0d1891bf8bf4f22481e00ca91602a0d73944952b), the [paired diagnostic](traversal/pair.patch) assigns one placement in each adjacent pair to each arm and alternates the order. Both arms run the same view-based decoder. One forces full expansion inside the timer before checking the placement. Using separate results prevents one arm from warming the other’s trace. After timing, both arms reconstruct and compare every event with the complete array. All **147,456 events** matched across 4,608 placements. SDK tests independently compare the view to eager interpretation.
+
+| First decode and validation | Median µs/order | Bytes/order |
+|---|---:|---:|
+| Force full expansion, then read | 10.82 | 5,447 |
+| Read directly | 7.59 | 975 |
+
+Direct access used **29.8% less time** (35/36 rounds) and **82.1% fewer bytes** (36/36). The three trial time reductions were 30.4%, 30.0% and 29.1%. The [summary](traversal/compare/profile/summary.json) uses medians of within-round ratios. This isolates the cost of requiring the full array on the new SDK. The workload exercises first reads of successful compact traces, excluding SQL and network time.
+
+### Native order placement with the view
+
+The [ordinary](traversal/ordinary/summary.json) and [expanded](traversal/expanded/summary.json) schedules retain their historical names. Ordinary consumes the business outcome and verifies evidence after timing. Expanded includes reading and validating the full placement record through the view inside the timer. The name describes the timed work and no longer implies allocating an array of SDK events.
+
+Six native Linux/PostgreSQL 17.10 trials measured 110,592 orders. All 55,296 retained records passed verification. The 13 deterministic histories and SQL matched the prepared-reader study. Each row shows the median of 36 paired changes for Cohesive relative to EF Core with evidence. Lower costs and higher throughput favor Cohesive.
+
+| Schedule and workload | CPU/order | p50 | p99 | Orders/s | Bytes/order |
+|---|---:|---:|---:|---:|---:|
+| Ordinary, one client | −3.80% | −0.50% | −1.63% | −0.09% | −65.62% |
+| Ordinary, eight independent SKUs | −7.90% | −3.51% | +5.27% | +2.01% | −64.66% |
+| Ordinary, eight sharing one SKU | −12.04% | −13.22% | −6.29% | +13.85% | −65.56% |
+| Expanded, one client | −7.42% | −7.72% | +12.06% | +2.97% | −64.42% |
+| Expanded, eight independent SKUs | −11.94% | −4.26% | −8.35% | +5.89% | −63.51% |
+| Expanded, eight sharing one SKU | −6.01% | −4.44% | +0.63% | +5.39% | −64.29% |
+
+With eight clients sharing a SKU and validation in the timer, median SDK allocation was 25,636 bytes/order. The [prior prepared reader](decode/expanded/summary.json) used 30,096 in a separate run. Here EF with evidence used 71,795 and raw Npgsql used 13,618. The latter omits execution evidence. The SDK won 21/36 throughput pairs and 18/36 p99 pairs against EF with evidence.
+
+Single-client p99 with validation was 12.06% higher than EF with evidence. The trial differences were +19.68%, −8.86% and +10.21%. The SDK won 15 of 36 pairs. The retention-only independent-SKU p99 was 5.27% higher. Absolute rates varied substantially between runs for all arms. These comparisons against EF do not establish an SDK regression or improvement in end-to-end latency from the view itself. Only the first-read diagnostic isolates expansion.
+
+### Reproduction
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study trace-stages
+python3 -m cohesive_evals.order_batching "$probe" --study trace-pair
+python3 -m cohesive_evals.order_batching "$probe" --study traversal
+```
+
+Add `--sdk /path/to/cohesive --work /new/output/directory` for fresh collection. Use a separate directory per study. The earlier studies and their pinned revisions remain available below.
+
+## Reading typed execution evidence
+
+[SDK #1074](https://github.com/cohesivesystems/cohesive/pull/1074) adds `ProcessOperationResult.RequireValue<T>()`. The [placement reader](decode/prepared.patch) now uses it for two point reads and three Boolean transition results. The debit string, terminal policy and ordered checks on all 32 events stay in place. The SDK prepares a projection for the CLR type. Portable values, receipt references and the original trace remain available. No additional result cache is used for mutable projections.
+
+### What costs time
+
+The [initial profile](decode/base/profile/summary.json) at [058fb481](https://github.com/cohesivesystems/cohesive/commit/058fb481fd6a0c51c6faebb02aca09ff2237b648) identified the stock result as the largest individual conversion, at 2.08 µs and 800 bytes. Writing both point-read observations to JSON and reading them back into typed wrappers cost 2.81 µs and 928 bytes in total. The three Boolean results took another 1.08 µs. The profile also measures operation lookup, relation identity and terminal output. Unattributed time includes trace checks, record construction, debit handling and clock overhead.
+
+The [paired experiment](decode/compare/profile/summary.json) compares the previous reader and the prepared reader **within the same process on the same native results** at [035d5d1a](https://github.com/cohesivesystems/cohesive/commit/035d5d1ab696320080452a756e0814ee9cd4632e). Each of three Linux processes retains 128 distinct PostgreSQL placements. After four warmup rounds, each of 12 rounds reads every result 16 times per pass. The driver clears the derived record on each read, projects the original decision and evidence again, and checks the complete placement. Each reader has a whole-pass clock and a separate pass with [stage clocks](decode/stages.patch). The [four passes rotate](decode/compare.patch) to balance order and predecessor.
+
+| Stage per record | Previous ns | Prepared ns | Previous bytes | Prepared bytes |
+|---|---:|---:|---:|---:|
+| Stock point read | 1,152 | 212 | 800 | 64 |
+| Prior order point read | 403 | 114 | 128 | 24 |
+| Three Boolean results | 551 | 256 | 0 | 0 |
+| Six operation lookups | 527 | 520 | 0 | 0 |
+| Relation identity checks | 312 | 317 | 120 | 120 |
+| Terminal output | 386 | 395 | 0 | 0 |
+| Complete check without stage clocks | 4,859 | 4,063 | 1,804 | 975 |
+
+The complete check took **35.4% less time and 46.3% fewer allocated bytes** by median within-round ratio. It won all 36 pairs on each metric. Per-process time reductions were 37.8%, 32.6% and 34.8%. The table shows separate medians. Dividing them gives a different result because absolute timings varied substantially by process. This is warm repeated consumption, excluding preparation, SQL, network and the cost of producing evidence. The 73,728 reads per reader per pass type reuse 384 distinct orders.
+
+### Native order placement
+
+Six uninstrumented Linux/PostgreSQL 17.10 trials cover 110,592 new placements against both EF Core controls and raw Npgsql. The driver verified 55,296 retained records. All 13 deterministic histories and the command sequences matched the prior four-arm study. The [ordinary](decode/ordinary/summary.json) timer includes creating and retaining evidence. The [expanded](decode/expanded/summary.json) timer also includes reading and checking it. These are separate executions, each using the same four-arm design as the [original comparison](#equivalent-order-placement-evidence).
+
+The table compares Cohesive with **EF Core with evidence**. Each entry is the median of 36 paired changes. Lower costs and higher throughput favor Cohesive.
+
+| Schedule and workload | CPU/order | p50 | p99 | Orders/s | Bytes/order |
+|---|---:|---:|---:|---:|---:|
+| Ordinary, one client | −3.48% | −2.62% | −2.66% | +2.74% | −65.72% |
+| Ordinary, eight independent SKUs | −4.52% | +2.26% | −1.92% | +2.14% | −64.75% |
+| Ordinary, eight sharing one SKU | −6.65% | −4.55% | −1.80% | +4.02% | −65.60% |
+| Expanded, one client | −2.85% | −0.62% | −2.32% | +0.31% | −58.50% |
+| Expanded, eight independent SKUs | −6.88% | −3.72% | −0.45% | +5.64% | −57.54% |
+| Expanded, eight sharing one SKU | −4.87% | −5.31% | −10.77% | +6.63% | −58.02% |
+
+For eight clients sharing one SKU with validation inside the timer, median SDK allocation was 30,096 bytes/order, compared with 71,733 for EF with evidence and 13,613 for raw Npgsql. Npgsql omits process evidence. Throughput and p99 favored the SDK over EF with evidence in 26 of 36 pairs each. With independent SKUs and retention only, p50 favored EF by the paired comparison (+2.26% SDK latency). These full-order comparisons do not isolate the effect of changing readers. Only the paired reader experiment does.
+
+### Reproduction
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study decode-base
+python3 -m cohesive_evals.order_batching "$probe" --study decode-compare
+python3 -m cohesive_evals.order_batching "$probe" --study decode
+```
+
+Add `--sdk /path/to/cohesive --work /new/output/directory` with a distinct directory for each collection. Both pinned SDK commits must be available locally. Replay verifies sources, exported binaries, raw hashes, observed rules, clock counts and all normalized examples.
+
 ## Single-client p99 investigation
 
 The [original evidence comparison](#equivalent-order-placement-evidence) showed Cohesive p99 above EF with evidence by 7.56% for retention and 2.49% for reading and validating the record. **The follow-up found no repeatable end-to-end SDK penalty.** The SDK remains [17570d3b](https://github.com/cohesivesystems/cohesive/commit/17570d3beaa1c20117b6823a41ef5060a5d1c532). The two experiments below measured 184,320 additional orders on native Linux and PostgreSQL 17.10.

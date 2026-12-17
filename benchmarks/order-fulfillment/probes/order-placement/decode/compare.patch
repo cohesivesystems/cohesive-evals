@@ -1,0 +1,39 @@
+--- a/Evidence.cs
++++ b/Evidence.cs
+@@ -159,4 +159,5 @@
+     // to keep the cost of reading the clocks out of the headline result.
+     static Breakdown? measure;
++    static bool prepared;
+     internal static object Profile(Capture[] captures, Request[] requests, int rounds, int trial)
+     {
+@@ -166,8 +167,14 @@
+             var blocks = new Breakdown();
+             var plain = new Clock();
+-            for (int pass = 0; pass < 2; pass++)
++            var legacy = new Clock();
++            var legacyBlocks = new Breakdown();
++            for (int pass = 0; pass < 4; pass++)
+             {
+-                measure = ((round + pass + trial) & 1) == 0 ? blocks : null;
+-                var total = measure?.Total ?? plain;
++                // Balance position and predecessor across four passes, using the
++                // same retained evidence for both readers and both clock settings.
++                int slot = (round + trial + 4 + (pass switch { 2 => 3, 3 => 2, _ => pass })) % 4;
++                prepared = slot is 1 or 3;
++                measure = slot switch { 2 => legacyBlocks, 3 => blocks, _ => null };
++                var total = measure?.Total ?? (prepared ? plain : legacy);
+                 total.Start();
+                 for (int iteration = 0; iteration < 16; iteration++)
+@@ -180,5 +187,5 @@
+                 total.Stop();
+             }
+-            if (round >= 0) samples.Add(new { round, plain, blocks });
++            if (round >= 0) samples.Add(new { round, plain, blocks, legacy, legacyBlocks });
+         }
+         measure = null;
+@@ -315,4 +322,5 @@
+
+     static T Value<T>(ProcessOperationResult operation) =>
++        prepared ? operation.RequireValue<T>() :
+         operation.Value?.Value is { } value && value.Deserialize<T>() is { } result
+             ? result : throw new InvalidDataException("Missing operation payload");

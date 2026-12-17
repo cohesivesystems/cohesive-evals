@@ -92,9 +92,9 @@ def queue_summary(trials):
     }
 
 
-def handoffs(row, groups):
+def handoffs(row, groups, *, orders=matrix.COUNT):
     """Require an initial read or hint per order and a fresh read on every retry."""
-    if len(row["handed"]) != matrix.COUNT or len(row["stockReads"]) != matrix.COUNT:
+    if len(row["handed"]) != orders or len(row["stockReads"]) != orders:
         raise ValueError("Incomplete revision sources")
     count = 0
     stale = 0
@@ -111,7 +111,7 @@ def handoffs(row, groups):
             raise ValueError("Invalid revision source or retry")
         count += hint
         stale += hint and retries > 0
-    if count > matrix.COUNT - min(row["clients"], groups):
+    if count > orders - min(row["clients"], groups):
         raise ValueError("Missing initial version read")
     return count, stale
 
