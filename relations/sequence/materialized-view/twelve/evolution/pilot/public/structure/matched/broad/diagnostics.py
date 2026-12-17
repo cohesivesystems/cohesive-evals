@@ -31,8 +31,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("live", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--study", type=Path, default=Path(__file__).resolve().parent)
     args = parser.parse_args()
-    results = Path(__file__).with_name("results") / "results.json"
+    results = args.study / "results" / "results.json"
     rows = read_json(results)["runs"]
     records = [diagnostic(args.live / row["name"], row) for row in rows]
     dump(args.output, dict(results=sha(results), runs=records))

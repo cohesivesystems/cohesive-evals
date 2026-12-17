@@ -1,5 +1,8 @@
 # Load Search authoring with public compiled plans
 
+**[Cumulative GPT follow-up](structure/matched/chains/README.md).** When each arm extended its own preceding submission through stages 8–14, Cohesive used 16.2% more charged tokens despite 81.5% fewer edited lines. Conventional C# was cheaper in three of four complete chains. Cohesive passed all 28 primary grades. A single inherited alias query accounted for all three unsupported conventional grades and all three passed diagnostic replay.
+
+
 **[Seven-stage GPT follow-up with revised reviewed starters](structure/matched/broad/README.md).** Across 28 new pairs, Cohesive used 22.0% fewer charged tokens and cost less in 23 pairs. Route search accounted for nearly half the savings. The primary grader passed 52 of 56 submissions. One fixture timeout and three unsupported observations passed in separate replays. This cohort is separate from the original multi-model pilot below.
 
 

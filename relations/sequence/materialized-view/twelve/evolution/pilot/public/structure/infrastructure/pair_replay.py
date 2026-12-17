@@ -16,7 +16,10 @@ QUERY = ('select distinct p."FacilityId" from jsonb_to_recordset($1::jsonb) as p
 NAME = "gpt-Conventional-both-12-2"
 
 
-def observe(work, query=QUERY):
+FIELDS = ("CustomerId", "FacilityId")
+
+
+def observe(work, query=QUERY, fields=FIELDS):
     """Accept only the exact projection on one or two complete customer and facility images."""
     path = work / "Probe.cs"
     source = path.read_text()
@@ -26,18 +29,18 @@ def observe(work, query=QUERY):
     # Each allowed query returns at most one row per input image.
     code = r'''
         if (Regex.Replace(sql.Trim(), @"\s+", " ") == """QUERY""" &&
-            values is [string change] && TryPairs(change, "CustomerId", "FacilityId", out var images)
+            values is [string change] && TryPairs(change, "BUYER", "SITE", out var images)
             && images.Length is 1 or 2)
             return;
-'''.replace("QUERY", query)
+'''.replace("BUYER", fields[0]).replace("SITE", fields[1]).replace("QUERY", query)
     path.write_text(source.replace(marker, code + marker))
 
 
-def controls(matrix, query=QUERY, projection="distinct "):
+def controls(matrix, query=QUERY, projection="distinct ", fields=FIELDS):
     """Run all native controls plus acceptance and rejection cases for this exact SQL."""
     extra = '''
 const string lookup = """QUERY""";
-const string single = """[{"CustomerId":"a","FacilityId":"f"}]""";
+const string single = """[{"BUYER":"a","SITE":"f"}]""";
 string two = single[..^1] + "," + single[1..];
 foreach (var value in new[] {single, two})
 {
@@ -53,8 +56,8 @@ Observe(lookup.Replace("""PROJECTION""", ""), single);
 Check(probe.Unknown.Count == 1, "unexpected projection");
 Observe(lookup.Replace("not s.cancelled", "true"), single);
 Check(probe.Unknown.Count == 1, "missing filter");
-'''.replace("QUERY", query).replace("PROJECTION", projection)
-    return check_probe(matrix, lambda work: observe(work, query), extra)
+'''.replace("BUYER", fields[0]).replace("SITE", fields[1]).replace("QUERY", query).replace("PROJECTION", projection)
+    return check_probe(matrix, lambda work: observe(work, query, fields), extra)
 
 
 def check_probe(matrix, patch, extra):

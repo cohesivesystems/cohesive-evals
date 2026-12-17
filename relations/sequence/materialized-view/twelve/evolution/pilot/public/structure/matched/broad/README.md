@@ -2,6 +2,8 @@
 
 **GPT used 22.0% fewer charged tokens with Cohesive across 28 matched pairs.** Cohesive cost less in 23 pairs and in all four seven-task trials. Route search contributed 50,583 of the 101,889 tokens saved. Excluding that task, the reduction was 14.2%. Facility aliases and cancelled stops were close to parity.
 
+The [cumulative follow-up](../chains/README.md) used the same starting code for stage 8 and each arm’s own submitted code thereafter. The direction reversed across the full chains.
+
 | Stage | Conventional C# | Cohesive | Change | Cohesive cheaper | Lines edited C# / Cohesive |
 |---|---:|---:|---:|---:|---:|
 | 8 Customer reference | 49,960 | 38,706 | −22.5% | 4/4 | 363 / 22 |

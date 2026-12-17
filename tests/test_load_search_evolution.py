@@ -408,6 +408,65 @@ class EvolutionPilotTests(unittest.TestCase):
         self.assertEqual(names, {p.stem for p in (folder / "results").glob("*.cs")})
         self.check_pair_replay(folder, results)
 
+    def test_cumulative_trial_lineage(self):
+        """Check every source handoff within one arm and trial, even across unsupported grades."""
+        parent = HERE / "pilot/public/structure/matched"
+        folder = parent / "chains"
+        study = read_json(folder / "manifest.json")
+        previous = read_json(parent / "broad/manifest.json")
+        results = read_json(folder / "results/results.json")
+        audit = read_json(folder / "diagnostics.json")
+        self.assertEqual(study["reviewed"], sha(parent / "broad/manifest.json"))
+        for key in ("parent", "qualification", "guide"):
+            self.assertEqual(study[key], previous[key])
+        self.assertEqual(results["manifest"], sha(folder / "manifest.json"))
+        self.assertEqual(results["images"], read_json(parent / "broad/results/results.json")["images"])
+        self.assertEqual(audit["results"], sha(folder / "results/results.json"))
+        cases = read_json(HERE / "qualified-current.json")["conditions"]["cases"]
+        order = {}
+        names = {}
+        self.assertEqual(len(study["schedule"]), 56)
+        for entry, row, commands in zip(study["schedule"], results["runs"], audit["runs"], strict=True):
+            arm, stage, trial = entry["arm"], entry["stage"], entry["trial"]
+            name = f"gpt-{arm}-cumulative-{stage}-{trial}"
+            self.assertEqual((entry["name"], row["name"], commands["name"]), (name, name, name))
+            self.assertEqual((entry["provider"], entry["style"]), ("gpt", "cumulative"))
+            self.assertNotIn(name, names)
+            order.setdefault((stage, trial), []).append(arm)
+            if stage == 8:
+                self.assertIsNone(entry["previous"])
+                source = previous["controls"][f"{arm}8-matched"]["source"]
+                self.assertEqual(study["starts"][arm], source)
+            else:
+                prior = f"gpt-{arm}-cumulative-{stage-1}-{trial}"
+                self.assertEqual(entry["previous"], prior)
+                self.assertEqual(row["initialLOC"], names[prior]["submissionLOC"])
+                source = names[prior]["source"]
+            self.check_author_result(folder, name, row, {"source": source}, cases[f"{arm.lower()}{stage}"]["passed"])
+            names[name] = row
+        self.assertEqual(set(names), {p.stem for p in (folder / "results").glob("*.cs")})
+        for stage in range(8, 15):
+            for trial in range(1, 5):
+                self.assertCountEqual(order[stage, trial], ("Conventional", "Cohesive"))
+                if stage > 8:
+                    self.assertEqual(order[stage, trial], order[stage-1, trial][::-1])
+
+        unsupported = {name for name, row in names.items() if row["kind"] == "unsupported"}
+        probes = set()
+        for stage in (12, 13, 14):
+            diagnostic = read_json(folder / f"alias{stage}.json")
+            probes.add(diagnostic["probe"])
+            self.assertEqual(diagnostic["controls"], 58)
+            replay, = diagnostic["runs"]
+            name = f"gpt-Conventional-cumulative-{stage}-1"
+            self.assertEqual(replay["name"], name)
+            unsupported.remove(name)
+            self.assertEqual(replay["source"], names[name]["source"])
+            checks = cases[f"conventional{stage}"]["passed"]
+            self.assertEqual((replay["kind"], replay["passed"], replay["reopened"]), ("passed", len(checks), True))
+        self.assertEqual(len(probes), 1)
+        self.assertFalse(unsupported)
+
     def test_broad_reviewed_starts(self):
         """Verify the complete seven-stage cohort, balanced order, lineage and sealed evidence."""
         parent = HERE / "pilot/public/structure/matched"

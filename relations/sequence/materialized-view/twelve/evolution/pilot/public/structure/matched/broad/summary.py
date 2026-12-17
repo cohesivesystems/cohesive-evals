@@ -8,10 +8,10 @@ from cohesive_evals.evidence import read_json, sha
 HERE = Path(__file__).resolve().parent
 
 
-def verification(rows):
+def verification(rows, folder=HERE):
     """Show offline command attempts, first successes and duplicate key errors by arm."""
-    audit = read_json(HERE / "diagnostics.json")
-    if audit["results"] != sha(HERE / "results/results.json"):
+    audit = read_json(folder / "diagnostics.json")
+    if audit["results"] != sha(folder / "results/results.json"):
         raise ValueError("Changed results")
     checks = {r["name"]: r for r in audit["runs"]}
     print("arm sessions attempted first_ok duplicate")

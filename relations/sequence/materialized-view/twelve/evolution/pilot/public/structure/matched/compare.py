@@ -17,13 +17,20 @@ def pairs(folder, schedule=None):
     if sha(path) != results["manifest"] or manifest["schedule"] != schedule:
         raise ValueError("Changed experiment schedule")
     blocks = {}
+    sealed = {}
     for entry, row in zip(schedule, results["runs"], strict=True):
         stage, trial, arm = entry["stage"], entry["trial"], entry["arm"]
-        control = manifest["controls"][f"{arm}{stage}-matched"]
-        if (entry["name"] != row["name"] or control["source"] != row["initial"]
+        if entry["previous"]:
+            expected = sealed[entry["previous"]]
+        elif entry["style"] == "cumulative":
+            expected = manifest["starts"][arm]
+        else:
+            expected = manifest["controls"][f"{arm}{stage}-matched"]["source"]
+        if (entry["name"] != row["name"] or expected != row["initial"]
                 or sha(folder / "results" / (row["name"] + ".cs")) != row["source"]
                 or row["charged"] != row["uncached"] + row["output"]):
             raise ValueError(f"Unmatched result {entry['name']}")
+        sealed[row["name"]] = row["source"]
         blocks.setdefault((stage, trial), {})[arm] = dict(
             row, later=row["charged"] - row["openingUncached"], edits=row["added"] + row["removed"])
     return {key: tuple(block[arm] for arm in ARMS) for key, block in sorted(blocks.items())}
