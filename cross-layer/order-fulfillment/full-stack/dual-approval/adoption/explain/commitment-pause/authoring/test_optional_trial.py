@@ -44,3 +44,40 @@ class OptionalTrialTests(TestCase):
         self.assertEqual(probe["original"]["checks"][0]["code"], "expr.result.typeMismatch")
         self.assertEqual(probe["upgraded"]["exit"], 0)
         self.assertEqual(probe["upgraded"]["checks"], read_json(DATA / "smoke.json")["clean"])
+
+    def test_guarded_replay(self):
+        """Bind the extra behavioral checks to the preflighted tree, outside the trial slots."""
+        live = read_json(DATA / "guard-live.json")
+        self.assertEqual(live["tree"], read_json(DATA / "guard-check.json")["upgraded"]["tree"])
+        reference = read_json(DATA / "pins.json")["qualification"]["reference"]
+        self.assertEqual(live["checks"], dict.fromkeys(reference, "passed"))
+        self.assertEqual(live["secondWarehouse"]["kind"], "passed")
+
+    def test_frozen_turns(self):
+        """Preserve all first grades, including the unchanged starter, and reconcile both trace sets."""
+        from test_repeat import submission_digest
+
+        rows = read_json(DATA / "results.json")
+        prior = read_json(PRIOR / "results.json")
+        pairs = read_json(DATA / "comparison.json")
+        observations = read_json(DATA / "observations.json")
+        submitted = read_json(DATA / "postrun.json")
+        self.assertEqual([row["slot"] for row in rows], list(baseline.ORDER))
+        for old, row in zip(prior, rows, strict=True):
+            slot = row["slot"]
+            self.assertEqual((old["slot"], old["reader"]), (slot, row["reader"]))
+            self.assertEqual(row["patch"], submission_digest(DATA, slot))
+            self.assertEqual(old["checks"].keys(), row["checks"].keys())
+            self.assertEqual(row["charged"], row["uncached"] + row["output"])
+            for label, record in (("previous", old), ("current", row)):
+                notes = observations[slot][label]
+                self.assertEqual(notes["trace"], record["trace"])
+                self.assertEqual(pairs[slot][label]["trace"], record["trace"])
+                if notes["firstEdit"] is None:
+                    self.assertFalse(record["changed"])
+                    self.assertEqual(notes["bytesBeforeEditOrStop"], record["shellBytes"])
+                    self.assertEqual(record["tree"], read_json(DATA / "pins.json")["starter"])
+                else:
+                    self.assertLess(notes["firstEdit"]["chargedBefore"], record["charged"])
+            if slot in submitted:
+                self.assertEqual(submitted[slot]["tree"], row["tree"])
