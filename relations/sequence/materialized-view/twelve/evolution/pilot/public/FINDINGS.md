@@ -1,5 +1,7 @@
 # Load Search authoring with public compiled plans
 
+**[Defect prevention during stop cancellation](structure/matched/prevention/README.md).** All 16 first drafts passed. Each Cohesive author changed one predicate. Each conventional author coordinated four. Separate omissions reproduced three opportunities for unnecessary refreshes. Drafting tokens were nearly equal and verification brought Cohesive's total 11.6% above conventional.
+
 **[Symptom-only diagnosis and repair](structure/matched/defects/incidents/README.md).** Given a single dispatcher report, GPT located all 12 seeded sites per stack and repaired all eight faulty applications per stack. Two-site charged tokens were nearly equal. Both stacks' reviewers missed an interaction in their explanations of how one defect could hide the other.
 
 **[Matched defect prevention, diagnosis and repair](structure/matched/defects/README.md).** GPT located and repaired all eight seeded defects per stack and left all four clean controls unchanged. Cohesive used 22.3% fewer charged tokens on faulty cases despite spending more on repair and verification. Separate probes found earlier rejection of two mistakes and no separate reverse filter to keep in sync.
