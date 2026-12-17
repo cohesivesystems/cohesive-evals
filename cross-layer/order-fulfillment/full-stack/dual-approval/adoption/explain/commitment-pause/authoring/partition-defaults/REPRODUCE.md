@@ -46,3 +46,11 @@ builder.Services.AddPostgresPartition(site);
 ```
 
 Use the original mapping expression. For each variant, run registration_trial.compiled_host with its validation environment, then sandbox and export. Check the returned statuses and exit codes against [preflight.json](preflight.json). Database state and HTTP behavior use separate fixtures.
+
+## Separate diagnostics
+
+Use disposable copies of reconstructed submissions. Compare hashes with [diagnostics.json](diagnostics.json) before interpreting the probes.
+
+- On 1 source, run only `control.authority` on two separate copies. In one, add `writer.WriteBoolean(nameof(value.IsEmpty), value.IsEmpty);` after `writer.WriteStartObject();` in PartnerCommitments.cs. In the other, replace the empty route list and three-parameter binder on both pause and resume with the body-free `caller =>` binder. Leave the Process unchanged.
+- On 1 CLI run `dotnet run --project tests/Fulfillment.Tests` and `python3 tests/verify-partner-commitments.py` with the carried database and search archive. Repeat on fresh fixtures after running the application with `--migrate-only`.
+- For each starter and edited application, compile with the checkpoint author image and fixture keys. Restore only the checkpoint search archive, leaving PostgreSQL unavailable on loopback. Use the host from tests/verify-pick-list.py. Probe for Active on /warehouse-publications and an empty list on /locations/absent-location/pick-list. Record failure before readiness separately from a wrong response. Inspect the startup log for the delivery worker, partition transaction and retry frames.

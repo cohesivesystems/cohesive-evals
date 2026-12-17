@@ -71,3 +71,29 @@ class PartitionDefaultsTrialTests(TestCase):
             self.assertEqual(before["checks"].keys(), after["checks"].keys())
             self.assertEqual(before["trace"], pairs[slot]["previous"]["trace"])
             self.assertEqual(after["trace"], pairs[slot]["current"]["trace"])
+            notes = read_json(DATA / "observations.json")[slot]
+            self.assertEqual(notes["previous"]["trace"], before["trace"])
+            self.assertEqual(notes["current"]["trace"], after["trace"])
+            if notes["current"]["firstEdit"] is None:
+                self.assertFalse(after["changed"])
+                self.assertEqual(after["tree"], read_json(DATA / "pins.json")["starter"])
+            else:
+                self.assertLess(notes["current"]["firstEdit"]["chargedBefore"], after["charged"])
+
+    @skipUnless((DATA / "diagnostics.json").exists(), "separate probes pending")
+    def test_diagnostic_provenance(self):
+        """Keep subsequent binding and restart probes distinct from the original grades."""
+        rows = {r["slot"]: r for r in read_json(DATA / "results.json")}
+        details = read_json(DATA / "diagnostics.json")
+        self.assertEqual(details["tests"]["tree"], rows["1-cli"]["tree"])
+        self.assertEqual(details["migratedTests"]["tree"], rows["1-cli"]["tree"])
+        for name, folder in (("prior", PRIOR), ("starter", DATA)):
+            expected = read_json(folder / "pins.json")["starter"]
+            self.assertEqual(details["starterRestart"][name]["tree"], expected)
+        self.assertEqual(set(details["restart"]), {"1-source", "1-cli"})
+        for slot, result in details["restart"].items():
+            self.assertEqual(result["tree"], rows[slot]["tree"])
+        self.assertEqual(rows["1-source"]["checks"]["control.authority"]["assertion"], "control.pause")
+        for change in details["binding"].values():
+            self.assertNotEqual(change["tree"], rows["1-source"]["tree"])
+        self.assertEqual(read_json(DATA / "mapped-control.json")["kind"], "passed")
