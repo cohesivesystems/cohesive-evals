@@ -15,6 +15,7 @@ flowchart TD
   ranked --> historical[Import history while picking] --> search-cutover[Publish to Elasticsearch]
   search-cutover --> incremental-publication[Bound reads for sparse warehouse corrections]
   incremental-publication --> online-quantity[Accept fractional quantities alongside whole-unit scanners]
+  online-quantity --> publication-telemetry[Trace publication lag and retries]
   search-cutover --> reassignment[Review reassigned reservations] --> partner-reservation[Reserve with partner]
   partner-reservation --> payment[Authorize payment]
   partner-reservation --> expiry[Recover expired reservation]
