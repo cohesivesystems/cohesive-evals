@@ -56,3 +56,42 @@ class SetTrialTests(TestCase):
             for label, record in (("previous", old), ("current", row)):
                 self.assertEqual(notes[slot][label]["trace"], record["trace"])
                 self.assertEqual(pairs[slot][label]["trace"], record["trace"])
+
+    @skipUnless((DATA / "controls.json").exists(), "control evidence pending")
+    def test_replay_and_isolation(self):
+        """Require byte-identical assignment sources and keep diagnostic repeats outside grades."""
+        from test_repeat import submission_digest
+
+        controls = read_json(DATA / "controls.json")
+        for slot, control in controls.items():
+            self.assertEqual(control["publicPatch"], sha(PRIOR / "submissions" / (slot + ".patch")))
+            self.assertEqual(control["original"]["source"], control["upgraded"]["source"])
+            self.assertEqual(control["original"]["errors"], ["CS0029", "CS1662"])
+            self.assertEqual(control["upgraded"]["exit"], 0)
+            self.assertEqual(control["upgraded"]["checks"], read_json(DATA / "smoke.json")["clean"])
+            self.assertEqual(len(control["checks"]), 27)
+            self.assertEqual(control["secondWarehouse"]["kind"], "passed")
+
+        trees = {}
+        failures = {}
+        for row in read_json(DATA / "results.json"):
+            slot = row["slot"]
+            self.assertEqual(row["patch"], submission_digest(DATA, slot))
+            trees[slot] = row["tree"]
+            checks = row["checks"] | {"secondWarehouse": row["secondWarehouse"]}
+            for name, check in checks.items():
+                if check["kind"] != "passed":
+                    failures[slot, name] = check["kind"]
+        for slot, control in controls.items():
+            trees["prior-" + slot] = control["upgraded"]["tree"]
+            for name, kind in control["checks"].items():
+                if kind != "passed":
+                    failures["prior-" + slot, name] = kind
+        for slot, diagnostic in read_json(DATA / "isolated.json").items():
+            self.assertEqual(diagnostic["tree"], trees[slot])
+            for name, attempt in diagnostic["schedules"].items():
+                self.assertEqual(attempt["first"]["kind"], failures.pop((slot, name)))
+                self.assertEqual(attempt["isolated"]["kind"], "passed")
+        self.assertFalse(failures)
+        for slot, result in read_json(DATA / "postrun.json").items():
+            self.assertEqual(result["tree"], trees[slot])
