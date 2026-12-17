@@ -6,7 +6,6 @@ from enum import Enum, auto
 from statistics import median
 
 SCENARIOS = (("single", 1, 16), ("parallel", 8, 16))
-REQUESTS_PER_SKU = 8
 EXAMPLES = {
     "Placed": "exact-stock",
     "Replay": "replay-before-debit",

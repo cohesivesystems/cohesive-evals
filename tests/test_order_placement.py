@@ -18,6 +18,7 @@ from cohesive_evals import (
     order_insert_dispatch,
     order_inserts,
     order_placement,
+    order_races,
     order_reduction,
     order_write_plans,
     order_write_response,
@@ -165,6 +166,84 @@ class PlacementTests(unittest.TestCase):
         for case in report["cases"].values():
             for effect in ("efCommitOverRollback", "sdkOverEfCommit"):
                 self.assertEqual(case[effect]["Conflict"]["pairs"], 36)
+
+    def test_stock_races(self):
+        """Verify complete concurrency studies and count actual retries across all arms."""
+        for study in (order_batching.STOCK_RACES, order_batching.ROTATED_RACES):
+            result = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(result["orders"], 73728)
+            retries = 0
+            for name, count in {
+                "last": 1,
+                "scarce": 4,
+                "duplicates": 2,
+                "conflicts": 1,
+            }.items():
+                case = result["cases"][name]
+                self.assertEqual(case["sdkOver"]["commit"]["p99Us"]["pairs"], 36)
+                for stats in case["race"].values():
+                    self.assertEqual(stats["waves"], 576)
+                    self.assertEqual(
+                        sum(stats["ordersByQuantity"].values()), count * 576
+                    )
+                    self.assertLessEqual(stats["maxRetriesPerRequest"], count - 1)
+                    if name in ("last", "conflicts"):
+                        self.assertEqual(stats["retries"], 0)
+                    retries += stats["retries"]
+            self.assertEqual(result["attempts"], 73728 + retries)
+
+    def test_reject_impossible_stock_races(self):
+        """Reject corrupt winner chains, stale refreshes, evidence and wave timestamps."""
+        sample = read_trials(PROBE / "races/validated", ("first",))["first"]["samples"]
+        row = next(r for r in sample if r["name"] == "scarce" and r["arm"] == "sdk")
+        examples = order_batching.expected_examples()
+
+        def verify():
+            """Validate a single measured batch after each targeted mutation."""
+            order_races.check(row, examples, order_races.Launch.FIXED, evidence=True)
+
+        verify()
+        winners = [
+            h["attempts"][-1]
+            for h in row["histories"][:8]
+            if h["attempts"][-1]["outcome"] == "Placed"
+        ]
+        self.assertEqual(sorted(a["read"]["Revision"] for a in winners), [0, 1, 2, 3])
+        first = winners[0]["read"]
+        retry = next(h["attempts"] for h in row["histories"] if len(h["attempts"]) > 1)
+        for obj, key, changed in (
+            (first, "Revision", winners[1]["read"]["Revision"]),
+            (first, "Available", -1),
+            (retry[1], "read", retry[0]["read"]),
+            (retry[0]["record"], "Outcome", "Placed"),
+            (retry[0]["record"], "Events", []),
+            (row["starts"], 0, row["elapsed"]),
+            (row["retries"], 0, row["retries"][0] + 1),
+        ):
+            with self.subTest(key=key):
+                original = obj[key]
+                obj[key] = changed
+                with self.assertRaises(ValueError):
+                    verify()
+                obj[key] = original
+
+    def test_duplicate_outcomes_depend_on_the_actual_winner(self):
+        """Swapping replay and conflict keeps totals but violates quantity precedence."""
+        sample = read_trials(PROBE / "races/validated", ("first",))["first"]["samples"]
+        row = next(
+            r for r in sample if r["name"] == "conflicts" and r["arm"] == "csharp"
+        )
+        finals = [h["attempts"][-1] for h in row["histories"][:8]]
+        replay = next(a for a in finals if a["outcome"] == "Replay")
+        conflict = next(a for a in finals if a["outcome"] == "Conflict")
+        replay["outcome"], conflict["outcome"] = "Conflict", "Replay"
+        with self.assertRaisesRegex(ValueError, "Impossible race decision"):
+            order_races.check(
+                row,
+                order_batching.expected_examples(),
+                order_races.Launch.FIXED,
+                evidence=False,
+            )
 
     def test_mixed_schedules(self):
         """Require complete attempts and the same SQL and fixture across both rotations."""

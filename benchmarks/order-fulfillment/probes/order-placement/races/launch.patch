@@ -1,0 +1,13 @@
+--- a/StockRace.cs
++++ b/StockRace.cs
+@@ -47,5 +47,9 @@
+         {
+             for (int client = 0; client < clients; client++)
+-                workers[client] = Place(wave * clients + client);
++            {
++                // Balance both duplicate identities and requested quantities across launch positions.
++                int lane = (wave + round + client + clients) % clients;
++                workers[client] = Place(wave * clients + lane);
++            }
+             await Task.WhenAll(workers);
+         }

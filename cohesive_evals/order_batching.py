@@ -8,7 +8,7 @@ from enum import Enum, auto
 from pathlib import Path
 from statistics import median
 
-from cohesive_evals import order_budgets, order_mixed
+from cohesive_evals import order_budgets, order_mixed, order_races
 from cohesive_evals import order_handoff as gate
 from cohesive_evals import order_placement as placement
 from cohesive_evals.evidence import dump, read_json
@@ -66,11 +66,13 @@ class Study:
     trials: tuple[str, ...] = TRIALS
     reader: EvidenceProfile | None = None
     repeat_of: str | None = None
-    mixed: order_mixed.Schedule | None = None
+    mixed: order_mixed.Schedule | order_races.Launch | None = None
 
     @property
     def scenarios(self):
         """Choose the workloads for a diagnostic or the full native schedule."""
+        if isinstance(self.mixed, order_races.Launch):
+            return order_races.SCENARIOS
         if self.mixed:
             return order_mixed.SCENARIOS
         if self.tail:
@@ -298,6 +300,20 @@ ROLLBACK_ROTATED = paired_completion(MIXED_ROTATED, "unwritten/rotated")
 ROLLBACK_END = unwritten(MIXED_END, "unwritten/ends")
 ROLLBACK_SUCCESS = unwritten(TRACE_VIEW, "unwritten/success")
 
+STOCK_RACES = replace(
+    ROLLBACK_FIXED,
+    folder="races",
+    revision="872fb7c19017e96eee6dd0b4f10dcf7722f6052c",
+    sources=(*ROLLBACK_FIXED.sources, "races/StockRace.cs"),
+    overlays=(*ROLLBACK_FIXED.overlays, "races/races.patch"),
+    mixed=order_races.Launch.FIXED,
+)
+ROTATED_RACES = replace(
+    STOCK_RACES,
+    folder="races-rotated",
+    overlays=(*STOCK_RACES.overlays, "races/launch.patch"),
+    mixed=order_races.Launch.ROTATED,
+)
 TRACE_REPEAT = replace(
     TRACE_VIEW, folder="traversal-repeat", repeat_of=TRACE_VIEW.folder
 )
@@ -392,6 +408,8 @@ STUDIES = {
     "rollback-rotated": ROLLBACK_ROTATED,
     "rollback-ends": ROLLBACK_END,
     "rollback-success": ROLLBACK_SUCCESS,
+    STOCK_RACES.folder: STOCK_RACES,
+    ROTATED_RACES.folder: ROTATED_RACES,
     "trace-stages": TRACE_STAGES,
     "trace-pair": TRACE_PAIR,
     "decode-base": DECODE_BASE,
@@ -595,10 +613,12 @@ def checked(data, index, expanded, study=CREATIONS):
     if study.mixed == order_mixed.Schedule.TRANSACTION_END:
         # Only timed batches replace the plain EF arm with a second journal.
         timed_evidence.add(study.reference)
+    racing = isinstance(study.mixed, order_races.Launch)
+    examples = expected_examples() if study.mixed else None
     rows = iter(data["samples"])
     for number in range(matrix.ROUNDS):
-        if study.mixed:
-            reference = order_mixed.expected(expected_examples(), study.mixed, number)
+        if study.mixed and not racing:
+            reference = order_mixed.expected(examples, study.mixed, number)
         for step in range(len(study.scenarios)):
             scenario = (step + index + number) % len(study.scenarios)
             name, clients, skus = study.scenarios[scenario]
@@ -637,7 +657,13 @@ def checked(data, index, expanded, study=CREATIONS):
                 costs = placement.batch_metrics(
                     row, clients, skus, data["frequency"], count=count
                 )
-                if study.mixed:
+                if racing:
+                    costs.update(
+                        order_races.check(
+                            row, examples, study.mixed, evidence=arm in timed_evidence
+                        )
+                    )
+                elif study.mixed:
                     costs.update(
                         order_mixed.check(
                             row, reference, evidence=arm in timed_evidence
@@ -1137,6 +1163,8 @@ def workload_details(batches, study):
                 for arm in study.strategies
             }
         }
+    if isinstance(study.mixed, order_races.Launch):
+        return order_races.summary(batches, study.strategies)
     paths = order_mixed.EXAMPLES
     details = {
         "pathP50Us": profile_effects(batches, "sdk", study.control, paths),
@@ -1222,8 +1250,11 @@ def summarize(probe, folder, expanded, study=CREATIONS):
         },
     }
     if study.mixed:
-        result["attempts"] = (
-            result["orders"] + result["orders"] // order_mixed.REQUESTS_PER_SKU
+        result["attempts"] = result["orders"] + sum(
+            costs["retries"]
+            for batches in rows.values()
+            for batch in batches
+            for costs in batch.values()
         )
     if study.repeat_of:
         result["sensitivity"] = repeat_tails(

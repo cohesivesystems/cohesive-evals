@@ -1,5 +1,52 @@
 # Native order placement
 
+## Racing for limited inventory
+
+On the [merged SDK](https://github.com/cohesivesystems/cohesive/commit/872fb7c19017e96eee6dd0b4f10dcf7722f6052c), eight clients compete for the same inventory. **With four units for eight buyers, rollback of unwritten decisions increased throughput by 68–73% against SDK commit and 15% against EF Core with equivalent evidence.** These short synchronized bursts exercise saturation of one locked SKU. They do not predict service capacity at a general traffic mix.
+
+### What ran
+
+The [native driver](races/StockRace.cs) measured 147,456 logical requests across 241,019 attempts. Each request reads stock, submits that revision to the atomic process and refreshes only on a stale result. One clock covers the original read, all attempts, evidence reads where supplied and any retries. There is no application gate or shared revision hint. Each wave launches eight asynchronous requests against one SKU and waits for all eight before moving to a fresh SKU. All eight requests were in flight together in 18,429 of 18,432 measured waves, including both launch schedules and all four implementations. This measures overlapping requests, not simultaneous database execution.
+
+| Eight requests per wave | Initial units | Expected final outcomes |
+|---|---:|---|
+| Last unit, distinct order IDs | 1 | 1 placed, 7 rejected |
+| Four units, distinct order IDs | 4 | 4 placed, 4 rejected |
+| Four order IDs submitted twice | 2 | 2 placed, 2 replays, 4 rejected |
+| Same ID, four requests each for quantity 1 and 2 | 2 | 1 placed, 3 replays, 4 conflicts |
+
+Each workload had 576 waves per arm per schedule. No winner was prescribed. The driver checked all 36,864 committed orders against both their reservation and outbox rows, inventory balances, revision and observation versions and an untouched second tenant. The [replay checker](../../../../cohesive_evals/order_races.py) reconstructs each SKU's winning revision sequence and rejects duplicate debits, overselling, impossible refreshes and incorrect results. It checks the complete normalized evidence for every SDK and journaled EF attempt against feasible locked states between the read and the next refresh. Raw Npgsql exposes no journal, so its check only requires a feasible outcome and matching durable effects. All checks passed.
+
+### Fixed and rotated launch order
+
+The [fixed run](races/validated/summary.json) always launched a quantity-one request first in the conflict workload. It won 357/576 races for the opted-in SDK. The [rotated run](races-rotated/validated/summary.json) moved each [starting position](races/launch.patch) through all eight lanes twice per batch. Quantity one then won 275/576 times. This is why both schedules are reported.
+
+The candidate explicitly opts into `RollbackIfUnwritten`. Both SDK policies share a binary. EF Core enforces the same domain rules and journals the equivalent history. Its business conflicts and stale outcomes roll back while replays and insufficient stock commit. Raw Npgsql omits the journal. Each schedule used PostgreSQL 17.10 on native Linux with three fresh processes and databases, two warmups, 12 rounds per trial and balanced arm order. Each table entry is the median of 36 within-round ratios over 128-request batches. Throughput counts logical requests including refusals. Costs include retry work. Lower latency and allocations and higher throughput favor the candidate.
+
+| Race | Requests/s vs SDK commit | p99 vs SDK commit | Requests/s vs EF | p99 vs EF | Bytes/request vs EF |
+|---|---:|---:|---:|---:|---:|
+| Last unit, fixed | +24.98% | −20.38% | +26.06% | −22.02% | −54.77% |
+| Last unit, rotated | +47.25% | −32.77% | +46.37% | −28.78% | −54.86% |
+| Four units, fixed | +72.74% | −32.28% | +15.33% | −11.34% | −58.35% |
+| Four units, rotated | +68.37% | −36.80% | +15.04% | −8.53% | −56.94% |
+| Duplicates, fixed | +45.23% | −18.23% | +26.55% | −26.54% | −58.60% |
+| Duplicates, rotated | +60.82% | −35.53% | +30.94% | −28.95% | −57.08% |
+| Conflicts, fixed | +26.60% | −17.08% | +14.12% | −12.89% | −57.87% |
+| Conflicts, rotated | +40.57% | −21.72% | +28.11% | −18.26% | −57.97% |
+
+All three trial medians favored the opt-in for throughput against SDK commit and EF in each case. Four-unit retries fell from 10,280 to 6,266 fixed and 10,214 to 7,918 rotated against SDK commit. Each count covers 4,608 requests. The number of attempts changes with scheduling, so this comparison includes the effect on retries. It does not isolate the cost of one rollback. The last-unit and conflicting-ID workloads required zero retries. Against raw Npgsql, throughput ranged from +1.29% to +58.18%, with 1.85–2.44× the allocation per request. The conflicting-ID p99 against raw Npgsql was close to even (+0.16% fixed and −0.44% rotated).
+
+### Reproduction
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in races races-rotated; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+```
+
+For native collection add `--sdk /path/to/cohesive --work /new/path` with a new directory per study. Replay verifies the published revision, source overlays, binaries and compressed trial hashes. The [success-only budgets](#performance-budgets) remain specific to their original workload.
+
 ## Rollback of unwritten completions
 
 [SDK #1090](https://github.com/cohesivesystems/cohesive/pull/1090) adds an explicit [PostgreSQL completion policy](https://github.com/cohesivesystems/cohesive/blob/48c5a144bb6355756f8072551ca2596408590a13/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs). The default remains commit. The [opted-in fixture](unwritten/rollback.patch) uses Read Committed with side-effect-free locked reads on plain tables. Any creation, general relation query or write obligation, including a staged update, requires commit on success. A handled refusal after a debit still commits that debit. The physical transaction ending does not change the business outcome, operation history or terminal value.
