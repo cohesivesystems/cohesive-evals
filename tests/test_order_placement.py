@@ -5,11 +5,13 @@ import unittest
 from collections import Counter
 from itertools import pairwise
 from pathlib import Path
+from statistics import median
 from tempfile import TemporaryDirectory
 
 from cohesive_evals import (
     order_allocations,
     order_batching,
+    order_budgets,
     order_completion,
     order_contention,
     order_handoff,
@@ -114,6 +116,92 @@ class PlacementTests(unittest.TestCase):
                 self.assertEqual(data["examples"], original[trial]["examples"])
                 self.assertEqual(data["commands"], original[trial]["commands"])
                 self.assertEqual(sum(row["verified"] for row in data["samples"]), 9216)
+
+    def test_variability_keeps_all_orders_and_controls(self):
+        """Recompute the balanced 512-order comparison and the short first window."""
+        study = order_batching.VARIABILITY
+        report = order_batching.replay(PROBE, study)["profile"]
+        self.assertEqual(report["orders"], 147456)
+        self.assertEqual(set(report["sdkOver"]), {"previous", "repeat", "evidence"})
+        for control in report["sdkOver"].values():
+            self.assertEqual(control["p99Us"]["pairs"], 72)
+            self.assertEqual(len(control["p99Us"]["trialRatios"]), 6)
+            self.assertEqual(len(control["pooledP99Ratios"]), 6)
+        data = read_trials(PROBE / study.folder / "profile", ("first",))["first"]
+        row = data["samples"][0]
+        costs = next(order_batching.checked(data, 0, True, study))[1]["sdk"]
+        self.assertEqual(costs["firstWindowUs"], sorted(row["ticks"][:128])[-2] / 1000)
+        self.assertEqual(costs["p99Us"], sorted(row["ticks"])[-6] / 1000)
+        adjusted = [t - c for t, c in zip(row["ticks"], row["checkNs"], strict=True)]
+        self.assertEqual(costs["withoutCheckUs"], sorted(adjusted)[-6] / 1000)
+        rank = sorted(range(512), key=row["ticks"].__getitem__)[-6]
+        self.assertEqual(
+            costs["commitExcessUs"],
+            (row["commitNs"][rank] - median(row["commitNs"])) / 1000,
+        )
+        for arm in ("repeat", "previous"):
+            item = next(sample for sample in data["samples"] if sample["arm"] == arm)
+            item["verified"] -= 1
+            with self.assertRaisesRegex(ValueError, "Incomplete execution evidence"):
+                list(order_batching.checked(data, 0, True, study))
+            item["verified"] += 1
+
+    def test_trace_view_repeat(self):
+        """Require a distinct, matching rerun and a pooled set of paired rounds."""
+        self.check_evidence_rerun(order_batching.TRACE_REPEAT, "traversal")
+        for schedule in ("ordinary", "expanded"):
+            report = read_json(PROBE / "traversal-repeat" / schedule / "summary.json")
+            combined = report["sensitivity"]["combined"]
+            self.assertEqual(combined["skip0"]["pairs"], 72)
+            self.assertEqual(len(combined["skip0"]["pooledTrialRatios"]), 6)
+            self.assertEqual(len(combined["skip8"]["pooledTrialRatios"]), 6)
+
+    def test_placement_allocation_budget(self):
+        """Check that a slower EF control cannot hide a loss of allocation savings."""
+        reports = order_batching.replay(PROBE, order_batching.TRACE_VIEW)
+        order_budgets.check(reports)
+        old = order_batching.replay(PROBE, order_batching.PREPARED_EVIDENCE)
+        with self.assertRaisesRegex(SystemExit, "expanded/single allocated"):
+            order_budgets.check(old)
+        reports["ordinary"]["cases"]["parallel"]["medians"]["sdk"]["bytes"] = 28001
+        with self.assertRaisesRegex(SystemExit, "ordinary/parallel allocated"):
+            order_budgets.check(reports)
+
+    def test_placement_timing_budgets(self):
+        """One outlier is insufficient, but a persistent shift in either direction fails."""
+        reports = order_batching.replay(PROBE, order_batching.TRACE_VIEW)
+        control = reports["expanded"]["cases"]["single"]["sdkOver"]["evidence"]
+        for metric, limit, bad in (
+            ("cpuUs", 1.05, 1.06),
+            ("ordersPerSecond", 0.95, 0.94),
+            ("p99Us", 1.25, 1.26),
+        ):
+            with self.subTest(metric=metric):
+                sample = control[metric]
+                sample["trialRatios"] = [limit, limit, bad]
+                order_budgets.check(reports)
+                sample["trialRatios"] = [bad] * 3
+                with self.assertRaisesRegex(SystemExit, metric):
+                    order_budgets.check(reports)
+                sample["trialRatios"] = [limit] * 3
+        control["bytes"]["ratio"] = 0.401
+        with self.assertRaisesRegex(SystemExit, "bytes SDK/EF"):
+            order_budgets.check(reports)
+
+    def test_placement_budgets_reject_missing_data(self):
+        """Fail closed on missing schedules, workloads, partial trials and invalid clocks."""
+        reports = order_batching.replay(PROBE, order_batching.TRACE_VIEW)
+        with self.assertRaisesRegex(ValueError, "schedules"):
+            order_budgets.check({"ordinary": reports["ordinary"]})
+        cases = reports["expanded"]["cases"]
+        costs = cases["contended"]["sdkOver"]["evidence"]["cpuUs"]
+        for ratios in ([1, 1], [1, 1, float("nan")], [1, 0, 1]):
+            costs["trialRatios"] = ratios
+            with self.assertRaises(ValueError):
+                order_budgets.check(reports)
+        del cases["contended"]
+        with self.assertRaisesRegex(ValueError, "workloads"):
+            order_budgets.check(reports)
 
     def test_single_client_crossover(self):
         """Require complete native trials with two adjacent pairs and two same-store controls per round."""
