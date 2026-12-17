@@ -1,5 +1,7 @@
 # Load Search authoring with public compiled plans
 
+**[Matched read-only GPT review](structure/matched/review/README.md).** Both arms correctly predicted all 48 refresh sets and all eight change-impact sets. Conventional C# was fully correct in 8/8 sessions and Cohesive in 7/8. Opening cache differences exceeded the 3.3% aggregate token gap. These tasks showed no clear comprehension or cost advantage.
+
 **[Relationship guidance and offline verification](structure/matched/paths/README.md).** All 32 fixed-starter GPT sessions passed. Relationship notes alone reduced charged tokens by 27.2% versus the fresh control. The original runner alone added 3.6%. A [separate fitness pilot](structure/matched/quality/PLAN.md) measures edit dispersion and application structure. Shared grading remains unchanged.
 
 **[Cumulative GPT follow-up](structure/matched/chains/README.md).** When each arm extended its own preceding submission through stages 8–14, Cohesive used 16.2% more charged tokens despite 81.5% fewer edited lines. Conventional C# was cheaper in three of four complete chains. Cohesive passed all 28 primary grades. A single inherited alias query accounted for all three unsupported conventional grades and all three passed diagnostic replay.

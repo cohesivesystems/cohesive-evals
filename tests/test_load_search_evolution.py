@@ -408,6 +408,41 @@ class EvolutionPilotTests(unittest.TestCase):
         self.assertEqual(names, {p.stem for p in (folder / "results").glob("*.cs")})
         self.check_pair_replay(folder, results)
 
+    def test_matched_read_only_review(self):
+        """Check equal scenarios, the adopted guide and each review's exact predecessor and score."""
+        matched = HERE / "pilot/public/structure/matched"
+        folder = matched / "review"
+        study = read_json(folder / "manifest.json")
+        archive = read_json(folder / "results.json")
+        answers = read_json(folder / "answers.json")
+        self.assertEqual(study["cumulative"], sha(matched / "chains/results/results.json"))
+        self.assertEqual(archive["manifest"], sha(folder / "manifest.json"))
+        self.assertEqual(sha(matched / "SDK.md"),
+                         read_json(matched / "paths/manifest.json")["treatments"]["notes"]["SDK.md"])
+        for file, digest in study["sealed"].items():
+            self.assertEqual(sha(folder / file), digest)
+        expected = {(s, t, a) for s in (11, 12) for t in range(1, 5) for a in ("Cohesive", "Conventional")}
+        inputs = {}
+        for slot, row in zip(study["schedule"], archive["runs"], strict=True):
+            stage, trial, arm = slot["stage"], slot["trial"], slot["arm"]
+            expected.remove((stage, trial, arm))
+            name = f"gpt-{arm}-review-{stage}-{trial}"
+            self.assertEqual(slot["name"], name)
+            self.assertEqual(slot, {k: row[k] for k in slot})
+            packet = study["packets"][name]
+            files = packet["files"].copy()
+            source = matched / f"chains/results/gpt-{arm}-cumulative-{stage}-{trial}.cs"
+            self.assertEqual(files.pop("Search.cs"), sha(source))
+            if arm == "Cohesive":
+                self.assertEqual(files.pop("SDK.md"), sha(matched / "SDK.md"))
+            self.assertEqual(set(files), {"Contract.cs", "SchemaChanges.cs"})
+            self.assertEqual(inputs.setdefault(stage, (files, packet["prompt"])), (files, packet["prompt"]))
+            self.assertEqual(row["fileChanges"], 0)
+            self.assertEqual(row["charged"], row["uncached"] + row["output"])
+            self.assertEqual(row["grade"]["confidence"], answers[name]["confidence"])
+        self.assertFalse(expected)
+        self.assertEqual(set(answers), set(study["packets"]))
+
     def test_relationship_guide_and_preview_factorial(self):
         """Cross all four treatments on the original eight cumulative checkpoints."""
         parent = HERE / "pilot/public/structure/matched"
