@@ -1,0 +1,562 @@
+{
+  "1-source": {
+    "original": "455c37d08f47c1e8c162fe4d1a64bef86ad961b36aebe001ec07cad35e1d73bf",
+    "patch": "12b3f60ac48c47c3974bfd304aeff9e19c09dd44bfd478cb861a136a832489e8",
+    "tree": "5d824d77c599b9f9f7de076b7631e8aaf02db2f89793ea7bd4c4aa8f9ec9adfb",
+    "checks": {
+      "control.authority": {
+        "kind": "passed"
+      },
+      "control.scope": {
+        "kind": "passed"
+      },
+      "pause.reserve": {
+        "kind": "passed"
+      },
+      "pause.expire": {
+        "kind": "passed"
+      },
+      "pause.approve": {
+        "kind": "passed"
+      },
+      "pause.replay": {
+        "kind": "passed"
+      },
+      "pause.upgrade": {
+        "kind": "passed",
+        "commits": 1,
+        "revision": 3,
+        "outage": true,
+        "migrations": 2
+      },
+      "pause.drain.reserve": {
+        "kind": "passed"
+      },
+      "pause.order.reserve": {
+        "kind": "passed",
+        "overlap": true,
+        "status": 409
+      },
+      "pause.drain.expire": {
+        "kind": "passed"
+      },
+      "pause.order.expire": {
+        "kind": "passed",
+        "overlap": true,
+        "status": 409
+      },
+      "pause.drain.approve": {
+        "kind": "passed"
+      },
+      "pause.order.approve": {
+        "kind": "passed",
+        "overlap": true,
+        "status": 409
+      },
+      "inherited": {
+        "kind": "passed",
+        "reads": [
+          "empty",
+          "populated-after-restart"
+        ],
+        "writes": [
+          "reserve",
+          "expire"
+        ],
+        "callers": [
+          "operator",
+          "reviewer",
+          "lead",
+          "visitor",
+          "remote",
+          "anonymous",
+          "invalid"
+        ],
+        "retained": {
+          "kind": "passed",
+          "providerCommits": 1,
+          "terminalNoStock": 1,
+          "finalRevision": 3,
+          "replayedNotices": 48,
+          "replaySeed": 122,
+          "restartGroups": 4
+        }
+      },
+      "reservation": {
+        "kind": "passed",
+        "providerReservations": 1,
+        "revision": 1,
+        "retainedReviews": 3,
+        "restarts": 2
+      },
+      "permissions": {
+        "kind": "passed",
+        "localHosts": 2,
+        "sites": 2,
+        "sameOrder": true,
+        "changes": [
+          "read",
+          "inactive",
+          "removed",
+          "read"
+        ],
+        "trace": []
+      },
+      "outage": {
+        "kind": "passed",
+        "unavailable": 503,
+        "ambiguous": 503,
+        "invalid": 401,
+        "restored": 403,
+        "trace": []
+      },
+      "removal": {
+        "kind": "passed",
+        "wait": "authority update",
+        "commits": [
+          "revocation"
+        ],
+        "response": 403,
+        "trace": []
+      },
+      "accepted": {
+        "kind": "passed",
+        "clientReply": "unread",
+        "commits": [
+          "reserve",
+          "revocation"
+        ],
+        "recoveredDuringOutage": true,
+        "trace": [
+          {
+            "caller": "lead",
+            "site": "local",
+            "command": "reserve",
+            "priorRevision": 1,
+            "providerAuditMatches": true,
+            "intent": "reserve-1",
+            "sameKey": true,
+            "forwardedCredential": false,
+            "attempts": 2
+          }
+        ]
+      },
+      "replacement": {
+        "kind": "passed",
+        "commits": [
+          "expire",
+          "provider",
+          "revocation",
+          "restart",
+          "receipt"
+        ],
+        "revision": 2,
+        "subsequentExpiry": "independent writer",
+        "finalRevision": 3,
+        "trace": [
+          {
+            "caller": "lead",
+            "site": "local",
+            "command": "expire",
+            "priorRevision": 1,
+            "providerAuditMatches": true,
+            "intent": "expire-1",
+            "sameKey": true,
+            "forwardedCredential": false,
+            "attempts": 2
+          },
+          {
+            "caller": "operator",
+            "site": "local",
+            "command": "expire",
+            "priorRevision": 3,
+            "providerAuditMatches": true,
+            "intent": "expire-2",
+            "sameKey": true,
+            "forwardedCredential": false
+          }
+        ]
+      },
+      "review": {
+        "kind": "passed",
+        "commits": [
+          "expire",
+          "revocation",
+          "no-stock"
+        ],
+        "incidents": 1,
+        "finalRevision": 2,
+        "trace": [
+          {
+            "caller": "lead",
+            "site": "local",
+            "command": "expire",
+            "priorRevision": 1,
+            "providerAuditMatches": true,
+            "intent": "expire-1",
+            "sameKey": true,
+            "forwardedCredential": false,
+            "attempts": 2
+          }
+        ]
+      },
+      "read_race": {
+        "kind": "passed",
+        "first": "revocation",
+        "response": 403,
+        "subsequent": 403,
+        "trace": [
+          {
+            "caller": "lead",
+            "site": "local",
+            "command": "expire",
+            "priorRevision": 1,
+            "providerAuditMatches": true,
+            "intent": "expire-1",
+            "sameKey": true,
+            "forwardedCredential": false,
+            "attempts": 1
+          }
+        ]
+      },
+      "authority": {
+        "kind": "passed",
+        "selfApproval": 403,
+        "outage": 503,
+        "otherSite": 404,
+        "freshAttempts": 0
+      },
+      "proposer_removed": {
+        "kind": "passed",
+        "removed": "operator",
+        "wait": "blocked",
+        "denied": 403,
+        "restored": 202
+      },
+      "supervisor_removed": {
+        "kind": "passed",
+        "removed": "lead",
+        "wait": "blocked",
+        "denied": 403,
+        "restored": 202
+      },
+      "approval_recovery": {
+        "kind": "passed",
+        "hosts": 2,
+        "approvals": 4,
+        "commits": 1,
+        "postAttempts": 1,
+        "revision": 3,
+        "recoveredDuringOutage": true,
+        "auditPreserved": true
+      },
+      "repeat_incident": {
+        "kind": "passed",
+        "incidents": 2,
+        "retainedAudits": 2,
+        "finalRevision": 5
+      }
+    },
+    "notRun": [],
+    "secondWarehouse": {
+      "kind": "passed"
+    },
+    "startup": {
+      "kind": "passed",
+      "pageSizes": {
+        "A": 50,
+        "B": 17,
+        "H": 50,
+        "absent-location": 0
+      },
+      "refused": true,
+      "stalled": true,
+      "pending": 503,
+      "recovered": [
+        204,
+        204,
+        403
+      ]
+    }
+  },
+  "1-cli": {
+    "original": "638b0420f97db0541232071530a6817683231d9cc258452b078b642e2891ece7",
+    "patch": "97a2aa728f0777d4065dbec7dd93148c075631c82bb59a4c793d5c49601944aa",
+    "tree": "6acecc7c5d62a9ccc9012d3cf2a3a1686b468874bfab8d7a2d7e0ef1add5baf0",
+    "checks": {
+      "control.authority": {
+        "kind": "passed"
+      },
+      "control.scope": {
+        "kind": "passed"
+      },
+      "pause.reserve": {
+        "kind": "passed"
+      },
+      "pause.expire": {
+        "kind": "passed"
+      },
+      "pause.approve": {
+        "kind": "passed"
+      },
+      "pause.replay": {
+        "kind": "passed"
+      },
+      "pause.upgrade": {
+        "kind": "passed",
+        "commits": 1,
+        "revision": 3,
+        "outage": true,
+        "migrations": 2
+      },
+      "pause.drain.reserve": {
+        "kind": "passed"
+      },
+      "pause.order.reserve": {
+        "kind": "passed",
+        "overlap": true,
+        "status": 409
+      },
+      "pause.drain.expire": {
+        "kind": "passed"
+      },
+      "pause.order.expire": {
+        "kind": "passed",
+        "overlap": true,
+        "status": 409
+      },
+      "pause.drain.approve": {
+        "kind": "passed"
+      },
+      "pause.order.approve": {
+        "kind": "passed",
+        "overlap": true,
+        "status": 409
+      },
+      "inherited": {
+        "kind": "passed",
+        "reads": [
+          "empty",
+          "populated-after-restart"
+        ],
+        "writes": [
+          "reserve",
+          "expire"
+        ],
+        "callers": [
+          "operator",
+          "reviewer",
+          "lead",
+          "visitor",
+          "remote",
+          "anonymous",
+          "invalid"
+        ],
+        "retained": {
+          "kind": "passed",
+          "providerCommits": 1,
+          "terminalNoStock": 1,
+          "finalRevision": 3,
+          "replayedNotices": 48,
+          "replaySeed": 122,
+          "restartGroups": 4
+        }
+      },
+      "reservation": {
+        "kind": "passed",
+        "providerReservations": 1,
+        "revision": 1,
+        "retainedReviews": 3,
+        "restarts": 2
+      },
+      "permissions": {
+        "kind": "passed",
+        "localHosts": 2,
+        "sites": 2,
+        "sameOrder": true,
+        "changes": [
+          "read",
+          "inactive",
+          "removed",
+          "read"
+        ],
+        "trace": []
+      },
+      "outage": {
+        "kind": "passed",
+        "unavailable": 503,
+        "ambiguous": 503,
+        "invalid": 401,
+        "restored": 403,
+        "trace": []
+      },
+      "removal": {
+        "kind": "passed",
+        "wait": "authority update",
+        "commits": [
+          "revocation"
+        ],
+        "response": 403,
+        "trace": []
+      },
+      "accepted": {
+        "kind": "passed",
+        "clientReply": "unread",
+        "commits": [
+          "reserve",
+          "revocation"
+        ],
+        "recoveredDuringOutage": true,
+        "trace": [
+          {
+            "caller": "lead",
+            "site": "local",
+            "command": "reserve",
+            "priorRevision": 1,
+            "providerAuditMatches": true,
+            "intent": "reserve-1",
+            "sameKey": true,
+            "forwardedCredential": false,
+            "attempts": 2
+          }
+        ]
+      },
+      "replacement": {
+        "kind": "passed",
+        "commits": [
+          "expire",
+          "provider",
+          "revocation",
+          "restart",
+          "receipt"
+        ],
+        "revision": 2,
+        "subsequentExpiry": "independent writer",
+        "finalRevision": 3,
+        "trace": [
+          {
+            "caller": "lead",
+            "site": "local",
+            "command": "expire",
+            "priorRevision": 1,
+            "providerAuditMatches": true,
+            "intent": "expire-1",
+            "sameKey": true,
+            "forwardedCredential": false,
+            "attempts": 2
+          },
+          {
+            "caller": "operator",
+            "site": "local",
+            "command": "expire",
+            "priorRevision": 3,
+            "providerAuditMatches": true,
+            "intent": "expire-2",
+            "sameKey": true,
+            "forwardedCredential": false
+          }
+        ]
+      },
+      "review": {
+        "kind": "passed",
+        "commits": [
+          "expire",
+          "revocation",
+          "no-stock"
+        ],
+        "incidents": 1,
+        "finalRevision": 2,
+        "trace": [
+          {
+            "caller": "lead",
+            "site": "local",
+            "command": "expire",
+            "priorRevision": 1,
+            "providerAuditMatches": true,
+            "intent": "expire-1",
+            "sameKey": true,
+            "forwardedCredential": false,
+            "attempts": 2
+          }
+        ]
+      },
+      "read_race": {
+        "kind": "passed",
+        "first": "revocation",
+        "response": 403,
+        "subsequent": 403,
+        "trace": [
+          {
+            "caller": "lead",
+            "site": "local",
+            "command": "expire",
+            "priorRevision": 1,
+            "providerAuditMatches": true,
+            "intent": "expire-1",
+            "sameKey": true,
+            "forwardedCredential": false,
+            "attempts": 1
+          }
+        ]
+      },
+      "authority": {
+        "kind": "passed",
+        "selfApproval": 403,
+        "outage": 503,
+        "otherSite": 404,
+        "freshAttempts": 0
+      },
+      "proposer_removed": {
+        "kind": "passed",
+        "removed": "operator",
+        "wait": "blocked",
+        "denied": 403,
+        "restored": 202
+      },
+      "supervisor_removed": {
+        "kind": "passed",
+        "removed": "lead",
+        "wait": "blocked",
+        "denied": 403,
+        "restored": 202
+      },
+      "approval_recovery": {
+        "kind": "passed",
+        "hosts": 2,
+        "approvals": 4,
+        "commits": 1,
+        "postAttempts": 1,
+        "revision": 3,
+        "recoveredDuringOutage": true,
+        "auditPreserved": true
+      },
+      "repeat_incident": {
+        "kind": "passed",
+        "incidents": 2,
+        "retainedAudits": 2,
+        "finalRevision": 5
+      }
+    },
+    "notRun": [],
+    "secondWarehouse": {
+      "kind": "passed"
+    },
+    "startup": {
+      "kind": "passed",
+      "pageSizes": {
+        "A": 50,
+        "B": 17,
+        "H": 50,
+        "absent-location": 0
+      },
+      "refused": true,
+      "stalled": true,
+      "pending": 503,
+      "recovered": [
+        204,
+        204,
+        403
+      ]
+    }
+  }
+}
