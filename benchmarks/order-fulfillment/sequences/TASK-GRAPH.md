@@ -14,6 +14,7 @@ flowchart TD
   partial-release --> remainder[Cancel remainder] --> ranked[Rank eligible orders]
   ranked --> historical[Import history while picking] --> search-cutover[Publish to Elasticsearch]
   search-cutover --> incremental-publication[Bound reads for sparse warehouse corrections]
+  incremental-publication --> online-quantity[Accept fractional quantities alongside whole-unit scanners]
   search-cutover --> reassignment[Review reassigned reservations] --> partner-reservation[Reserve with partner]
   partner-reservation --> payment[Authorize payment]
   partner-reservation --> expiry[Recover expired reservation]
@@ -32,7 +33,7 @@ For each product request, follow the links in the [task and obligation index](OB
 
 The outbox branch changes the inherited delivery infrastructure while keeping the review behavior fixed. Only this branch has a merged Kafka continuation. [Retiring the local PostgreSQL replica](https://github.com/cohesivesystems/cohesive-evals/issues/144) is a subsequent experiment outside this revision. The lifecycle test and dispatch branches inherit the partially shipped fixture prepared **before** the cancellation request.
 
-[Incremental publication](../tasks/incremental-publication/README.md) is a development branch beyond the frozen v1 manifest. Its budget check requires correct complete pages and timely propagation.
+[Incremental publication](../tasks/incremental-publication/README.md) is a development branch beyond the frozen v1 manifest. Its budget check requires correct complete pages and timely propagation. [Online quantity migration](../tasks/online-quantity/README.md) carries this budget forward through a mixed-writer upgrade.
 
 ## Writing new task packets
 

@@ -9,7 +9,7 @@ The [capture and refund pilot](settlement/README.md) extends the payment branch 
 
 The [pack extension comparison](pack-extension/README.md) starts from four isolated starters and tests authorization, transactional updates, replay and recovery outside the main sequence.
 
-[Incremental publication](incremental-publication/README.md) branches from search cutover to measure warehouse corrections under a PostgreSQL read budget.
+[Incremental publication](incremental-publication/README.md) branches from search cutover to measure warehouse corrections under a PostgreSQL read budget. [Online quantity migration](online-quantity/README.md) adds fractional picking while scanners keep writing whole units.
 
 See [warehouse membership](warehouse-membership/README.md) for the three-arm authorization and recovery pilot.
 
