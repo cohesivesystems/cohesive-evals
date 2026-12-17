@@ -1,0 +1,9 @@
+{
+  "snapshot": "b4a0e31c87f67951f599ecaab537d6ba4374937f1d40f7a265b582387e0a057b",
+  "examples": {
+    "ObservePublication": {
+      "content": "typed-capture (Cohesive.Adapters.Postgres) \u2014 Publish per-input query results with PostgresPerInputIndex, WatchMapped and WatchMappedThrough.\nAssociate an edit with the active page and enqueue a receipt for independent export.\n```csharp\n        // Read in the page snapshot. Stage the receipt in the claim transaction for later export.\n        index.ObservePublication<string>(ReadEdit, async (tx, receipt, ct) =>\n        {\n            await Stage(tx, receipt.Input, receipt.Source.Id, receipt.Source.Context,\n                receipt.Lag.TotalMilliseconds, receipt.Retries, ct);\n        });\n```",
+      "method": "PostgresPerInputIndex<TResult> PostgresPerInputIndex<TResult>.ObservePublication<T>(Func<NpgsqlTransaction, string, CancellationToken, Task<PublicationEdit<T>?>> readSource, Func<NpgsqlTransaction, PublicationReceipt<T>, CancellationToken, Task> enqueue)"
+    }
+  }
+}

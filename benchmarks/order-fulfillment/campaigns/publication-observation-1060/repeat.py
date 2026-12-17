@@ -1,0 +1,137 @@
+"""Repeat the frozen #361 telemetry workload with the #1060 runtime and matching discovery only."""
+import asyncio
+import csv
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+HERE = Path(__file__).resolve().parent
+BASE = HERE.parent / "publication-telemetry-361"
+TASK = HERE.parents[1] / "tasks/publication-telemetry"
+sys.path[:0] = [str(TASK), str(BASE)]
+from checkpoint import files, read_json, record, sha
+from campaign import CALIBRATION, MODEL, SECONDS, author, catalog, freeze, grade, sizes, tool_digest
+from audit import audit
+
+CS = "cohesive-mcp"
+SDK = "4550e4141dd5061b704feaf7ceb077e16037f75b"
+
+
+def pins(root, binary):
+    """Refuse any changes to the controller, request, initial stores, application or evaluator."""
+    base = read_json(BASE / "pins.json")
+    controls = read_json(BASE / "controls.json")[CS]
+    stage = root / "stages" / CS
+    prior = stage / "evidence" / CS
+    work = root / "trees" / CS / "work"
+    source = files(work)
+    for name in ("packages.lock.json", "src/Fulfillment.Application/packages.lock.json"):
+        del source[name]
+    manifest = read_json(root / "original.json")
+    for name, digest in source.items():
+        if name.startswith("packages/Cohesive."):
+            continue
+        if name.endswith(".csproj"):
+            import hashlib
+            digest = hashlib.sha256((work / name).read_bytes().replace(SDK[:8].encode(), b"55be1866")).hexdigest()
+        if manifest[name] != digest:
+            raise ValueError(f"Changed starter file {name}")
+    if sorted(name for name in manifest if not name.startswith("packages/Cohesive.") and not name.endswith("packages.lock.json")) != sorted(
+            name for name in source if not name.startswith("packages/Cohesive.")):
+        raise ValueError("Changed starter files")
+    checks = dict(model=MODEL, seconds=SECONDS, tokens=CALIBRATION.limit, policy=CALIBRATION.name,
+                  controller=subprocess.check_output(["codex", "--version"], text=True).strip(),
+                  execServer=sha(binary), task=sha(TASK / "task.md"),
+                  harness={name: sha(TASK / name) for name in base["harness"]})
+    if any(base[key] != value for key, value in checks.items()):
+        raise ValueError("Protocol drift")
+    if sha(prior / "database.dump") != controls["database"] or sha(prior / "search.tar.gz") != controls["search"]:
+        raise ValueError("Store drift")
+    if read_json(root / "parity.json")["snapshot"] != sha(root / "packages.json"):
+        raise ValueError("Discovery snapshot drift")
+    if read_json(root / "reference.json")["kind"] != "passed":
+        raise ValueError("Reference upgrade did not qualify")
+    return dict(checks, sdk=SDK, tools=base["tools"], discovery=tool_digest(root / "tools"),
+                snapshot=sha(root / "packages.json"), tree=tool_digest(work), stage=tool_digest(stage),
+                packet=sha(stage / "task.md"), database=controls["database"], search=controls["search"],
+                runner=sha(Path(__file__)), order=sha(root / "order.json"))
+
+
+def prepare(root, binary, original):
+    """Bind the packet and application manifest to the published historical comparison."""
+    if (root / "pins.json").exists():
+        raise FileExistsError("Already frozen")
+    base = read_json(BASE / "pins.json")
+    if tool_digest(original / "trees" / CS / "work") != base["trees"][CS] or tool_digest(original / "stages") != base["stages"]:
+        raise ValueError("Unexpected baseline")
+    if sha(original / "stages" / CS / "task.md") != sha(root / "stages" / CS / "task.md"):
+        raise ValueError("Author packet drift")
+    record(root / "original.json", files(original / "trees" / CS / "work"))
+    record(root / "order.json", [r for r in read_json(BASE / "order.json") if r["arm"] == CS])
+    record(root / "pins.json", pins(root, binary))
+
+
+def run(root, binary, slot):
+    """Author once, grade against pristine stores and preserve the original patch and evidence."""
+    fixed = read_json(root / "pins.json")
+    if pins(root, binary) != fixed:
+        raise ValueError("Frozen campaign drift")
+    entry = read_json(root / "order.json")[slot]
+    session = root / "runs" / entry["id"]
+    saved = root / "frozen" / entry["id"]
+    source = root / "trees" / CS / "work"
+
+    def discovery(work):
+        """Return the published catalog under the same tool allowlist as the prior campaign."""
+        config, mounts = catalog(root, work)
+        return dict(config, tools=fixed["tools"]), mounts
+
+    if not session.exists():
+        asyncio.run(author(CS, root / "trees", binary, session, None, None, stage=root / "stages" / CS,
+                           search=True, policy=CALIBRATION, catalog=discovery))
+    summary = read_json(session / "session.json")
+    if summary["stop"] not in ("completed", "token-budget", "wall-budget") or not summary["usage"]:
+        raise ValueError("Incomplete controller turn")
+    work = session / "work"
+    if not (session / "grade.json").exists():
+        record(session / "grade.json", grade(root, CS, work))
+    result = read_json(session / "grade.json")
+    if not saved.exists():
+        freeze(source, session, saved, source_only=not (session / "checkpoint.json").exists())
+        record(saved / "grade.json", result)
+    actual, before = sizes(work), sizes(source)
+    metrics = dict(slot=slot, arm=CS, trial=entry["repeat"], patch=sha(saved / "submission.patch"),
+                   kind=result["kind"], assertion=result.get("assertion"), reads=result.get("reads"),
+                   charged=summary["budget"]["charged"], gross=summary["usage"]["totalTokens"],
+                   seconds=summary["elapsedSeconds"], stop=summary["stop"],
+                   production=actual["production"] - before["production"], tests=actual["tests"] - before["tests"])
+    record(saved / "metrics.json", metrics)
+    print(audit(root, slot, entry), flush=True)
+
+
+def batch(root, binary):
+    """Run the five predeclared slots serially, auditing all completed rows on resume."""
+    rows = []
+    for slot, entry in enumerate(read_json(root / "order.json")):
+        print(time.strftime("%H:%M:%S"), slot, entry["id"], flush=True)
+        if not (root / "frozen" / entry["id"] / "metrics.json").exists():
+            with (root / f"trial-{slot}.log").open("a") as log:
+                subprocess.run([sys.executable, __file__, root, binary, "run", str(slot)], check=True, stdout=log, stderr=log)
+        rows.append(audit(root, slot, entry))
+        with (root / "results.csv").open("w") as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(rows[0]), lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+
+
+if __name__ == "__main__":
+    root, binary = map(Path, sys.argv[1:3])
+    if sys.argv[3] == "prepare":
+        prepare(root, binary, Path(sys.argv[4]))
+    elif sys.argv[3] == "run":
+        run(root, binary, int(sys.argv[4]))
+    elif sys.argv[3] == "batch":
+        batch(root, binary)
+    else:
+        raise ValueError("Expected prepare, run or batch")

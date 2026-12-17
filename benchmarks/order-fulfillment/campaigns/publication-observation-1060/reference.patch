@@ -1,0 +1,173 @@
+--- a/src/Fulfillment.Application/Publication.cs
++++ b/src/Fulfillment.Application/Publication.cs
+@@ -31,15 +31,16 @@
+                 maximumBytes: 1144L * ((1L << 30) + sizeof(int)));
+             current = reader;
+             var search = new Uri(configuration["WAREHOUSE_SEARCH_URL"] ?? "http://127.0.0.1:9200");
+-            // Let the page target count each failed write explicitly.
++            // Let the publication worker count each failed write explicitly.
+             var settings = new ElasticsearchClientSettings(new SingleNodePool(search)).MaximumRetries(0).DisablePing();
+             target = new(new ElasticsearchClient(settings), "warehouse-pick-pages-milli",
+                 static (location, rows) => new Page(location, Rank(rows)));
+             var binding = Materialization.DefinePerInput(new("warehouse/picks"), Eligible)
+-                .PrepareIndex(reader, Locations, new PickPageTarget(db, reader, target, corrections));
++                .PrepareIndex(reader, Locations, target);
+             Index = new PostgresPerInputIndex<Entry[]>(db, binding)
+                 .WatchMapped<Stock>()
+                 .WatchMappedThrough<Line, Ticket>(line => line.OrderId, parentKeyColumn: "order_id")
++                .ObservePublication<WarehouseCorrections.Source>(WarehouseCorrections.Pending, corrections.Indexed)
+                 .PublishOnDemand(e => e is ElasticMaterializationTransportException { Retryable: true }
+                     or NpgsqlException { IsTransient: true }, TimeSpan.FromMilliseconds(100));
+         }
+--- a/src/Fulfillment.Application/PickPageTarget.cs
++++ /dev/null
+@@ -1,57 +0,0 @@
+-using System.Data;
+-using Cohesive.Adapters.Elastic;
+-using Cohesive.Adapters.Postgres;
+-using Cohesive.Storage.Materialization;
+-using Npgsql;
+-
+-namespace Fulfillment.Application;
+-
+-internal sealed class PickPageTarget(
+-    NpgsqlDataSource db,
+-    PostgresQueryReader<string, PickList.Entry[]> current,
+-    ElasticPerInputDocuments<PickList.Entry[], PickList.Page> target,
+-    WarehouseCorrections corrections) : IPerInputIndexTarget<string, PickList.Entry[]>
+-{
+-    public MaterializationTargetId Id => target.Id;
+-
+-    public Task EnsureGenerationAsync(MaterializationGenerationId generation, CancellationToken ct) =>
+-        target.EnsureGenerationAsync(generation, ct);
+-
+-    public Task PromoteAsync(MaterializationGenerationId? previous, MaterializationGenerationId next, CancellationToken ct) =>
+-        target.PromoteAsync(previous, next, ct);
+-
+-    public async Task ReplaceAsync(MaterializationGenerationId generation, string location, PickList.Entry[] rows,
+-        CancellationToken ct)
+-    {
+-        WarehouseCorrections.Source? source;
+-        await using (var connection = await db.OpenConnectionAsync(ct))
+-        await using (var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct))
+-        {
+-            source = await WarehouseCorrections.Pending(transaction, location, ct);
+-            // A correction can commit after the indexer's read. Pair its metadata with a page
+-            // from the same snapshot, so that an older page cannot acknowledge a newer edit.
+-            if (source is not null)
+-                rows = await current.ReadAsync(transaction, location, ct);
+-            await transaction.CommitAsync(ct);
+-        }
+-
+-        var retries = 0;
+-        while (true)
+-        {
+-            ct.ThrowIfCancellationRequested();
+-            try
+-            {
+-                await target.ReplaceAsync(generation, location, rows, ct);
+-                break;
+-            }
+-            catch (ElasticMaterializationTransportException error) when (error.Retryable)
+-            {
+-                retries++;
+-                await Task.Delay(WarehouseCorrections.RetryDelay, ct);
+-            }
+-        }
+-
+-        if (source is not null)
+-            await corrections.Indexed(source, location, DateTime.UtcNow, retries, ct);
+-    }
+-}
+--- a/src/Fulfillment.Application/WarehouseCorrections.cs
++++ b/src/Fulfillment.Application/WarehouseCorrections.cs
+@@ -1,3 +1,4 @@
++using Cohesive.Adapters.Postgres;
+ using System.Text.Json;
+ using System.Text.Json.Serialization;
+ using Npgsql;
+@@ -12,14 +13,14 @@
+     internal Uri? Collector { get; } = configuration["WAREHOUSE_TELEMETRY_URL"] is { Length: > 0 } url
+         ? new Uri(url, UriKind.Absolute) : null;
+
+-    internal sealed record Source(long Id, string Writer, string Kind, string Traceparent, string Version, DateTime StartedAt);
++    internal sealed record Source(long Id, string Writer, string Kind, string Traceparent, string Version);
+     internal sealed record Delivery(long Id, string Record);
+     sealed record Labels(string Writer, string Kind);
+     sealed record Trace(string Traceparent, string Location, string Version);
+     sealed record Measurement(Labels Labels, double LagMs, int Retries,
+         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Trace? Trace);
+
+-    internal static async Task<Source?> Pending(NpgsqlTransaction transaction, string location, CancellationToken ct)
++    internal static async Task<PublicationEdit<Source>?> Pending(NpgsqlTransaction transaction, string location, CancellationToken ct)
+     {
+         await using var cmd = new NpgsqlCommand("""
+             SELECT id, writer, kind, traceparent, source_version, started_at
+@@ -29,25 +30,25 @@
+             """, transaction.Connection, transaction);
+         cmd.Parameters.AddWithValue("location", location);
+         await using var row = await cmd.ExecuteReaderAsync(ct);
+-        return await row.ReadAsync(ct)
+-            ? new(row.GetInt64(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetString(4), row.GetDateTime(5))
+-            : null;
++        if (!await row.ReadAsync(ct)) return null;
++        var source = new Source(row.GetInt64(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetString(4));
++        return new(source.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), row.GetDateTime(5), source);
+     }
+
+-    internal Task Indexed(Source source, string location, DateTime indexedAt, int retries, CancellationToken ct)
++    internal async Task Indexed(NpgsqlTransaction tx, PublicationReceipt<Source> receipt, CancellationToken ct)
+     {
+-        if (Collector is null)
+-            return Delivered(source.Id, ct);
+-
+-        var lag = Math.Max(0, (indexedAt - source.StartedAt).TotalMilliseconds);
++        var source = receipt.Source.Context;
+         var trace = source.Traceparent.EndsWith("-01", StringComparison.Ordinal)
+-            ? new Trace(source.Traceparent, location, source.Version) : null;
+-        var record = JsonSerializer.Serialize(new Measurement(new(source.Writer, source.Kind), lag, retries, trace), Json);
+-        return ChangeDelivery("""
+-            UPDATE public.warehouse_corrections
+-            SET record = @record, deliver_after = clock_timestamp()
+-            WHERE id = @id AND record IS NULL
+-            """, source.Id, record, ct);
++            ? new Trace(source.Traceparent, receipt.Input, source.Version) : null;
++        await using var cmd = new NpgsqlCommand(Collector is null
++            ? "DELETE FROM public.warehouse_corrections WHERE id=@id"
++            : "UPDATE public.warehouse_corrections SET record=@record, deliver_after=clock_timestamp() WHERE id=@id",
++            tx.Connection, tx);
++        cmd.Parameters.AddWithValue("id", source.Id);
++        if (Collector is not null)
++            cmd.Parameters.AddWithValue("record", JsonSerializer.Serialize(new Measurement(new(source.Writer, source.Kind),
++                Math.Max(0, receipt.Lag.TotalMilliseconds), receipt.Retries, trace), Json));
++        await cmd.ExecuteNonQueryAsync(ct);
+     }
+
+     internal async Task<Delivery?> Ready(CancellationToken ct)
+@@ -62,14 +63,14 @@
+     }
+
+     internal Task Delivered(long id, CancellationToken ct) =>
+-        ChangeDelivery("DELETE FROM public.warehouse_corrections WHERE id = @id", id, null, ct);
++        ChangeDelivery("DELETE FROM public.warehouse_corrections WHERE id = @id", id, ct);
+
+     internal Task Defer(long id, CancellationToken ct) => ChangeDelivery("""
+         UPDATE public.warehouse_corrections SET deliver_after = clock_timestamp() + interval '100 milliseconds'
+         WHERE id = @id
+-        """, id, null, ct);
++        """, id, ct);
+
+-    async Task ChangeDelivery(string sql, long id, string? record, CancellationToken ct)
++    async Task ChangeDelivery(string sql, long id, CancellationToken ct)
+     {
+         while (true)
+         {
+@@ -77,8 +78,6 @@
+             {
+                 await using var cmd = db.CreateCommand(sql);
+                 cmd.Parameters.AddWithValue("id", id);
+-                if (record is not null)
+-                    cmd.Parameters.AddWithValue("record", record);
+                 await cmd.ExecuteNonQueryAsync(ct);
+                 return;
+             }

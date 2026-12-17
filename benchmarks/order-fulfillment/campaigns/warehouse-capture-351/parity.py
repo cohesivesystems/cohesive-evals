@@ -5,12 +5,14 @@ import sys
 from pathlib import Path
 
 from cohesive_evals.harness import codex
-from run import CS, SEARCH, TOOLS, catalog, record, sha
+from transfer import catalog, read_json, record, sha
+
+TOOLS = read_json(Path(__file__).with_name("pins.json"))["tools"]
 
 
-async def check(root):
+async def check(root, *, work=None, examples=("WatchMapped", "WatchMappedThrough")):
     """Fail on inventory drift, stale inputs or mismatched examples and method details."""
-    work = root / "trees" / SEARCH / CS / "work"
+    work = work or root / "trees/search-cutover/cohesive-mcp/work"
     config, mounts = catalog(root, work)
     server = config["server"]
     snapshot = sha(root / "packages.json")
@@ -34,9 +36,9 @@ async def check(root):
             raise ValueError("Unexpected tool inventory")
         from repair_panel import cli
 
-        for serial, name in enumerate(("WatchMapped", "WatchMappedThrough"), 3):
+        for serial, name in enumerate(examples, 3):
             example = await call(serial, "learn", topic="typed-capture", example=name)
-            lookup = await call(serial + 2, "lookup", symbol=name, expectedSnapshot=snapshot)
+            lookup = await call(serial + len(examples), "lookup", symbol=name, expectedSnapshot=snapshot)
             if lookup["changedInputs"] or lookup["snapshotId"] != snapshot:
                 raise ValueError("Stale package snapshot")
             result = cli(root, work, "lookup", name)
