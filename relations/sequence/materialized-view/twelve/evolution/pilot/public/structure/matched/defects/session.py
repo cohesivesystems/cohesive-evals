@@ -16,11 +16,19 @@ from turn import files, verify, SDK
 HERE = Path(__file__).resolve().parent
 
 
+def args_schedule(args):
+    """Select the explicit study schedule independently of participant files."""
+    if args.incidents:
+        from symptoms import schedule as incident_schedule
+        return list(incident_schedule())
+    return list(schedule())
+
+
 def validate(args):
     """Check all packets and support files before launching any session."""
     parent = verify(args.locked)
     manifest = read_json(args.packets/"manifest.json")
-    if (manifest["parent"] != sha(args.locked/"manifest.json") or manifest["schedule"] != list(schedule())
+    if (manifest["parent"] != sha(args.locked/"manifest.json") or manifest["schedule"] != args_schedule(args)
             or manifest["model"] != author_session.MODEL or manifest["image"] != SDK
             or manifest["tokens"] != CALIBRATION.limit or manifest["seconds"] != author_session.SECONDS
             or manifest["binary"] != sha(args.binary) or parent["execServer"] != manifest["binary"]):
@@ -28,7 +36,7 @@ def validate(args):
     for key, digest in manifest["sealed"].items():
         if sha(HERE/key) != digest:
             raise ValueError(key)
-    for slot, record in zip(schedule(), manifest["controls"]):
+    for slot, record in zip(args_schedule(args), manifest["controls"]):
         name = slot["name"]
         if (any(record[k] != v for k, v in slot.items()) or files(args.packets/name) != record["files"]
                 or record["files"]["work/Search.cs"] != record["supplied"]):
@@ -81,7 +89,7 @@ async def attempt(args, slot):
 async def run(args):
     """Run fresh pairs once and grade only after authoring is complete."""
     args.output.mkdir()
-    slots = list(schedule())
+    slots = list(args_schedule(args))
     for i in range(0, len(slots), 4):
         results = await asyncio.gather(*(attempt(args, s) for s in slots[i:i+4]), return_exceptions=True)
         for result in results:
@@ -97,6 +105,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("packets", "locked", "matrix", "binary", "output"):
         parser.add_argument(key, type=lambda p: Path(p).resolve())
+    parser.add_argument("--incidents", action="store_true")
     parser.add_argument("--live", action="store_true")
     options = parser.parse_args()
     validate(options)

@@ -20,11 +20,11 @@ def inputs():
                 yield dict(name=f"{kind}-{arm}-{trial}", arm=arm, trial=trial, stage=12, kind=kind)
 
 
-def exercise(slot, args):
+def exercise(slot, args, mutation=mutate):
     """Grade one sealed input without revealing the failure or expected result to a reviewer."""
     name = slot["name"]
     clean = original(args.matched, slot)
-    content, line = mutate(clean.read_text(), slot)
+    content, line = mutation(clean.read_text(), slot)
     folder = args.output / "inputs" / name
     folder.mkdir(parents=True)
     app = folder / "submission.cs"

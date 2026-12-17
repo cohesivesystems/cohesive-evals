@@ -72,7 +72,11 @@ def collect(args, control, scorer):
     if review["fileChanges"] or first["stop"] != "completed":
         raise ValueError(f"Incomplete or edited review {name}")
     text = answers[0] if len(answers) == 1 else ""
-    score = diagnosis(text, control["kind"], control["line"])
+    if args.incidents:
+        from symptoms import diagnose
+        score = diagnose(text, control["line"])
+    else:
+        score = diagnosis(text, control["kind"], control["line"])
     answer = json.loads(text) if score["status"] == "scored" else None
     last, repair, _ = phase(live/"repair", first)
     receipt = read_json(live/"receipt.json")
@@ -114,4 +118,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("packets", "qualified", "matrix", "run", "output"):
         parser.add_argument(key, type=Path)
+    parser.add_argument("--incidents", action="store_true")
     export(parser.parse_args())

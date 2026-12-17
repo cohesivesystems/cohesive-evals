@@ -50,14 +50,16 @@ def barrier(folder, slot, grade):
     return "incorrect behavior"
 
 
-def prepare(args):
+def prepare(args, *, cases=inputs, plan=schedule, mutation=mutate, classify=barrier,
+            render=None, sealed=("diagnosis.md","repair.md","seeds.py","design.py")):
     """Validate all controls, then build anonymous participant directories with no grading files."""
     parent = verify(args.locked)
     records = []
-    for slot in inputs():
+    scheduled = list(plan())
+    for slot in cases():
         name = slot["name"]
         clean = original(args.matched, slot)
-        content, line = mutate(clean.read_text(), slot)
+        content, line = mutation(clean.read_text(), slot)
         supplied = args.controls / "inputs" / name / "submission.cs"
         folder = args.controls / "grades" / name
         grade = read_json(folder / "grade.json")
@@ -65,9 +67,9 @@ def prepare(args):
                 or grade["calibration"] or "diagnosticProbe" in grade):
             raise ValueError(name)
         record = dict(**slot, clean=sha(clean), supplied=sha(supplied), line=line,
-                      barrier=barrier(folder, slot, grade), grade=result(grade, 12, name))
+                      barrier=classify(folder, slot, grade), grade=result(grade, 12, name))
         records.append(record)
-        if slot["kind"] not in (*TARGETS, "clean"):
+        if slot not in scheduled:
             continue
         arm = slot["arm"]
         packet = args.locked / (arm+"12")
@@ -77,14 +79,15 @@ def prepare(args):
         shutil.copyfile(supplied, work / "Search.cs")
         apply_guide(args.matched, work, arm)
         requirements = (packet / "request.md").read_text()
-        prompt = (HERE / "diagnosis.md").read_text() + "\n" + requirements[requirements.index("## 1. Paged backfill"):]
+        header = render(slot) if render else (HERE / "diagnosis.md").read_text()
+        prompt = header + "\n" + requirements[requirements.index("## 1. Paged backfill"):]
         (target / "prompt.md").write_text(CALIBRATION.prompt(prompt))
         record["files"] = files(target)
-    dump(args.output / "manifest.json", dict(schedule=list(schedule()), controls=records,
+    dump(args.output / "manifest.json", dict(schedule=scheduled, controls=records,
          parent=sha(args.locked/"manifest.json"), cumulative=sha(args.matched/"chains/results/results.json"),
          model=parent["models"]["gpt"], image=parent["image"], binary=parent["execServer"],
          tokens=parent["tokens"], seconds=parent["seconds"],
-         sealed={key:sha(HERE/key) for key in ("diagnosis.md","repair.md","seeds.py","design.py")}))
+         sealed={key:sha(HERE/key) for key in sealed}))
 
 
 if __name__ == "__main__":
