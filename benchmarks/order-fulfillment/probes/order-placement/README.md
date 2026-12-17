@@ -1,5 +1,54 @@
 # Native order placement
 
+## Equivalent order placement evidence
+
+This comparison uses [Cohesive 17570d3b](https://github.com/cohesivesystems/cohesive/commit/17570d3beaa1c20117b6823a41ef5060a5d1c532) and the [EF domain model](domain/Placement.cs) below. It measures the cost of recording **what happened to an order**. EF runs with and without a journal in the same executable. Both use the same domain logic, context pooling, locking reads and batched save. The untimed command probe checks identical SQL between the two EF arms. The fourth arm is hand-written Npgsql. The previous plain EF comparison remains archived below.
+
+### What counts as equivalent
+
+The [EF journal and SDK adapter](ef-evidence/Evidence.cs) expose an ordered record of the instance and attempt, stock and prior order observed under lock, decisions, transition results, failure and terminal outcome. A successful placement has 32 events including six operation results. EF takes snapshots as the [store](ef-evidence/receipt.patch) acts. Cohesive supplies its native evidence, which the adapter reads using the compiled plan. Equivalence covers this placement process. EF does not reproduce general SDK capabilities such as plan identities or resumable process state.
+
+For a failed batched save, EF uses PostgreSQL’s reported table to identify the failing logical operation. The journal keeps the staged sequence and exposes the comparable prefix through the failure. A successful step can still roll back. Separate database checks verify the effects, including reservation and outbox collisions. Each trial archives 13 untimed examples per implementation, including replay, stale input, rejection and missing stock. [Replay](../../../../cohesive_evals/order_batching.py) checks both against independently specified histories and post-transaction stock. Malformed keys are checked separately before execution.
+
+### What the timer includes
+
+Both implementations retain their native results through a 128-order batch in preallocated slots. The [ordinary schedule](ef-evidence/ordinary/summary.json) includes creating the evidence and consuming the business outcome. The [expanded schedule](ef-evidence/expanded/summary.json) also reads and checks the common record before releasing the per-SKU gate. This includes projecting and decoding SDK operation results. EF already has typed values. Neither schedule times serialization, durable trace storage, HTTP or broker delivery.
+
+After timing, the driver checks every retained record, reconstructs each SKU’s stock history by revision and verifies the committed rows. Archives contain batch verification counts and deterministic examples. Individual timed traces are discarded after verification. Compare arms within the same schedule because the earlier domain study had a different result lifetime and consumer.
+
+### Paired results
+
+Six native Linux trials on PostgreSQL 17.10 covered 110,592 orders, including 55,296 with checked execution records. Each schedule used three trials of 12 balanced rounds, three workloads, four arms and 128 orders per batch. Each change is the median of 36 within-round ratios. Higher orders/s and lower costs favor the first arm.
+
+| Schedule and workload | Comparison | CPU/order | p50 | p99 | Orders/s | Bytes/order |
+|---|---|---:|---:|---:|---:|---:|
+| Ordinary, one client | SDK vs EF with evidence | −0.84% | +1.59% | +7.56% | −0.30% | −65.68% |
+| Ordinary, one client | EF with evidence vs domain EF | −1.62% | −0.67% | −0.67% | +1.16% | +0.74% |
+| Ordinary, eight independent SKUs | SDK vs EF with evidence | −7.20% | −2.48% | −1.80% | +5.19% | −64.77% |
+| Ordinary, eight independent SKUs | EF with evidence vs domain EF | −0.38% | +0.66% | +1.44% | −0.97% | +0.72% |
+| Ordinary, eight sharing one SKU | SDK vs EF with evidence | −8.59% | −11.62% | −9.04% | +7.18% | −65.58% |
+| Ordinary, eight sharing one SKU | EF with evidence vs domain EF | +1.66% | +2.23% | −7.00% | −0.85% | +0.78% |
+| Ordinary, eight sharing one SKU | SDK vs Npgsql | −15.36% | −21.67% | −14.44% | +25.52% | +81.25% |
+| Expanded, one client | SDK vs EF with evidence | −2.09% | −2.12% | +2.49% | +1.00% | −57.46% |
+| Expanded, one client | EF with evidence vs domain EF | −0.13% | +0.88% | −1.10% | −1.48% | +0.80% |
+| Expanded, eight independent SKUs | SDK vs EF with evidence | −4.70% | −1.80% | −8.29% | +5.19% | −56.49% |
+| Expanded, eight independent SKUs | EF with evidence vs domain EF | −0.45% | −1.31% | +3.88% | +0.56% | +0.80% |
+| Expanded, eight sharing one SKU | SDK vs EF with evidence | −5.50% | −3.59% | −6.80% | +4.69% | −56.91% |
+| Expanded, eight sharing one SKU | EF with evidence vs domain EF | −1.76% | −3.39% | −5.44% | +1.61% | +0.84% |
+| Expanded, eight sharing one SKU | SDK vs Npgsql | −18.58% | −17.49% | −8.32% | +17.09% | +127.35% |
+
+On the shared SKU, ordinary median allocations were 24,684 bytes/order for Cohesive, 71,660 for EF with evidence and 71,115 for domain EF alone. Adding evidence to EF cost 0.72–0.84% in paired allocations across the six cells. That small increment leaves most of the allocation difference in the underlying implementations. Raw Npgsql used 13,617 bytes per shared-SKU order in the ordinary schedule and omits execution evidence.
+
+The SDK allocated less than EF with evidence in every pair. Throughput and tail latency varied. On the shared SKU the SDK won 22 of 36 throughput pairs in each schedule. The three ordinary trial medians were +16.2%, −0.1% and +1.7% for orders/s and −14.6%, −21.2% and +7.1% for p99. Expanded throughput moved +15.0%, +3.4% and +2.1%, with p99 moving −9.7%, −6.8% and +1.0%. Single-client p99 favored EF in both pooled summaries. No timed order needed a retry, so these results do not measure retry-heavy workloads.
+
+### Replay the evidence comparison
+
+```sh
+python3 -m cohesive_evals.order_batching benchmarks/order-fulfillment/probes/order-placement --study ef-evidence
+```
+
+Add `--sdk /path/to/cohesive --work /new/output/directory` for fresh collection. The [ordinary](ef-evidence/ordinary/inputs.json) and [expanded](ef-evidence/expanded/inputs.json) manifests pin the inputs and raw trial hashes. All earlier schedules remain unchanged.
+
 ## EF Core domain model for order placement
 
 This comparison keeps [Cohesive 17570d3b](https://github.com/cohesivesystems/cohesive/commit/17570d3beaa1c20117b6823a41ef5060a5d1c532) fixed. The new [EF Core domain model](domain/Placement.cs) occupies the previous guarded SQL control slot. The other three arms are the production SDK, plain EF Core and hand-written Npgsql. Historical schedules and pins remain available below.

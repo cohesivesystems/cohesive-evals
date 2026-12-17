@@ -1,6 +1,7 @@
 """Collect or verify interleaved PostgreSQL creation batches against EF Core and Npgsql."""
 
 import argparse
+import json
 import shutil
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -39,6 +40,8 @@ class Study:
     sdk_patches: tuple[str, ...] = ()
     sources: tuple[str, ...] = ()
     rule_checks: dict[str, dict[str, str]] | None = None
+    reference: str = "ef"
+    evidence_arms: tuple[str, ...] = ()
 
     @property
     def scenarios(self):
@@ -152,6 +155,29 @@ DOMAIN = Study(
         "csharp": PLACEMENT_RULES,
     },
 )
+EF_EVIDENCE = Study(
+    "ef-evidence",
+    DOMAIN.revision,
+    "evidence",
+    {
+        "sdk": DOMAIN.strategies["sdk"],
+        "evidence": "EF Core domain with evidence",
+        "domain": DOMAIN.strategies["domain"],
+        "csharp": "Npgsql",
+    },
+    {"sdk": 3, "evidence": 3, "domain": 3, "csharp": 6},
+    (*DOMAIN.overlays, "ef-evidence/receipt.patch"),
+    sources=(*DOMAIN.sources, "ef-evidence/Evidence.cs"),
+    rule_checks={
+        arm: {
+            **DOMAIN.rule_checks["domain" if arm == "evidence" else arm],
+            "event-collision": "Conflict",
+        }
+        for arm in ("sdk", "domain", "evidence", "csharp")
+    },
+    reference="domain",
+    evidence_arms=("sdk", "evidence"),
+)
 PAIR = Study(
     "result/pair",
     PRIMARY.revision,
@@ -185,6 +211,7 @@ STUDIES = {
     FIRST_PREFIX.folder: FIRST_PREFIX,
     PROCESS_PREFIX.folder: PROCESS_PREFIX,
     DOMAIN.folder: DOMAIN,
+    EF_EVIDENCE.folder: EF_EVIDENCE,
     "result": RESULT,
     "result-commands": profile(RESULT, "result"),
     "result-pair": PAIR,
@@ -236,6 +263,99 @@ def phases(row, expected):
     }
 
 
+def expected_examples():
+    """Build the reference histories from fixed requests, seed stock and known outcomes."""
+    # The first SKU starts with one unit, then an independent fixture starts with three.
+    # A prior order belongs to sku0 even when the conflicting request names sku1.
+    paths = {
+        "missing-before-debit": ("o0", "absent", 0, 0, None),
+        "negative-before-stale": ("o0", "sku0", -1, 7, 1),
+        "insufficient-before-stale": ("o0", "sku0", 2, 7, 1),
+        "revision-mismatch": ("o0", "sku0", 1, -1, 1),
+        "exact-stock": ("o0", "sku0", 1, 0, 1),
+        "replay-before-debit": ("o0", "sku0", 1, 0, 0),
+        "conflict-before-debit": ("o0", "sku0", 0, 0, 0),
+        "empty-before-stale": ("o1", "sku0", 1, 0, 0),
+        "initial-order": ("o0", "sku0", 1, 0, 3),
+        "other-sku": ("o0", "sku1", 1, 0, 3),
+        "missing-before-replay": ("o0", "absent", 1, 0, None),
+        "hold-collision": ("o0", "sku0", 1, 0, 3),
+        "event-collision": ("o0", "sku0", 1, 0, 3),
+    }
+    submitted = {
+        "Id": "o0",
+        "Tenant": "local",
+        "Sku": "sku0",
+        "Quantity": 1,
+        "Status": "Submitted",
+    }
+    histories = {}
+    for name, (key, sku, quantity, expected, available) in paths.items():
+        outcome = EF_EVIDENCE.rule_checks["sdk"][name]
+        request = {"Id": key, "Sku": sku, "Quantity": quantity, "Expected": expected}
+        before = None
+        if available is not None:
+            before = {
+                "Id": sku,
+                "Tenant": "local",
+                "Available": available,
+                "Revision": int(available == 0),
+            }
+        after = before
+        prior = None
+        debit = None
+        failed = {"hold-collision": "Hold", "event-collision": "Enqueue"}.get(name)
+        created = {"Submit": None, "Hold": None, "Enqueue": None}
+        if before is None:
+            steps = ["Stock", "Yes"]
+        elif name in ("replay-before-debit", "conflict-before-debit", "other-sku"):
+            prior = submitted
+            steps = [
+                "Stock",
+                "No",
+                "Order",
+                "Yes",
+                "Yes" if outcome == "Replay" else "No",
+            ]
+        else:
+            debit = "Placed" if failed else outcome
+            steps = ["Stock", "No", "Order", "No", "Debit"]
+            if debit == "Rejected":
+                steps.append("Yes")
+            elif debit == "Stale":
+                steps.extend(("No", "Yes"))
+            else:
+                steps.extend(("No", "No"))
+                for operation in created:
+                    steps.append(operation)
+                    if operation == failed:
+                        break
+                    created[operation] = True
+                if not failed:
+                    after = {**before, "Available": available - quantity, "Revision": 1}
+
+        # A failed operation ends the attempt without advancing to another node.
+        events = [event for step in steps for event in ("Enter", step, "Advance")]
+        if failed:
+            events.pop()
+        else:
+            events.append("Enter")
+        events.append("Terminal")
+        execution = dict(
+            Id=key,
+            Attempt=f"attempt-{expected}",
+            Before=before,
+            Prior=prior,
+            Debit=debit,
+            **created,
+            Failure="WriteConflict" if failed else None,
+            Outcome=outcome,
+            Events=events,
+        )
+        histories[name] = {"Input": request, "Execution": execution, "After": after}
+    return histories
+
+
 def checked(data, index, expanded, study=CREATIONS):
     """Yield matched measurements after checking schedule, handoffs and command counts."""
     if (
@@ -257,11 +377,20 @@ def checked(data, index, expanded, study=CREATIONS):
     if study.rule_checks is not None:
         if data.get("rules") != study.rule_checks:
             raise ValueError("Unexpected placement rule outcomes")
-        if data["commands"][study.control] != data["commands"]["ef"]:
+        if data["commands"][study.control] != data["commands"][study.reference]:
             raise ValueError("Changed EF domain SQL")
 
+    if study.evidence_arms:
+        examples = expected_examples()
+        histories = {arm: examples for arm in study.evidence_arms}
+        # JSON comparison also distinguishes boolean operation results from counts.
+        if json.dumps(data.get("examples"), sort_keys=True) != json.dumps(
+            histories, sort_keys=True
+        ):
+            raise ValueError("Incorrect execution evidence or rollback state")
+
     # The four cyclic permutations of 0,1,3,2 balance position and predecessor.
-    labels = ("sdk", study.control, "ef", "csharp")
+    labels = ("sdk", study.control, study.reference, "csharp")
     rows = iter(data["samples"])
     for number in range(matrix.ROUNDS):
         for step in range(len(study.scenarios)):
@@ -282,6 +411,13 @@ def checked(data, index, expanded, study=CREATIONS):
                     or row["cpuNs"] <= 0
                 ):
                     raise ValueError("Invalid placement order, contention or CPU clock")
+                if study.evidence_arms:
+                    expected = matrix.COUNT if arm in study.evidence_arms else 0
+                    if (
+                        type(row.get("verified")) is not int
+                        or row["verified"] != expected
+                    ):
+                        raise ValueError("Incomplete execution evidence")
                 costs = placement.batch_metrics(row, clients, skus, data["frequency"])
                 costs["hints"], _ = gate.handoffs(row, 1)
                 costs["cpuUs"] = row["cpuNs"] / (1000 * matrix.COUNT)
@@ -361,8 +497,11 @@ def summarize(probe, folder, expanded, study=CREATIONS):
                 },
                 **(
                     {
-                        f"{study.control}OverEf": effect(
-                            batches, "ef", metrics, candidate_arm=study.control
+                        f"{study.control}Over{study.reference.capitalize()}": effect(
+                            batches,
+                            study.reference,
+                            metrics,
+                            candidate_arm=study.control,
                         )
                     }
                     if study.control != "serial"

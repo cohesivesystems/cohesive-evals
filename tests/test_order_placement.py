@@ -43,6 +43,70 @@ class PlacementTests(unittest.TestCase):
                     self.assertEqual(metrics["cpuUs"]["pairs"], 36)
                     self.assertEqual(len(metrics["ordersPerSecond"]["trialRatios"]), 3)
 
+    def test_execution_evidence(self):
+        """Verify paired costs, retained result counts and unchanged commands across schedules."""
+        study = order_batching.EF_EVIDENCE
+        reports = order_batching.replay(PROBE, study)
+        self.assertEqual(sum(item["orders"] for item in reports.values()), 110592)
+        verified = Counter()
+        for name, report in reports.items():
+            previous = read_trials(PROBE / "domain" / name)
+            for trial, data in read_trials(PROBE / study.folder / name).items():
+                for arm in ("sdk", "domain", "csharp"):
+                    self.assertEqual(
+                        data["commands"][arm], previous[trial]["commands"][arm]
+                    )
+                self.assertEqual(
+                    data["commands"]["domain"], data["commands"]["evidence"]
+                )
+                for row in data["samples"]:
+                    verified[row["arm"]] += row["verified"]
+            for case in report["cases"].values():
+                for effect in (case["sdkOver"]["evidence"], case["evidenceOverDomain"]):
+                    self.assertEqual(effect["bytes"]["pairs"], 36)
+                    self.assertEqual(len(effect["ordersPerSecond"]["trialRatios"]), 3)
+        self.assertEqual(verified, Counter(sdk=27648, evidence=27648))
+
+    def test_matching_but_wrong_evidence(self):
+        """Reject identical errors on both sides, including staged effects after rollback."""
+        study = order_batching.EF_EVIDENCE
+        data = read_trials(PROBE / study.folder / "ordinary", ("first",))["first"]
+        for name, key, wrong in (
+            ("exact-stock", "Attempt", "other"),
+            ("initial-order", "Events", ["Enter", "Terminal"]),
+            ("initial-order", "Submit", 1),
+            ("event-collision", "Enqueue", True),
+            ("hold-collision", "Failure", None),
+            ("other-sku", "Prior", None),
+        ):
+            with self.subTest(name=name, key=key):
+                examples = {}
+                for arm, paths in data["examples"].items():
+                    case = paths[name]
+                    changed = {**case["Execution"], key: wrong}
+                    examples[arm] = {**paths, name: {**case, "Execution": changed}}
+                with self.assertRaisesRegex(ValueError, "execution evidence"):
+                    list(
+                        order_batching.checked(
+                            {**data, "examples": examples}, 0, False, study
+                        )
+                    )
+
+        for paths in data["examples"].values():
+            paths["hold-collision"]["After"]["Available"] = 2
+        with self.assertRaisesRegex(ValueError, "rollback state"):
+            list(order_batching.checked(data, 0, False, study))
+
+    def test_evidence_requires_every_order(self):
+        """Reject a dropped result even if the batch still has all latency samples."""
+        study = order_batching.EF_EVIDENCE
+        data = read_trials(PROBE / study.folder / "ordinary", ("first",))["first"]
+        for row in data["samples"][:4]:
+            row["verified"] += 1
+            with self.assertRaisesRegex(ValueError, "Incomplete execution evidence"):
+                list(order_batching.checked(data, 0, False, study))
+            row["verified"] -= 1
+
     def test_domain_placement(self):
         """Replay the four-arm schedules and compare SQL to the previous stock controls."""
         study = order_batching.DOMAIN
