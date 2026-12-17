@@ -41,6 +41,49 @@ class PlacementTests(unittest.TestCase):
                     self.assertEqual(metrics["cpuUs"]["pairs"], 36)
                     self.assertEqual(len(metrics["ordersPerSecond"]["trialRatios"]), 3)
 
+    def test_combined_write_and_profiles(self):
+        """Keep the instrumented transactions separate from throughput and trace trials."""
+        reports = {
+            name: order_batching.replay(PROBE, order_batching.STUDIES[name])
+            for name in ("locked", "before", "after")
+        }
+        self.assertEqual(
+            sum(row["orders"] for group in reports.values() for row in group.values()),
+            147456,
+        )
+        for label in ("before", "after"):
+            case = reports[label]["profile"]["cases"]["contended"]
+            self.assertEqual(case["sdkOver"]["ef"]["writesUs"]["pairs"], 36)
+            self.assertNotIn("ordersPerSecond", case["medians"]["sdk"])
+        baseline = reports["locked"]["ordinary"]["cases"]["contended"]["createsOverEf"]
+        self.assertEqual(baseline["ordersPerSecond"]["pairs"], 36)
+
+    def test_shared_profile_excludes_waiters_and_rejects_invalid_intervals(self):
+        """Cover partition arithmetic and fail on dropped, overlapping or extra commands."""
+        count = order_batching.matrix.COUNT
+        item = {"Transaction": 10000, "Commands": [1000, 2000, 4000]}
+        row = {"intervals": [item] * count, "elapsed": 12000 * count}
+        self.assertEqual(
+            order_batching.phases(row, 3),
+            {
+                "lockingUs": 3,
+                "writesUs": 4,
+                "otherTransactionUs": 3,
+                "outsideUs": 2,
+                "transactionUs": 10,
+                "cycleUs": 12,
+            },
+        )
+        with self.assertRaisesRegex(ValueError, "Overlapping"):
+            order_batching.phases({**row, "elapsed": 9999 * count}, 3)
+        for commands in ([1, 2], [1, 2, 3, 4], [1, 2, -1], [1, 2, 10000]):
+            with (
+                self.subTest(commands=commands),
+                self.assertRaisesRegex(ValueError, "provider"),
+            ):
+                broken = [{**item, "Commands": commands}, *row["intervals"][1:]]
+                order_batching.phases({**row, "intervals": broken}, 3)
+
     def test_batching_rejects_damaged_controls(self):
         """Reject missing commands, swapped arms, bad clocks and a changed trace policy."""
         data = read_trials(PROBE / "batching/ordinary", ("first",))["first"]

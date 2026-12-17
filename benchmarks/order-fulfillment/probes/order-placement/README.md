@@ -1,5 +1,63 @@
 # Native order placement
 
+## Combining the locked update with creates
+
+With eight clients sharing one SKU, the previous creation-only policy trailed EF Core by 18.8% in the earlier study below. In the new [matched run](locked/ordinary/summary.json) it trailed by 19.9%. Combining the locked stock debit and the three creates cut that gap to **5.9%**. Throughput improved 11.3% against the previous policy on the same SDK, winning 31/36 rounds (+13.5%, +25.6% and +9.9% by trial).
+
+### Where the time went
+
+The [initial profile](locked/before/profile/summary.json) on [7bed98c3](https://github.com/cohesivesystems/cohesive/commit/7bed98c3ba68e29b9bc06819ad0f1566d9fb5775) found the largest cost in the **two write commands**. They took 115.2 µs/order longer than EF's single write command (35/36 rounds). The two locking reads were 11.4 µs faster, the rest of the transaction was 53.7 µs faster and time outside it was 1.9 µs higher.
+
+The [follow-up profile](locked/after/profile/summary.json) on [a749c979](https://github.com/cohesivesystems/cohesive/commit/a749c9799e0a891d3e3c50cda731a130e8833e02) interleaves both policies. Excess write time over EF was 103.5 µs with separate debit and 48.2 µs with combined writes. Directly paired, combining saved **52.4 µs/order** in write commands (33/36 rounds, trial savings of 50.8, 53.5 and 55.1 µs). The locking reads saved 1.4 µs, other transaction work 29.5 µs and the full serialized cycle 84.5 µs. The combined write was still slower than EF in 35/36 rounds.
+
+These separate [instrumented builds](locked/profile.patch) time Npgsql activities inside each store's commit method. The shared-key gate serializes commits, so we divide summed durations by 128 orders without adding overlapping client waits. Commands include provider, network, PostgreSQL and scheduling time. The first two lock stock and order, followed by writes. The transaction residual includes transaction control and application work. Each delta is a median of paired differences and need not add to the median total. The throughput runs below collect SQL separately outside timing. Per transaction, the combined SDK and EF each issue three commands, the prior policy four and hand-written Npgsql six, excluding transaction control and the outside reads.
+
+### Atomicity and evidence
+
+The [driver](locked/locked.patch) opts into `PostgresAtomicWriteMode.LockedUpdateAndCreations`. The reducer branches on the applied transition while the transaction retains the stock lock. The revision-checked update supplies the first row of the dependent SQL chain. A lost update prevents every insert. A duplicate stops later creates, preserves the successful prefix in the execution evidence and rolls back the transaction. Pending updates flush before a read, incompatible write or completion. The SDK tests compare serialized evidence and operation values with sequential execution.
+
+Use this policy only where independent writes can share a single statement snapshot and authorization is pure and repeatable. Preflight may inspect operations beyond a conflict. Keep sequential execution where triggers, constraints or authorization require visibility of earlier writes. The default remains sequential.
+
+### Matched results on a749c979
+
+All entries are medians of 36 within-round ratios, combined SDK relative to the control. Higher orders/s is better. CPU measures the Linux application process including the provider and runtime, excluding PostgreSQL. Each p99 is over 128 orders.
+
+| [Ordinary trace](locked/ordinary/summary.json) | Control | CPU/order | p50 | p99 | Orders/s | Bytes/order |
+|---|---|---:|---:|---:|---:|---:|
+| Single client | Creates only | −10.7% | −5.0% | −3.2% | +4.2% | −2.6% |
+| Eight independent SKUs | Creates only | −9.0% | −8.2% | −4.6% | +8.6% | −3.0% |
+| Eight sharing one SKU | Creates only | −16.8% | −12.5% | −6.4% | +11.3% | −2.7% |
+| Single client | EF Core | −2.1% | +7.0% | +5.0% | −6.4% | −60.4% |
+| Eight independent SKUs | EF Core | −9.2% | +2.9% | −4.2% | +2.0% | −59.5% |
+| Eight sharing one SKU | EF Core | −7.0% | +7.0% | −1.6% | −5.9% | −60.0% |
+| Single client | Npgsql | −17.9% | −4.2% | +8.7% | +0.4% | +95.1% |
+| Eight independent SKUs | Npgsql | −9.3% | −9.4% | +6.1% | +7.1% | +97.9% |
+| Eight sharing one SKU | Npgsql | −20.9% | −6.4% | +2.8% | +4.9% | +108.9% |
+
+Shared-SKU median allocation was 28,441 B/order against 29,221 for creates only, 71,168 for EF and 13,616 for Npgsql. The shared throughput lead over Npgsql varied by trial (+13.4%, +7.5%, −2.6%, 21/36 wins). Independent-SKU throughput was close to EF (20/36 wins). Treat small differences cautiously on this local Docker Desktop host.
+
+| [Expanded trace](locked/expanded/summary.json) vs creates only | CPU/order | p50 | p99 | Orders/s | Bytes/order |
+|---|---:|---:|---:|---:|---:|
+| Single client | −12.5% | −7.5% | −2.9% | +6.8% | −2.3% |
+| Eight independent SKUs | −9.5% | −7.4% | −3.4% | +6.5% | −2.6% |
+| Eight sharing one SKU | −16.6% | −13.5% | −7.2% | +16.9% | −2.3% |
+
+Both SDK modes retain the complete trace. Expanding and checking all six successful operations inside the timer gave 32/36 shared throughput wins against creates only. With expansion the combined SDK trailed EF by 5.2% and led Npgsql by 13.5% in shared throughput. The conventional implementations check the business contract without producing process evidence.
+
+### Replaying the combined write study
+
+The [ordinary](locked/ordinary/inputs.json) and [expanded](locked/expanded/inputs.json) schedules each cover 55,296 timed orders across three trials, two warmups and 12 measured rounds per trial in balanced four-arm order. Each shared-SKU arm recorded 4,572 handoffs and zero retries per schedule. The [fixture](matrix/Fixture.cs) checks all nine behavior cases, committed reads and batch integrity. Two shared-only diagnostic schedules add 18,432 orders each, for 147,456 total. Run from the repository root.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in before locked after
+do
+    python3.13 -B -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+```
+
+For fresh collection add `--sdk /path/to/cohesive --work "/tmp/new-combined-$study"` to the command inside the loop. Each output path must be new.
+
 ## Ordered PostgreSQL creation batches
 
 On [SDK 7bed98c3](https://github.com/cohesivesystems/cohesive/commit/7bed98c3ba68e29b9bc06819ad0f1566d9fb5775), the stock debit determines whether the process reaches three independent creates. With `batchIndependentCreations: true` those inserts share one PostgreSQL statement. The reservation consumes the order's returned row and the outbox consumes the reservation's. A missing row stops the chain. The reducer observes the successful prefix, records the conflict at its own node and rolls back the transaction. The stock update stays separate because its outcome controls the branch.

@@ -1,6 +1,7 @@
 """Collect or verify interleaved PostgreSQL creation batches against EF Core and Npgsql."""
 
 import argparse
+from dataclasses import dataclass, replace
 from pathlib import Path
 from statistics import median
 
@@ -10,28 +11,127 @@ from cohesive_evals.evidence import dump, read_json
 from cohesive_evals.order_details import matrix
 from cohesive_evals.paired import TRIALS, compare
 
-REVISION = "7bed98c3ba68e29b9bc06819ad0f1566d9fb5775"
 SCHEDULES = {"ordinary": False, "expanded": True}
-STRATEGIES = {
-    "sdk": "Batched",
-    "serial": "BindAtomic",
-    "ef": "EF Core",
-    "csharp": "Npgsql",
-}
-COMMANDS = {"sdk": 4, "serial": 6, "ef": 3, "csharp": 6}
 METRICS = ("cpuUs", *gate.METRICS)
+PHASES = (
+    "lockingUs",
+    "writesUs",
+    "otherTransactionUs",
+    "outsideUs",
+    "transactionUs",
+    "cycleUs",
+)
 
 
-def patches(probe):
+@dataclass(frozen=True)
+class Study:
+    """Pin an implementation, its matched control and its physical command contract."""
+
+    folder: str
+    revision: str
+    control: str
+    strategies: dict[str, str]
+    commands: dict[str, int]
+    overlays: tuple[str, ...] = ()
+    timed_commands: bool = False
+
+    @property
+    def scenarios(self):
+        """The serialized profile can add transaction times only for one shared key."""
+        if self.timed_commands:
+            return tuple(case for case in placement.SCENARIOS if case[0] == "contended")
+        return placement.SCENARIOS
+
+    @property
+    def schedules(self):
+        """Profiles record individual command clocks separately from ordinary throughput."""
+        return {"profile": False} if self.timed_commands else SCHEDULES
+
+
+CREATIONS = Study(
+    "batching",
+    "7bed98c3ba68e29b9bc06819ad0f1566d9fb5775",
+    "serial",
+    {"sdk": "Batched", "serial": "BindAtomic", "ef": "EF Core", "csharp": "Npgsql"},
+    {"sdk": 4, "serial": 6, "ef": 3, "csharp": 6},
+)
+LOCKED = Study(
+    "locked",
+    "a749c9799e0a891d3e3c50cda731a130e8833e02",
+    "creates",
+    {
+        "sdk": "LockedUpdateAndCreations",
+        "creates": "IndependentCreations",
+        "ef": "EF Core",
+        "csharp": "Npgsql",
+    },
+    {"sdk": 3, "creates": 4, "ef": 3, "csharp": 6},
+    ("locked/locked.patch",),
+)
+
+
+def profile(study, name):
+    """Instrument either pinned study in a separate binary with the same controls."""
+    return replace(
+        study,
+        folder=f"locked/{name}",
+        timed_commands=True,
+        overlays=("locked/profile.patch", *study.overlays),
+    )
+
+
+STUDIES = {
+    "batching": CREATIONS,
+    "locked": LOCKED,
+    "before": profile(CREATIONS, "before"),
+    "after": profile(LOCKED, "after"),
+}
+
+
+def patches(probe, study=CREATIONS):
     """Extend the pinned admission and handoff driver without changing earlier trials."""
-    return (*gate.patches(probe, gate.RUNS[0]), probe / "batching/driver.patch")
+    return (
+        *gate.patches(probe, gate.RUNS[0]),
+        probe / "batching/driver.patch",
+        *(probe / name for name in study.overlays),
+    )
 
 
-def checked(data, index, expanded):
-    """Yield matched measurements after checking the schedule, handoffs and command probe."""
+def phases(row, expected):
+    """Partition elapsed time per completed order without adding overlapping queue waits."""
+    intervals = row["intervals"]
+    if len(intervals) != matrix.COUNT:
+        raise ValueError("Incomplete transaction profile")
+    locks = writes = total = 0
+    for item in intervals:
+        commands = item["Commands"]
+        transaction = item["Transaction"]
+        if (
+            len(commands) != expected
+            or any(type(t) is not int or t <= 0 for t in commands)
+            or type(transaction) is not int
+            or sum(commands) > transaction
+        ):
+            raise ValueError("Invalid provider intervals")
+        # The pinned stores always lock stock then order, followed by write commands.
+        locks += sum(commands[:2])
+        writes += sum(commands[2:])
+        total += transaction
+    elapsed = row["elapsed"]
+    if total > elapsed:
+        raise ValueError("Overlapping shared-key transactions")
+    values = (locks, writes, total - locks - writes, elapsed - total, total, elapsed)
+    return {
+        metric: ns / (1000 * matrix.COUNT)
+        for metric, ns in zip(PHASES, values, strict=True)
+    }
+
+
+def checked(data, index, expanded, study=CREATIONS):
+    """Yield matched measurements after checking schedule, handoffs and command counts."""
     if (
         data["trial"] != index
-        or data["strategies"] != STRATEGIES
+        or data["strategies"] != study.strategies
         or data["count"] != matrix.COUNT
         or data["rounds"] != matrix.ROUNDS
         or data["warmups"] != 2
@@ -39,19 +139,19 @@ def checked(data, index, expanded):
         or data["fullTrace"] is not expanded
         or tuple(data["checks"]) != placement.CHECKS
         or len(data["samples"])
-        != matrix.ROUNDS * len(placement.SCENARIOS) * len(STRATEGIES)
+        != matrix.ROUNDS * len(study.scenarios) * len(study.strategies)
     ):
         raise ValueError("Unexpected placement setup or incomplete trials")
-    if {arm: len(sql) for arm, sql in data["commands"].items()} != COMMANDS:
+    if {arm: len(sql) for arm, sql in data["commands"].items()} != study.commands:
         raise ValueError("Unexpected PostgreSQL dispatch count")
 
     # The four cyclic permutations of 0,1,3,2 balance position and predecessor.
-    labels = ("sdk", "serial", "ef", "csharp")
+    labels = ("sdk", study.control, "ef", "csharp")
     rows = iter(data["samples"])
     for number in range(matrix.ROUNDS):
-        for step in range(len(placement.SCENARIOS)):
-            scenario = (step + index + number) % len(placement.SCENARIOS)
-            name, clients, skus = placement.SCENARIOS[scenario]
+        for step in range(len(study.scenarios)):
+            scenario = (step + index + number) % len(study.scenarios)
+            name, clients, skus = study.scenarios[scenario]
             batch = {}
             for offset in (0, 1, 3, 2):
                 arm = labels[(number + index + offset) % len(labels)]
@@ -70,16 +170,32 @@ def checked(data, index, expanded):
                 costs = placement.batch_metrics(row, clients, skus, data["frequency"])
                 costs["hints"], _ = gate.handoffs(row, 1)
                 costs["cpuUs"] = row["cpuNs"] / (1000 * matrix.COUNT)
+                if study.timed_commands:
+                    costs.update(phases(row, study.commands[arm]))
+                elif "intervals" in row:
+                    raise ValueError("Instrumented data in a throughput schedule")
                 batch[arm] = costs
             yield name, batch
 
 
-def effect(rows, control):
+def effect(rows, control, metrics=METRICS, *, candidate_arm="sdk"):
     """Compare the batched SDK with one control within rounds and within each trial."""
     result = {}
-    for metric in METRICS:
-        candidate = [row["sdk"][metric] for row in rows]
+    for metric in metrics:
+        candidate = [row[candidate_arm][metric] for row in rows]
         baseline = [row[control][metric] for row in rows]
+        if metric in PHASES:
+            differences = [x - y for x, y in zip(candidate, baseline, strict=True)]
+            result[metric] = {
+                "deltaUs": median(differences),
+                "trialDeltasUs": [
+                    median(differences[i : i + matrix.ROUNDS])
+                    for i in range(0, len(rows), matrix.ROUNDS)
+                ],
+                "wins": sum(x < 0 for x in differences),
+                "pairs": len(differences),
+            }
+            continue
         paired = compare(candidate, baseline)
         wins = paired["faster"]
         if metric == "ordersPerSecond":
@@ -99,33 +215,48 @@ def effect(rows, control):
     return result
 
 
-def summarize(probe, folder, expanded):
+def summarize(probe, folder, expanded, study=CREATIONS):
     """Verify the SDK, driver, assemblies and raw files before pairing any workloads."""
-    trials = matrix.verified_trials(folder, probe / "matrix", patches(probe), TRIALS)
+    trials = matrix.verified_trials(
+        folder, probe / "matrix", patches(probe, study), TRIALS
+    )
     inputs = read_json(folder / "inputs.json")
-    if inputs["sdk"] != REVISION or "environment" in inputs:
+    if inputs["sdk"] != study.revision or "environment" in inputs:
         raise ValueError("Unexpected SDK or runtime override")
-    rows = {case: [] for case, _, _ in placement.SCENARIOS}
+    metrics = PHASES if study.timed_commands else METRICS
+    rows = {case: [] for case, _, _ in study.scenarios}
     for index, trial in enumerate(TRIALS):
-        for case, batch in checked(trials[trial], index, expanded):
+        for case, batch in checked(trials[trial], index, expanded, study):
             rows[case].append(batch)
     return {
-        "orders": sum(map(len, rows.values())) * len(STRATEGIES) * matrix.COUNT,
-        "commands": COMMANDS,
+        "orders": sum(map(len, rows.values())) * len(study.strategies) * matrix.COUNT,
+        "commands": study.commands,
         "cases": {
             case: {
                 "medians": {
                     arm: {
                         metric: median(row[arm][metric] for row in batches)
-                        for metric in METRICS
+                        for metric in metrics
                     }
-                    for arm in STRATEGIES
+                    for arm in study.strategies
                 },
                 "handoffs": {
-                    arm: sum(row[arm]["hints"] for row in batches) for arm in STRATEGIES
+                    arm: sum(row[arm]["hints"] for row in batches)
+                    for arm in study.strategies
                 },
+                **(
+                    {
+                        "createsOverEf": effect(
+                            batches, "ef", metrics, candidate_arm="creates"
+                        )
+                    }
+                    if study.control == "creates"
+                    else {}
+                ),
                 "sdkOver": {
-                    arm: effect(batches, arm) for arm in STRATEGIES if arm != "sdk"
+                    arm: effect(batches, arm, metrics)
+                    for arm in study.strategies
+                    if arm != "sdk"
                 },
             }
             for case, batches in rows.items()
@@ -133,36 +264,36 @@ def summarize(probe, folder, expanded):
     }
 
 
-def replay(probe):
+def replay(probe, study=CREATIONS):
     """Reject different builds across trace schedules or any stale archived summary."""
     reports = {}
     binaries = None
-    for name, expanded in SCHEDULES.items():
-        folder = probe / "batching" / name
+    for name, expanded in study.schedules.items():
+        folder = probe / study.folder / name
         assemblies = read_json(folder / "inputs.json")["binaries"]
         if binaries is not None and assemblies != binaries:
             raise ValueError("Different builds between schedules")
         binaries = assemblies
-        reports[name] = summarize(probe, folder, expanded)
+        reports[name] = summarize(probe, folder, expanded, study)
         if reports[name] != read_json(folder / "summary.json"):
             raise ValueError("Stale batch comparison")
     return reports
 
 
-def collect(probe, sdk, work):
-    """Build once outside the checkout and preserve both schedules without replacing archives."""
+def collect(probe, sdk, work, study=CREATIONS):
+    """Build once outside the checkout and preserve the selected schedules without replacing archives."""
     work.mkdir()
-    gate.export_sdk(sdk, REVISION, work / "sdk")
+    gate.export_sdk(sdk, study.revision, work / "sdk")
     source = probe / "matrix"
-    overlays = patches(probe)
+    overlays = patches(probe, study)
     client = gate.build(source, work, patch=overlays)
-    for name, expanded in SCHEDULES.items():
+    for name, expanded in study.schedules.items():
         root = work / name
         root.mkdir()
         folder = matrix.capture_trials(
-            source, client, root, REVISION, overlays, TRIALS, str(expanded)
+            source, client, root, study.revision, overlays, TRIALS, str(expanded)
         )
-        dump(folder / "summary.json", summarize(probe, folder, expanded))
+        dump(folder / "summary.json", summarize(probe, folder, expanded, study))
 
 
 def main():
@@ -171,15 +302,17 @@ def main():
     parser.add_argument("probe", type=Path)
     parser.add_argument("--sdk", type=Path)
     parser.add_argument("--work", type=Path)
+    parser.add_argument("--study", choices=STUDIES, default="batching")
     args = parser.parse_args()
+    study = STUDIES[args.study]
     probe = args.probe.resolve()
     if args.sdk is None and args.work is None:
-        reports = replay(probe)
+        reports = replay(probe, study)
         print(
             f"Verified {sum(report['orders'] for report in reports.values()):,} placements"
         )
     elif args.sdk and args.work and not args.work.resolve().is_relative_to(probe):
-        collect(probe, args.sdk.resolve(), args.work.resolve())
+        collect(probe, args.sdk.resolve(), args.work.resolve(), study)
     else:
         parser.error("Use --sdk and a new --work directory outside the probe together")
 
