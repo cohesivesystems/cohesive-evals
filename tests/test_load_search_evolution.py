@@ -408,6 +408,44 @@ class EvolutionPilotTests(unittest.TestCase):
         self.assertEqual(names, {p.stem for p in (folder / "results").glob("*.cs")})
         self.check_pair_replay(folder, results)
 
+    def test_relationship_guide_and_preview_factorial(self):
+        """Cross all four treatments on the original eight cumulative checkpoints."""
+        parent = HERE / "pilot/public/structure/matched"
+        folder = parent / "paths"
+        study = read_json(folder / "manifest.json")
+        results = read_json(folder / "results/results.json")
+        audit = read_json(folder / "activity.json")
+        chains = parent / "chains"
+        prior = read_json(chains / "manifest.json")
+        self.assertEqual(study["cumulative"], sha(chains / "results/results.json"))
+        self.assertEqual(results["images"], read_json(chains / "results/results.json")["images"])
+        self.assertEqual(results["manifest"], sha(folder / "manifest.json"))
+        self.assertEqual(audit["results"], sha(folder / "results/results.json"))
+        for key in ("parent", "qualification"):
+            self.assertEqual(study[key], prior[key])
+        treatments = study["treatments"]
+        self.assertEqual(treatments["baseline"], {"SDK.md": prior["guide"]})
+        self.assertEqual(len({t["SDK.md"] for t in treatments.values()}), 4)
+        self.assertEqual(treatments["runner"]["preview.sh"], treatments["both"]["preview.sh"])
+        self.assertNotIn("preview.sh", treatments["notes"])
+        expected = {(stage, trial, variant) for stage in (10, 11) for trial in range(1, 5)
+                    for variant in ("baseline", "notes", "runner", "both")}
+        cases = read_json(HERE / "qualified-current.json")["conditions"]["cases"]
+        seen = set()
+        for entry, row, trace in zip(study["schedule"], results["runs"], audit["runs"], strict=True):
+            stage, trial, variant = entry["stage"], entry["trial"], entry["style"]
+            name = f"gpt-Cohesive-{variant}-{stage}-{trial}"
+            self.assertEqual((entry["name"], row["name"], trace["name"]), (name, name, name))
+            source = sha(chains / "results" / f"gpt-Cohesive-cumulative-{stage-1}-{trial}.cs")
+            self.assertEqual(study["starts"][name], source)
+            checks = cases[f"cohesive{stage}"]["passed"]
+            self.check_author_result(folder, name, row, {"source": source}, checks)
+            self.assertNotIn(name, seen)
+            seen.add(name)
+            expected.remove((stage, trial, variant))
+        self.assertFalse(expected)
+        self.assertEqual(seen, {p.stem for p in (folder / "results").glob("*.cs")})
+
     def test_cumulative_trial_lineage(self):
         """Check every source handoff within one arm and trial, even across unsupported grades."""
         parent = HERE / "pilot/public/structure/matched"
