@@ -1,0 +1,24 @@
+--- a/src/Fulfillment.Application/Quantities.cs
++++ b/src/Fulfillment.Application/Quantities.cs
+@@ -26,7 +26,8 @@
+                 var query = change == null
+                     ? $"SELECT coalesce({column}_milli,{column}::bigint*1000) FROM {table} WHERE {key}"
+                     : $"UPDATE {table} SET {column}_milli=@milli WHERE {key} RETURNING {column}_milli";
+-                await using var cmd = db.CreateCommand(query);
++                await using var connection = await db.OpenConnectionAsync(context.RequestAborted);
++                await using var cmd = new NpgsqlCommand(query, connection);
+                 cmd.Parameters.AddWithValue("id", (string)context.Request.RouteValues["id"]!);
+                 if (context.Request.RouteValues["sku"] is string sku) cmd.Parameters.AddWithValue("sku", sku);
+                 if (change?.Milli is long value) cmd.Parameters.AddWithValue("milli", value);
+@@ -38,11 +39,9 @@
+                     !PublicationTelemetry.IsTraceparent(traceparent[0]))
+                     return Reply(await cmd.ExecuteScalarAsync(ct));
+
+-                await using var connection = await db.OpenConnectionAsync(ct);
+                 await using var tx = await connection.BeginTransactionAsync(ct);
+                 await PublicationContext.SetAsync(tx, PublicationTelemetry.ContextPrefix,
+                     traceparent[0]!, version[0]!, "api", startedAt, ct);
+-                cmd.Connection = connection;
+                 cmd.Transaction = tx;
+                 var result = await cmd.ExecuteScalarAsync(ct);
+                 await tx.CommitAsync(ct);

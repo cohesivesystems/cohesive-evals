@@ -1,4 +1,4 @@
-"""Repeat the frozen #361 telemetry workload with the #1060 runtime and matching discovery only."""
+"""Repeat the frozen #361 telemetry workload with one pinned runtime and matching discovery."""
 import asyncio
 import csv
 from pathlib import Path
@@ -15,7 +15,11 @@ from campaign import CALIBRATION, MODEL, SECONDS, author, catalog, freeze, grade
 from audit import audit
 
 CS = "cohesive-mcp"
-SDK = "4550e4141dd5061b704feaf7ceb077e16037f75b"
+REVISIONS = {
+    "1060": "4550e4141dd5061b704feaf7ceb077e16037f75b",
+    "375": "ca46a6c41fee0552773de523439840733ae7234e",
+}
+SDK = REVISIONS["1060"]
 
 
 def pins(root, binary):
@@ -117,7 +121,7 @@ def batch(root, binary):
         print(time.strftime("%H:%M:%S"), slot, entry["id"], flush=True)
         if not (root / "frozen" / entry["id"] / "metrics.json").exists():
             with (root / f"trial-{slot}.log").open("a") as log:
-                subprocess.run([sys.executable, __file__, root, binary, "run", str(slot)], check=True, stdout=log, stderr=log)
+                subprocess.run([sys.executable, __file__, root, binary, "run", str(slot), *sys.argv[4:]], check=True, stdout=log, stderr=log)
         rows.append(audit(root, slot, entry))
         with (root / "results.csv").open("w") as stream:
             writer = csv.DictWriter(stream, fieldnames=list(rows[0]), lineterminator="\n")
@@ -127,6 +131,10 @@ def batch(root, binary):
 
 if __name__ == "__main__":
     root, binary = map(Path, sys.argv[1:3])
+    # A campaign selector follows the existing positional arguments. Carry it into every subprocess.
+    selector = 4 if sys.argv[3] == "batch" else 5
+    if len(sys.argv) > selector:
+        SDK = REVISIONS[sys.argv[selector]]
     if sys.argv[3] == "prepare":
         prepare(root, binary, Path(sys.argv[4]))
     elif sys.argv[3] == "run":

@@ -48,7 +48,7 @@ async def check(root, *, work=None, examples=("WatchMapped", "WatchMappedThrough
                        "--cap-drop", "ALL", "--tmpfs", "/tmp", "-e", "DOTNET_CLI_HOME=/tmp",
                        *mounts, codex.SDK, "cohesive", "snippet", name]
             snippet = subprocess.check_output(command, text=True, timeout=60).strip()
-            if snippet != example["content"].strip() or f".{name}<" not in snippet:
+            if snippet != example["content"].strip() or (f"new {name}(" if name == "ElasticPublicationFixture" else f".{name}<") not in snippet:
                 raise ValueError(f"Example mismatch for {name}")
             evidence["examples"][name] = dict(content=snippet, method=result["items"][0]["signature"])
         record(root / "parity.json", evidence)
