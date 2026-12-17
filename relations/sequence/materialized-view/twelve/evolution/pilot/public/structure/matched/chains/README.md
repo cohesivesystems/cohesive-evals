@@ -35,6 +35,8 @@ Final LOC measures Search.cs with cloc. The independent units for end-to-end com
 
 Aggregate uncached input was 277,281 for conventional and 337,573 for Cohesive. Output was 53,235 and 46,584 respectively. The smaller Cohesive edit volume therefore saved only 6,651 output tokens against an extra 60,292 uncached input tokens. There were 128 versus 169 shell commands. The [command audit](diagnostics.json) found commands containing dotnet run in 27 of 28 Cohesive sessions versus one conventional session. First commands succeeded in 24 of those 27 Cohesive sessions. No duplicate registration errors were observed. These markers describe observed verification activity. They do not measure test coverage or its causal cost.
 
+See the [stage 10 and 11 investigation](trace.md) for the breakdown by build, SDK search and offline verification.
+
 ## Correctness and lineage
 
 The frozen scorer passed 28/28 Cohesive and 25/28 conventional submissions. No named check failed. One conventional chain introduced a bounded JSON lookup for active customer and facility pairs at [stage 12](results/gpt-Conventional-cumulative-12-1.cs#L123). The observer could not classify it, and the same query persisted through stages 13 and 14. Those are three unsupported grades from one inherited query.
