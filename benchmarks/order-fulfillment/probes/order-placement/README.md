@@ -1,5 +1,62 @@
 # Native order placement
 
+## Reducing transition trace allocations
+
+[SDK ecc5c3e3](https://github.com/cohesivesystems/cohesive/commit/ecc5c3e307f7c5456e0ef4883af79ee078a5d89c) reuses immutable transition metadata across decisions on the same compiled plan. The largest avoidable cost was creating event objects. Six read events alone cost 432 bytes per order. Reusing those plus four outcomes and two admission events saved **864 bytes** on the warmed fixture. All 17 events still appear in order, including repeated observations.
+
+### Where the savings come from
+
+The [fixture](transition-trace/trace-driver.patch) executes two fixed reads and four real transitions synchronously. We metered [13ff2f50](transition-trace/before-sdk.patch) and [ecc5c3e3](transition-trace/after-sdk.patch) after 2,048 warmups each on macOS arm64, .NET 10.0.13. All 32 SHA-256 digests of the four transition evidence records, ordered process evidence and six operation results sorted by node ID matched. Serialization and verification ran outside the allocation counters.
+
+| Median bytes/order across 16 calls per build | [Previous](transition-trace/before-meter/summary.json) | [Current](transition-trace/after-meter/summary.json) |
+|---|---:|---:|
+| Event construction | 1,320 | 456 |
+| Trace buffer creation and growth | 592 | 544 |
+| Evidence publication including final trace | 584 | 464 |
+| **Measured trace stages** | **2,496** | **1,464** |
+| **Whole synchronous placement** | **15,448** | **14,448** |
+
+Trace stages fell 41.3%. Four additional references to the per-plan metadata arrays cost 32 bytes, leaving a net saving of 1,000 bytes per placement. The [raw calls](transition-trace/after-meter/counters.json) include one at 17,096 bytes. The fixed path excludes cold setup. A live plan can retain one metadata event at each of its first 16 positions. Reads, predicates and outcomes must match the position, kind, node, access and detail exactly. Different paths can see fewer hits. Initializations, writes, payloads and each decision’s builder stay local. A full builder transfers its array to the immutable trace.
+
+In separate Linux profiles with eight clients sharing one SKU, weighted EventPipe samples for event objects and their arrays fell from about [1,971](transition-trace/before/summary.json) to [1,152](transition-trace/after/summary.json) bytes/order. Independent process counters fell from 26,458 to 25,677 for Cohesive, with raw Npgsql at 13,673 and 13,693 respectively. Each marked batch had 16,384 orders, one inventory read and 16,383 handoffs. Sampling weights were within 0.9% of total allocation counters in all four batches. The synchronous and database fixtures measure different paths.
+
+### Native placement and readback
+
+The [ordinary run](transition-trace/ordinary/summary.json) retains the complete evidence. The [expanded run](transition-trace/expanded/summary.json) also traverses the process trace and checks all six operation results inside the timer. The conventional implementations meet the same business contract without building process evidence. Each schedule measured 55,296 orders on Linux with PostgreSQL 17.10, including the guarded SQL control. Percentages are medians of 36 within-round ratios across three trials. Separate arm medians can give a different comparison. Higher orders/s is better.
+
+| Workload | Control | CPU/order | p50 | p99 | Orders/s | Bytes/order |
+|---|---|---:|---:|---:|---:|---:|
+| Ordinary, single | Npgsql | −17.3% | −14.0% | −2.7% | +12.0% | +76.4% |
+| Ordinary, eight independent SKUs | Npgsql | −7.3% | −13.6% | −5.6% | +14.3% | +79.5% |
+| Ordinary, eight sharing one SKU | Npgsql | −21.2% | −16.5% | −14.1% | +21.3% | +88.0% |
+| Ordinary, single | EF Core | −8.4% | −11.4% | −8.7% | +15.8% | −64.2% |
+| Ordinary, eight independent SKUs | EF Core | −10.1% | −4.0% | −8.8% | +7.1% | −63.2% |
+| Ordinary, eight sharing one SKU | EF Core | −7.1% | −4.9% | −6.2% | +7.2% | −64.0% |
+| Expanded, eight sharing one SKU | Npgsql | −15.6% | −18.3% | −11.9% | +21.5% | +120.8% |
+| Expanded, eight sharing one SKU | EF Core | −5.9% | −4.6% | −3.0% | +5.6% | −57.7% |
+
+For the shared SKU, ordinary median bytes/order were 25,583 for Cohesive, 13,615 for raw Npgsql and 71,105 for EF Core. Expanded access took 30,059 bytes for Cohesive. The allocation ratios to Npgsql moved from 1.93× to **1.88×** ordinary and from 2.26× to **2.21×** expanded across runs. The SDK retained the inventory debit, dependent inserts, checked primary keys, revision handoff and transaction boundary. Replay tests compare the captured SQL commands against both previous schedules.
+
+### Matched transition libraries
+
+The [first pass](transition-trace/paired/summary.json) and [repeat](transition-trace/repeat/summary.json) exchange only `Cohesive.Transitions.dll` on a common driver and dependencies. Each launch duplicates one revision and rotates all six permutations of three workers. The next launch reverses which revision is duplicated. We combine each reversed pair geometrically, then take the median over 12 pairs (55,296 orders). Pooled p99 uses all 768 requests per worker per launch.
+
+| Candidate vs 13ff2f50 | First pass | Repeat | [Combined](transition-trace/combined.json) | Favorable pairs |
+|---|---:|---:|---:|---:|
+| Bytes/order | −1.9% | −2.5% | **−2.3%** | 12/12 |
+| Orders/s | −2.4% | +7.1% | −1.4% | 5/12 |
+| Pooled p99 | −7.6% | −7.7% | −7.7% | 9/12 |
+| Batch p50 | −1.8% | −2.4% | −1.8% | 9/12 |
+| Batch p99 | +0.7% | −0.7% | +0.7% | 5/12 |
+
+Every pair allocated less, saving between 1.0% and 3.1%. No matched order required a retry. Throughput changed direction between passes. The median spread between identical workers was 11.5% and 12.6% for orders/s, 16.5% and 24.6% for pooled p99 and 1.3% and 1.2% for allocations. The allocation saving was repeatable. The timing results leave room for a small regression or improvement relative to the previous SDK, especially given the difference between pooled and per-batch p99.
+
+Replay the profiles and all 165,888 timed orders with the command below. For fresh collection add `--sdk /path/to/cohesive --work /new/output/directory` with both pinned commits available. The collector uses separate SDK exports for instrumentation and uninstrumented timing.
+
+```sh
+python3 -m cohesive_evals.order_allocations benchmarks/order-fulfillment/probes/order-placement --study transition-trace
+```
+
 ## Reducing process activation allocations
 
 [SDK 13ff2f50](https://github.com/cohesivesystems/cohesive/commit/13ff2f5008595a4a04c0841c166525a0880862eb) cuts the cost of preparing an order placement and publishing its operation results. It retains the same verified primary-key policy, dependent SQL writes, revision handoff and rollback rules as [56d9223a](https://github.com/cohesivesystems/cohesive/commit/56d9223a540880cfec4b7dce818f2075cddbd657). No trace event, operation value or authorization check was removed.

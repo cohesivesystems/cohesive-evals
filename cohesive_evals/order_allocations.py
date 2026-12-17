@@ -687,6 +687,31 @@ ACTIVATION_PAIR = reduction.Comparison(
 )
 
 
+class BatchedAllocationStudy(NamedTuple):
+    """Bind a stock placement study to an isolated library comparison and its meters."""
+
+    stock: batches.Study
+    pair: reduction.Comparison
+    meters: dict[str, placement.CounterProbe]
+
+
+ACTIVATION = BatchedAllocationStudy(
+    batches.ACTIVATION,
+    ACTIVATION_PAIR,
+    {"before": placement.ACTIVATION, "after": placement.ACTIVATION},
+)
+TRANSITION_TRACE = BatchedAllocationStudy(
+    batches.TRANSITION_TRACE,
+    VALIDATION.pair._replace(
+        baseline=batches.ACTIVATION.revision,
+        candidate=batches.TRANSITION_TRACE.revision,
+        patches=(*VALIDATION.pair.patches, *ACTIVATION_PAIR.patches),
+    ),
+    placement.TRACE_METERS,
+)
+BATCHED = {s.stock.folder: s for s in (ACTIVATION, TRANSITION_TRACE)}
+
+
 def activation_patches(probe):
     """Mark a single shared-SKU batch on the same primary-key policy as the timed run."""
     return (
@@ -695,7 +720,7 @@ def activation_patches(probe):
     )
 
 
-def activation_diagnostics(probe, folders, label, revision):
+def activation_diagnostics(probe, folders, label, revision, study):
     """Compare the marked traffic with the published stock provider and check the meter."""
     provider = read_json(probe / batches.RESULT.folder / "ordinary/inputs.json")[
         "binaries"
@@ -704,43 +729,43 @@ def activation_diagnostics(probe, folders, label, revision):
         probe, folders[label], revision, provider, patches=activation_patches(probe)
     )
     meter = placement.cost_summary(
-        folders[f"{label}-meter"], probe, revision, placement.ACTIVATION
+        folders[f"{label}-meter"], probe, revision, study.meters[label]
     )
     return {label: traffic, f"{label}-meter": meter}
 
 
-def replay_activation(probe):
-    """Recompute profiles and verify that only the process DLL changed between workers."""
-    root = probe / batches.ACTIVATION.folder
-    reports = batches.replay(probe, batches.ACTIVATION)
+def replay_activation(probe, study=ACTIVATION):
+    """Recompute profiles and verify that workers exchanged only the selected library."""
+    root = probe / study.stock.folder
+    reports = batches.replay(probe, study.stock)
     diagnostics = {}
     builds = {}
     for label, (role, revision) in zip(
-        ("before", "after"), ACTIVATION_PAIR.revisions.items(), strict=True
+        ("before", "after"), study.pair.revisions.items(), strict=True
     ):
         folders = {name: root / name for name in (label, f"{label}-meter")}
-        diagnostics.update(activation_diagnostics(probe, folders, label, revision))
+        diagnostics.update(
+            activation_diagnostics(probe, folders, label, revision, study)
+        )
         builds[role] = diagnostics[label]["binaries"]
     for key in ("evidence", "runtime", "version"):
         if diagnostics["before-meter"][key] != diagnostics["after-meter"][key]:
             raise ValueError("Changed process evidence or diagnostic runtime")
     for name, actual in diagnostics.items():
         if actual != read_json(root / name / "summary.json"):
-            raise ValueError(f"Stale activation profile {name}")
+            raise ValueError(f"Stale {study.stock.folder} profile {name}")
     for name in ("paired", "repeat"):
-        reports[name] = reduction.direct(
-            probe, root / name, builds, study=ACTIVATION_PAIR
-        )
+        reports[name] = reduction.direct(probe, root / name, builds, study=study.pair)
     reduction.verify_reports(root, reports)
     return reports
 
 
-def collect_activation(probe, sdk, work):
+def collect_activation(probe, sdk, work, study=ACTIVATION):
     """Collect marked profiles, stock timing schedules and two matched crossover passes."""
     work.mkdir()
     profiles = []
     for label, revision in zip(
-        ("before", "after"), ACTIVATION_PAIR.revisions.values(), strict=True
+        ("before", "after"), study.pair.revisions.values(), strict=True
     ):
         target = work / label
         target.mkdir()
@@ -751,17 +776,15 @@ def collect_activation(probe, sdk, work):
         meter = work / f"{label}-meter"
         meter.mkdir()
         counters = placement.collect_costs(
-            probe, sdk, meter, revision, placement.ACTIVATION
+            probe, sdk, meter, revision, study.meters[label]
         )
         folders = {label: folder, f"{label}-meter": counters}
         for name, report in activation_diagnostics(
-            probe, folders, label, revision
+            probe, folders, label, revision, study
         ).items():
             dump(folders[name] / "summary.json", report)
-    batches.collect(probe, sdk, work / "stock", batches.ACTIVATION)
-    reduction.collect_pairs(
-        probe, sdk, work / "paired", profiles, study=ACTIVATION_PAIR
-    )
+    batches.collect(probe, sdk, work / "stock", study.stock)
+    reduction.collect_pairs(probe, sdk, work / "paired", profiles, study=study.pair)
 
 
 def main():
@@ -770,24 +793,22 @@ def main():
     parser.add_argument("probe", type=Path)
     parser.add_argument("--sdk", type=Path)
     parser.add_argument("--work", type=Path)
-    parser.add_argument(
-        "--study", choices=(*STUDIES, batches.ACTIVATION.folder), default=PROCESS.folder
-    )
+    parser.add_argument("--study", choices=(*STUDIES, *BATCHED), default=PROCESS.folder)
     args = parser.parse_args()
-    activation = args.study == batches.ACTIVATION.folder
+    batched = BATCHED.get(args.study)
     probe = args.probe.resolve()
     if args.sdk is None and args.work is None:
         reports = (
-            replay_activation(probe)
-            if activation
+            replay_activation(probe, batched)
+            if batched
             else replay(probe, STUDIES[args.study])
         )
         print(
             f"Verified {sum(run['orders'] for run in reports.values()):,} timed allocation study orders"
         )
     elif args.sdk and args.work and not args.work.resolve().is_relative_to(probe):
-        if activation:
-            collect_activation(probe, args.sdk.resolve(), args.work.resolve())
+        if batched:
+            collect_activation(probe, args.sdk.resolve(), args.work.resolve(), batched)
         else:
             collect(probe, args.sdk.resolve(), args.work.resolve(), STUDIES[args.study])
     else:

@@ -93,6 +93,11 @@ RESULT = replace(
 ACTIVATION = replace(
     RESULT, folder="activation", revision="13ff2f5008595a4a04c0841c166525a0880862eb"
 )
+TRANSITION_TRACE = replace(
+    ACTIVATION,
+    folder="transition-trace",
+    revision="ecc5c3e307f7c5456e0ef4883af79ee078a5d89c",
+)
 PAIR = Study(
     "result/pair",
     PRIMARY.revision,
@@ -122,6 +127,7 @@ STUDIES = {
     "primary": PRIMARY,
     "commands": profile(PRIMARY, "primary"),
     "activation": ACTIVATION,
+    TRANSITION_TRACE.folder: TRANSITION_TRACE,
     "result": RESULT,
     "result-commands": profile(RESULT, "result"),
     "result-pair": PAIR,

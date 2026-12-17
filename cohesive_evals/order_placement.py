@@ -495,6 +495,17 @@ ACTIVATION = CounterProbe(
     sdk_patch="activation/meter.patch",
     count=16,
 )
+TRACE_METERS = {
+    label: CounterProbe(
+        f"trace-{label}",
+        RUNTIME.template,
+        "Cohesive.Transitions",
+        patch="transition-trace/trace-driver.patch",
+        sdk_patch=f"transition-trace/{label}-sdk.patch",
+        count=16,
+    )
+    for label in ("before", "after")
+}
 SUBJECTS = CounterProbe(
     "subjects",
     RUNTIME.template,
@@ -665,6 +676,67 @@ def value_counts(rows):
     return {"counts": counts, "total": sum(counts.values()), "bytesPerValue": size}
 
 
+# The fixture checks one debit and three creations. Count every occurrence
+# including repeated reads, independently of the SDK's derived read set.
+TRANSITION_EVENTS = {
+    "ObservationRead": 6,
+    "AdmissionEvaluated": 2,
+    "PatchExecuted": 2,
+    "OutcomeReturned": 4,
+    "SubjectInitialized": 3,
+}
+
+
+def transition_trace_costs(rows, count):
+    """Check complete transition occurrences and account for the disjoint trace stages."""
+    if not isinstance(rows, list) or len(rows) != count:
+        raise ValueError("Incomplete transition trace samples")
+    digest = rows[0]["digest"]
+    stages = []
+    for row in rows:
+        by_kind = row["byKind"]
+        if (
+            not isinstance(digest, str)
+            or not re.fullmatch("[0-9a-f]{64}", digest)
+            or row["digest"] != digest
+            or set(by_kind) != set(TRANSITION_EVENTS)
+            or any(
+                type(by_kind[k]["count"]) is not int
+                or by_kind[k]["count"] != n
+                or type(by_kind[k]["bytes"]) is not int
+                or by_kind[k]["bytes"] < 0
+                for k, n in TRANSITION_EVENTS.items()
+            )
+            or any(
+                type(row[key]) is not int or row[key] <= 0
+                for key in ("BufferBytes", "PublishBytes", "total")
+            )
+        ):
+            raise ValueError("Invalid transition trace counters or evidence")
+        events = sum(item["bytes"] for item in by_kind.values())
+        trace = events + row["BufferBytes"] + row["PublishBytes"]
+        if trace > row["total"]:
+            raise ValueError("Overlapping trace costs")
+        stages.append(
+            {
+                "events": events,
+                "buffer": row["BufferBytes"],
+                "publication": row["PublishBytes"],
+                "trace": trace,
+                "placement": row["total"],
+            }
+        )
+    return {
+        "evidence": digest,
+        "events": TRANSITION_EVENTS,
+        "eventBytes": {
+            k: median(row["byKind"][k]["bytes"] for row in rows)
+            for k in TRANSITION_EVENTS
+        },
+        "medianBytes": {k: median(stage[k] for stage in stages) for k in stages[0]},
+    }
+
+
 def storage_counts(rows):
     """Verify every token and transition sample before reporting object bytes per order."""
     if not isinstance(rows, dict) or set(rows) != {"samples", "tokenSize"}:
@@ -678,21 +750,12 @@ def storage_counts(rows):
         or len(samples) != STORAGE.count
     ):
         raise ValueError("Invalid token size or sample count")
-    # The fixture checks one debit and three creations. Count every occurrence
-    # including repeated reads, independently of the SDK's derived read set.
-    expected = {
-        "ObservationRead": 6,
-        "AdmissionEvaluated": 2,
-        "PatchExecuted": 2,
-        "OutcomeReturned": 4,
-        "SubjectInitialized": 3,
-    }
     for sample in samples:
         if (
             not isinstance(sample, dict)
             or set(sample)
             != {"originals", "copies", "events", "eventBytes", "evidence"}
-            or sample["events"] != expected
+            or sample["events"] != TRANSITION_EVENTS
             or sample["originals"] != 1
             or any(
                 type(n) is not int or n <= 0
@@ -1029,6 +1092,8 @@ def cost_summary(folder, probe, revision, kind=TRANSITION):
         "version": record["version"],
         "sha256": sha(folder / "counters.json"),
     }
+    if kind in TRACE_METERS.values():
+        return {**identity, **transition_trace_costs(rows, kind.count)}
     if kind == ACTIVATION:
         return {**identity, **activation_costs(rows)}
     if kind == SUBJECTS:

@@ -44,16 +44,48 @@ class PlacementTests(unittest.TestCase):
                     self.assertEqual(len(metrics["ordersPerSecond"]["trialRatios"]), 3)
 
     def test_activation_allocations(self):
-        """Tie both crossover waves to the profiled builds without timing assertions."""
-        reports = order_allocations.replay_activation(PROBE)
-        self.assertEqual(sum(run["orders"] for run in reports.values()), 165888)
-        for schedule in order_batching.SCHEDULES:
-            old = read_trials(PROBE / "result" / schedule)
-            current = read_trials(PROBE / "activation" / schedule)
-            for name, trial in current.items():
-                self.assertEqual(trial["commands"], old[name]["commands"])
-        for wave in ("paired", "repeat"):
-            self.assertEqual(len(reports[wave]["paired"]["bytesPerOrder"]["byPair"]), 6)
+        """Verify each exchanged library, trace comparison and unchanged PostgreSQL commands."""
+        for study, previous in (
+            (order_allocations.ACTIVATION, "result"),
+            (order_allocations.TRANSITION_TRACE, "activation"),
+        ):
+            with self.subTest(study=study.stock.folder):
+                reports = order_allocations.replay_activation(PROBE, study)
+                self.assertEqual(sum(run["orders"] for run in reports.values()), 165888)
+                for schedule in order_batching.SCHEDULES:
+                    old = read_trials(PROBE / previous / schedule)
+                    current = read_trials(PROBE / study.stock.folder / schedule)
+                    for name, trial in current.items():
+                        self.assertEqual(trial["commands"], old[name]["commands"])
+                for wave in ("paired", "repeat"):
+                    self.assertEqual(
+                        len(reports[wave]["paired"]["bytesPerOrder"]["byPair"]), 6
+                    )
+
+    def test_transition_trace_requires_occurrences_and_disjoint_bytes(self):
+        """Reject lost reads, changed evidence and impossible allocation totals."""
+        record = read_json(PROBE / "transition-trace/after-meter/counters.json")
+        rows = record["results"]
+        first = rows[0]
+        by_kind = first["byKind"]
+        read = by_kind["ObservationRead"]
+        for change in (
+            {"digest": "a" * 64},
+            {"total": first["BufferBytes"]},
+            {
+                "byKind": {
+                    **by_kind,
+                    "ObservationRead": {**read, "count": read["count"] - 1},
+                }
+            },
+            {"byKind": {**by_kind, "ObservationRead": {**read, "bytes": -1}}},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                order_placement.transition_trace_costs(
+                    [{**first, **change}, *rows[1:]], record["count"]
+                )
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            order_placement.transition_trace_costs(rows[:-1], record["count"])
 
     def test_activation_counters_require_full_evidence_and_disjoint_costs(self):
         """Reject a missing order, an inconsistent digest or double-counted costs."""
