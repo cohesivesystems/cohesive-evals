@@ -90,7 +90,7 @@ def archive(root, slot, destination):
     (destination / f"{slot}.patch").write_bytes(public)
 
 
-def other_warehouse(work, archive, previous, destination):
+def other_warehouse(work, archive, previous, destination, *, recheck_first=False):
     """Probe control on a fresh second site in isolation, outside the original grade directory."""
     if destination.exists():
         raise FileExistsError(destination)
@@ -107,6 +107,9 @@ def other_warehouse(work, archive, previous, destination):
             pause.equal("other.pause", pause.DONE, client.request("remote", pause.CONTROL + "pause", {}))
             original(case, path, pause.CONFLICT, client)
             pause.equal("other.resume", pause.DONE, client.request("remote", pause.CONTROL + "resume", {}))
+            if recheck_first:
+                # Resuming the new warehouse must leave the first one paused.
+                original(case, path, pause.CONFLICT)
         return original(case, path, expected, client)
 
     # Run the existing upgrade and cross-host sequence, with a single additional interaction.
