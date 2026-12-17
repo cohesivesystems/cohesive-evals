@@ -10,21 +10,21 @@ from seeds import ARMS, TARGETS, schedule
 HERE = Path(__file__).resolve().parent
 
 
-def verified():
+def verified(root=HERE, plan=schedule, score_answer=diagnosis):
     """Reject changed answers, unmatched submissions and incomplete passing grades."""
-    manifest = read_json(HERE/"manifest.json")
-    archive = read_json(HERE/"results/results.json")
-    if archive["manifest"] != sha(HERE/"manifest.json") or manifest["schedule"] != list(schedule()):
+    manifest = read_json(root/"manifest.json")
+    archive = read_json(root/"results/results.json")
+    if archive["manifest"] != sha(root/"manifest.json") or manifest["schedule"] != list(plan()):
         raise ValueError("Changed schedule or inputs")
     rows = []
-    for slot, row in zip(schedule(), archive["runs"], strict=True):
+    for slot, row in zip(plan(), archive["runs"], strict=True):
         name = slot["name"]
         control = manifest["controls"][len(rows)]
         grade = row["grade"]
-        score = diagnosis(json.dumps(row["answer"]), slot["kind"], control["line"])
+        score = score_answer(json.dumps(row["answer"]), slot["kind"], control["line"])
         phases = [row["review"], row["repair"]]
         if (row["name"] != name or any(control[k] != v for k, v in slot.items())
-                or sha(HERE/"results"/f"{name}.cs") != row["source"]
+                or sha(root/"results"/f"{name}.cs") != row["source"]
                 or row["seal"]["initial"] != control["supplied"] or row["diagnosis"] != score
                 or row["review"]["fileChanges"] or row["stop"] != "completed"
                 or any(p["charged"] != p["uncached"] + p["output"] for p in phases)

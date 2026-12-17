@@ -12,7 +12,7 @@ from report import result
 from turn import files
 
 
-def phase(folder, prior=None):
+def phase(folder, prior=None, guide_header=None):
     """Reconcile cumulative thread usage with each turn's incremental token events."""
     session = read_json(folder/"session.json")
     counts = counters(folder, session)
@@ -21,6 +21,7 @@ def phase(folder, prior=None):
     failed_commands = 0
     builds = 0
     previews = 0
+    guide_visible = False
     with (folder/"events.jsonl").open() as events:
         for event in map(json.loads, events):
             if event["method"] == "thread/tokenUsage/updated":
@@ -29,6 +30,8 @@ def phase(folder, prior=None):
             if event["method"] == "item/completed":
                 item = event["params"]["item"]
                 if item["type"] == "commandExecution":
+                    if guide_header and guide_header in (item.get("aggregatedOutput") or ""):
+                        guide_visible = True
                     failed_commands += item.get("exitCode") != 0
                     builds += "dotnet build" in item["command"] and item.get("exitCode") == 0
                     if "dotnet run" in item["command"] and item.get("exitCode") == 0:
@@ -50,6 +53,8 @@ def phase(folder, prior=None):
         # The first update of the second turn includes the whole diagnosis.
         counts.pop("openingUncached")
     seconds = session["elapsedSeconds"] - (prior["elapsedSeconds"] if prior else 0)
+    if guide_header:
+        counts["guideHeaderVisible"] = guide_visible
     return session, dict(**counts, seconds=round(seconds, 3), failedCommands=failed_commands,
                          successfulBuildCommands=builds, cleanPreviewOutputs=previews), answers
 
@@ -68,7 +73,9 @@ def collect(args, control, scorer):
     for path in (packet/"work").iterdir():
         if path != initial and sha(path) != sha(live/"work"/path.name):
             raise ValueError(f"Changed support file {path}")
-    first, review, answers = phase(live/"diagnosis")
+    guide = packet/"work/SDK.md"
+    header = guide.read_text().splitlines()[0] if args.incidents and guide.exists() else None
+    first, review, answers = phase(live/"diagnosis", guide_header=header)
     if review["fileChanges"] or first["stop"] != "completed":
         raise ValueError(f"Incomplete or edited review {name}")
     text = answers[0] if len(answers) == 1 else ""
@@ -78,7 +85,7 @@ def collect(args, control, scorer):
     else:
         score = diagnosis(text, control["kind"], control["line"])
     answer = json.loads(text) if score["status"] == "scored" else None
-    last, repair, _ = phase(live/"repair", first)
+    last, repair, _ = phase(live/"repair", first, header)
     receipt = read_json(live/"receipt.json")
     grade = read_json(args.run/"grades"/name/"grade.json")
     baseline = read_json(args.qualified/"grades"/name/"grade.json")

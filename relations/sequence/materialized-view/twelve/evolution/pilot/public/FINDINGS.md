@@ -1,5 +1,7 @@
 # Load Search authoring with public compiled plans
 
+**[Symptom-only diagnosis and repair](structure/matched/defects/incidents/README.md).** Given a single dispatcher report, GPT located all 12 seeded sites per stack and repaired all eight faulty applications per stack. Two-site charged tokens were nearly equal. Both stacks' reviewers missed an interaction in their explanations of how one defect could hide the other.
+
 **[Matched defect prevention, diagnosis and repair](structure/matched/defects/README.md).** GPT located and repaired all eight seeded defects per stack and left all four clean controls unchanged. Cohesive used 22.3% fewer charged tokens on faulty cases despite spending more on repair and verification. Separate probes found earlier rejection of two mistakes and no separate reverse filter to keep in sync.
 
 **[Matched read-only GPT review](structure/matched/review/README.md).** Both arms correctly predicted all 48 refresh sets and all eight change-impact sets. Conventional C# was fully correct in 8/8 sessions and Cohesive in 7/8. Opening cache differences exceeded the 3.3% aggregate token gap. These tasks showed no clear comprehension or cost advantage.

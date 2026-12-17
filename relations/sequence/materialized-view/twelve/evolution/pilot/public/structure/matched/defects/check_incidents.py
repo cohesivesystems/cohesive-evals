@@ -1,5 +1,5 @@
 """Offline checks of the incident design, partial repairs and frozen diagnosis rubric."""
-import json
+from hashlib import sha256
 from pathlib import Path
 import unittest
 
@@ -23,6 +23,17 @@ class IncidentChecks(unittest.TestCase):
         for text in ('{}', '{"findings":[],"findings":[]}', '{"findings":[{"line":true,"cause":"x"}]}'):
             self.assertEqual(diagnose(text, {})["status"], "malformed")
 
+    def test_results(self):
+        """Replay the archived locations and verify independent grade and phase evidence."""
+        from summarize_incidents import runs
+        rows = runs()
+        self.assertEqual(len(rows), 20)
+        for row in rows:
+            self.assertEqual(row["review"]["successfulBuildCommands"], 0)
+            self.assertGreaterEqual(row["repair"]["successfulBuildCommands"], 1)
+            if row["restored"]:
+                self.assertTrue(row["passed"])
+
     def test_controls(self):
         """Check both single corrections against the independently graded partial repairs."""
         manifest = read_json(ROOT/"manifest.json")
@@ -37,7 +48,6 @@ class IncidentChecks(unittest.TestCase):
             source, lines = mutate(clean.read_text(), slot)
             self.assertEqual(sha(clean), control["clean"])
             self.assertEqual(lines, control["line"])
-            from hashlib import sha256
             self.assertEqual(sha256(source.encode()).hexdigest(), control["supplied"])
             kind = slot["kind"]
             observed[slot["arm"], slot["trial"], kind] = source.splitlines()
