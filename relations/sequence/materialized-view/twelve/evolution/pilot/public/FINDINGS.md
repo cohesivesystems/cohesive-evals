@@ -1,5 +1,7 @@
 # Load Search authoring with public compiled plans
 
+**[Shared samples by default](structure/matched/visibility/defaults/README.md).** All 16 first drafts and finals passed. Cohesive changed 44.8% fewer lines and used 17.9% more charged tokens than conventional C#. Five authors previewed successfully without unrelated-table or row-limit errors. Verification accounted for 71.8% of the token gap.
+
 **[Shared offline preview rerun](structure/matched/visibility/shared/README.md).** All 16 final applications passed. Four authors used the shared dataset and none encountered unrelated-table errors. Both strict-mode preview users did. Verification cost remained higher for Cohesive, and opening cache differences exceeded the overall token gap.
 
 **[Divergent stop visibility](structure/matched/visibility/README.md).** All 16 authors passed on the first draft. Cohesive used 44.4% fewer added and deleted application lines but 25.3% more charged tokens. Verification accounted for 72.8% of the gap. Four Cohesive authors needed retries to run their offline examples.
