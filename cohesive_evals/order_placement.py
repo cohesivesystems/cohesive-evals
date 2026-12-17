@@ -487,6 +487,14 @@ TRANSITION = CounterProbe("transition", "Costs.cs.in", "Cohesive.Transitions")
 RUNTIME = CounterProbe(
     "runtime", "binary-capabilities/Runtime.cs.in", "Cohesive.Processes"
 )
+ACTIVATION = CounterProbe(
+    "meter",
+    RUNTIME.template,
+    RUNTIME.assembly,
+    patch="activation/meter-driver.patch",
+    sdk_patch="activation/meter.patch",
+    count=16,
+)
 SUBJECTS = CounterProbe(
     "subjects",
     RUNTIME.template,
@@ -966,6 +974,39 @@ def update_traffic(rows, count):
     }
 
 
+def activation_costs(rows):
+    """Check synchronous placement counters and require identical complete evidence."""
+    stages = (
+        "DeadlineBytes",
+        "StateBytes",
+        "ActivationBytes",
+        "HostBytes",
+        "ObserveBytes",
+        "SnapshotBytes",
+    )
+    if len(rows) != ACTIVATION.count:
+        raise ValueError("Incomplete activation sample")
+    digest = rows[0]["digest"]
+    for row in rows:
+        if (
+            row["digest"] != digest
+            or not re.fullmatch("[0-9a-f]{64}", digest)
+            or any(type(row[k]) is not int or row[k] <= 0 for k in (*stages, "total"))
+            or sum(row[k] for k in stages) > row["total"]
+        ):
+            raise ValueError("Changed evidence or invalid activation counters")
+    return {
+        "evidence": digest,
+        "medianBytes": {
+            key: median(row[key] for row in rows) for key in (*stages, "total")
+        },
+        "rangeBytes": [
+            min(row["total"] for row in rows),
+            max(row["total"] for row in rows),
+        ],
+    }
+
+
 def cost_summary(folder, probe, revision, kind=TRANSITION):
     """Check source pins and counter integrity before reporting independent controls."""
     record = read_json(folder / "counters.json")
@@ -988,6 +1029,8 @@ def cost_summary(folder, probe, revision, kind=TRANSITION):
         "version": record["version"],
         "sha256": sha(folder / "counters.json"),
     }
+    if kind == ACTIVATION:
+        return {**identity, **activation_costs(rows)}
     if kind == SUBJECTS:
         return {**identity, **subject_counts(rows)}
     if kind == RUNTIME:

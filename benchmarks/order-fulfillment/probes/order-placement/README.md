@@ -1,5 +1,80 @@
 # Native order placement
 
+## Reducing process activation allocations
+
+[SDK 13ff2f50](https://github.com/cohesivesystems/cohesive/commit/13ff2f5008595a4a04c0841c166525a0880862eb) cuts the cost of preparing an order placement and publishing its operation results. It retains the same verified primary-key policy, dependent SQL writes, revision handoff and rollback rules as [56d9223a](https://github.com/cohesivesystems/cohesive/commit/56d9223a540880cfec4b7dce818f2075cddbd657). No trace event, operation value or authorization check was removed.
+
+### Where the extra bytes went
+
+In the earlier [ordinary run](result/ordinary/summary.json), eight clients sharing one SKU allocated 2.09× as much per placement as hand-written Npgsql. We profiled both arms on each SDK using [marked Linux batches](activation/report.patch) of 16,384 placements with a single initial inventory read and 16,383 handoffs each. The largest positive difference was in the process runtime. Cohesive spent substantially less inside Npgsql because it used one write command for the debit and three inserts.
+
+| Bytes per placement | [Prior](activation/before/summary.json) | [New](activation/after/summary.json) |
+|---|---:|---:|
+| Cohesive process counter | 28,497 | 26,301 |
+| Raw Npgsql process counter | 13,736 | 13,688 |
+| Difference | 14,762 | 12,613 |
+| Process frames, sampled difference | +10,508 | +8,270 |
+| Transition frames, sampled difference | +6,135 | +6,330 |
+| Npgsql frames, sampled difference | −9,284 | −9,147 |
+
+Frame differences subtract the control's weighted EventPipe samples using the nearest identified allocation frame. They are estimates and the table shows only selected namespaces. Total tick weights were within 0.9% of the independent allocation counters in each arm. Reprocessing the new traces with the prior analyzer binary reproduced every allocation site and weight.
+
+### Isolating setup and evidence
+
+A [synchronous fixture](activation/meter-driver.patch) runs the compiled process and four real transitions with two fixed read results. The [instrumented SDK exports](activation/meter.patch) record thread allocation deltas within the executor. The fixture requires synchronous completion, measures the full placement, then checks six operations and the terminal event outside the counters. A digest covers the serialized decision evidence and the operation map sorted by node ID. All 32 digests matched. These are medians of 16 calls per build on .NET 10.0.13, macOS arm64, after 2,048 warmups. One prior call reached 21,776 bytes and remains in the archive.
+
+| Bytes per placement | [Prior](activation/before-meter/counters.json) | [New](activation/after-meter/counters.json) | Saved |
+|---|---:|---:|---:|
+| Activation request | 888 | 88 | 800 |
+| Initial continuation and root token | 1,080 | 560 | 520 |
+| Host, six observations and publication | 1,056 | 592 | 464 |
+| Deadline and scoped context | 464 | 256 | 208 |
+| Other work, by difference | 14,112 | 13,952 | 160 |
+| **Whole synchronous placement** | **17,600** | **15,448** | **2,152** |
+
+The largest avoidable cost was grouping and sorting empty admission and child cancellation collections. Empty and singleton arrays now pass through after validation. Larger collections retain duplicate, conflict and ordering checks. Process identities still use the v1 length-prefixed UTF-8 representation and SHA-256. Short inputs use bounded stack storage, with a heap buffer for larger inputs. The executor freezes one invocation-local immutable dictionary builder and keeps the failed-read retry and unconfirmed-write rules. A timeout still applies without caller cancellation. Fork and partition counters are allocated on first use.
+
+### Native placement results
+
+The [ordinary schedule](activation/ordinary/summary.json) exercised the production SDK through committed readback, with no allocation profiler attached. The [expanded schedule](activation/expanded/summary.json) also traversed every successful process trace and checked all six operation results inside the timer. Both retain the complete evidence. The conventional implementations fulfill the business contract without producing process evidence. Each percentage is the median of 36 within-round ratios over three Linux trials with PostgreSQL 17.10. Higher orders/s is better.
+
+| Access and workload | Control | CPU/order | p50 | p99 | Orders/s | Bytes/order |
+|---|---|---:|---:|---:|---:|---:|
+| Ordinary, single | Npgsql | −13.4% | −7.2% | +1.8% | +4.2% | +80.8% |
+| Ordinary, eight independent SKUs | Npgsql | ≈0% | −14.1% | −7.5% | +17.8% | +84.0% |
+| Ordinary, eight sharing one SKU | Npgsql | −18.5% | −17.9% | −15.1% | +20.3% | +92.9% |
+| Ordinary, single | EF Core | −9.0% | −7.8% | −8.7% | +9.5% | −63.4% |
+| Ordinary, eight independent SKUs | EF Core | −9.3% | −5.4% | −13.3% | +8.9% | −62.4% |
+| Ordinary, eight sharing one SKU | EF Core | −9.7% | −4.5% | −13.6% | +10.2% | −63.1% |
+| Expanded, eight sharing one SKU | Npgsql | −21.9% | −19.1% | −14.6% | +25.5% | +125.6% |
+| Expanded, eight sharing one SKU | EF Core | −8.2% | −7.8% | −11.1% | +9.9% | −56.8% |
+
+The shared-SKU allocation ratio to raw Npgsql fell from **2.09× to 1.93×** with ordinary access and from **2.41× to 2.26×** with expanded access. Median ordinary bytes/order were 26,222 for Cohesive, 13,594 for Npgsql and 71,127 for EF. The expanded SDK median was 30,702 bytes. Other containers were active and absolute throughput fell across all arms compared with the previous session. The relative results above describe this run. Use the matched workers below to compare SDK revisions.
+
+### Matched process libraries
+
+The [worker](activation/primary-worker.patch) keeps the verified primary-key policy. It uses a common driver and baseline dependencies with only `Cohesive.Processes.dll` exchanged between the two uninstrumented SDK builds used for profiling. Each launch has three workers, two with one revision and one with the other. A second launch reverses the roles. Each launch rotates through all six worker permutations against a freshly reset fixture. The [first pass](activation/paired/summary.json) and [repeat](activation/repeat/summary.json) give 12 matched launch pairs across 55,296 measured orders.
+
+| Candidate vs 56d9223a | First pass | Repeat | [Combined](activation/combined.json) | Favorable pairs |
+|---|---:|---:|---:|---:|
+| Bytes/order | −7.5% | −7.5% | **−7.5%** | 12/12 |
+| Orders/s | −0.9% | +5.3% | +4.2% | 8/12 |
+| Pooled p99 | +4.4% | −4.2% | −1.3% | 7/12 |
+| Batch p50 | +1.8% | −6.3% | −3.1% | 7/12 |
+| Batch p99 | +0.8% | −2.9% | −0.4% | 6/12 |
+
+Every matched pair saved between 6.3% and 8.4% in allocations. The median difference between duplicate workers on the same build was 1.0% and 1.4% for allocations, 7.7% and 21.1% for throughput, and 28.3% and 20.5% for pooled p99 across the two passes. Timing moved in opposite directions between passes. These data show no consistent timing regression, and they do not establish a speedup over the previous SDK. All matched placements completed without stale retries.
+
+### Reproduce the activation comparison
+
+The archive contains 165,888 timed placements plus 65,536 separately profiled orders. Both timing schedules verified the independent failure and rollback fixtures. The matched workers use the same binaries across both passes. Profiles retain aggregate sites and process counters, with the analyzer source and build hashes recorded separately. Replay from the evaluation repository root with the following command.
+
+```sh
+python3 -m cohesive_evals.order_allocations benchmarks/order-fulfillment/probes/order-placement --study activation
+```
+
+Add `--sdk /path/to/cohesive --work /fresh/directory` to collect from the pinned commits with .NET 10 and Docker. The synchronous counters run on the host. Native timings and marked profiles run in Linux.
+
 ## Confirming the write through the final insert
 
 [SDK 56d9223a](https://github.com/cohesivesystems/cohesive/commit/56d9223a540880cfec4b7dce818f2075cddbd657) reduced the shared-SKU write gap to EF Core. With stock Npgsql the [new command profile](result/profile/summary.json) measured **+8.0 µs per order** (trial medians +6.5, +8.7, +7.2), compared with [the earlier +41.9 µs](primary/profile/summary.json). These are separate runs. The paired experiment below measures the change directly.

@@ -90,6 +90,9 @@ PRIMARY = Study(
 RESULT = replace(
     PRIMARY, folder="result", revision="56d9223a540880cfec4b7dce818f2075cddbd657"
 )
+ACTIVATION = replace(
+    RESULT, folder="activation", revision="13ff2f5008595a4a04c0841c166525a0880862eb"
+)
 PAIR = Study(
     "result/pair",
     PRIMARY.revision,
@@ -118,6 +121,7 @@ STUDIES = {
     "after": profile(LOCKED, "locked/after"),
     "primary": PRIMARY,
     "commands": profile(PRIMARY, "primary"),
+    "activation": ACTIVATION,
     "result": RESULT,
     "result-commands": profile(RESULT, "result"),
     "result-pair": PAIR,

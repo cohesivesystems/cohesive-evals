@@ -43,6 +43,34 @@ class PlacementTests(unittest.TestCase):
                     self.assertEqual(metrics["cpuUs"]["pairs"], 36)
                     self.assertEqual(len(metrics["ordersPerSecond"]["trialRatios"]), 3)
 
+    def test_activation_allocations(self):
+        """Tie both crossover waves to the profiled builds without timing assertions."""
+        reports = order_allocations.replay_activation(PROBE)
+        self.assertEqual(sum(run["orders"] for run in reports.values()), 165888)
+        for schedule in order_batching.SCHEDULES:
+            old = read_trials(PROBE / "result" / schedule)
+            current = read_trials(PROBE / "activation" / schedule)
+            for name, trial in current.items():
+                self.assertEqual(trial["commands"], old[name]["commands"])
+        for wave in ("paired", "repeat"):
+            self.assertEqual(len(reports[wave]["paired"]["bytesPerOrder"]["byPair"]), 6)
+
+    def test_activation_counters_require_full_evidence_and_disjoint_costs(self):
+        """Reject a missing order, an inconsistent digest or double-counted costs."""
+        data = read_json(PROBE / "activation/before-meter/counters.json")["results"]
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            order_placement.activation_costs(data[:-1])
+        for change in (
+            {"digest": "0" * 64},
+            {"total": data[0]["StateBytes"]},
+            {"ObserveBytes": -1},
+        ):
+            with (
+                self.subTest(change=change),
+                self.assertRaisesRegex(ValueError, "activation counters"),
+            ):
+                order_placement.activation_costs([{**data[0], **change}, *data[1:]])
+
     def test_write_response(self):
         """Recompute the published and matched comparisons, including the provider clocks."""
         for name, orders in (

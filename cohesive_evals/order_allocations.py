@@ -10,6 +10,7 @@ from pathlib import Path
 from statistics import median
 from typing import NamedTuple
 
+from cohesive_evals import order_batching as batches
 from cohesive_evals import order_completion as completion
 from cohesive_evals import order_handoff as gate
 from cohesive_evals import order_placement as placement
@@ -413,9 +414,9 @@ def checked_profile(record, arm, revision, sources, provider):
     }
 
 
-def profile(probe, folder, revision, provider, *, detail=Detail.SUMMARY):
+def profile(probe, folder, revision, provider, *, detail=Detail.SUMMARY, patches=None):
     """Subtract the matched C# allocation samples by nearest frame namespace and by type."""
-    sources = matrix.sources(probe / "matrix", traffic_patches(probe))
+    sources = matrix.sources(probe / "matrix", patches or traffic_patches(probe))
     records = read_trials(folder, matrix.READERS)
     if any(
         records["sdk"][key] != records["csharp"][key]
@@ -466,6 +467,12 @@ def profile(probe, folder, revision, provider, *, detail=Detail.SUMMARY):
         },
     }
 
+    if patches:
+        result["binaries"] = records["sdk"]["binaries"]
+        result["analyzer"] = records["sdk"]["analyzer"]
+        result["analyzerSources"] = matrix.sources(
+            probe.parent / "order-details-http/cpu/Stacks"
+        )
     if detail == Detail.PROVIDER:
         # Subtract like-for-like sampled frames, never subtract a sampled provider
         # estimate from the exact end-to-end process counter.
@@ -673,23 +680,116 @@ def collect(probe, sdk, work, study=PROCESS):
         collect_runtime_pairs(work, study, clients, manifest)
 
 
+ACTIVATION_PAIR = reduction.Comparison(
+    batches.RESULT.revision,
+    batches.ACTIVATION.revision,
+    patches=("activation/primary-worker.patch",),
+)
+
+
+def activation_patches(probe):
+    """Mark a single shared-SKU batch on the same primary-key policy as the timed run."""
+    return (
+        *batches.patches(probe, batches.ACTIVATION),
+        probe / "activation/report.patch",
+    )
+
+
+def activation_diagnostics(probe, folders, label, revision):
+    """Compare the marked traffic with the published stock provider and check the meter."""
+    provider = read_json(probe / batches.RESULT.folder / "ordinary/inputs.json")[
+        "binaries"
+    ]["Npgsql.dll"]
+    traffic = profile(
+        probe, folders[label], revision, provider, patches=activation_patches(probe)
+    )
+    meter = placement.cost_summary(
+        folders[f"{label}-meter"], probe, revision, placement.ACTIVATION
+    )
+    return {label: traffic, f"{label}-meter": meter}
+
+
+def replay_activation(probe):
+    """Recompute profiles and verify that only the process DLL changed between workers."""
+    root = probe / batches.ACTIVATION.folder
+    reports = batches.replay(probe, batches.ACTIVATION)
+    diagnostics = {}
+    builds = {}
+    for label, (role, revision) in zip(
+        ("before", "after"), ACTIVATION_PAIR.revisions.items(), strict=True
+    ):
+        folders = {name: root / name for name in (label, f"{label}-meter")}
+        diagnostics.update(activation_diagnostics(probe, folders, label, revision))
+        builds[role] = diagnostics[label]["binaries"]
+    for key in ("evidence", "runtime", "version"):
+        if diagnostics["before-meter"][key] != diagnostics["after-meter"][key]:
+            raise ValueError("Changed process evidence or diagnostic runtime")
+    for name, actual in diagnostics.items():
+        if actual != read_json(root / name / "summary.json"):
+            raise ValueError(f"Stale activation profile {name}")
+    for name in ("paired", "repeat"):
+        reports[name] = reduction.direct(
+            probe, root / name, builds, study=ACTIVATION_PAIR
+        )
+    reduction.verify_reports(root, reports)
+    return reports
+
+
+def collect_activation(probe, sdk, work):
+    """Collect marked profiles, stock timing schedules and two matched crossover passes."""
+    work.mkdir()
+    profiles = []
+    for label, revision in zip(
+        ("before", "after"), ACTIVATION_PAIR.revisions.values(), strict=True
+    ):
+        target = work / label
+        target.mkdir()
+        profiles.append(target)
+        folder = placement.collect_profiles(
+            probe, sdk, target, revision, patches=activation_patches(probe)
+        )
+        meter = work / f"{label}-meter"
+        meter.mkdir()
+        counters = placement.collect_costs(
+            probe, sdk, meter, revision, placement.ACTIVATION
+        )
+        folders = {label: folder, f"{label}-meter": counters}
+        for name, report in activation_diagnostics(
+            probe, folders, label, revision
+        ).items():
+            dump(folders[name] / "summary.json", report)
+    batches.collect(probe, sdk, work / "stock", batches.ACTIVATION)
+    reduction.collect_pairs(
+        probe, sdk, work / "paired", profiles, study=ACTIVATION_PAIR
+    )
+
+
 def main():
     """Replay saved evidence by default or collect pinned SDKs in a new scratch directory."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("probe", type=Path)
     parser.add_argument("--sdk", type=Path)
     parser.add_argument("--work", type=Path)
-    parser.add_argument("--study", choices=STUDIES, default=PROCESS.folder)
+    parser.add_argument(
+        "--study", choices=(*STUDIES, batches.ACTIVATION.folder), default=PROCESS.folder
+    )
     args = parser.parse_args()
-    study = STUDIES[args.study]
+    activation = args.study == batches.ACTIVATION.folder
     probe = args.probe.resolve()
     if args.sdk is None and args.work is None:
-        reports = replay(probe, study)
+        reports = (
+            replay_activation(probe)
+            if activation
+            else replay(probe, STUDIES[args.study])
+        )
         print(
             f"Verified {sum(run['orders'] for run in reports.values()):,} timed allocation study orders"
         )
     elif args.sdk and args.work and not args.work.resolve().is_relative_to(probe):
-        collect(probe, args.sdk.resolve(), args.work.resolve(), study)
+        if activation:
+            collect_activation(probe, args.sdk.resolve(), args.work.resolve())
+        else:
+            collect(probe, args.sdk.resolve(), args.work.resolve(), STUDIES[args.study])
     else:
         parser.error(
             "Use --sdk and a fresh --work directory outside the probe together"
