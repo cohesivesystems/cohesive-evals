@@ -44,9 +44,14 @@ def main():
     pins = assignment(args)
     if read_json(DATA / "pins.json") != pins:
         raise ValueError("Assignment changed")
+    publish(args, pins, PRIOR)
+
+
+def publish(args, pins, prior):
+    """Reconcile matching slots against the supplied prior campaign and write fresh evidence."""
     rows = []
     pairs = {}
-    for old, slot in zip(read_json(PRIOR / "results.json"), baseline.ORDER, strict=True):
+    for old, slot in zip(read_json(prior / "results.json"), baseline.ORDER, strict=True):
         with dispatch_prompt():
             row = report(args, slot, pins)
         if old["slot"] != slot or old["checks"].keys() != row["checks"].keys():
