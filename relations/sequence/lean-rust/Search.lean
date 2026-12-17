@@ -1,6 +1,6 @@
 import Cohesive
 
-/-! Four cumulative Load Search revisions and their stable downstream consumer. -/
+/-! Five cumulative Load Search checkpoints and their stable downstream consumer. -/
 namespace Search
 open Cohesive Cohesive.Portable Cohesive.Rooted
 open scoped Cohesive.Entity Cohesive.ExpressionSyntax
@@ -89,5 +89,16 @@ def summary : Mapping Summary where
     name := "results"
     key := path% loadId
     columns := projection fun r => { loadId := r.loadId customerName := r.customerName } }
+
+/-- Publish the existing region lookup and page the matching loads in ordinal order. -/
+def pages : Rooted.HttpPage where
+  path := "/loads"
+  defaultSize := 20
+  maxSize := 100
+  invalidQuery := ⟨400, "invalid-query"⟩
+  missingRelation := ⟨422, "missing-required-relation"⟩
+
+/-- The control changes only the response for malformed page sizes. -/
+def control := { pages with invalidPageSize? := some ⟨400, "invalid-page-size"⟩ }
 
 end Search

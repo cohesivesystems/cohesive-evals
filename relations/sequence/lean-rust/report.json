@@ -1,12 +1,12 @@
 {
   "baseline": "170bf2e533f3ce80f8e81ff30ce0ed5242b2b3c2",
-  "host": "b482f8a51d59518c954440c69b6d4f6a7527c36ba48157bf7c494e84fe841a32",
+  "host": "d311c7c21c854b81f65b4f796d6c602880050e3ad55b382b3c7b5d2651dbe2a6",
   "summary": "bb37adc47c28ef270121ab174113f29d7d8e463d892315b27f5e543707060756",
-  "source": "045391cd2eacace0ceeba8f4d0b8fc40fec22b4d9f8c3db28813b4970b9177be",
-  "sdk": "12d98dab1fb96c7acf7b5970dbe27a45c87fb2fb",
-  "archive": "84562ef433def93324f9e59e80654d9a49cb23ad68e9b6039949c5bc869e99b1",
+  "source": "041bbf4c51c1177288df2aee8aff5a0da792dee01f287a4b75475b838cb54ff4",
+  "sdk": "f61a700005612907463aec0e64ede2fbecc1110a",
+  "archive": "4239201559af5fc0a780fabd0496be54b8049329a34fa1ff22ffc6c02f0044b0",
   "bridge": "ebf035d5c814f6b4d6769ab1159214dac0c0474e631c14260ce8abaadf8c69c3",
-  "runner": "4ee14281bff48eb1da115f199e43c1d3d3118746600425fc56466f30c6907f11",
+  "runner": "c7b7431d31c072d4c223722f0c7a71304a2ecf2b32eca4eb2fe57926dd467bac",
   "arrays": "e3aaade607e9acc6d57bf29e4918d252563053aaf04dd6f61ec0b1cbcd6378b6",
   "database": "a25b04a3b11c638e563d6b57603702bccc4ac8c94b36878a1667b4b40d22deec",
   "stages": {
@@ -95,10 +95,48 @@
       ],
       "detected": "LSM-REGION-002",
       "mutant": "207ca55f14d6034cebd8b0dee84e75be548d4e5bd81de99cd97493af81d5779c"
+    },
+    "pages": {
+      "artifact": "fd415ff08dd1e14425314222736359f96038b4a4ff7d2d7a05e086b5632295c3",
+      "visible": "passed",
+      "passed": [
+        "LSM-BHV-001",
+        "LSM-BHV-002",
+        "LSM-BHV-003",
+        "LSM-BHV-004",
+        "LSM-BHV-005",
+        "LSM-BHV-006",
+        "LSM-HTTP-001",
+        "LSM-HTTP-002",
+        "LSM-HTTP-003",
+        "LSM-HTTP-004",
+        "LSM-HTTP-005",
+        "LSM-HTTP-006",
+        "LSM-HTTP-007",
+        "LSM-REGION-001",
+        "LSM-REGION-002",
+        "LSM-REGION-003",
+        "LSM-REGION-004",
+        "LSM-REGION-005",
+        "LSM-STOPS-001",
+        "LSM-STOPS-002",
+        "LSM-STOPS-003",
+        "LSM-STOPS-004",
+        "LSM-STOPS-005",
+        "LSM-TYPE-001",
+        "LSM-TYPE-002",
+        "LSM-TYPE-003",
+        "LSM-TYPE-004",
+        "LSM-TYPE-005"
+      ],
+      "detected": "LSM-HTTP-004",
+      "mutant": "410032b1d094ed7607a2bc0dc288f7555066afa4a653c2638ba85776f14f73d5"
     }
   },
   "placement": {
     "evaluation": "local",
+    "page": null,
+    "revision": "ea90762e1af7ecb661f055d90d5c793fa475c24f4dba8d02904813a23a84f752",
     "source": "LoadSearch.lean:68:13",
     "sqlite": {
       "consistency": "independent",
@@ -170,6 +208,64 @@
     "target": {
       "id": "load/search",
       "revision": 4
+    },
+    "textParameters": [
+      "region"
+    ]
+  },
+  "http": {
+    "page": {
+      "defaultSize": 20,
+      "invalidQuery": {
+        "code": "invalid-query",
+        "status": 400
+      },
+      "maxOffset": 2147483647,
+      "maxSize": 100,
+      "missingRelation": {
+        "code": "missing-required-relation",
+        "status": 422
+      },
+      "offset": "offset",
+      "pageSize": "pageSize",
+      "path": "/loads"
+    },
+    "revision": "ccfd79894480c8899877c11c119d67cde35ee8290d78b8b8a131e462b180df50",
+    "grader": "04f58f8227b4929b05c608cc571611f7b093f0cb7965792e9306403ea5af049b",
+    "control": {
+      "artifact": "e0f4afdce58434220f1a725d7f7819a208bda02d4f99870eb66ac0e8d7e7c218",
+      "passed": [
+        "LSM-BHV-001",
+        "LSM-BHV-002",
+        "LSM-BHV-003",
+        "LSM-BHV-004",
+        "LSM-BHV-005",
+        "LSM-BHV-006",
+        "LSM-HTTP-001",
+        "LSM-HTTP-002",
+        "LSM-HTTP-003",
+        "LSM-HTTP-004",
+        "LSM-HTTP-005",
+        "LSM-HTTP-006",
+        "LSM-HTTP-007",
+        "LSM-REGION-001",
+        "LSM-REGION-002",
+        "LSM-REGION-003",
+        "LSM-REGION-004",
+        "LSM-REGION-005",
+        "LSM-STOPS-001",
+        "LSM-STOPS-002",
+        "LSM-STOPS-003",
+        "LSM-STOPS-004",
+        "LSM-STOPS-005",
+        "LSM-TYPE-001",
+        "LSM-TYPE-002",
+        "LSM-TYPE-003",
+        "LSM-TYPE-004",
+        "LSM-TYPE-005"
+      ],
+      "mutant": "504475719c15e9c06722e9e229072da555b96729e59d1494a212a50166de6f3c",
+      "detected": "LSM-HTTP-005"
     }
   }
 }

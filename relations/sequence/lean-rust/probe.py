@@ -1,15 +1,18 @@
-"""Replay the four cumulative CLR behavioral suites against Lean-authored mappings."""
+"""Replay cumulative CLR and HTTP checks against Lean-authored mappings."""
 import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
 from unittest.mock import patch
 
 from cohesive_evals.evidence import dump, sha
-from cohesive_evals.runtime import capture, run
+from cohesive_evals.http_client import HttpClient
+from cohesive_evals.runtime import capture, host, run, wait
+from relations.sequence.http_checks import endpoint_checks
 from relations.sequence.qualify import BASELINE, DOTNET, ORACLE, build, patch_chain, snapshot
 
 HERE = Path(__file__).resolve().parent
@@ -23,6 +26,7 @@ MODELS = [
     ("equipmentType", "equipmentType := e.equipmentType", "equipmentType := e.number", "LSM-TYPE-001"),
     ("orderedStops", "id := s.id", "id := s.loadId", "LSM-STOPS-002"),
     ("regional", '("region", path% region)', '("region", path% name)', "LSM-REGION-002"),
+    ("pages", "maxSize := 100", "maxSize := 101", "LSM-HTTP-004"),
 ]
 
 
@@ -37,8 +41,13 @@ def compile_model(sdk, work, name, mutation=None):
         source = source.replace(old, new)
     stem = f"{name}Defect" if mutation else name
     entry = work / f"{stem}.lean"
-    export = "exportSqlite Search.databases" if name == "regional" else "exportModel"
-    entry.write_text(source + f"\ndef main : IO Unit := Search.{name}.{export}\n")
+    if name in ("pages", "control"):
+        export = f"regional.exportSqlite Search.databases (some Search.{name})"
+    elif name == "regional":
+        export = "regional.exportSqlite Search.databases"
+    else:
+        export = f"{name}.exportModel"
+    entry.write_text(source + f"\ndef main : IO Unit := Search.{export}\n")
     artifact = work / f"{stem}.cohesive"
     run(sdk / "rust/target/debug/cohesive", "mapping", entry, artifact, cwd=sdk / "lean")
     return artifact
@@ -47,7 +56,9 @@ def compile_model(sdk, work, name, mutation=None):
 def fixture(work, step, runtime, summary, artifact):
     """Use only the reference DTOs, project and frozen cases. Replace the reference services."""
     workspace = work / f"case-{step}"
-    snapshot("conventional", workspace, patch_chain("conventional", step, "reference"), step)
+    # Keep the stock step-five scaffold. The reference endpoint must never serve the probe.
+    mode = "baseline" if step == 5 else "reference"
+    snapshot("conventional", workspace, patch_chain("conventional", step, mode), step)
     shutil.copyfile(HERE / "Bridge.cs", workspace / "src/LoadSearch.Application/LoadSearchService.cs")
     if step >= 3:
         shutil.copyfile(HERE / "StopArrays.cs", workspace / "src/LoadSearch.Application/StopArrays.cs")
@@ -91,6 +102,28 @@ def observe(dll, runtime, summary, artifact, step):
     return checks
 
 
+def http(dll, runtime, artifact, mode="reference"):
+    """Run the shared HTTP grader directly against Rust on two freshly seeded databases."""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory).resolve()
+        run(DOTNET, dll, "--seed-database", root, cwd=root)
+        operations, customers = root / "operations.db", root / "customers.db"
+        env = dict(os.environ, COHESIVE_ADDR="127.0.0.1:0", COHESIVE_RESOURCE_operations=str(operations),
+                   COHESIVE_RESOURCE_directory=str(customers))
+
+        def listening():
+            """Read the ephemeral listener address from this invocation's own log."""
+            return re.search(rb"^listening (http://127[.]0[.]0[.]1:[0-9]+) ", (root / "host.log").read_bytes(), re.M)
+
+        with host([runtime, "mapping-serve", artifact], root, root, env) as process:
+            url = wait(process, listening, "Rust mapping listener").group(1).decode()
+            client = HttpClient(url)
+            checks = endpoint_checks(lambda path: client.request("GET", path), operations, customers, mode)
+    if set(checks) != {f"LSM-HTTP-{i:03}" for i in range(1, 8)} or not all(isinstance(v, bool) for v in checks.values()):
+        raise ValueError(f"Invalid HTTP results: {checks}")
+    return checks
+
+
 def probe(sdk, work):
     """Run retained checks at each revision and require the negative control to be detected."""
     info = checked(sdk)
@@ -113,10 +146,32 @@ def probe(sdk, work):
             report["placement"] = plan
         dll, visible = fixture(work, step, runtime, summary, artifact)
         checks = observe(dll, runtime, summary, artifact, step)
+        if step == 5:
+            plan = json.loads(capture(runtime, "mapping-explain", artifact))
+            for field in ("target", "sqlite", "statements", "textParameters"):
+                if plan[field] != report["placement"][field]:
+                    raise ValueError(f"HTTP binding changed {field}")
+            report["http"] = dict(page=plan["page"], revision=plan["revision"],
+                                  grader=sha(HERE.parent / "http_checks.py"))
+            checks.update(http(dll, runtime, artifact))
+            control = compile_model(sdk, work, "control")
+            alternative = observe(dll, runtime, summary, control, step)
+            alternative.update(http(dll, runtime, control, "control"))
+            if not all(alternative.values()):
+                raise ValueError(f"Page-size control: {alternative}")
+            # Match the C# overbroad control defect. Only the unrelated-error check should fail.
+            broad = compile_model(sdk, work, "control", ('"invalid-query"', '"invalid-page-size"'))
+            errors = http(dll, runtime, broad, "control")
+            if [k for k, ok in errors.items() if not ok] != ["LSM-HTTP-005"]:
+                raise ValueError(f"Unexpected overbroad control results: {errors}")
+            report["http"]["control"] = dict(artifact=sha(control), passed=sorted(alternative),
+                                              mutant=sha(broad), detected="LSM-HTTP-005")
         if not all(checks.values()):
             raise ValueError(f"{model}: {checks}")
         defect = compile_model(sdk, work, model, (old, new))
-        negative = observe(dll, runtime, summary, defect, step)
+        negative = http(dll, runtime, defect) if step == 5 else observe(dll, runtime, summary, defect, step)
+        if step == 5 and [k for k, ok in negative.items() if not ok] != [witness]:
+            raise ValueError(f"Unexpected page-size defect results: {negative}")
         if negative[witness]:
             raise ValueError(f"Undetected mutation in {model}")
         report["stages"][model] = dict(artifact=sha(artifact), visible=visible, passed=sorted(checks),

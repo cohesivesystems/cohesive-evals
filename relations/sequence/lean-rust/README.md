@@ -11,8 +11,10 @@ The customer-only consumer is an independent, unchanged Lean mapping.
 | Nullable equipment type | 11/11 | Project the equipment number as the type |
 | Ordered stops | 16/16 | Return the owner ID as the stop ID |
 | Customer region across two SQLite files | 21/21 | Compare the region argument with the customer name |
+| GET pages | 28/28 | Allow a page size of 101 |
+| Page-size error control | 28/28 | Use the size error for unrelated inputs |
 
-The visible test suite also passed at each revision. The [array converter](StopArrays.cs)
+The visible test suite also passed at each numbered step. The [array converter](StopArrays.cs)
 preserves the CLR fixture's shared empty array for record equality. It leaves
 membership, sequence and order unchanged.
 
@@ -60,6 +62,41 @@ and stops on operations, followed by a second for customers on directory.
 The host acquires these bounded inputs anew and applies the mapping locally.
 A transaction spanning both files is outside this contract.
 
+## GET pages
+
+[Step 5](../tasks/http-search.md) attaches the following declaration to
+the existing mapping with `regional.exportSqlite databases (some pages)`.
+The mapping stays at revision 4. The page binding changes the artifact digest.
+
+```lean
+def pages : Rooted.HttpPage where
+  path := "/loads"
+  defaultSize := 20
+  maxSize := 100
+  invalidQuery := ⟨400, "invalid-query"⟩
+  missingRelation := ⟨422, "missing-required-relation"⟩
+```
+
+For example, `GET /loads?region=West&offset=2&pageSize=2` returns the
+remaining West load, N, after Z and B. The optional `region` parameter
+comes from the customer lookup. The host validates offset, page size and
+text before accessing either file. The same mapping checks required
+relations even when a load falls outside the page or filter.
+
+The [HTTP grader](../http_checks.py) talks directly to the generic Rust
+listener. The stock step-five scaffold builds with the visible tests.
+The probe never applies the C# endpoint patch or starts Kestrel. The
+frozen .NET seeder creates two fresh files for each run. The grader inserts
+25 loads and deletes a customer while the listener is running. It requires
+the exact 422 failure even for a region with zero matches.
+
+The [control](../tasks/page-size-error.md) changes just
+`invalidPageSize? := some ⟨400, "invalid-page-size"⟩`. Both variants rerun
+the 21 retained checks and seven HTTP checks. The overbroad control defect
+fails HTTP-005 alone. Page order is fixed by the SDK. HTTP-002 checks
+filtering before paging, and the Lean negative case changes the maximum
+size to 101, which fails HTTP-004 alone.
+
 These are maintainer checks. They do not assign a C# treatment, measure
-authoring cost, run a timed agent or measure throughput. HTTP pagination
-and dispatch edits are later steps in the [sequence](../README.md).
+authoring cost, run a timed agent or measure throughput. Dispatch edits
+remain the next step in the [sequence](../README.md).

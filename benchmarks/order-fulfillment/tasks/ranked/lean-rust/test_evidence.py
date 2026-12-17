@@ -53,13 +53,30 @@ class Evidence(unittest.TestCase):
         self.assertEqual([(s["domain"], s["inputs"]) for s in plan["statements"]],
                          [("operations", ["loads", "equipment", "stops"]), ("directory", ["customers"])])
 
+    def test_http(self):
+        """Pin the grader, derived argument and page contract across both error variants."""
+        self.assertEqual(self.mapping["placement"]["textParameters"], ["region"])
+        http = self.mapping["http"]
+        self.assertEqual(http["grader"], sha(SEARCH.parent / "http_checks.py"))
+        self.assertNotEqual(http["revision"], self.mapping["placement"]["revision"])
+        self.assertEqual(http["page"], dict(
+            path="/loads", offset="offset", pageSize="pageSize", defaultSize=20,
+            maxSize=100, maxOffset=2147483647, invalidQuery=dict(status=400, code="invalid-query"),
+            missingRelation=dict(status=422, code="missing-required-relation")))
+        control = http["control"]
+        pages = self.mapping["stages"]["pages"]
+        self.assertEqual(control["passed"], pages["passed"])
+        self.assertEqual(control["detected"], "LSM-HTTP-005")
+        self.assertEqual(len({control["artifact"], control["mutant"], pages["artifact"], pages["mutant"]}), 4)
+
     def test_search(self):
         """Each step must retain earlier suites and expose its own well-typed defect."""
         expected = []
         for name, group, count, witness in [("optionalEquipment", "BHV", 6, 2),
                                             ("equipmentType", "TYPE", 5, 1),
                                             ("orderedStops", "STOPS", 5, 2),
-                                            ("regional", "REGION", 5, 2)]:
+                                            ("regional", "REGION", 5, 2),
+                                            ("pages", "HTTP", 7, 4)]:
             stage = self.mapping["stages"][name]
             expected.extend(f"LSM-{group}-{i:03}" for i in range(1, count + 1))
             self.assertEqual(stage["visible"], "passed")

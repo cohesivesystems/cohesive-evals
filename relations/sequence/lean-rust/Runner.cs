@@ -1,6 +1,14 @@
 using System.Text.Json;
 using LoadSearch.Oracle;
 
+#if DATABASE_REGION
+if (args is ["--seed-database", var directory])
+{
+    DatabaseRegionChecks.Seed(directory);
+    return;
+}
+#endif
+
 // Behavior-only probe. Neither C# treatment describes this implementation.
 var checks = BehavioralChecks.Execute();
 // The frozen baseline catches arbitrary exceptions. Preserve the distinction
