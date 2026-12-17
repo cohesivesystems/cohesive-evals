@@ -29,7 +29,7 @@ In both first slots, `inherited` and `reservation` lost the Elasticsearch connec
 
 ## Effort and tests
 
-All eight sessions across the two rounds reached the same 60k cutoff. The controller charges the crossing event in full. Total charged tokens changed from 247,689 to 248,522 (+0.34%). Uncached input moved from 216,114 to 216,608 and output from 31,575 to 31,914. Recorded shell output moved from 895,060 to 842,364 bytes with one missing output in each round. There is no reliable evidence of savings.
+All eight sessions across the two rounds reached the same 60k cutoff. The controller charges the crossing event in full. Total charged tokens changed from 247,689 to 248,522 (+0.34%). Uncached input moved from 216,114 to 216,608 and output from 31,575 to 31,914. Recorded shell output moved from 895,060 to 842,364 bytes with five missing outputs in #377 and one here. There is no reliable evidence of savings.
 
 All four printed the guide. Three produced a complete service validation report. Only the second CLI submission added tests. Its [offline and HTTP runs](postrun.json) both passed in a clean fixture. In #377 two submissions added tests and one suite passed. Neither round produced a handoff.
 
