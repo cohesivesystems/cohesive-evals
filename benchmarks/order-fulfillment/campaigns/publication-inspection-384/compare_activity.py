@@ -19,7 +19,7 @@ def revised(item):
     probe = re.search(r"/tmp/warehouse-(?:probe|db|inspect|sql|query)\b", cmd)
     if not probe:
         return kind(item)
-    if kind(item) == "inspection":
+    if kind(item) in {"inspection", "publication"}:
         return "mixed"
     return "database"
 
@@ -32,24 +32,30 @@ def adoption(root, trial):
         if event["method"] != "item/completed":
             continue
         item = event["params"]["item"]
-        if item["type"] == "mcpToolCall" and item.get("tool") == "database":
+        if item["type"] == "mcpToolCall" and item.get("tool") == "publication":
+            calls["live" if item["status"] == "completed" else "liveFailed"] += 1
+        elif item["type"] == "mcpToolCall" and item.get("tool") == "database":
             calls["mcp" if item["status"] == "completed" else "failed"] += 1
             if "fixture" in item["arguments"]:
                 calls["fixture"] += 1
         elif item["type"] == "commandExecution":
             cmd = item["command"].partition("<<")[0]
-            if kind(item) == "inspection":
+            if re.search(r"\bcohesive\s+publication\b", cmd):
+                calls["liveCli"] += 1
+            if re.search(r"\bcohesive\s+database\b", cmd):
                 calls["cli"] += 1
                 if "--fixture" in cmd:
                     calls["fixture"] += 1
             if revised(item) == "database":
                 calls["probe"] += 1
-    return [calls[key] for key in ("mcp", "failed", "cli", "fixture", "probe")]
+    return [calls[key] for key in ("mcp", "failed", "cli", "fixture", "probe", "live", "liveFailed", "liveCli")]
 
 
-def compare(before, after, destination):
+def compare(before, after, destination, runtime=None):
     """Write aggregate-only evidence and retain the original accounting for reproducibility."""
     arms = [(before, "publication-context-375"), (after, HERE.name)]
+    if runtime is not None:
+        arms = [(after, HERE.name), (runtime, "publication-runtime-386")]
     for name, classifier in (("original", kind), ("revised", revised)):
         with (destination / f"{name}.csv").open("w") as stream:
             writer = csv.writer(stream, lineterminator="\n")
@@ -58,10 +64,14 @@ def compare(before, after, destination):
                 writer.writerows(report(root, arm, classifier))
     with (destination / "adoption.csv").open("w") as stream:
         writer = csv.writer(stream, lineterminator="\n")
-        writer.writerow(["campaign", "trial", "mcpSuccess", "mcpFailed", "cliBatches", "fixtureMentions", "probeBatches"])
+        columns = ["campaign", "trial", "mcpSuccess", "mcpFailed", "cliBatches", "fixtureMentions", "probeBatches"]
+        if runtime is not None:
+            columns.extend(["publicationMcp", "publicationFailed", "publicationCliBatches"])
+        writer.writerow(columns)
         for root, arm in arms:
             for trial in range(1, 6):
-                writer.writerow([arm, trial, *adoption(root, trial)])
+                calls = adoption(root, trial)
+                writer.writerow([arm, trial, *(calls if runtime else calls[:5])])
 
 
 if __name__ == "__main__":

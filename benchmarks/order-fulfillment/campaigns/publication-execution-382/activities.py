@@ -15,12 +15,16 @@ HERE = Path(__file__).resolve().parent
 def kind(item):
     """Classify one completed action, keeping SDK probes separate from application commands."""
     if item["type"] == "mcpToolCall":
+        if item.get("tool") == "publication":
+            return "publication"
         return "inspection" if item.get("tool") == "database" else "discovery"
     if item["type"] == "fileChange":
         return "edit"
     if item["type"] != "commandExecution":
         return None
     cmd = item.get("command", "").partition("<<")[0].lower()
+    if re.search(r"\bcohesive\s+publication\b", cmd):
+        return "mixed" if re.search(r"\bcohesive\s+database\b", cmd) else "publication"
     if re.search(r"\bcohesive\s+database\b", cmd):
         return "inspection"
     if "/tmp/warehouse-probe" in cmd:

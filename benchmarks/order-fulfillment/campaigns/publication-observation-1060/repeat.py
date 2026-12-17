@@ -16,11 +16,14 @@ from audit import audit
 
 CS = "cohesive-mcp"
 REVISIONS = {
+    "386": "16564687bd8cb61bb133020485644e1fcaaed861",
     "1060": "4550e4141dd5061b704feaf7ceb077e16037f75b",
     "375": "ca46a6c41fee0552773de523439840733ae7234e",
 }
 SDK = REVISIONS["1060"]
 INSPECTION = False
+RUNTIME = SDK == REVISIONS["386"]
+LIVE = HERE.parent / "publication-runtime-386"
 
 
 def pins(root, binary):
@@ -63,7 +66,11 @@ def pins(root, binary):
                 runner=sha(Path(__file__)), order=sha(root / "order.json"))
     if INSPECTION:
         historical = read_json(HERE.parent / "publication-context-375/pins.json")
-        if any(fixed[key] != value for key, value in historical.items() if key not in ("runner", "discovery")):
+        changes = {"runner", "discovery"}
+        if RUNTIME:
+            # Only SDK package pins and their regenerated locks/snapshots differ in the starter.
+            changes.update({"sdk", "tree", "stage", "snapshot"})
+        if any(fixed[key] != value for key, value in historical.items() if key not in changes):
             raise ValueError("Unexpected drift from #375")
         export = read_json(root / "inspection.json")
         if export["database"] != fixed["database"] or export["export"] != read_json(root / "parity.json")["database"]:
@@ -73,6 +80,13 @@ def pins(root, binary):
                 raise ValueError("Database inspection content drift")
         fixed.update(tools=sorted([*fixed["tools"], "database"]), inspection=export,
                      toolSource="0ab53e9c412f4514db0f25717e3b3940064f8c1d")
+        if RUNTIME:
+            if not read_json(root / "parity.json").get("live"):
+                raise ValueError("Missing runtime parity evidence")
+            fixed.update(tools=sorted([*fixed["tools"], "publication"]), toolSource=SDK,
+                         runtimeTools=sha(LIVE / "runtime_tools.py"),
+                         controllerSource=sha(HERE.parents[3] / "cohesive_evals/harness/codex.py"),
+                         sourceBase=historical["sdk"], inspectionDelta="0ab53e9c")
     return fixed
 
 
@@ -103,6 +117,10 @@ def run(root, binary, slot):
     def discovery(work):
         """Return the published catalog under the same tool allowlist as the prior campaign."""
         config, mounts = catalog(root, work)
+        if RUNTIME:
+            from runtime_tools import ENV, live_server
+            config = dict(config, server=live_server(config["server"], "__participant__"))
+            mounts = [*mounts, *ENV]
         return dict(config, tools=fixed["tools"]), mounts
 
     if not session.exists():
@@ -148,8 +166,12 @@ if __name__ == "__main__":
     # A campaign selector follows the existing positional arguments. Carry it into every subprocess.
     selector = 4 if sys.argv[3] == "batch" else 5
     if len(sys.argv) > selector:
-        INSPECTION = sys.argv[selector] == "384"
-        SDK = REVISIONS["375" if INSPECTION else sys.argv[selector]]
+        key = sys.argv[selector]
+        RUNTIME = key == "386"
+        INSPECTION = key in ("384", "386")
+        SDK = REVISIONS["375" if key == "384" else key]
+        if RUNTIME:
+            sys.path.insert(0, str(LIVE))
     if sys.argv[3] == "prepare":
         prepare(root, binary, Path(sys.argv[4]))
     elif sys.argv[3] == "run":
