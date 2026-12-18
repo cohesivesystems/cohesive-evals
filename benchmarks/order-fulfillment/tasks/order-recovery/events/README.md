@@ -32,9 +32,11 @@ Both references share a PostgreSQL implementation. This tests feasibility, with 
 
 This is a single-warehouse, offline maintenance exercise. Stop writers while projections are absent. Existing orders cannot be deliberately deleted or re-keyed. The operator and stream are trusted. The fold detects interior gaps. Detecting a lost suffix would require an independent high-water mark. The implementation folds the entire stream and makes no throughput claim.
 
-### What the SDK would need
+### SDK replay
 
-The order model already declares how to decide a shipment. An event-backed entity also needs a typed way to declare the facts an accepted transition emits and a pure reducer for each fact. The repository must load the stream head, check the expected position and append within the same transaction as stock and receipt writes. A projection rebuild must invoke only reducers. Running the original command again could duplicate a stock credit.
+The [two SDK replays](sdk/README.md) replace the application SQL reducer with a bound entity runtime.
+Both reconstruct shipping from the stream. The derived control stores executed field changes.
+The explicit variant also meets the quantity event requirement. The original SQL references and their evidence remain frozen.
 
 ## Reproduce
 

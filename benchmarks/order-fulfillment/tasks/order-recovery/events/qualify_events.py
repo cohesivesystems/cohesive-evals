@@ -18,8 +18,8 @@ from recovery_checks import exercise
 from rollback import sql
 
 
-def prepare(prior, checkpoint, out):
-    """Reject mismatched predecessors and apply the shipping read to a private H1 copy."""
+def copy_parent(prior, checkpoint, out):
+    """Verify both checkpoints and return a clean copy of the exact H1 application."""
     origin = json.loads((checkpoint.parent / "results.json").read_text())
     store = origin["store"]
     if store not in ("conventional", "postgres"):
@@ -38,6 +38,13 @@ def prepare(prior, checkpoint, out):
     project = work / h1.history.PROJECT
     if h1.files(project) != origin["application"]:
         raise ValueError("H1 application mismatch")
+    return work, store, origin
+
+
+def prepare(prior, checkpoint, out):
+    """Apply the original application-owned SQL reader to a verified parent."""
+    work, store, origin = copy_parent(prior, checkpoint, out)
+    project = work / h1.history.PROJECT
     h1.history.overlay(work, HERE / f"{store}.patch")
     shutil.copy(HERE / "ShippingRead.cs", project)
     return work, store, origin
@@ -62,19 +69,24 @@ def main():
     parser.add_argument("checkpoint", type=Path, help="H2 checkpoint.dump beside results.json")
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
+    inputs = [p for p in HERE.iterdir() if p.suffix in (".py", ".cs", ".patch", ".sql", ".md")
+              and p.name != "README.md"]
+    inputs.extend(HERE.parent / name for name in ("postgres/binding.py", "postgres/append_only.sql"))
+    run(args, inputs, prepare, qualify, design="events")
+
+
+def run(args, inputs, build_source, observe, *, design, **metadata):
+    """Build both hosts, run independent controls and preserve comparable evidence for each storage design."""
     out = args.output.resolve()
     out.mkdir(parents=True)
     prior = args.prior.resolve()
     checkpoint = args.checkpoint.resolve()
-    report = dict(kind="setup")
+    report = dict(kind="setup", **metadata)
     try:
-        work, store, origin = prepare(prior, checkpoint, out)
-        inputs = [p for p in HERE.iterdir() if p.suffix in (".py", ".cs", ".patch", ".sql", ".md")
-                  and p.name != "README.md"]
-        inputs.extend(HERE.parent / name for name in (
-            "postgres/binding.py", "postgres/append_only.sql", "qualify_recovery.py",
-            "postgres_fixture.py", "recovery_checks.py"))
-        report.update(store=store, sdk=origin["sdk"], parent=h1.sha(checkpoint.parent / "results.json"),
+        work, store, origin = build_source(prior, checkpoint, out)
+        inputs.extend(HERE.parent / name for name in ("qualify_recovery.py", "postgres_fixture.py", "recovery_checks.py"))
+        report.setdefault("sdk", origin["sdk"])
+        report.update(store=store, parent=h1.sha(checkpoint.parent / "results.json"),
                       checkpoint=origin["checkpoint"], application=h1.files(work / h1.history.PROJECT),
                       inputs={str(p.relative_to(HERE.parent)): h1.sha(p) for p in sorted(inputs)})
         tokens = [secrets.token_hex(20) for _ in range(3)]
@@ -84,9 +96,9 @@ def main():
                 report["kind"] = "build"
                 raise RuntimeError((build.stdout + build.stderr)[-1600:])
             command(host, *h1.PREVIOUS.build, timeout=120)
-            report["result"] = qualify(host, store, checkpoint, origin["checkpoint"], tokens)
+            report["result"] = observe(host, store, checkpoint, origin["checkpoint"], tokens)
             print(store, report["result"], flush=True)
-            report["retained"] = retained(host, prior, tokens, store, "events")
+            report["retained"] = retained(host, prior, tokens, store, design)
             report["kind"] = "passed"
             print(store, report["retained"], flush=True)
     except WrongObservation as error:

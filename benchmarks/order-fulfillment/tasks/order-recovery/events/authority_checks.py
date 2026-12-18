@@ -95,11 +95,15 @@ class AuthorityFixture(PostgresFixture):
                     SET LOCAL session_replication_role = replica;
                     UPDATE order_recovery SET units=2 WHERE subject='sample' AND position=2;
                     COMMIT;""")
-            label = f"stream-only/{units}"
-            before = self.versions()
-            with serve(self.host):
-                observed = request(self.host, self.reader, "/orders/sample/shipping")
-                require(label, observed, (200, dict(id="sample", status="Packed", held=True,
-                                                   remaining=remaining, released=released)))
-            require(label + "/read-only", self.versions() == before, True)
-            self.rounds.append(label)
+            self.observe_prefix(units, remaining, released)
+
+    def observe_prefix(self, units, remaining, released):
+        """Keep the alternate-prefix observations independent of stream representation."""
+        label = f"stream-only/{units}"
+        before = self.versions()
+        with serve(self.host):
+            observed = request(self.host, self.reader, "/orders/sample/shipping")
+            require(label, observed, (200, dict(id="sample", status="Packed", held=True,
+                                               remaining=remaining, released=released)))
+        require(label + "/read-only", self.versions() == before, True)
+        self.rounds.append(label)
