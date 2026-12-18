@@ -2,7 +2,7 @@
 
 [Request](task.md) · [Checks](checks.py) · [Conventional results](results.json) · [Cohesive PostgreSQL](cohesive-results.json) · [Cohesive Cosmos](cosmos-results.json) · [Issue #401](https://github.com/cohesivesystems/cohesive-evals/issues/401)
 
-This development qualification starts from the [repaired cancellation application](../remainder/README.md). The conventional PostgreSQL, Cohesive PostgreSQL and Cohesive Cosmos references use the same independent HTTP checks. These are reference implementations, with no author sessions. The v1 graph and scores stay frozen. A2 adds actor and source attribution later.
+This development qualification starts from the [repaired cancellation application](../remainder/README.md). The conventional PostgreSQL, Cohesive PostgreSQL and Cohesive Cosmos references use the same independent HTTP checks. These are reference implementations, with no author sessions. The v1 graph and scores stay frozen. [A2](../audit-attribution/README.md) adds actor and source attribution.
 
 ## SDK audit before the change
 

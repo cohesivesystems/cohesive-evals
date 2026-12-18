@@ -13,7 +13,7 @@ Start from v1 `remainder` with a partially shipped order. [A1 qualification and 
 | A1 | Show a readable order timeline with the previous and new values of changed fields. | Start with three held units and no allowance. Grant two, ship one and cancel two. Compare summaries and visible fields to the recorded balances. Omit sensitive values, rejected edits, no-ops and rollbacks. A retry adds no entry. |
 | A2 | Show who performed each change, through which operation and from which source. | Use two authenticated operators and an automated client. Spoof the actor in input. Check attribution and group the order and stock edits from one cancellation. |
 
-Label the opening state of an existing order explicitly. Do not invent edits from before history was retained.
+[A2 qualification](../tasks/audit-attribution/README.md) · [#435](https://github.com/cohesivesystems/cohesive-evals/issues/435). Preserve a real edit from the earlier application without inventing an actor. Label the opening state of an existing order explicitly.
 
 ## H · Historical recovery and event sourcing
 

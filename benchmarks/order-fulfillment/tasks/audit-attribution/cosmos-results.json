@@ -1,0 +1,105 @@
+{
+  "store": "cosmos",
+  "snapshot": "5ab1663a196c0b28dd25ae2476cceb042615bd9f4be458c9421d55ad82cb8822",
+  "task": "1c79345959ba8da8118e3203c98429a1b7fa9118c66fcd58abb50789e846ef3b",
+  "grader": "4038e51df66628ebe0d1325632a0344aecfb4ccac33d7d774bafd125ce9f38be",
+  "fixture": {
+    "ActivityFixture.cs": "ff4f86e711c10e8eefb043329cd23d6d26ca2c1693387680864344afe1558d7f"
+  },
+  "runner": "4bb0a86fc41059591efc0fbcb0a9f67b25c2baa9ca090349b89869f51b2eedea",
+  "inputs": {
+    "Activity.cs": "e703bdf36f2e6794018406ce59b30bf85e146661329831fa62fd5b5b9ca69569",
+    "cosmos.patch": "b6999f282ead2a3a9474dbbf767b70f2c2ffeb2947e46e4936580dec500bfb31",
+    "postgres.patch": "999ce1c8ba2b7b70c886cc67123481c44cd075d9475fee1b5992e246dbc00186"
+  },
+  "results": {
+    "reference": {
+      "kind": "passed",
+      "checkpoints": [
+        "prior",
+        "rejected",
+        "hold",
+        "no-op",
+        "grant",
+        "ship",
+        "cancel",
+        "rollback",
+        "restart",
+        "retry",
+        "replay",
+        "retained"
+      ],
+      "distinctActions": 5,
+      "commitFaultWitnessed": true,
+      "retained": {
+        "history": {
+          "kind": "passed",
+          "checkpoints": [
+            "opening",
+            "second-order",
+            "rejected",
+            "unchanged",
+            "grant",
+            "shipped",
+            "isolated",
+            "cancelled",
+            "rollback",
+            "restart-rollback",
+            "restart-success",
+            "retried",
+            "upgrade-again",
+            "replayed",
+            "preserved"
+          ],
+          "commitFaultWitnessed": true
+        },
+        "cancellation": [
+          {
+            "schedule": "cancel-first",
+            "seed": 1071,
+            "observations": 68
+          },
+          {
+            "schedule": "ship-first",
+            "seed": 1072,
+            "observations": 69
+          },
+          {
+            "schedule": "race",
+            "seed": 1073,
+            "observations": 57
+          },
+          {
+            "schedule": "race",
+            "seed": 1074,
+            "observations": 59
+          },
+          {
+            "schedule": "race",
+            "seed": 1075,
+            "observations": 57
+          }
+        ]
+      }
+    },
+    "spoof": {
+      "kind": "behavioral",
+      "assertion": "hold/attribution"
+    },
+    "rewrite-prior": {
+      "kind": "behavioral",
+      "assertion": "prior/order"
+    },
+    "split": {
+      "kind": "behavioral",
+      "assertion": "cancel/stock"
+    }
+  },
+  "predecessor": "06b8535d7255510d191acfc81fe1189268a7394c7a4d7e19f74b37e580437919",
+  "opening": "5ab1663a196c0b28dd25ae2476cceb042615bd9f4be458c9421d55ad82cb8822",
+  "previousSdk": "19eef6fbefc86326e572ec4f97f22e3b1418411e0bc9021054145e629e683b8c",
+  "sdk": "e39adfbaa4c6bdb2c4a64a2b14ee43f9440635bc1221cfa9a0b6f1e51ca0de9b",
+  "lock": "3606f1c2a93d84b84e18d9d15d2f57b1fb88a0f55b154ea81e7173436e7dacf4",
+  "emulator": "mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator@sha256:a8b93e25520e999d867ed3949e7de7f4ff3ddab23ca95fa6f90230de5dd9729b",
+  "previousArchive": "488ecacf772ac001847ea20b57c4e9e50476065e18b333bb08f9fe692ad84006"
+}
