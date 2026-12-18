@@ -1,0 +1,113 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -1,3 +1,4 @@
++using P = Cohesive.Adapters.Postgres.PlacementSpans;
+ using System.Diagnostics;
+ using System.Text.Json;
+ using Npgsql;
+@@ -26,17 +27,16 @@
+     foreach (var store in stores.Values) await Fixture.CheckBehavior(db, store);
+     var samples = new List<object>();
+     const int warmups = 2;
+-    var scenarios = new[] { ("single", 1, 1), ("parallel", 8, 8), ("contended", 8, 1) };
++    const int clients = 8, skus = 1;
++    const bool handoff = true;
++    const string name = "contended";
++    // Use a single gate and SDK readback. Only the transaction varies by stock revision.
++    string[] modes = ["sdk", "fresh", "nonnullable", "boxed", "short", "three", "uncancelled", "csharp"];
+     for (int round = -warmups; round < rounds; round++)
+-    for (int step = 0; step < scenarios.Length; step++)
+     {
+-        var (name, clients, skus) = scenarios[(step + trial + round + scenarios.Length) % scenarios.Length];
+-        var arms = (round + trial) % 2 == 0 ? new[] { "sdk", "csharp" } : new[] { "csharp", "sdk" };
+-        // Balance the gate order independently of the SDK/C# order.
+-        var first = ((round + trial) & 2) == 0 ^ reversed;
+-        foreach (var handoff in new[] { first, !first })
+-        foreach (var arm in arms)
+         {
++            const string arm = "sdk";
++            int[] offsets = [0, 1, 7, 2, 6, 3, 5, 4];
+             var store = stores[arm];
+             await Fixture.Reset(db, skus, count * 3);
+             // Give raw C# a preallocated semaphore for each known fixture key.
+@@ -50,6 +50,8 @@
+             var active = new int[conventional.Length];
+             var stockReads = new int[count];
+             var handed = new bool[count];
++            var spans = clients == 8 && skus == 1 && handoff
++                ? Enumerable.Range(0, count).Select(_ => new P()).ToArray() : null;
+             var startBytes = GC.GetTotalAllocatedBytes(true);
+             var start = Stopwatch.GetTimestamp();
+             await Task.WhenAll(Enumerable.Range(0, clients).Select(Worker));
+@@ -61,7 +63,7 @@
+                     throw new InvalidDataException($"Wrong committed order {i}");
+             await Fixture.VerifyBatch(db, skus, count);
+             if (round >= 0)
+-                samples.Add(new { name, arm, round, clients, skus, elapsed, ticks, retries, allocated, handoff, stockReads, handed });
++                samples.Add(new { name, arm, round, clients, skus, elapsed, ticks, retries, allocated, handoff, stockReads, handed, spans });
+
+             async Task Worker(int worker)
+             {
+@@ -88,6 +90,7 @@
+                                 ? await gates[group].AcquireAsync(("local", request.Sku)) : null;
+                             using var write = handoff && arm == "sdk"
+                                 ? await versioned[group].AcquireAsync(("local", request.Sku)) : default;
++                            if (spans != null) spans[i].Wait = P.Now - begin;
+                             int expected;
+                             var hint = gate == null ? write.PreviousRevision : previous[index];
+                             if (retries[i] == 0 && hint.HasValue)
+@@ -101,7 +104,16 @@
+                                 var stock = await store.ReadStock(request.Sku) ?? throw new InvalidDataException("Missing SKU");
+                                 expected = stock.Revision;
+                             }
+-                            outcome = await store.Commit(request with { Expected = expected });
++                            var variant = modes[(expected / modes.Length + offsets[expected % modes.Length] + round + trial + modes.Length) % modes.Length];
++                            P.Mode = variant;
++                            P.Current = spans![i];
++                            P.Current.Variant = variant;
++                            P.Current.Revision = expected;
++                            var target = stores[variant == "csharp" ? "csharp" : "sdk"];
++                            var started = P.Now;
++                            outcome = await target.Commit(request with { Expected = expected });
++                            if (spans != null) spans[i].Attempt = P.Now - started;
++                            P.Current = null;
+                             if (handoff && outcome == Outcome.Placed)
+                             {
+                                 // Both implementations advance exactly once on a successful debit.
+--- a/ConventionalStore.cs
++++ b/ConventionalStore.cs
+@@ -1,3 +1,4 @@
++using P = Cohesive.Adapters.Postgres.PlacementSpans;
+ using Npgsql;
+
+ sealed class ConventionalStore(NpgsqlDataSource db) : IStore
+@@ -58,7 +59,9 @@
+             update.Parameters.AddWithValue(input.Sku);
+             update.Parameters.AddWithValue(input.Quantity);
+             update.Parameters.AddWithValue(input.Expected);
++            var updated = P.Now;
+             if (await update.ExecuteNonQueryAsync() != 1) return Outcome.Stale;
++            P.Write(updated, false);
+             if (!await Insert("INSERT INTO orders VALUES ($1,'local',$2,$3,'Submitted',0) ON CONFLICT DO NOTHING") ||
+                 !await Insert("INSERT INTO reservations VALUES ($1,'local',$2,$3,0) ON CONFLICT DO NOTHING") ||
+                 !await Insert("INSERT INTO outbox VALUES ($1,'local',$2,$3,'OrderPlaced',0) ON CONFLICT DO NOTHING"))
+@@ -68,11 +71,18 @@
+
+         async Task<bool> Insert(string sql)
+         {
++            var setup = P.Now;
+             await using var cmd = new NpgsqlCommand(sql, connection, tx);
+             cmd.Parameters.AddWithValue(input.Id);
+             cmd.Parameters.AddWithValue(input.Sku);
+             cmd.Parameters.AddWithValue(input.Quantity);
+-            return await cmd.ExecuteNonQueryAsync() == 1;
++            P.Bound(cmd, default, setup);
++            var start = P.Now;
++            var pending = cmd.ExecuteNonQueryAsync();
++            P.Submitted(start);
++            var inserted = await pending == 1;
++            P.Write(start, true);
++            return inserted;
+         }
+     }
+ }

@@ -1,0 +1,16 @@
+--- a/tests/Fulfillment.TestHost/Program.cs
++++ b/tests/Fulfillment.TestHost/Program.cs
+@@ -9,8 +9,11 @@
+         services.AddSingleton<IStartupFilter, HoldAdmissionResponse>();
+     // A single-service lookup resolves the last unkeyed registration. Leave earlier bindings intact.
+     var registration = services.Last(s => !s.IsKeyedService && s.ServiceType == typeof(IAsyncProcessReferenceHost));
+-    var factory = registration.ImplementationFactory
+-        ?? throw new InvalidOperationException("The observer requires a process host factory.");
++    var factory = registration.ImplementationFactory;
++    if (factory is null && registration.ImplementationType is { } type)
++        factory = sp => ActivatorUtilities.CreateInstance(sp, type);
++    if (factory is null)
++        throw new InvalidOperationException("The observer requires a process host factory or implementation type.");
+     services[services.IndexOf(registration)] = ServiceDescriptor.Describe(registration.ServiceType,
+         sp => new EffectHooks((IAsyncProcessReferenceHost)factory(sp)), registration.Lifetime);
+     services.PostConfigureAll<GrpcDurableTaskWorkerOptions>(options =>

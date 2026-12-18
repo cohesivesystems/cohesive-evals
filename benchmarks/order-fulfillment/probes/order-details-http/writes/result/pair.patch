@@ -1,0 +1,68 @@
+--- a/Writes.cs
++++ b/Writes.cs
+@@ -10,4 +10,30 @@
+     string token = "";
+     EntitySnapshot? retained;
++    IReadOnlyList<EntitySnapshot>[] pairs = [];
++
++    public void BeginPairs(int count) => pairs = new IReadOnlyList<EntitySnapshot>[count];
++
++    public void VerifyPairs(string[] tokens)
++    {
++        for (int i = 0; i < tokens.Length; i++)
++        {
++            var pair = pairs[i];
++            if (pair is not { Count: 2 })
++                throw new InvalidDataException("Incomplete transaction result");
++            Check(pair[0], "a", i + 1, tokens[i]);
++            Check(pair[1], "b", -i - 1, tokens[i]);
++        }
++
++        static void Check(EntitySnapshot snapshot, string id, int units, string token)
++        {
++            if (snapshot is not { PartitionKey: "local", LoadedFields: null } ||
++                snapshot.ConcurrencyToken.Value != token || snapshot.Entity.Version != 0 ||
++                snapshot.Entity.EntityId.Value != id ||
++                snapshot.Entity.Observation.GetField("Id").GetRequiredString() != id ||
++                snapshot.Entity.Observation.GetField("Tenant").GetRequiredString() != "local" ||
++                snapshot.Entity.Observation.GetField("Units").GetInt32() != units)
++                throw new InvalidDataException($"Invalid transaction snapshot for {id}");
++        }
++    }
+
+     public async Task Reset()
+@@ -51,12 +77,19 @@
+                 EntityBatchAtomicity.AllOrNothing);
+             var result = await repository.UpsertBatch(context, request);
++            if (secondToken == null) pairs[first.Units - 1] = result;
+             return result[0].ConcurrencyToken.Value;
+         }
+         await using var connection = await db.OpenConnectionAsync();
+         await using var transaction = await connection.BeginTransactionAsync();
+-        var resultToken = await Save(connection, transaction, first, null);
+-        await Save(connection, transaction, second, secondToken);
++        var firstToken = await Save(connection, transaction, first, null);
++        var nextToken = await Save(connection, transaction, second, secondToken);
++        EntitySnapshot[] resultPair =
++        [
++            new(repository.EntityDefinition.CreateSnapshot(first.Id, first), first.Tenant, new(firstToken)),
++            new(repository.EntityDefinition.CreateSnapshot(second.Id, second), second.Tenant, new(nextToken))
++        ];
+         await transaction.CommitAsync();
+-        return resultToken;
++        if (secondToken == null) pairs[first.Units - 1] = resultPair;
++        return resultPair[0].ConcurrencyToken.Value;
+     }
+
+--- a/Program.cs
++++ b/Program.cs
+@@ -87,7 +87,9 @@
+                     default:
+                         await writes.Reset();
++                        if (name == "transaction") writes.BeginPairs(count);
+                         var tokens = await Measure<string>(i => writes.Write(sdk, name, i), null);
+                         if (tokens.Distinct().Count() != count || tokens.Any(t => !uint.TryParse(t, out _)))
+                             throw new InvalidDataException($"Invalid {name} concurrency tokens");
++                        if (name == "transaction") writes.VerifyPairs(tokens);
+                         await writes.Verify(name, count, tokens[^1]);
+                         break;

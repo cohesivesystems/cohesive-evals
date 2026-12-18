@@ -1,0 +1,10 @@
+--- a/SdkStore.cs
++++ b/SdkStore.cs
+@@ -115,6 +115,7 @@
+             new(new("shop", "local"), new(input.Id),
+                 new(InteractionDurabilityDemand.ActivationLocal, InteractionVisibilityDemand.ActivationLocal), model.Provenance),
+             TimeSpan.FromSeconds(15));
++        GC.KeepAlive(result.Decision.Evidence);
+         if (result.Decision.Disposition == ProcessActivationDisposition.Completed)
+             return result.Decision.State.Terminal.RequireOutput<Outcome>();
+         if (result.Evidence.CompletedOperations.Values.Any(op => op.Failure?.Code == "processes.atomic.conflict"))

@@ -87,7 +87,15 @@ def collect(source, sdk, work, *, revision="HEAD", patches=()):
 
 
 def collect_trials(
-    source, sdk, work, revision, patches, names, *arguments, sdk_patches=()
+    source,
+    sdk,
+    work,
+    revision,
+    patches,
+    names,
+    *arguments,
+    sdk_patches=(),
+    server_args=(),
 ):
     """Archive the native client, fixture provenance and raw samples for one fixed trial schedule."""
     revision = capture(
@@ -103,7 +111,16 @@ def collect_trials(
         run("git", "apply", sdk_patch, cwd=work / "sdk")
     client = build(source, work, patch=patches)
     inputs = (*patches, *sdk_patches)
-    return capture_trials(source, client, work, revision, inputs, names, *arguments)
+    return capture_trials(
+        source,
+        client,
+        work,
+        revision,
+        inputs,
+        names,
+        *arguments,
+        server_args=server_args,
+    )
 
 
 def binaries(client):
@@ -111,14 +128,23 @@ def binaries(client):
     return {file.name: sha(file) for file in sorted(client.parent.glob("*.dll"))}
 
 
-def capture_trial(client, work, dump_path, index, *arguments):
+def capture_trial(client, work, dump_path, index, *arguments, server_args=(), env=()):
     """Run one indexed native client against a fresh database and archive checked samples."""
     with (
         runner("direct", []) as linux,
-        verification_run(work, "order-matrix", WrongResult) as database,
+        verification_run(
+            work, "order-matrix", WrongResult, server_args=server_args
+        ) as database,
     ):
         data = execute(
-            linux, database, client, str(index), str(COUNT), str(ROUNDS), *arguments
+            linux,
+            database,
+            client,
+            str(index),
+            str(COUNT),
+            str(ROUNDS),
+            *arguments,
+            env=env,
         )
         data["postgresImage"] = database.image_id
         data["runtimes"] = capture(
@@ -130,7 +156,9 @@ def capture_trial(client, work, dump_path, index, *arguments):
         )
 
 
-def capture_trials(source, client, work, revision, patches, names, *arguments):
+def capture_trials(
+    source, client, work, revision, patches, names, *arguments, server_args=(), env=()
+):
     """Run one already built matrix binary in fresh processes and databases."""
     result = work / "results"
     result.mkdir()
@@ -141,10 +169,18 @@ def capture_trials(source, client, work, revision, patches, names, *arguments):
         "linux": IMAGE,
         "binaries": binaries(client),
     }
+    if env:
+        manifest["environment"] = list(env)
     for index, name in enumerate(names):
         print("Native operations", name, flush=True)
         capture_trial(
-            client, work / name, result / f"{name}.json.gz", index, *arguments
+            client,
+            work / name,
+            result / f"{name}.json.gz",
+            index,
+            *arguments,
+            server_args=server_args,
+            env=env,
         )
     manifest["trials"] = {
         file.name: sha(file) for file in sorted(result.glob("*.json.gz"))
@@ -158,11 +194,19 @@ def reuse_patches(source):
     return (source.parent / "writes/commands/reuse.patch",)
 
 
-WRITER_CONTROLS = {
+SINGLE_WRITE_CONTROLS = {
     "write-reuse": (),
     "write-result": ("result.patch",),
     "write-typed": ("typed.patch",),
     "write-typed-result": ("result.patch", "typed.patch"),
+}
+
+
+PAIR_PATCHES = (*SINGLE_WRITE_CONTROLS["write-typed-result"], "pair.patch")
+WRITER_CONTROLS = {
+    **SINGLE_WRITE_CONTROLS,
+    "write-pair": PAIR_PATCHES,
+    "write-pair-unfenced": (*PAIR_PATCHES, "unfenced.patch"),
 }
 
 
@@ -267,7 +311,7 @@ def summarize(folder, source, *, patches=()):
     return matrix_summary(groups, first)
 
 
-def verified_trials(folder, source, patches, names):
+def verified_trials(folder, source, patches, names, *, strategy_key="strategies"):
     """Verify all hashes and require identical execution settings across independent processes."""
     manifest = read_json(folder / "inputs.json")
     if (
@@ -283,7 +327,7 @@ def verified_trials(folder, source, patches, names):
     first = trials[names[0]]
     for data in trials.values():
         if data["client"] != manifest["binaries"]["matrix.dll"] or any(
-            data[k] != first[k] for k in ("postgresImage", "runtimes", "strategies")
+            data[k] != first[k] for k in ("postgresImage", "runtimes", strategy_key)
         ):
             raise ValueError("Changed runtime or projection strategy")
     return trials

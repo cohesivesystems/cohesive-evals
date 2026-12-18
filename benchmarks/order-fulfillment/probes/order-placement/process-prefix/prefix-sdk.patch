@@ -1,0 +1,22 @@
+--- a/src/Cohesive.Processes/Execution/EphemeralProcessTrace.cs
++++ b/src/Cohesive.Processes/Execution/EphemeralProcessTrace.cs
+@@ -5,2 +5,8 @@
+ namespace Cohesive.Processes.Execution;
++
++/// <summary>Single-threaded fixture counters for all deferred appends.</summary>
++public static class TraceMeter
++{
++    public static long Appended, Bytes;
++}
+
+@@ -103,2 +109,10 @@
+     internal void Append(Entry entry)
++    {
++        var start = GC.GetAllocatedBytesForCurrentThread();
++        AppendCore(entry);
++        TraceMeter.Bytes += GC.GetAllocatedBytesForCurrentThread() - start;
++        TraceMeter.Appended++;
++    }
++
++    void AppendCore(Entry entry)
+     {

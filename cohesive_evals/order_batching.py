@@ -1,0 +1,1347 @@
+"""Collect or verify interleaved PostgreSQL creation batches against EF Core and Npgsql."""
+
+import argparse
+import json
+import shutil
+from dataclasses import dataclass, replace
+from enum import Enum, auto
+from pathlib import Path
+from statistics import median
+
+from cohesive_evals import order_budgets, order_mixed
+from cohesive_evals import order_handoff as gate
+from cohesive_evals import order_placement as placement
+from cohesive_evals.evidence import dump, read_json
+from cohesive_evals.order_details import matrix
+from cohesive_evals.order_details.load import build_output, percentile
+from cohesive_evals.paired import TRIALS, compare
+from cohesive_evals.runtime import run
+
+SCHEDULES = {"ordinary": False, "expanded": True}
+METRICS = ("cpuUs", *gate.METRICS)
+PHASES = (
+    "lockingUs",
+    "writesUs",
+    "otherTransactionUs",
+    "outsideUs",
+    "transactionUs",
+    "cycleUs",
+)
+
+
+class TailProfile(Enum):
+    """Identify the short crossover or the longer balanced single-client probe."""
+
+    CROSSOVER = auto()
+    VARIABILITY = auto()
+
+
+class EvidenceProfile(Enum):
+    """Distinguish repeated reads of warm evidence from first access to fresh decisions."""
+
+    JSON = auto()
+    PREPARED = auto()
+    TRACE_STAGES = auto()
+    TRACE_PAIR = auto()
+
+
+@dataclass(frozen=True)
+class Study:
+    """Pin an implementation, its matched control and its physical command contract."""
+
+    folder: str
+    revision: str
+    control: str
+    strategies: dict[str, str]
+    commands: dict[str, int]
+    overlays: tuple[str, ...] = ()
+    timed_commands: bool = False
+    sdk_patches: tuple[str, ...] = ()
+    sources: tuple[str, ...] = ()
+    rule_checks: dict[str, dict[str, str]] | None = None
+    reference: str = "ef"
+    reference_peer: str | None = None
+    evidence_arms: tuple[str, ...] = ()
+    tail: TailProfile | None = None
+    trials: tuple[str, ...] = TRIALS
+    reader: EvidenceProfile | None = None
+    repeat_of: str | None = None
+    mixed: order_mixed.Schedule | None = None
+
+    @property
+    def scenarios(self):
+        """Choose the workloads for a diagnostic or the full native schedule."""
+        if self.mixed:
+            return order_mixed.SCENARIOS
+        if self.tail:
+            return tuple(case for case in placement.SCENARIOS if case[0] == "single")
+        if self.timed_commands:
+            return tuple(case for case in placement.SCENARIOS if case[0] == "contended")
+        return placement.SCENARIOS
+
+    @property
+    def schedules(self):
+        """Profiles record individual command clocks separately from ordinary throughput."""
+        if self.mixed:
+            return {"validated": True}
+        if self.tail == TailProfile.VARIABILITY:
+            return {"profile": True}
+        return {"profile": False} if self.timed_commands or self.reader else SCHEDULES
+
+
+CREATIONS = Study(
+    "batching",
+    "7bed98c3ba68e29b9bc06819ad0f1566d9fb5775",
+    "serial",
+    {"sdk": "Batched", "serial": "BindAtomic", "ef": "EF Core", "csharp": "Npgsql"},
+    {"sdk": 4, "serial": 6, "ef": 3, "csharp": 6},
+)
+LOCKED = Study(
+    "locked",
+    "a749c9799e0a891d3e3c50cda731a130e8833e02",
+    "creates",
+    {
+        "sdk": "LockedUpdateAndCreations",
+        "creates": "IndependentCreations",
+        "ef": "EF Core",
+        "csharp": "Npgsql",
+    },
+    {"sdk": 3, "creates": 4, "ef": 3, "csharp": 6},
+    ("locked/locked.patch",),
+)
+
+
+PRIMARY = Study(
+    "primary",
+    "121f555d48c9f016d277536ba5447449456a5b82",
+    "guarded",
+    {
+        "sdk": "LockedUpdateAndPrimaryKeyCreations",
+        "guarded": "LockedUpdateAndCreations",
+        "ef": "EF Core",
+        "csharp": "Npgsql",
+    },
+    {"sdk": 3, "guarded": 3, "ef": 3, "csharp": 6},
+    (*LOCKED.overlays, "primary/primary.patch"),
+)
+
+
+RESULT = replace(
+    PRIMARY, folder="result", revision="56d9223a540880cfec4b7dce818f2075cddbd657"
+)
+ACTIVATION = replace(
+    RESULT, folder="activation", revision="13ff2f5008595a4a04c0841c166525a0880862eb"
+)
+TRANSITION_TRACE = replace(
+    ACTIVATION,
+    folder="transition-trace",
+    revision="ecc5c3e307f7c5456e0ef4883af79ee078a5d89c",
+)
+FIRST_PREFIX = replace(
+    TRANSITION_TRACE,
+    folder="process-prefix-first",
+    revision="7a507b6c68bd88d976d912d29086b18cef1e9035",
+)
+PROCESS_PREFIX = replace(
+    TRANSITION_TRACE,
+    folder="process-prefix",
+    revision="17570d3beaa1c20117b6823a41ef5060a5d1c532",
+)
+# Expected outcomes are independent of the .NET implementations and their traces.
+PLACEMENT_RULES = {
+    "missing-before-debit": "Missing",
+    "negative-before-stale": "Rejected",
+    "insufficient-before-stale": "Rejected",
+    "revision-mismatch": "Stale",
+    "exact-stock": "Placed",
+    "replay-before-debit": "Replay",
+    "conflict-before-debit": "Conflict",
+    "empty-before-stale": "Rejected",
+    "initial-order": "Placed",
+    "other-sku": "Conflict",
+    "missing-before-replay": "Missing",
+    "hold-collision": "Conflict",
+}
+ENTITY_RULES = {**PLACEMENT_RULES, "blank-id": "InvalidKey", "blank-sku": "InvalidKey"}
+DOMAIN = Study(
+    "domain",
+    PROCESS_PREFIX.revision,
+    "domain",
+    {
+        "sdk": PROCESS_PREFIX.strategies["sdk"],
+        "domain": "EF Core domain model",
+        "ef": "EF Core",
+        "csharp": "Npgsql",
+    },
+    {"sdk": 3, "domain": 3, "ef": 3, "csharp": 6},
+    (*PROCESS_PREFIX.overlays, "domain/domain.patch"),
+    sources=("domain/Placement.cs", "domain/RuleChecks.cs"),
+    rule_checks={
+        "sdk": ENTITY_RULES,
+        "domain": {
+            **ENTITY_RULES,
+            "foreign-tenant": "UnauthorizedAccessException",
+            "different-id": "InvalidDataException",
+            "missing-status": "ArgumentNullException",
+        },
+        "ef": PLACEMENT_RULES,
+        "csharp": PLACEMENT_RULES,
+    },
+)
+EF_EVIDENCE = Study(
+    "ef-evidence",
+    DOMAIN.revision,
+    "evidence",
+    {
+        "sdk": DOMAIN.strategies["sdk"],
+        "evidence": "EF Core domain with evidence",
+        "domain": DOMAIN.strategies["domain"],
+        "csharp": "Npgsql",
+    },
+    {"sdk": 3, "evidence": 3, "domain": 3, "csharp": 6},
+    (*DOMAIN.overlays, "ef-evidence/receipt.patch"),
+    sources=(*DOMAIN.sources, "ef-evidence/Evidence.cs"),
+    rule_checks={
+        arm: {
+            **DOMAIN.rule_checks["domain" if arm == "evidence" else arm],
+            "event-collision": "Conflict",
+        }
+        for arm in ("sdk", "domain", "evidence", "csharp")
+    },
+    reference="domain",
+    evidence_arms=("sdk", "evidence"),
+)
+SINGLE_TAIL = replace(
+    EF_EVIDENCE,
+    folder="single-tail",
+    overlays=(*EF_EVIDENCE.overlays, "single-tail/clock.patch"),
+    tail=TailProfile.CROSSOVER,
+    trials=(*TRIALS, "fourth", "fifth", "sixth"),
+)
+EF_REPEAT = replace(EF_EVIDENCE, folder="ef-repeat", repeat_of=EF_EVIDENCE.folder)
+PREPARED_EVIDENCE = replace(
+    EF_EVIDENCE,
+    folder="decode",
+    revision="035d5d1ab696320080452a756e0814ee9cd4632e",
+    overlays=(*EF_EVIDENCE.overlays, "decode/prepared.patch"),
+)
+TRACE_VIEW = replace(
+    PREPARED_EVIDENCE,
+    folder="traversal",
+    revision="0d1891bf8bf4f22481e00ca91602a0d73944952b",
+    overlays=(*PREPARED_EVIDENCE.overlays, "traversal/view.patch"),
+)
+MIXED = replace(
+    TRACE_VIEW,
+    folder="mixed",
+    revision="06c362d403972716a1c4820945770b8c01b76422",
+    overlays=(*TRACE_VIEW.overlays, "mixed/driver-mixed.patch"),
+    sources=(*TRACE_VIEW.sources, "mixed/Mixed.cs"),
+    mixed=order_mixed.Schedule.FIXED,
+)
+MIXED_ROTATED = replace(
+    MIXED,
+    folder="mixed-rotated",
+    overlays=(*MIXED.overlays, "mixed/rotate.patch"),
+    mixed=order_mixed.Schedule.ROTATED,
+)
+MIXED_END = replace(
+    MIXED_ROTATED,
+    folder="mixed-end",
+    overlays=(*MIXED_ROTATED.overlays, "mixed/end-read.patch"),
+    strategies={
+        **MIXED_ROTATED.strategies,
+        "domain": "EF Core with evidence and read-only commit",
+    },
+    mixed=order_mixed.Schedule.TRANSACTION_END,
+)
+UNWRITTEN_REVISION = "48c5a144bb6355756f8072551ca2596408590a13"
+
+
+def unwritten(base, folder):
+    """Enable rollback for the SDK while keeping existing native control arms."""
+    return replace(
+        base,
+        folder=folder,
+        revision=UNWRITTEN_REVISION,
+        overlays=(*base.overlays, "unwritten/rollback.patch"),
+    )
+
+
+def paired_completion(base, folder):
+    """Replace unjournaled EF with the same SDK using its default commit policy."""
+    candidate = unwritten(base, folder)
+    labels = ("sdk", "commit", "evidence", "csharp")
+    return replace(
+        candidate,
+        reference="commit",
+        reference_peer="sdk",
+        strategies={
+            "sdk": "RollbackIfUnwritten",
+            "commit": "Commit",
+            "evidence": base.strategies["evidence"],
+            "csharp": base.strategies["csharp"],
+        },
+        commands={
+            key: base.commands["sdk" if key == "commit" else key] for key in labels
+        },
+        rule_checks={
+            key: base.rule_checks["sdk" if key == "commit" else key] for key in labels
+        },
+        evidence_arms=("sdk", "commit", "evidence"),
+        overlays=(*candidate.overlays, "unwritten/pair-sdk.patch"),
+    )
+
+
+ROLLBACK_FIXED = paired_completion(MIXED, "unwritten/fixed")
+ROLLBACK_ROTATED = paired_completion(MIXED_ROTATED, "unwritten/rotated")
+ROLLBACK_END = unwritten(MIXED_END, "unwritten/ends")
+ROLLBACK_SUCCESS = unwritten(TRACE_VIEW, "unwritten/success")
+
+TRACE_REPEAT = replace(
+    TRACE_VIEW, folder="traversal-repeat", repeat_of=TRACE_VIEW.folder
+)
+VARIABILITY = replace(
+    TRACE_VIEW,
+    folder="variability",
+    overlays=(
+        *TRACE_VIEW.overlays,
+        "single-tail/clock.patch",
+        "variability/paired.patch",
+    ),
+    tail=TailProfile.VARIABILITY,
+    trials=SINGLE_TAIL.trials,
+    strategies={
+        "sdk": "View",
+        "evidence": TRACE_VIEW.strategies["evidence"],
+        "previous": "Array",
+        "repeat": "View",
+    },
+)
+TRACE_STAGES = replace(
+    PREPARED_EVIDENCE,
+    folder="traversal/base",
+    overlays=(*PREPARED_EVIDENCE.overlays, "traversal/profile.patch"),
+    reader=EvidenceProfile.TRACE_STAGES,
+)
+TRACE_PAIR = replace(
+    TRACE_STAGES,
+    folder="traversal/compare",
+    revision=TRACE_VIEW.revision,
+    overlays=(*TRACE_STAGES.overlays, "traversal/pair.patch", "traversal/view.patch"),
+    reader=EvidenceProfile.TRACE_PAIR,
+)
+DECODE_BASE = replace(
+    EF_EVIDENCE,
+    folder="decode/base",
+    revision="058fb481fd6a0c51c6faebb02aca09ff2237b648",
+    overlays=(*EF_EVIDENCE.overlays, "decode/stages.patch"),
+    reader=EvidenceProfile.JSON,
+)
+DECODE_PAIR = replace(
+    DECODE_BASE,
+    folder="decode/compare",
+    revision=PREPARED_EVIDENCE.revision,
+    overlays=(*DECODE_BASE.overlays, "decode/compare.patch"),
+    reader=EvidenceProfile.PREPARED,
+)
+PAIR = Study(
+    "result/pair",
+    PRIMARY.revision,
+    "scalar",
+    {"sdk": "Tag", "scalar": "Scalar", "ef": "EF Core", "csharp": "Npgsql"},
+    {"sdk": 3, "scalar": 3, "ef": 3, "csharp": 6},
+    (*PRIMARY.overlays, "result/tag.patch"),
+    sdk_patches=("result/tag-sdk.patch",),
+)
+
+
+def profile(study, name):
+    """Instrument either pinned study in a separate binary with the same controls."""
+    return replace(
+        study,
+        folder=name,
+        timed_commands=True,
+        overlays=("locked/profile.patch", *study.overlays),
+    )
+
+
+STUDIES = {
+    "batching": CREATIONS,
+    "locked": LOCKED,
+    "before": profile(CREATIONS, "locked/before"),
+    "after": profile(LOCKED, "locked/after"),
+    "primary": PRIMARY,
+    "commands": profile(PRIMARY, "primary"),
+    "activation": ACTIVATION,
+    TRANSITION_TRACE.folder: TRANSITION_TRACE,
+    FIRST_PREFIX.folder: FIRST_PREFIX,
+    PROCESS_PREFIX.folder: PROCESS_PREFIX,
+    DOMAIN.folder: DOMAIN,
+    EF_EVIDENCE.folder: EF_EVIDENCE,
+    SINGLE_TAIL.folder: SINGLE_TAIL,
+    EF_REPEAT.folder: EF_REPEAT,
+    PREPARED_EVIDENCE.folder: PREPARED_EVIDENCE,
+    TRACE_VIEW.folder: TRACE_VIEW,
+    VARIABILITY.folder: VARIABILITY,
+    TRACE_REPEAT.folder: TRACE_REPEAT,
+    MIXED.folder: MIXED,
+    MIXED_ROTATED.folder: MIXED_ROTATED,
+    MIXED_END.folder: MIXED_END,
+    "rollback-fixed": ROLLBACK_FIXED,
+    "rollback-rotated": ROLLBACK_ROTATED,
+    "rollback-ends": ROLLBACK_END,
+    "rollback-success": ROLLBACK_SUCCESS,
+    "trace-stages": TRACE_STAGES,
+    "trace-pair": TRACE_PAIR,
+    "decode-base": DECODE_BASE,
+    "decode-compare": DECODE_PAIR,
+    "result": RESULT,
+    "result-commands": profile(RESULT, "result"),
+    "result-pair": PAIR,
+}
+
+
+def patches(probe, study=CREATIONS):
+    """Extend the pinned admission and handoff driver without changing earlier trials."""
+    return (
+        *gate.patches(probe, gate.RUNS[0]),
+        probe / "batching/driver.patch",
+        *(probe / name for name in study.overlays),
+    )
+
+
+def inputs_for(probe, study):
+    """Include any experimental SDK overlays in the archived source hashes."""
+    extra = (*study.sdk_patches, *study.sources)
+    return (*patches(probe, study), *(probe / name for name in extra))
+
+
+def phases(row, expected):
+    """Partition elapsed time per completed order without adding overlapping queue waits."""
+    intervals = row["intervals"]
+    if len(intervals) != matrix.COUNT:
+        raise ValueError("Incomplete transaction profile")
+    locks = writes = total = 0
+    for item in intervals:
+        commands = item["Commands"]
+        transaction = item["Transaction"]
+        if (
+            len(commands) != expected
+            or any(type(t) is not int or t <= 0 for t in commands)
+            or type(transaction) is not int
+            or sum(commands) > transaction
+        ):
+            raise ValueError("Invalid provider intervals")
+        # The pinned stores always lock stock then order, followed by write commands.
+        locks += sum(commands[:2])
+        writes += sum(commands[2:])
+        total += transaction
+    elapsed = row["elapsed"]
+    if total > elapsed:
+        raise ValueError("Overlapping shared-key transactions")
+    values = (locks, writes, total - locks - writes, elapsed - total, total, elapsed)
+    return {
+        metric: ns / (1000 * matrix.COUNT)
+        for metric, ns in zip(PHASES, values, strict=True)
+    }
+
+
+def expected_examples():
+    """Build the reference histories from fixed requests, seed stock and known outcomes."""
+    # The first SKU starts with one unit, then an independent fixture starts with three.
+    # A prior order belongs to sku0 even when the conflicting request names sku1.
+    paths = {
+        "missing-before-debit": ("o0", "absent", 0, 0, None),
+        "negative-before-stale": ("o0", "sku0", -1, 7, 1),
+        "insufficient-before-stale": ("o0", "sku0", 2, 7, 1),
+        "revision-mismatch": ("o0", "sku0", 1, -1, 1),
+        "exact-stock": ("o0", "sku0", 1, 0, 1),
+        "replay-before-debit": ("o0", "sku0", 1, 0, 0),
+        "conflict-before-debit": ("o0", "sku0", 0, 0, 0),
+        "empty-before-stale": ("o1", "sku0", 1, 0, 0),
+        "initial-order": ("o0", "sku0", 1, 0, 3),
+        "other-sku": ("o0", "sku1", 1, 0, 3),
+        "missing-before-replay": ("o0", "absent", 1, 0, None),
+        "hold-collision": ("o0", "sku0", 1, 0, 3),
+        "event-collision": ("o0", "sku0", 1, 0, 3),
+    }
+    submitted = {
+        "Id": "o0",
+        "Tenant": "local",
+        "Sku": "sku0",
+        "Quantity": 1,
+        "Status": "Submitted",
+    }
+    histories = {}
+    for name, (key, sku, quantity, expected, available) in paths.items():
+        outcome = EF_EVIDENCE.rule_checks["sdk"][name]
+        request = {"Id": key, "Sku": sku, "Quantity": quantity, "Expected": expected}
+        before = None
+        if available is not None:
+            before = {
+                "Id": sku,
+                "Tenant": "local",
+                "Available": available,
+                "Revision": int(available == 0),
+            }
+        after = before
+        prior = None
+        debit = None
+        failed = {"hold-collision": "Hold", "event-collision": "Enqueue"}.get(name)
+        created = {"Submit": None, "Hold": None, "Enqueue": None}
+        if before is None:
+            steps = ["Stock", "Yes"]
+        elif name in ("replay-before-debit", "conflict-before-debit", "other-sku"):
+            prior = submitted
+            steps = [
+                "Stock",
+                "No",
+                "Order",
+                "Yes",
+                "Yes" if outcome == "Replay" else "No",
+            ]
+        else:
+            debit = "Placed" if failed else outcome
+            steps = ["Stock", "No", "Order", "No", "Debit"]
+            if debit == "Rejected":
+                steps.append("Yes")
+            elif debit == "Stale":
+                steps.extend(("No", "Yes"))
+            else:
+                steps.extend(("No", "No"))
+                for operation in created:
+                    steps.append(operation)
+                    if operation == failed:
+                        break
+                    created[operation] = True
+                if not failed:
+                    after = {**before, "Available": available - quantity, "Revision": 1}
+
+        # A failed operation ends the attempt without advancing to another node.
+        events = [event for step in steps for event in ("Enter", step, "Advance")]
+        if failed:
+            events.pop()
+        else:
+            events.append("Enter")
+        events.append("Terminal")
+        execution = dict(
+            Id=key,
+            Attempt=f"attempt-{expected}",
+            Before=before,
+            Prior=prior,
+            Debit=debit,
+            **created,
+            Failure="WriteConflict" if failed else None,
+            Outcome=outcome,
+            Events=events,
+        )
+        histories[name] = {"Input": request, "Execution": execution, "After": after}
+    return histories
+
+
+def check_rules(data, study):
+    """Check the untimed rule fixture and normalized records for both native drivers."""
+    if study.rule_checks is not None and data.get("rules") != study.rule_checks:
+        raise ValueError("Unexpected placement rule outcomes")
+
+    if study.evidence_arms:
+        examples = expected_examples()
+        histories = {arm: examples for arm in study.evidence_arms}
+        # JSON comparison also distinguishes boolean operation results from counts.
+        if json.dumps(data.get("examples"), sort_keys=True) != json.dumps(
+            histories, sort_keys=True
+        ):
+            raise ValueError("Incorrect execution evidence or rollback state")
+
+
+def checked(data, index, expanded, study=CREATIONS):
+    """Yield matched measurements after checking schedule, handoffs and command counts."""
+    long_run = study.tail == TailProfile.VARIABILITY
+    count = matrix.COUNT * (4 if long_run else 1)
+    if (
+        data["trial"] != index
+        or data["strategies"] != study.strategies
+        or data["count"] != count
+        or data["rounds"] != matrix.ROUNDS
+        or data["warmups"] != 2
+        or data["frequency"] != 1_000_000_000
+        or data["fullTrace"] is not expanded
+        or tuple(data["checks"]) != placement.CHECKS
+        or len(data["samples"])
+        != matrix.ROUNDS * len(study.scenarios) * len(study.strategies)
+    ):
+        raise ValueError("Unexpected placement setup or incomplete trials")
+    if {arm: len(sql) for arm, sql in data["commands"].items()} != study.commands:
+        raise ValueError("Unexpected PostgreSQL dispatch count")
+
+    check_rules(data, study)
+    peer = study.reference_peer or study.control
+    if (
+        study.rule_checks is not None
+        and data["commands"][peer] != data["commands"][study.reference]
+    ):
+        if peer == "sdk":
+            raise ValueError("Changed SDK SQL between completion policies")
+        raise ValueError("Changed EF domain SQL")
+
+    # The four cyclic permutations of 0,1,3,2 balance position and predecessor.
+    labels = ("sdk", study.control, study.reference, "csharp")
+    if long_run:
+        # Both view arms and the array arm share the SDK store. Preflight
+        # commands and rule histories still name the original stores.
+        labels = ("sdk", "evidence", "previous", "repeat")
+    timed_evidence = set(study.evidence_arms)
+    if study.mixed == order_mixed.Schedule.TRANSACTION_END:
+        # Only timed batches replace the plain EF arm with a second journal.
+        timed_evidence.add(study.reference)
+    rows = iter(data["samples"])
+    for number in range(matrix.ROUNDS):
+        if study.mixed:
+            reference = order_mixed.expected(expected_examples(), study.mixed, number)
+        for step in range(len(study.scenarios)):
+            scenario = (step + index + number) % len(study.scenarios)
+            name, clients, skus = study.scenarios[scenario]
+            batch = {}
+            if study.tail == TailProfile.CROSSOVER:
+                # Within each round split ABBA or BAAB into adjacent AB and BA pairs.
+                first = study.evidence_arms
+                if (number + index) % 2:
+                    first = first[::-1]
+                order = first + first[::-1]
+            else:
+                order = tuple(
+                    labels[(number + index + offset) % len(labels)]
+                    for offset in (0, 1, 3, 2)
+                )
+            for arm in order:
+                row = next(rows)
+                if (
+                    row["round"] != number
+                    or row["arm"] != arm
+                    or row["name"] != name
+                    or row["clients"] != clients
+                    or row["skus"] != skus
+                    or (not study.mixed and row["handoff"] is not True)
+                    or type(row["cpuNs"]) is not int
+                    or row["cpuNs"] <= 0
+                ):
+                    raise ValueError("Invalid placement order, contention or CPU clock")
+                if study.evidence_arms and not study.mixed:
+                    expected = count if long_run or arm in study.evidence_arms else 0
+                    if (
+                        type(row.get("verified")) is not int
+                        or row["verified"] != expected
+                    ):
+                        raise ValueError("Incomplete execution evidence")
+                costs = placement.batch_metrics(
+                    row, clients, skus, data["frequency"], count=count
+                )
+                if study.mixed:
+                    costs.update(
+                        order_mixed.check(
+                            row, reference, evidence=arm in timed_evidence
+                        )
+                    )
+                else:
+                    costs["hints"], _ = gate.handoffs(row, 1, orders=count)
+                costs["cpuUs"] = row["cpuNs"] / (1000 * count)
+                if study.timed_commands:
+                    costs.update(phases(row, study.commands[arm]))
+                elif "intervals" in row:
+                    raise ValueError("Instrumented data in a throughput schedule")
+                if study.tail:
+                    costs.update(stage_costs(row, expanded))
+                    if long_run:
+                        costs.update(window_costs(row, costs["tailIndex"]))
+                batch[arm] = costs
+                if study.tail == TailProfile.CROSSOVER and len(batch) == 2:
+                    yield name, batch
+                    batch = {}
+            if batch:
+                yield name, batch
+
+
+def effect(rows, control, metrics=METRICS, *, candidate_arm="sdk"):
+    """Compare the batched SDK with one control within rounds and within each trial."""
+    result = {}
+    for metric in metrics:
+        candidate = [row[candidate_arm][metric] for row in rows]
+        baseline = [row[control][metric] for row in rows]
+        if metric not in METRICS:
+            differences = [x - y for x, y in zip(candidate, baseline, strict=True)]
+            result[metric] = {
+                "deltaUs": median(differences),
+                "trialDeltasUs": [
+                    median(differences[i : i + matrix.ROUNDS])
+                    for i in range(0, len(rows), matrix.ROUNDS)
+                ],
+                "wins": sum(x < 0 for x in differences),
+                "pairs": len(differences),
+            }
+            continue
+        paired = compare(candidate, baseline)
+        wins = paired["faster"]
+        if metric == "ordersPerSecond":
+            wins = compare(baseline, candidate)["faster"]
+        result[metric] = {
+            "ratio": paired["pairedRatio"],
+            "wins": wins,
+            "pairs": paired["pairs"],
+            "trialRatios": [
+                compare(
+                    candidate[start : start + matrix.ROUNDS],
+                    baseline[start : start + matrix.ROUNDS],
+                )["pairedRatio"]
+                for start in range(0, len(rows), matrix.ROUNDS)
+            ],
+        }
+    return result
+
+
+def stage_costs(row, expanded):
+    """Check disjoint request clocks and locate each batch's latency-ranked request."""
+    clocks = ("stockNs", "commitNs", "checkNs", "readbackNs")
+    for key in (*clocks, "collections"):
+        values = row.get(key, [])
+        if len(values) != len(row["ticks"]) or any(
+            type(t) is not int or t < 0 for t in values
+        ):
+            raise ValueError("Incomplete single-client clocks")
+    for i, elapsed in enumerate(row["ticks"]):
+        times = [row[key][i] for key in clocks]
+        if (
+            sum(times) > elapsed
+            or min(row["stockNs"][i], row["commitNs"][i], row["readbackNs"][i]) == 0
+            or (row["checkNs"][i] > 0) != expanded
+        ):
+            raise ValueError("Overlapping or missing single-client stages")
+    ticks = row["ticks"]
+    index = ticks.index(percentile(ticks))
+    return {
+        "tailIndex": index,
+        "tailCollection": row["collections"][index] > 0,
+        "firstUs": ticks[0] / 1000,
+        "afterFirstUs": percentile(ticks[1:]) / 1000,
+        "afterEightUs": percentile(ticks[8:]) / 1000,
+        **{key: row[key][index] for key in clocks},
+        **{f"{key}P99": percentile(row[key]) for key in clocks},
+    }
+
+
+def window_costs(row, index):
+    """Compare equal-sized windows and locate post-reset and GC overlap at p99."""
+    ticks = row["ticks"]
+    width = matrix.COUNT
+    return {
+        "firstWindowUs": percentile(ticks[:width]) / 1000,
+        "laterWindowsUs": median(
+            percentile(ticks[i : i + width]) for i in range(width, len(ticks), width)
+        )
+        / 1000,
+        "remainingUs": percentile(ticks[width:]) / 1000,
+        "withoutCheckUs": percentile(
+            [t - c for t, c in zip(ticks, row["checkNs"], strict=True)]
+        )
+        / 1000,
+        "checkShare": row["checkNs"][index] / ticks[index],
+        "commitShare": row["commitNs"][index] / ticks[index],
+        # Attribute each batch's p99 request against that batch's typical
+        # request. Independent stage p99s can come from different orders.
+        "tailExcessUs": (ticks[index] - median(ticks)) / 1000,
+        **{
+            key.removesuffix("Ns") + "ExcessUs": (row[key][index] - median(row[key]))
+            / 1000
+            for key in ("stockNs", "commitNs", "checkNs", "readbackNs")
+        },
+    }
+
+
+def variability_report(trials, expanded, study):
+    """Keep independent process ratios and distinguish p99 of pooled orders from paired p99."""
+    rows = []
+    pooled = {arm: [] for arm in study.strategies}
+    for index, trial in enumerate(study.trials):
+        data = trials[trial]
+        rows.extend(pair for _, pair in checked(data, index, expanded, study))
+        for arm, tails in pooled.items():
+            ticks = [
+                t for row in data["samples"] if row["arm"] == arm for t in row["ticks"]
+            ]
+            tails.append(percentile(ticks))
+    metrics = (
+        "p99Us",
+        "p50Us",
+        "firstWindowUs",
+        "laterWindowsUs",
+        "remainingUs",
+        "afterEightUs",
+        "withoutCheckUs",
+        "stockNsP99",
+        "commitNsP99",
+        "checkNsP99",
+        "readbackNsP99",
+        "bytes",
+    )
+    return {
+        "orders": sum(
+            len(row["ticks"]) for data in trials.values() for row in data["samples"]
+        ),
+        "sdkOver": {
+            arm: {
+                **profile_effects(rows, "sdk", arm, metrics),
+                "medianAbsolutePairedChange": {
+                    key: median(
+                        abs(row["sdk"][key] / row[arm][key] - 1) for row in rows
+                    )
+                    for key in ("firstWindowUs", "p99Us")
+                },
+                "pooledP99Ratios": [
+                    a / b for a, b in zip(pooled["sdk"], pooled[arm], strict=True)
+                ],
+            }
+            for arm in pooled
+            if arm != "sdk"
+        },
+        "arms": {
+            arm: {
+                "medians": {
+                    key: median(row[arm][key] for row in rows)
+                    for key in (
+                        *metrics,
+                        "checkShare",
+                        "commitShare",
+                        "tailExcessUs",
+                        "stockExcessUs",
+                        "commitExcessUs",
+                        "checkExcessUs",
+                        "readbackExcessUs",
+                    )
+                },
+                "tailInFirstEight": sum(row[arm]["tailIndex"] < 8 for row in rows),
+                "tailCollection": sum(row[arm]["tailCollection"] for row in rows),
+            }
+            for arm in pooled
+        },
+    }
+
+
+def tail_report(trials, expanded, study):
+    """Compare adjacent SDK and EF runs, repeated stores and pooled trial tails."""
+    arms = study.evidence_arms
+    batches = {arm: [] for arm in arms}
+    trial_ratios = []
+    for index, trial in enumerate(study.trials):
+        data = trials[trial]
+        pooled = {arm: [] for arm in arms}
+        for _, pair in checked(data, index, expanded, study):
+            for arm in arms:
+                batches[arm].append(pair[arm])
+        for sample in data["samples"]:
+            pooled[sample["arm"]].extend(sample["ticks"])
+        sdk, ef = (percentile(pooled[arm]) for arm in arms)
+        trial_ratios.append(sdk / ef)
+
+    def ratios(left, right):
+        """Keep the trial as the unit of replication, including same-store controls."""
+        width = len(left) // len(trials)
+        return {
+            **compare(left, right),
+            "trialRatios": [
+                compare(left[i : i + width], right[i : i + width])["pairedRatio"]
+                for i in range(0, len(left), width)
+            ],
+        }
+
+    controls = {}
+    for arm, rows in batches.items():
+        tails = [row["p99Us"] for row in rows]
+        controls[arm] = {
+            "firstOverSecond": ratios(tails[::2], tails[1::2]),
+            "firstEight": sum(row["tailIndex"] < 8 for row in rows),
+            "withCollection": sum(row["tailCollection"] for row in rows),
+            "medians": {
+                key: median(row[key] for row in rows)
+                for key in (
+                    "p99Us",
+                    "firstUs",
+                    "stockNs",
+                    "commitNs",
+                    "checkNs",
+                    "readbackNs",
+                )
+            },
+        }
+    metrics = [
+        "p50Us",
+        "p99Us",
+        "firstUs",
+        "afterFirstUs",
+        "afterEightUs",
+        "stockNsP99",
+        "commitNsP99",
+        "readbackNsP99",
+    ]
+    if expanded:
+        metrics.append("checkNsP99")
+    return {
+        "orders": sum(map(len, batches.values())) * matrix.COUNT,
+        "arms": controls,
+        "pooledTrialRatios": trial_ratios,
+        "sdkOverEvidence": {
+            key: ratios(*([row[key] for row in batches[arm]] for arm in arms))
+            for key in metrics
+        },
+    }
+
+
+def repeat_tails(probe, inputs, trials, expanded, base=EF_EVIDENCE):
+    """Check the same build and report sensitivity to batch boundaries without trimming scores."""
+    baseline = probe / base.folder / ("expanded" if expanded else "ordinary")
+    previous = read_json(baseline / "inputs.json")
+    if any(
+        previous[key] != inputs[key]
+        for key in ("sources", "binaries", "sdk", "linux", "postgres")
+    ):
+        raise ValueError("Changed repeat build")
+    if set(previous["trials"].values()).intersection(inputs["trials"].values()):
+        raise ValueError("Reused original trial")
+    original = matrix.verified_trials(
+        baseline, probe / "matrix", inputs_for(probe, base), base.trials
+    )
+    for name, data in trials.items():
+        if any(
+            data[key] != original[name][key]
+            for key in ("commands", "postgresImage", "runtimes")
+        ):
+            raise ValueError("Changed repeat SQL or runtime")
+
+    def sensitivity(*runs):
+        """Compute the same paired statistic after skipping the first one or eight requests."""
+        sdk, ef = (
+            [
+                row["ticks"]
+                for samples in runs
+                for data in samples.values()
+                for row in data["samples"]
+                if row["arm"] == arm and row["name"] == "single"
+            ]
+            for arm in base.evidence_arms
+        )
+        results = {
+            f"skip{skip}": compare(
+                [percentile(ticks[skip:]) for ticks in sdk],
+                [percentile(ticks[skip:]) for ticks in ef],
+            )
+            for skip in (0, 1, 8)
+        }
+
+        # Preserve the published historical repeat. On the trace-view
+        # comparison also weight all requests within each process equally.
+        if base == TRACE_VIEW and len(runs) == 2:
+            results["tailInFirstEight"] = {
+                arm: sum(ticks.index(percentile(ticks)) < 8 for ticks in batches)
+                for arm, batches in zip(base.evidence_arms, (sdk, ef), strict=True)
+            }
+            for skip in (0, 8):
+                results[f"skip{skip}"]["pooledTrialRatios"] = [
+                    percentile(
+                        [
+                            t
+                            for batch in sdk[i : i + matrix.ROUNDS]
+                            for t in batch[skip:]
+                        ]
+                    )
+                    / percentile(
+                        [t for batch in ef[i : i + matrix.ROUNDS] for t in batch[skip:]]
+                    )
+                    for i in range(0, len(sdk), matrix.ROUNDS)
+                ]
+        return results
+
+    return {
+        "original": sensitivity(original),
+        "repeat": sensitivity(trials),
+        "combined": sensitivity(original, trials),
+    }
+
+
+DECODE_COUNT = matrix.COUNT * 16
+DECODE_CALLS = {
+    "Total": 1,
+    "Lookup": DECODE_COUNT * 6,
+    "Relation": DECODE_COUNT * 2,
+    "Stock": DECODE_COUNT,
+    "Order": DECODE_COUNT,
+    "Scalar": DECODE_COUNT * 3,
+    "Terminal": DECODE_COUNT,
+}
+
+
+def check_clock(clock, calls):
+    """Reject incomplete, negative or malformed synchronous cost counters."""
+    if (
+        type(clock.get("Calls")) is not int
+        or clock["Calls"] != calls
+        or type(clock.get("Ticks")) is not int
+        or clock["Ticks"] <= 0
+        or type(clock.get("Bytes")) is not int
+        or clock["Bytes"] < 0
+    ):
+        raise ValueError("Invalid decoder clock or operation count")
+
+
+def decode_costs(plain, blocks):
+    """Require complete disjoint clocks and normalize one round by full record decodes."""
+    if set(blocks) != set(DECODE_CALLS):
+        raise ValueError("Incomplete decoder stages")
+    for key, clock in {"Plain": plain, **blocks}.items():
+        check_clock(clock, DECODE_CALLS.get(key, 1))
+    costs = {}
+    for source, unit in (("Ticks", "Ns"), ("Bytes", "Bytes")):
+        remaining = blocks["Total"][source]
+        for key, clock in blocks.items():
+            if key != "Total":
+                remaining -= clock[source]
+                costs[key + unit] = clock[source] / DECODE_COUNT
+        if remaining < 0:
+            raise ValueError("Overlapping decoder stages")
+        # The residual includes trace validation, record assembly and probe overhead.
+        costs["remaining" + unit] = remaining / DECODE_COUNT
+        costs["plain" + unit] = plain[source] / DECODE_COUNT
+    return costs
+
+
+def profile_samples(trials, study, field):
+    """Require fixed trial order, workload, timing resolution and independent evidence checks."""
+    for index, name in enumerate(study.trials):
+        data = trials[name]
+        if (
+            data["trial"] != index
+            or data["frequency"] != 1_000_000_000
+            or data["count"] != matrix.COUNT
+            or data["rounds"] != matrix.ROUNDS
+            or len(data[field]) != matrix.ROUNDS
+            or (field == "samples" and data.get("warmups") != 2)
+        ):
+            raise ValueError("Unexpected evidence profile setup")
+        check_rules(data, study)
+        for number, sample in enumerate(data[field]):
+            if sample["round"] != number:
+                raise ValueError("Reordered decoder round")
+            yield sample
+
+
+def profile_effects(rows, candidate, control, metrics):
+    """Compare round totals and keep independent process ratios."""
+    effects = {}
+    for key in metrics:
+        values = [row[candidate][key] for row in rows]
+        controls = [row[control][key] for row in rows]
+        effects[key] = {
+            **compare(values, controls),
+            "trialRatios": [
+                compare(values[i : i + matrix.ROUNDS], controls[i : i + matrix.ROUNDS])[
+                    "pairedRatio"
+                ]
+                for i in range(0, len(rows), matrix.ROUNDS)
+            ],
+        }
+    return effects
+
+
+def traversal_report(trials, study):
+    """Separate diagnostic scans from the balanced first-access comparison on fresh orders."""
+    paired = study.reader == EvidenceProfile.TRACE_PAIR
+    clocks = (
+        ("direct", "expanded")
+        if paired
+        else ("expand", "walk", "validate", "decode", "construct", "check")
+    )
+    expected = {"round", *clocks}
+    if paired:
+        expected.add("verified")
+    calls = matrix.COUNT // 2 if paired else matrix.COUNT
+    rows = []
+    verified = 0
+    for sample in profile_samples(trials, study, "samples"):
+        if set(sample) != expected:
+            raise ValueError("Incomplete trace profile")
+        if paired:
+            if (
+                type(sample["verified"]) is not int
+                or sample["verified"] != 32 * matrix.COUNT
+            ):
+                raise ValueError("Incomplete event comparison")
+            verified += sample["verified"]
+        row = {}
+        for key in clocks:
+            clock = sample[key]
+            check_clock(clock, calls)
+            row[key] = {"ns": clock["Ticks"] / calls, "bytes": clock["Bytes"] / calls}
+        rows.append(row)
+    result = {
+        "orders": len(rows) * matrix.COUNT,
+        "medians": {
+            key: {
+                unit: median(row[key][unit] for row in rows) for unit in ("ns", "bytes")
+            }
+            for key in clocks
+        },
+    }
+    if paired:
+        result["verifiedEvents"] = verified
+        result["directOverExpanded"] = profile_effects(
+            rows, "direct", "expanded", ("ns", "bytes")
+        )
+    return result
+
+
+def decoder_report(trials, study):
+    """Check real retained results, then pair old and prepared readers within each round."""
+    rows = []
+    paired = study.reader == EvidenceProfile.PREPARED
+    readers = ("prepared", "json") if paired else ("json",)
+    for sample in profile_samples(trials, study, "profile"):
+        if any((key in sample) != paired for key in ("legacy", "legacyBlocks")):
+            raise ValueError("Missing or reordered decoder pair")
+        row = {readers[0]: decode_costs(sample["plain"], sample["blocks"])}
+        if paired:
+            row["json"] = decode_costs(sample["legacy"], sample["legacyBlocks"])
+        rows.append(row)
+
+    result = {
+        "orders": len(trials) * matrix.COUNT,
+        "decodesPerReaderPerPass": len(rows) * DECODE_COUNT,
+        "medians": {
+            reader: {
+                metric: median(row[reader][metric] for row in rows)
+                for metric in rows[0][reader]
+            }
+            for reader in readers
+        },
+    }
+    if paired:
+        result["preparedOverJson"] = profile_effects(
+            rows, "prepared", "json", ("plainNs", "plainBytes")
+        )
+    return result
+
+
+def workload_details(batches, study):
+    """Summarize handoffs for success-only runs or per-outcome medians for mixed traffic."""
+    if not study.mixed:
+        return {
+            "handoffs": {
+                arm: sum(row[arm]["hints"] for row in batches)
+                for arm in study.strategies
+            }
+        }
+    paths = order_mixed.EXAMPLES
+    details = {
+        "pathP50Us": profile_effects(batches, "sdk", study.control, paths),
+        "pathMediansUs": {
+            arm: {
+                outcome: median(row[arm][outcome] for row in batches)
+                for outcome in paths
+            }
+            for arm in study.strategies
+        },
+    }
+    if study.reference_peer == "sdk":
+        details["sdkOverCommit"] = profile_effects(
+            batches, "sdk", study.reference, paths
+        )
+    if study.mixed == order_mixed.Schedule.TRANSACTION_END:
+        details["efCommitOverRollback"] = profile_effects(
+            batches, study.reference, study.control, paths
+        )
+        details["sdkOverEfCommit"] = profile_effects(
+            batches, "sdk", study.reference, paths
+        )
+    return details
+
+
+def summarize(probe, folder, expanded, study=CREATIONS):
+    """Verify the SDK, driver, assemblies and raw files before pairing any workloads."""
+    trials = matrix.verified_trials(
+        folder,
+        probe / "matrix",
+        inputs_for(probe, study),
+        study.trials,
+        strategy_key="rules" if study.reader else "strategies",
+    )
+    inputs = read_json(folder / "inputs.json")
+    if inputs["sdk"] != study.revision or "environment" in inputs:
+        raise ValueError("Unexpected SDK or runtime override")
+    if study.reader in (EvidenceProfile.TRACE_STAGES, EvidenceProfile.TRACE_PAIR):
+        return traversal_report(trials, study)
+    if study.reader:
+        return decoder_report(trials, study)
+    if study.tail == TailProfile.VARIABILITY:
+        return variability_report(trials, expanded, study)
+    if study.tail == TailProfile.CROSSOVER:
+        return tail_report(trials, expanded, study)
+    metrics = PHASES if study.timed_commands else METRICS
+    rows = {case: [] for case, _, _ in study.scenarios}
+    for index, trial in enumerate(study.trials):
+        for case, batch in checked(trials[trial], index, expanded, study):
+            rows[case].append(batch)
+    result = {
+        "orders": sum(map(len, rows.values())) * len(study.strategies) * matrix.COUNT,
+        "commands": study.commands,
+        "cases": {
+            case: {
+                "medians": {
+                    arm: {
+                        metric: median(row[arm][metric] for row in batches)
+                        for metric in metrics
+                    }
+                    for arm in study.strategies
+                },
+                **workload_details(batches, study),
+                **(
+                    {
+                        f"{study.control}Over{study.reference.capitalize()}": effect(
+                            batches,
+                            study.reference,
+                            metrics,
+                            candidate_arm=study.control,
+                        )
+                    }
+                    if study.control != "serial"
+                    else {}
+                ),
+                "sdkOver": {
+                    arm: effect(batches, arm, metrics)
+                    for arm in study.strategies
+                    if arm != "sdk"
+                },
+            }
+            for case, batches in rows.items()
+        },
+    }
+    if study.mixed:
+        result["attempts"] = (
+            result["orders"] + result["orders"] // order_mixed.REQUESTS_PER_SKU
+        )
+    if study.repeat_of:
+        result["sensitivity"] = repeat_tails(
+            probe, inputs, trials, expanded, STUDIES[study.repeat_of]
+        )
+    return result
+
+
+def replay(probe, study=CREATIONS):
+    """Reject different builds across trace schedules or any stale archived summary."""
+    reports = {}
+    binaries = None
+    for name, expanded in study.schedules.items():
+        folder = probe / study.folder / name
+        assemblies = read_json(folder / "inputs.json")["binaries"]
+        if binaries is not None and assemblies != binaries:
+            raise ValueError("Different builds between schedules")
+        binaries = assemblies
+        reports[name] = summarize(probe, folder, expanded, study)
+        if reports[name] != read_json(folder / "summary.json"):
+            raise ValueError("Stale batch comparison")
+    return reports
+
+
+def build(probe, sdk, work, study):
+    """Apply control switches only to the exported SDK and build the matching driver."""
+    gate.export_sdk(sdk, study.revision, work / "sdk")
+    for name in study.sdk_patches:
+        run("git", "apply", probe / name, cwd=work / "sdk")
+    source = probe / "matrix"
+    if study.sources:
+        # Keep historical sources unchanged and hash the added files independently.
+        staged = work / "source" / source.name
+        shutil.copytree(source, staged, ignore=shutil.ignore_patterns("bin", "obj"))
+        for name in study.sources:
+            shutil.copy2(probe / name, staged)
+        source = staged
+    return gate.build(source, work, patch=patches(probe, study))
+
+
+def collect(probe, sdk, work, study=CREATIONS, *, reuse=None):
+    """Build once outside the checkout and preserve each schedule without replacing archives."""
+    if study.repeat_of and reuse is None:
+        raise ValueError(
+            f"Use --reuse with the original {study.repeat_of} work directory"
+        )
+    if reuse is not None:
+        if not study.repeat_of or sdk is not None:
+            raise ValueError("Only repeat studies can reuse their original build")
+        client = build_output(reuse / "matrix")
+        original = read_json(probe / study.repeat_of / "ordinary/inputs.json")
+        if matrix.binaries(client) != original["binaries"]:
+            raise ValueError("Changed repeat assemblies")
+    work.mkdir()
+    if reuse is None:
+        client = build(probe, sdk, work, study)
+    source = probe / "matrix"
+    overlays = inputs_for(probe, study)
+    reports = {}
+    for name, expanded in study.schedules.items():
+        root = work / name
+        root.mkdir()
+        folder = matrix.capture_trials(
+            source, client, root, study.revision, overlays, study.trials, str(expanded)
+        )
+        reports[name] = summarize(probe, folder, expanded, study)
+        dump(folder / "summary.json", reports[name])
+    return reports
+
+
+def main():
+    """Replay archived results or collect to a new path from a checkout or pinned build."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("probe", type=Path)
+    build_from = parser.add_mutually_exclusive_group()
+    build_from.add_argument("--sdk", type=Path)
+    build_from.add_argument(
+        "--reuse", type=Path, help="Original build directory for a repeat"
+    )
+    parser.add_argument("--work", type=Path)
+    parser.add_argument("--study", choices=STUDIES, default="batching")
+    parser.add_argument(
+        "--check-budgets",
+        action="store_true",
+        help="Require matched EF evidence on both full schedules and enforce placement budgets",
+    )
+    args = parser.parse_args()
+    study = STUDIES[args.study]
+    if args.check_budgets and (
+        study.control != "evidence" or study.tail or study.schedules != SCHEDULES
+    ):
+        parser.error("Budgets require the full EF evidence comparison")
+    probe = args.probe.resolve()
+    if not (args.sdk or args.reuse or args.work):
+        reports = replay(probe, study)
+        print(
+            f"Verified {sum(report['orders'] for report in reports.values()):,} placements"
+        )
+    elif (
+        (args.sdk or args.reuse)
+        and args.work
+        and not args.work.resolve().is_relative_to(probe)
+    ):
+        reports = collect(
+            probe,
+            args.sdk and args.sdk.resolve(),
+            args.work.resolve(),
+            study,
+            reuse=args.reuse,
+        )
+    else:
+        parser.error(
+            "Use --sdk or --reuse and a new --work directory outside the probe together"
+        )
+    if args.check_budgets:
+        order_budgets.check(reports)
+        print("Placement performance budgets passed")
+
+
+if __name__ == "__main__":
+    main()

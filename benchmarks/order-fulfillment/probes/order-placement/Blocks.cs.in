@@ -1,0 +1,66 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Cohesive.Processes.Execution;
+using Npgsql;
+using Entry = Cohesive.Processes.Execution.EphemeralProcessTrace.Entry;
+
+// The diagnostic export grants the matrix access to the actual internal buffer.
+// Build the inputs once. Measure only synchronous storage, without public expansion.
+const int count = 16384;
+await using var db = NpgsqlDataSource.Create(args[0]);
+await Fixture.Create(db);
+await Fixture.Reset(db, 1, 3);
+var store = new SdkStore(db);
+try
+{
+    if (await store.Commit(new("o0", "sku0", 1, 0)) != Outcome.Placed)
+        throw new InvalidDataException("Buffer control did not place an order");
+    await Fixture.VerifyBatch(db, 1, 1);
+    var evidence = store.LastDecision!.Evidence;
+    var trace = evidence.Trace;
+    var entries = trace.Select(e => new Entry(e.Kind, e.Token, e.Node, e.BranchOrClause,
+        e.Detail, e.SourceReferences, e.OperationOccurrence)).ToArray();
+    // Force a different token for every event to expose any cost on fragmented traces.
+    var scattered = entries.Select((e, i) => e with { Token = new($"token/{i}") }).ToArray();
+    var complete = trace.Select(e => new Entry { Complete = e }).ToArray();
+    var continuation = trace[0].Continuation;
+    EphemeralProcessTrace Build(Entry[] items)
+    {
+        var buffer = new EphemeralProcessTrace(continuation);
+        foreach (var entry in items)
+            buffer.Append(entry);
+        return buffer;
+    }
+    var header = evidence with { Trace = [] };
+    var expected = JsonSerializer.SerializeToUtf8Bytes(evidence);
+    if (!Build(entries).Materialize(header).Trace.SequenceEqual(trace)
+        || !Build(scattered).Materialize(header).Trace.SequenceEqual(
+            trace.Select((e, i) => e with { Token = scattered[i].Token }))
+        || !Build(complete).Materialize(header).Trace.SequenceEqual(trace))
+        throw new InvalidDataException("Buffer round trip changed trace evidence");
+    var results = new
+    {
+        evidence = Convert.ToHexStringLower(SHA256.HashData(expected)),
+        events = trace.Length,
+        empty = Bytes([]),
+        placement = Bytes(entries),
+        fragmented = Bytes(scattered),
+        retained = Bytes(complete)
+    };
+    var runtime = System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier;
+    Console.WriteLine(JsonSerializer.Serialize(new { count, runtime, version = Environment.Version.ToString(), results }));
+
+    double Bytes(Entry[] items)
+    {
+        for (int i = 0; i < 1024; i++)
+            GC.KeepAlive(Build(items));
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < count; i++)
+            GC.KeepAlive(Build(items));
+        return (GC.GetAllocatedBytesForCurrentThread() - before) / (double)count;
+    }
+}
+catch (InvalidDataException error)
+{
+    Console.WriteLine(JsonSerializer.Serialize(new { failure = error.Message }));
+}

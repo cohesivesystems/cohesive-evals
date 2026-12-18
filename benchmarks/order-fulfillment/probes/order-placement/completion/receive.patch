@@ -1,0 +1,8 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -5,4 +5,5 @@
+
+ // Both policies keep the admission gate. 2 models independent groups of writers.
++AppContext.SetData("Placement.Probe", (Action<NpgsqlCommand, string>)P.Mark);
+ var groups = int.Parse(args[4]);
+ if (groups is < 1 or > 2) throw new ArgumentOutOfRangeException(nameof(groups));

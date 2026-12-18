@@ -1,0 +1,18 @@
+--- a/Writes.cs
++++ b/Writes.cs
+@@ -73,8 +73,11 @@
+         if (sdk)
+         {
+-            EntityBatchWriteRequest<Stock> request = new(
+-                [new(first), new(second, secondToken is null ? null : new EntityConcurrencyToken(secondToken))],
+-                EntityBatchAtomicity.AllOrNothing);
+-            var result = await repository.UpsertBatch(context, request);
++            // Unconditional writes need only the two candidates. Retain the
++            // per-row fence overload for the independent rollback test.
++            var result = secondToken == null
++                ? await repository.UpsertBatch(context, new[] { first, second }, EntityBatchAtomicity.AllOrNothing)
++                : await repository.UpsertBatch(context, new EntityBatchWriteRequest<Stock>(
++                    [new(first), new(second, new EntityConcurrencyToken(secondToken))],
++                    EntityBatchAtomicity.AllOrNothing));
+             if (secondToken == null) pairs[first.Units - 1] = result;
+             return result[0].ConcurrencyToken.Value;

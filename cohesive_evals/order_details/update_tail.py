@@ -32,7 +32,7 @@ class TailStudy:
     """
 
     operation: str
-    control: str = "write-reuse"
+    control: str | None = "write-reuse"
     matched: str = "{revision}/matched"
     split_archive: bool = False
     patch: str | None = None
@@ -41,6 +41,13 @@ class TailStudy:
 
 
 MATCHED_STUDIES = {
+    "sibling-join": TailStudy(
+        "siblings",
+        control=None,
+        matched="{revision}/explicit",
+        patch="result/siblings/siblings.patch",
+        is_read=True,
+    ),
     "siblings": TailStudy(
         "siblings",
         control="write-typed",
@@ -312,7 +319,10 @@ def prior_ratios(source, baseline, study):
     ratios = {}
     for key, root in roots(baseline, study).items():
         folder = baseline / recipe.matched.format(revision=key)
-        result = writes.reuse_summary(folder, source, root, study=recipe.control)
+        if recipe.control is None:
+            result = matrix.replay(folder, source)
+        else:
+            result = writes.reuse_summary(folder, source, root, study=recipe.control)
         if recipe.repeat:
             # Compare to the actual alert while pinning the executable to its original build.
             repeat = baseline / recipe.repeat.format(revision=key)

@@ -1,0 +1,2225 @@
+"""Exercise archived order placement results and reject damaged samples offline."""
+
+import shutil
+import unittest
+from collections import Counter
+from itertools import pairwise
+from pathlib import Path
+from statistics import median
+from tempfile import TemporaryDirectory
+
+from cohesive_evals import (
+    order_allocations,
+    order_batching,
+    order_budgets,
+    order_completion,
+    order_contention,
+    order_handoff,
+    order_insert_dispatch,
+    order_inserts,
+    order_placement,
+    order_reduction,
+    order_write_plans,
+    order_write_response,
+)
+from cohesive_evals.evidence import dump, read_json
+from cohesive_evals.order_details.load import read_trials
+
+PROBE = (
+    Path(__file__).resolve().parents[1]
+    / "benchmarks/order-fulfillment/probes/order-placement"
+)
+NATIVE = PROBE / "native"
+
+
+class PlacementTests(unittest.TestCase):
+    """Check the archived experiment and the assumptions used in paired summaries."""
+
+    def test_batching_comparison(self):
+        """Recompute both trace schedules and check that each comparison uses every round."""
+        reports = order_batching.replay(PROBE)
+        self.assertEqual(sum(report["orders"] for report in reports.values()), 110592)
+        for report in reports.values():
+            for case in report["cases"].values():
+                for metrics in case["sdkOver"].values():
+                    self.assertEqual(metrics["cpuUs"]["pairs"], 36)
+                    self.assertEqual(len(metrics["ordersPerSecond"]["trialRatios"]), 3)
+
+    def test_first_trace_access(self):
+        """Replay both profiles and require a full set of comparisons after the timer."""
+        baseline = order_batching.replay(PROBE, order_batching.TRACE_STAGES)["profile"]
+        self.assertEqual(baseline["orders"], 4608)
+        report = order_batching.replay(PROBE, order_batching.TRACE_PAIR)["profile"]
+        self.assertEqual(report["verifiedEvents"], 147456)
+        for effect in report["directOverExpanded"].values():
+            self.assertEqual(effect["pairs"], 36)
+            self.assertEqual(len(effect["trialRatios"]), 3)
+
+    def test_trace_first_access_rejects_incomplete_profiles(self):
+        """Catch lost traces and unbalanced first reads even if total calls still match."""
+        study = order_batching.TRACE_PAIR
+        trials = read_trials(PROBE / study.folder / "profile")
+        row = trials["first"]["samples"][0]
+        row["verified"] -= 1
+        with self.assertRaisesRegex(ValueError, "event comparison"):
+            order_batching.traversal_report(trials, study)
+        row["verified"] += 1
+        row["direct"]["Calls"] -= 1
+        row["expanded"]["Calls"] += 1
+        with self.assertRaisesRegex(ValueError, "operation count"):
+            order_batching.traversal_report(trials, study)
+
+    def test_trace_view_keeps_histories_and_commands(self):
+        """Compare each trace-view trial to the published prepared decoder on the same inputs."""
+        self.check_evidence_rerun(order_batching.TRACE_VIEW, "decode")
+
+    def test_decode_profiles(self):
+        """Check the two replay paths and every matched decoder pair."""
+        for study in (order_batching.DECODE_BASE, order_batching.DECODE_PAIR):
+            result = order_batching.replay(PROBE, study)["profile"]
+            self.assertEqual(result["orders"], 384)
+            self.assertEqual(result["decodesPerReaderPerPass"], 73728)
+        for metric in result["preparedOverJson"].values():
+            self.assertEqual(metric["pairs"], 36)
+            self.assertEqual(len(metric["trialRatios"]), 3)
+
+    def test_decoder_rejects_incomplete_reads(self):
+        """Reject missing operations, overlapping stages, and a missing reference pass."""
+        study = order_batching.DECODE_PAIR
+        trials = read_trials(PROBE / study.folder / "profile")
+        sample = trials["first"]["profile"][0]
+        blocks = sample["blocks"]
+        for key, changed in (
+            ("Lookup", {"Calls": 5 * 2048}),
+            ("Scalar", {"Calls": 0}),
+            ("Order", {"Ticks": blocks["Total"]["Ticks"]}),
+            ("Stock", {"Bytes": blocks["Total"]["Bytes"] + 1}),
+        ):
+            broken = {**blocks, key: {**blocks[key], **changed}}
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                order_batching.decode_costs(sample["plain"], broken)
+        del sample["legacy"]
+        with self.assertRaisesRegex(ValueError, "decoder pair"):
+            order_batching.decoder_report(trials, study)
+
+    def test_prepared_reader_keeps_evidence_and_commands(self):
+        """Verify all histories and SQL against the previous domain comparison."""
+        self.check_evidence_rerun(order_batching.PREPARED_EVIDENCE, "ef-repeat")
+
+    def check_evidence_rerun(self, study, previous):
+        """Require unchanged statements, deterministic evidence and checked batch sizes."""
+        reports = order_batching.replay(PROBE, study)
+        self.assertEqual(sum(item["orders"] for item in reports.values()), 110592)
+        for name in reports:
+            original = read_trials(PROBE / previous / name)
+            for trial, data in read_trials(PROBE / study.folder / name).items():
+                self.assertEqual(data["examples"], original[trial]["examples"])
+                self.assertEqual(data["commands"], original[trial]["commands"])
+                self.assertEqual(sum(row["verified"] for row in data["samples"]), 9216)
+
+    def test_unwritten_policies_preserve_attempts(self):
+        """The commit and rollback arms must return identical checked histories for every attempt."""
+        for study in (order_batching.ROLLBACK_FIXED, order_batching.ROLLBACK_ROTATED):
+            report = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(report["attempts"], 41472)
+            for case in report["cases"].values():
+                self.assertEqual(
+                    case["sdkOver"]["commit"]["ordersPerSecond"]["pairs"], 36
+                )
+                self.assertEqual(case["sdkOverCommit"]["Conflict"]["pairs"], 36)
+                self.assertEqual(len(case["sdkOverCommit"]["Stale"]["trialRatios"]), 3)
+            data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+            pair = next(order_batching.checked(data, 0, True, study))[1]
+            arms = {row["arm"]: row for row in data["samples"][:4]}
+            self.assertEqual(arms["sdk"]["records"], arms["commit"]["records"])
+            for label in ("sdk", "commit"):
+                conflicts = [
+                    tick
+                    for tick, outcome in zip(
+                        arms[label]["ticks"], arms[label]["results"][:128], strict=True
+                    )
+                    if outcome == "Conflict"
+                ]
+                self.assertEqual(len(conflicts), 16)
+                self.assertEqual(pair[label]["Conflict"], median(conflicts) / 1000)
+
+    def test_unwritten_rejects_changed_control(self):
+        """Do not score an altered SQL statement or a missing commit-arm retry record."""
+        study = order_batching.ROLLBACK_ROTATED
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        original = data["commands"]["commit"][0]
+        data["commands"]["commit"][0] = "SELECT 1"
+        with self.assertRaisesRegex(ValueError, "Changed SDK SQL"):
+            next(order_batching.checked(data, 0, True, study))
+        data["commands"]["commit"][0] = original
+        control = next(row for row in data["samples"] if row["arm"] == "commit")
+        control["records"].pop()
+        with self.assertRaisesRegex(ValueError, "mixed placement records"):
+            next(order_batching.checked(data, 0, True, study))
+
+    def test_unwritten_success_and_ef_controls(self):
+        """Preserve successful write evidence and both EF transaction-ending controls."""
+        self.check_evidence_rerun(order_batching.ROLLBACK_SUCCESS, "traversal")
+        report = order_batching.replay(PROBE, order_batching.ROLLBACK_END)["validated"]
+        self.assertEqual(report["attempts"], 41472)
+        for case in report["cases"].values():
+            for effect in ("efCommitOverRollback", "sdkOverEfCommit"):
+                self.assertEqual(case[effect]["Conflict"]["pairs"], 36)
+
+    def test_mixed_schedules(self):
+        """Require complete attempts and the same SQL and fixture across both rotations."""
+        for study in (
+            order_batching.MIXED,
+            order_batching.MIXED_ROTATED,
+            order_batching.MIXED_END,
+        ):
+            report = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual((report["orders"], report["attempts"]), (36864, 41472))
+            self.assertEqual(set(report["cases"]), {"single", "parallel"})
+            for case in report["cases"].values():
+                paths = case["pathP50Us"]
+                self.assertEqual(
+                    set(paths),
+                    {"Placed", "Missing", "Conflict", "Stale", "Rejected", "Replay"},
+                )
+                for stats in paths.values():
+                    self.assertEqual(stats["pairs"], 36)
+                    self.assertEqual(len(stats["trialRatios"]), 3)
+            trial = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+            original = read_trials(PROBE / "traversal/expanded", ("first",))["first"]
+            self.assertEqual(trial["commands"], original["commands"])
+            self.assertEqual(trial["examples"], original["examples"])
+            row = trial["samples"][0]
+            self.assertEqual(row["results"].count("Placed"), 64)
+            self.assertEqual(sum(row["retries"]), 16)
+            self.assertEqual(row["records"][5]["Outcome"], "Stale")
+            self.assertEqual(row["records"][128]["Before"]["Revision"], 1)
+            self.assertEqual(row["records"][128]["Outcome"], "Placed")
+            costs = next(order_batching.checked(trial, 0, True, study))[1]["sdk"]
+            self.assertEqual(costs["Stale"], median(row["ticks"][5::8]) / 1000)
+            if study == order_batching.MIXED_END:
+                commit = next(
+                    sample for sample in trial["samples"] if sample["arm"] == "domain"
+                )
+                self.assertEqual(commit["records"], row["records"])
+                self.assertEqual(
+                    report["cases"]["parallel"]["efCommitOverRollback"]["Conflict"][
+                        "pairs"
+                    ],
+                    36,
+                )
+            if study != order_batching.MIXED:
+                for slot in range(1, 5):
+                    self.assertEqual(
+                        Counter(row["results"][slot:128:8]),
+                        {"Replay": 4, "Conflict": 4, "Missing": 4, "Rejected": 4},
+                    )
+
+    def test_mixed_rejects_corrupt_attempts(self):
+        """Fail on a missing retry, fabricated result, changed request or incomplete history."""
+        study = order_batching.MIXED
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        row = data["samples"][0]
+        for key, index, broken in (
+            ("retries", 5, 0),
+            ("inputs", 128, row["inputs"][5]),
+            ("results", 2, "Replay"),
+            ("records", 1, {**row["records"][1], "Prior": None}),
+            ("records", 5, {**row["records"][5], "Events": []}),
+            ("records", 128, {**row["records"][128], "Submit": 1}),
+        ):
+            with self.subTest(key=key, index=index):
+                previous = row[key][index]
+                row[key][index] = broken
+                with self.assertRaisesRegex(ValueError, "mixed placement"):
+                    next(order_batching.checked(data, 0, True, study))
+                row[key][index] = previous
+
+    def test_variability_keeps_all_orders_and_controls(self):
+        """Recompute the balanced 512-order comparison and the short first window."""
+        study = order_batching.VARIABILITY
+        report = order_batching.replay(PROBE, study)["profile"]
+        self.assertEqual(report["orders"], 147456)
+        self.assertEqual(set(report["sdkOver"]), {"previous", "repeat", "evidence"})
+        for control in report["sdkOver"].values():
+            self.assertEqual(control["p99Us"]["pairs"], 72)
+            self.assertEqual(len(control["p99Us"]["trialRatios"]), 6)
+            self.assertEqual(len(control["pooledP99Ratios"]), 6)
+        data = read_trials(PROBE / study.folder / "profile", ("first",))["first"]
+        row = data["samples"][0]
+        costs = next(order_batching.checked(data, 0, True, study))[1]["sdk"]
+        self.assertEqual(costs["firstWindowUs"], sorted(row["ticks"][:128])[-2] / 1000)
+        self.assertEqual(costs["p99Us"], sorted(row["ticks"])[-6] / 1000)
+        adjusted = [t - c for t, c in zip(row["ticks"], row["checkNs"], strict=True)]
+        self.assertEqual(costs["withoutCheckUs"], sorted(adjusted)[-6] / 1000)
+        rank = sorted(range(512), key=row["ticks"].__getitem__)[-6]
+        self.assertEqual(
+            costs["commitExcessUs"],
+            (row["commitNs"][rank] - median(row["commitNs"])) / 1000,
+        )
+        for arm in ("repeat", "previous"):
+            item = next(sample for sample in data["samples"] if sample["arm"] == arm)
+            item["verified"] -= 1
+            with self.assertRaisesRegex(ValueError, "Incomplete execution evidence"):
+                list(order_batching.checked(data, 0, True, study))
+            item["verified"] += 1
+
+    def test_trace_view_repeat(self):
+        """Require a distinct, matching rerun and a pooled set of paired rounds."""
+        self.check_evidence_rerun(order_batching.TRACE_REPEAT, "traversal")
+        for schedule in ("ordinary", "expanded"):
+            report = read_json(PROBE / "traversal-repeat" / schedule / "summary.json")
+            combined = report["sensitivity"]["combined"]
+            self.assertEqual(combined["skip0"]["pairs"], 72)
+            self.assertEqual(len(combined["skip0"]["pooledTrialRatios"]), 6)
+            self.assertEqual(len(combined["skip8"]["pooledTrialRatios"]), 6)
+
+    def test_placement_allocation_budget(self):
+        """Check that a slower EF control cannot hide a loss of allocation savings."""
+        reports = order_batching.replay(PROBE, order_batching.TRACE_VIEW)
+        order_budgets.check(reports)
+        old = order_batching.replay(PROBE, order_batching.PREPARED_EVIDENCE)
+        with self.assertRaisesRegex(SystemExit, "expanded/single allocated"):
+            order_budgets.check(old)
+        reports["ordinary"]["cases"]["parallel"]["medians"]["sdk"]["bytes"] = 28001
+        with self.assertRaisesRegex(SystemExit, "ordinary/parallel allocated"):
+            order_budgets.check(reports)
+
+    def test_placement_timing_budgets(self):
+        """One outlier is insufficient, but a persistent shift in either direction fails."""
+        reports = order_batching.replay(PROBE, order_batching.TRACE_VIEW)
+        control = reports["expanded"]["cases"]["single"]["sdkOver"]["evidence"]
+        for metric, limit, bad in (
+            ("cpuUs", 1.05, 1.06),
+            ("ordersPerSecond", 0.95, 0.94),
+            ("p99Us", 1.25, 1.26),
+        ):
+            with self.subTest(metric=metric):
+                sample = control[metric]
+                sample["trialRatios"] = [limit, limit, bad]
+                order_budgets.check(reports)
+                sample["trialRatios"] = [bad] * 3
+                with self.assertRaisesRegex(SystemExit, metric):
+                    order_budgets.check(reports)
+                sample["trialRatios"] = [limit] * 3
+        control["bytes"]["ratio"] = 0.401
+        with self.assertRaisesRegex(SystemExit, "bytes SDK/EF"):
+            order_budgets.check(reports)
+
+    def test_placement_budgets_reject_missing_data(self):
+        """Fail closed on missing schedules, workloads, partial trials and invalid clocks."""
+        reports = order_batching.replay(PROBE, order_batching.TRACE_VIEW)
+        with self.assertRaisesRegex(ValueError, "schedules"):
+            order_budgets.check({"ordinary": reports["ordinary"]})
+        cases = reports["expanded"]["cases"]
+        costs = cases["contended"]["sdkOver"]["evidence"]["cpuUs"]
+        for ratios in ([1, 1], [1, 1, float("nan")], [1, 0, 1]):
+            costs["trialRatios"] = ratios
+            with self.assertRaises(ValueError):
+                order_budgets.check(reports)
+        del cases["contended"]
+        with self.assertRaisesRegex(ValueError, "workloads"):
+            order_budgets.check(reports)
+
+    def test_single_client_crossover(self):
+        """Require complete native trials with two adjacent pairs and two same-store controls per round."""
+        reports = order_batching.replay(PROBE, order_batching.SINGLE_TAIL)
+        for report in reports.values():
+            self.assertEqual(report["orders"], 36864)
+            for control in report["arms"].values():
+                self.assertEqual(control["firstOverSecond"]["pairs"], 72)
+            self.assertEqual(len(report["pooledTrialRatios"]), 6)
+            for metric in report["sdkOverEvidence"].values():
+                self.assertEqual(metric["pairs"], 144)
+                self.assertEqual(len(metric["trialRatios"]), 6)
+
+    def test_single_client_stage_boundaries(self):
+        """Attribute stages to the second-slowest request and reject clock or layout drift."""
+        study = order_batching.SINGLE_TAIL
+        data = read_trials(PROBE / study.folder / "ordinary", ("first",))["first"]
+        rows = data["samples"]
+        row = rows[0]
+        index = sorted(range(128), key=row["ticks"].__getitem__)[-2]
+        clocks = order_batching.stage_costs(row, False)
+        self.assertEqual(clocks["tailIndex"], index)
+        self.assertEqual(clocks["commitNs"], row["commitNs"][index])
+        for key, value in (
+            ("stockNs", []),
+            ("checkNs", [1] * 128),
+            ("commitNs", row["ticks"]),
+        ):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                order_batching.stage_costs({**row, key: value}, False)
+        rows[2], rows[3] = rows[3], rows[2]
+        with self.assertRaisesRegex(ValueError, "placement order"):
+            list(order_batching.checked(data, 0, False, study))
+
+    def test_uninstrumented_repeat(self):
+        """Keep all requests in headline p99 and detect a recycled measurement."""
+        reports = order_batching.replay(PROBE, order_batching.EF_REPEAT)
+        self.assertEqual(sum(item["orders"] for item in reports.values()), 110592)
+        for report in reports.values():
+            self.assertEqual(report["sensitivity"]["combined"]["skip0"]["pairs"], 72)
+            actual = report["cases"]["single"]["sdkOver"]["evidence"]["p99Us"]
+            # The sensitivity uses raw ticks while headline latency uses microseconds.
+            self.assertAlmostEqual(
+                report["sensitivity"]["repeat"]["skip0"]["pairedRatio"],
+                actual["ratio"],
+                places=14,
+            )
+        inputs = read_json(PROBE / "ef-evidence/ordinary/inputs.json")
+        with self.assertRaisesRegex(ValueError, "Reused original"):
+            order_batching.repeat_tails(PROBE, inputs, {}, False)
+        with self.assertRaisesRegex(ValueError, "Changed repeat build"):
+            order_batching.repeat_tails(PROBE, {**inputs, "binaries": {}}, {}, False)
+
+    def test_execution_evidence(self):
+        """Verify paired costs, retained result counts and unchanged commands across schedules."""
+        study = order_batching.EF_EVIDENCE
+        reports = order_batching.replay(PROBE, study)
+        self.assertEqual(sum(item["orders"] for item in reports.values()), 110592)
+        verified = Counter()
+        for name, report in reports.items():
+            previous = read_trials(PROBE / "domain" / name)
+            for trial, data in read_trials(PROBE / study.folder / name).items():
+                for arm in ("sdk", "domain", "csharp"):
+                    self.assertEqual(
+                        data["commands"][arm], previous[trial]["commands"][arm]
+                    )
+                self.assertEqual(
+                    data["commands"]["domain"], data["commands"]["evidence"]
+                )
+                for row in data["samples"]:
+                    verified[row["arm"]] += row["verified"]
+            for case in report["cases"].values():
+                for effect in (case["sdkOver"]["evidence"], case["evidenceOverDomain"]):
+                    self.assertEqual(effect["bytes"]["pairs"], 36)
+                    self.assertEqual(len(effect["ordersPerSecond"]["trialRatios"]), 3)
+        self.assertEqual(verified, Counter(sdk=27648, evidence=27648))
+
+    def test_matching_but_wrong_evidence(self):
+        """Reject identical errors on both sides, including staged effects after rollback."""
+        study = order_batching.EF_EVIDENCE
+        data = read_trials(PROBE / study.folder / "ordinary", ("first",))["first"]
+        for name, key, wrong in (
+            ("exact-stock", "Attempt", "other"),
+            ("initial-order", "Events", ["Enter", "Terminal"]),
+            ("initial-order", "Submit", 1),
+            ("event-collision", "Enqueue", True),
+            ("hold-collision", "Failure", None),
+            ("other-sku", "Prior", None),
+        ):
+            with self.subTest(name=name, key=key):
+                examples = {}
+                for arm, paths in data["examples"].items():
+                    case = paths[name]
+                    changed = {**case["Execution"], key: wrong}
+                    examples[arm] = {**paths, name: {**case, "Execution": changed}}
+                with self.assertRaisesRegex(ValueError, "execution evidence"):
+                    list(
+                        order_batching.checked(
+                            {**data, "examples": examples}, 0, False, study
+                        )
+                    )
+
+        for paths in data["examples"].values():
+            paths["hold-collision"]["After"]["Available"] = 2
+        with self.assertRaisesRegex(ValueError, "rollback state"):
+            list(order_batching.checked(data, 0, False, study))
+
+    def test_evidence_requires_every_order(self):
+        """Reject a dropped result even if the batch still has all latency samples."""
+        study = order_batching.EF_EVIDENCE
+        data = read_trials(PROBE / study.folder / "ordinary", ("first",))["first"]
+        for row in data["samples"][:4]:
+            row["verified"] += 1
+            with self.assertRaisesRegex(ValueError, "Incomplete execution evidence"):
+                list(order_batching.checked(data, 0, False, study))
+            row["verified"] -= 1
+
+    def test_domain_placement(self):
+        """Replay the four-arm schedules and compare SQL to the previous stock controls."""
+        study = order_batching.DOMAIN
+        reports = order_batching.replay(PROBE, study)
+        self.assertEqual(sum(item["orders"] for item in reports.values()), 110592)
+        for name, report in reports.items():
+            previous = read_trials(PROBE / "process-prefix" / name)
+            trials = read_trials(PROBE / study.folder / name)
+            for trial, data in trials.items():
+                for arm in ("sdk", "ef", "csharp"):
+                    with self.subTest(name=name, trial=trial, arm=arm):
+                        self.assertEqual(
+                            data["commands"][arm], previous[trial]["commands"][arm]
+                        )
+                self.assertEqual(data["commands"]["domain"], data["commands"]["ef"])
+            for case in report["cases"].values():
+                for effect in (case["sdkOver"]["domain"], case["domainOverEf"]):
+                    self.assertEqual(effect["bytes"]["pairs"], 36)
+                    self.assertEqual(len(effect["ordersPerSecond"]["trialRatios"]), 3)
+
+    def test_domain_rejects_incomplete_or_changed_validation(self):
+        """Catch rule drift, missing checks and changed SQL at the same dispatch count."""
+        data = read_trials(PROBE / "domain/ordinary", ("first",))["first"]
+        study = order_batching.DOMAIN
+        for arm, key in (
+            ("domain", "blank-sku"),
+            ("domain", "foreign-tenant"),
+            ("sdk", "replay-before-debit"),
+            ("ef", "hold-collision"),
+            ("csharp", "negative-before-stale"),
+        ):
+            rules = data["rules"]
+            changed = {**rules[arm], key: "Stale"}
+            broken = {**data, "rules": {**rules, arm: changed}}
+            with self.subTest(arm=arm, key=key):
+                with self.assertRaisesRegex(ValueError, "rule outcomes"):
+                    list(order_batching.checked(broken, 0, False, study))
+                del changed[key]
+                with self.assertRaisesRegex(ValueError, "rule outcomes"):
+                    list(order_batching.checked(broken, 0, False, study))
+        data["commands"]["domain"][0] = "SELECT 1"
+        with self.assertRaisesRegex(ValueError, "EF domain SQL"):
+            list(order_batching.checked(data, 0, False, study))
+
+    def test_activation_allocations(self):
+        """Verify each exchanged library, trace comparison and unchanged PostgreSQL commands."""
+        for study, previous in (
+            (order_allocations.ACTIVATION, "result"),
+            (order_allocations.TRANSITION_TRACE, "activation"),
+            (order_allocations.FIRST_PREFIX, "transition-trace"),
+            (order_allocations.PROCESS_PREFIX, "transition-trace"),
+        ):
+            with self.subTest(study=study.stock.folder):
+                reports = order_allocations.replay_activation(PROBE, study)
+                total = 221184 if study is order_allocations.PROCESS_PREFIX else 165888
+                self.assertEqual(sum(run["orders"] for run in reports.values()), total)
+                for schedule in order_batching.SCHEDULES:
+                    old = read_trials(PROBE / previous / schedule)
+                    current = read_trials(PROBE / study.stock.folder / schedule)
+                    for name, trial in current.items():
+                        self.assertEqual(trial["commands"], old[name]["commands"])
+                for wave in ("paired", "repeat", *study.extra_passes):
+                    self.assertEqual(
+                        len(reports[wave]["paired"]["bytesPerOrder"]["byPair"]), 6
+                    )
+
+    def test_prefix_warmup_changes_only_the_initial_path(self):
+        """Reject a duplicated SDK pin and compare evidence across warmup orders."""
+        study = order_allocations.PROCESS_PREFIX
+        for revision in study.pair.revisions.values():
+            with self.assertRaisesRegex(ValueError, "distinct SDK revisions"):
+                order_allocations.prefix_study(
+                    study.stock, study.meters["after"], revision
+                )
+        for initial, missing in (("before", "before"), ("after", "first")):
+            first = read_json(
+                PROBE / "process-prefix-first" / f"{initial}-meter/summary.json"
+            )
+            second = read_json(
+                PROBE / "process-prefix" / f"{missing}-meter/summary.json"
+            )
+            for key in ("sdk", "runtime", "version", "evidence"):
+                self.assertEqual(first[key], second[key])
+
+    def test_prefix_costs_preserve_every_appended_event(self):
+        """Allow free appends while rejecting omissions, bad digests and excess costs."""
+        rows = read_json(PROBE / "process-prefix/after-meter/counters.json")["results"]
+        first = rows[0]
+        order_placement.prefix_costs([{**first, "Bytes": 0}, *rows[1:]])
+        for change in (
+            {"Appended": 31},
+            {"Events": 31},
+            {"Appended": 31, "Events": 31},
+            {"digest": "a" * 64},
+            {"Bytes": -1},
+            {"Bytes": first["total"] + 1},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                order_placement.prefix_costs([{**first, **change}, *rows[1:]])
+
+    def test_transition_trace_requires_occurrences_and_disjoint_bytes(self):
+        """Reject lost reads, changed evidence and impossible allocation totals."""
+        record = read_json(PROBE / "transition-trace/after-meter/counters.json")
+        rows = record["results"]
+        first = rows[0]
+        by_kind = first["byKind"]
+        read = by_kind["ObservationRead"]
+        for change in (
+            {"digest": "a" * 64},
+            {"total": first["BufferBytes"]},
+            {
+                "byKind": {
+                    **by_kind,
+                    "ObservationRead": {**read, "count": read["count"] - 1},
+                }
+            },
+            {"byKind": {**by_kind, "ObservationRead": {**read, "bytes": -1}}},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                order_placement.transition_trace_costs(
+                    [{**first, **change}, *rows[1:]], record["count"]
+                )
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            order_placement.transition_trace_costs(rows[:-1], record["count"])
+
+    def test_activation_counters_require_full_evidence_and_disjoint_costs(self):
+        """Reject a missing order, an inconsistent digest or double-counted costs."""
+        data = read_json(PROBE / "activation/before-meter/counters.json")["results"]
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            order_placement.activation_costs(data[:-1])
+        for change in (
+            {"digest": "0" * 64},
+            {"total": data[0]["StateBytes"]},
+            {"ObserveBytes": -1},
+        ):
+            with (
+                self.subTest(change=change),
+                self.assertRaisesRegex(ValueError, "activation counters"),
+            ):
+                order_placement.activation_costs([{**data[0], **change}, *data[1:]])
+
+    def test_write_response(self):
+        """Recompute the published and matched comparisons, including the provider clocks."""
+        for name, orders in (
+            ("result", 110592),
+            ("result-pair", 110592),
+            ("result-commands", 18432),
+        ):
+            reports = order_batching.replay(PROBE, order_batching.STUDIES[name])
+            self.assertEqual(sum(r["orders"] for r in reports.values()), orders)
+        report = order_write_response.summarize(PROBE)
+        self.assertEqual(report, read_json(PROBE / "result/summary.json"))
+        self.assertEqual(report["paired"]["sdkOver"]["scalar"]["waitUs"]["pairs"], 36)
+
+    def test_response_clock_rejection(self):
+        """A second read or invalid clock breaks attribution to a single receive."""
+        trial = read_trials(PROBE / "result/default", ("first",))["first"]
+        item = trial["samples"][0]["intervals"][0]
+        point = order_write_response.point(item)
+        for change in (
+            {"Reads": 2},
+            {"Received": point["Posted"] - 1},
+            {"End": point["End"] + 1},
+        ):
+            with (
+                self.subTest(change=change),
+                self.assertRaisesRegex(ValueError, "response clocks"),
+            ):
+                order_write_response.point({**item, "Write": {**point, **change}})
+
+    def test_primary_key_write_plans(self):
+        """Replay the command, throughput and SQL controls without depending on a speedup."""
+        for study, orders in (("primary", 110592), ("commands", 18432)):
+            reports = order_batching.replay(PROBE, order_batching.STUDIES[study])
+            self.assertEqual(sum(r["orders"] for r in reports.values()), orders)
+            for report in reports.values():
+                self.assertEqual(
+                    report["commands"]["guarded"], report["commands"]["sdk"]
+                )
+        folder = PROBE / "primary/plans"
+        self.assertEqual(
+            order_write_plans.summarize(folder, PROBE),
+            read_json(folder / "summary.json"),
+        )
+        server = read_json(folder / "server.json")
+        sql = server["queries"]["baseline"]
+        server["samples"][12]["calls"] -= 1
+        with self.assertRaisesRegex(ValueError, "Incomplete prepared"):
+            order_write_plans.paired(server, sql)
+
+    def test_primary_key_chain_must_match(self):
+        """Never diagnose a different number of identity guards as this three-insert chain."""
+        server = read_json(PROBE / "primary/plans/server.json")
+        with self.assertRaisesRegex(ValueError, "Unexpected write shape"):
+            order_write_plans.variants(server["queries"]["plain"])
+
+    def test_combined_write_and_profiles(self):
+        """Keep the instrumented transactions separate from throughput and trace trials."""
+        reports = {
+            name: order_batching.replay(PROBE, order_batching.STUDIES[name])
+            for name in ("locked", "before", "after")
+        }
+        self.assertEqual(
+            sum(row["orders"] for group in reports.values() for row in group.values()),
+            147456,
+        )
+        for label in ("before", "after"):
+            case = reports[label]["profile"]["cases"]["contended"]
+            self.assertEqual(case["sdkOver"]["ef"]["writesUs"]["pairs"], 36)
+            self.assertNotIn("ordersPerSecond", case["medians"]["sdk"])
+        baseline = reports["locked"]["ordinary"]["cases"]["contended"]["createsOverEf"]
+        self.assertEqual(baseline["ordersPerSecond"]["pairs"], 36)
+
+    def test_shared_profile_excludes_waiters_and_rejects_invalid_intervals(self):
+        """Cover partition arithmetic and fail on dropped, overlapping or extra commands."""
+        count = order_batching.matrix.COUNT
+        item = {"Transaction": 10000, "Commands": [1000, 2000, 4000]}
+        row = {"intervals": [item] * count, "elapsed": 12000 * count}
+        self.assertEqual(
+            order_batching.phases(row, 3),
+            {
+                "lockingUs": 3,
+                "writesUs": 4,
+                "otherTransactionUs": 3,
+                "outsideUs": 2,
+                "transactionUs": 10,
+                "cycleUs": 12,
+            },
+        )
+        with self.assertRaisesRegex(ValueError, "Overlapping"):
+            order_batching.phases({**row, "elapsed": 9999 * count}, 3)
+        for commands in ([1, 2], [1, 2, 3, 4], [1, 2, -1], [1, 2, 10000]):
+            with (
+                self.subTest(commands=commands),
+                self.assertRaisesRegex(ValueError, "provider"),
+            ):
+                broken = [{**item, "Commands": commands}, *row["intervals"][1:]]
+                order_batching.phases({**row, "intervals": broken}, 3)
+
+    def test_batching_rejects_damaged_controls(self):
+        """Reject missing commands, swapped arms, bad clocks and a changed trace policy."""
+        data = read_trials(PROBE / "batching/ordinary", ("first",))["first"]
+        with self.assertRaisesRegex(ValueError, "setup"):
+            list(order_batching.checked(data, 0, True))
+        rows = data["samples"]
+        for change in ({"arm": rows[1]["arm"]}, {"cpuNs": 0}, {"handoff": False}):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "CPU"):
+                damaged = [{**rows[0], **change}, *rows[1:]]
+                list(order_batching.checked({**data, "samples": damaged}, 0, False))
+        data["commands"]["sdk"].pop()
+        with self.assertRaisesRegex(ValueError, "dispatch"):
+            list(order_batching.checked(data, 0, False))
+
+    def test_inline_replicas_separate_spread_from_effect(self):
+        """Flipping duplicate identities must leave the estimate untouched."""
+        row = {
+            key: dict.fromkeys(
+                (
+                    "pooledP99Ms",
+                    "ordersPerSecond",
+                    "bytesPerOrder",
+                    "batchP50Us",
+                    "batchP99Us",
+                ),
+                value,
+            )
+            for key, value in (
+                ("old", 10),
+                ("oldCopy", 30),
+                ("new", 20),
+                ("newCopy", 20),
+            )
+        }
+        swapped = {**row, "old": row["oldCopy"], "oldCopy": row["old"]}
+        result = order_allocations.replica_effects({"first": row})
+        self.assertEqual(result, order_allocations.replica_effects({"first": swapped}))
+        self.assertEqual(result["pooledP99Ms"]["newOverOld"], 1)
+        self.assertEqual(result["pooledP99Ms"]["medianDuplicateSpread"], 1)
+
+    def test_allocation_replay(self):
+        """Verify all saved outcomes, both rotations and the independent integrated rerun."""
+        reports = order_allocations.replay(PROBE)
+        self.assertEqual(sum(row["orders"] for row in reports.values()), 860160)
+        for prefix in ("", "integrated/"):
+            for name in (
+                "handoff",
+                "handoff-repeat",
+                "inline-handoff",
+                "inline-handoff-repeat",
+            ):
+                case = reports[prefix + name]["cases"]["contended"]
+                for arm in ("sdk", "csharp"):
+                    self.assertEqual(case[arm]["retries"]["after"], 0)
+                    self.assertGreater(case[arm]["hints"]["after"], 0)
+
+    def test_state_studies_replay(self):
+        """Check each library swap, including both duplicate-worker schedules."""
+        for study, expected in (
+            (order_allocations.FIELDS, 593920),
+            (order_allocations.VALIDATION, 593920),
+            (order_allocations.PROPERTIES, 856064),
+            (order_allocations.UPDATES, 856064),
+            (order_allocations.BINARY, 987136),
+            (order_allocations.CONVERSION, 1183744),
+            (order_allocations.PORTABLE, 987136),
+            (order_allocations.SUBJECTS, 987136),
+        ):
+            with self.subTest(study=study.folder):
+                reports = order_allocations.replay(PROBE, study)
+                self.assertEqual(
+                    sum(run["orders"] for run in reports.values()), expected
+                )
+                for name in (*study.waves, *(key for key, _ in study.controls)):
+                    for launch in reports[name]["launches"].values():
+                        self.assertEqual(len(launch), 4)
+                        self.assertTrue(
+                            all(row["attemptsPerOrder"] == 1 for row in launch.values())
+                        )
+
+    def test_provider_breakdown_keeps_signed_samples_separate_from_exact_totals(self):
+        """Reconstruct both overlapping views directly from weighted samples."""
+        for label in ("before", "after"):
+            folder = PROBE / "binary-capabilities" / label
+            summary = read_json(folder / "summary.json")
+            outside = writers = 0
+            for arm, record in read_trials(folder, ("sdk", "csharp")).items():
+                sign = 1 if arm == "sdk" else -1
+                for sample in record["sites"]:
+                    size = sign * sample["weight"] / record["count"]
+                    if not sample["site"].startswith("Npgsql."):
+                        outside += size
+                    if sample["type"] == "System.Text.Json.Utf8JsonWriter":
+                        writers += size
+            self.assertEqual(outside, summary["sampledExcessOutsideNpgsql"])
+            self.assertEqual(writers, sum(summary["sampledWriterSites"].values()))
+
+    def test_conversion_costs_keep_cold_samples_and_separate_controls(self):
+        """Count both point keys once each and exclude the repeated control."""
+        rows = [
+            {
+                "Type": name,
+                "Actual": n,
+                "Buffer": 7,
+                "Writer": 8,
+                "Encode": 9,
+                "Read": 10,
+            }
+            for name, n in (("String", 2), ("Stock", 3), ("String", 4), ("Outcome", 0))
+        ]
+        count = order_placement.JSON_CONVERSION.count
+        cold = [{**rows[0], "Actual": count + 2}, *rows[1:]]
+        result = order_placement.conversion_costs([cold] + [rows] * (count - 1))
+        self.assertEqual(result["bytesPerOrder"], 9)
+        self.assertEqual(result["meanBytesPerOrder"], 10)
+        self.assertEqual(
+            result["byResultType"], {"String": 6, "Stock": 3, "Outcome": 0}
+        )
+        self.assertEqual(result["freshWriterControl"]["Writer"], 32)
+
+    def test_conversion_costs_reject_changed_path_or_missing_control(self):
+        """Reject missing calls and corrupt costs even outside the median."""
+        samples = read_json(PROBE / "json-conversion/after-json/counters.json")[
+            "results"
+        ]
+        sample = samples[-1]
+        for change in (
+            {"Type": "Stock"},
+            {"Actual": False},
+            {"Read": -1},
+            {"Writer": 0},
+        ):
+            damaged = [{**sample[0], **change}, *sample[1:]]
+            with self.assertRaisesRegex(ValueError, "conversion"):
+                order_placement.conversion_costs([*samples[:-1], damaged])
+        with self.assertRaisesRegex(ValueError, "path"):
+            order_placement.conversion_costs([*samples[:-1], sample[:-1]])
+
+    def test_portable_value_savings_are_confined_to_transition_returns(self):
+        """Account for each missing wrapper and retain every other constructor stack."""
+        root = PROBE / order_allocations.PORTABLE.folder
+        before, after = (
+            read_json(root / f"{label}-values/counters.json")["results"]
+            for label in ("before", "after")
+        )
+        self.assertEqual(before["bytes"], after["bytes"])
+        for old, new in zip(before["samples"], after["samples"], strict=True):
+            # The fixture returns once each for debit, submit, reserve and enqueue.
+            returns = {
+                site: n
+                for site, n in old.items()
+                if "Engine.ExecuteOutcome" in site.split(" / ")
+            }
+            self.assertEqual(sum(returns.values()), 4)
+            self.assertEqual({k: n for k, n in old.items() if k not in returns}, new)
+
+    def test_subject_identity_requires_an_earlier_matching_wrapper(self):
+        """Reject reuse across subjects, forward references and incompatible keys."""
+        root = PROBE / order_allocations.SUBJECTS.folder
+        rows = read_json(root / "after-subjects/counters.json")["results"]
+        for change in (
+            {"firstWrapper": 0},
+            {"firstWrapper": 3},
+            {"firstWrapper": True},
+            {"sameReadContract": True},
+            {"sameReadText": False},
+            {"firstText": 0},
+        ):
+            sample = rows[0].copy()
+            sample[2] = {**sample[2], **change}
+            with self.assertRaisesRegex(ValueError, "subject"):
+                order_placement.subject_counts([sample, *rows[1:]])
+
+    def test_subject_reuse_accounts_for_all_removed_wrappers(self):
+        """Reconcile independently counted constructors with identities at the host."""
+        root = PROBE / order_allocations.SUBJECTS.folder
+        for label, expected in (("before", [0, 1, 2, 3]), ("after", [0, 1, 1, 1])):
+            samples = read_json(root / f"{label}-subjects/counters.json")["results"]
+            identities = order_placement.subject_counts(samples)
+            self.assertEqual(identities["firstWrapper"], expected)
+            stacks = read_json(root / f"{label}-values/counters.json")["results"][
+                "samples"
+            ]
+            for sites in stacks:
+                count = sum(
+                    n
+                    for site, n in sites.items()
+                    if "Engine.ExecuteTransition" in site.split(" / ")
+                )
+                self.assertEqual(count, identities["wrappersPerOrder"])
+
+    def test_balanced_positions_split_builds_within_every_launch(self):
+        """Rotating startup must still put one copy of each build on each parity."""
+        for study in (
+            order_allocations.CONVERSION,
+            order_allocations.PORTABLE,
+            order_allocations.SUBJECTS,
+        ):
+            for name, inline in study.controls:
+                if name not in study.balanced_positions:
+                    continue
+                design = study.replica_design(name, inline)
+                for i in range(len(order_completion.LAUNCHES)):
+                    roles, _ = order_completion.warm_layout(i, design)
+                    versions = [design[role][0] for role in roles.values()]
+                    for group in (versions[::2], versions[1::2]):
+                        self.assertCountEqual(group, ["baseline", "candidate"])
+
+    def test_runtime_pairs_require_the_native_libraries_and_alternating_launches(self):
+        """Reject a substituted DLL or an unbalanced pair before comparing timings."""
+        study = order_allocations.CONVERSION
+        root = PROBE / study.folder
+        control = read_json(root / "before-runtime/counters.json")
+        inputs = read_json(root / "warm/inputs.json")
+        inputs["libraries"] = {
+            "baseline": inputs["libraries"]["old"],
+            "candidate": inputs["libraries"]["new"],
+        }
+        record = read_json(root / "runtime-pairs/pairs.json")
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            record["pairs"][1].reverse()
+            dump(folder / "pairs.json", record)
+            with self.assertRaisesRegex(ValueError, "launch"):
+                order_allocations.runtime_report(folder, study, inputs, control)
+            record["pairs"][1].reverse()
+            record["binaries"]["candidate"] = record["binaries"]["baseline"]
+            dump(folder / "pairs.json", record)
+            with self.assertRaisesRegex(ValueError, "dependencies"):
+                order_allocations.runtime_report(folder, study, inputs, control)
+
+    def test_runtime_costs_check_work_and_convert_ticks(self):
+        """Reject a missing batch or skipped operation before computing unit costs."""
+        rows = {
+            "operations": 6,
+            "batch": 1024,
+            "bytes": [4096] * 16,
+            "ticks": [2048] * 16,
+            "frequency": 1000000,
+        }
+        self.assertEqual(
+            order_placement.runtime_costs(rows),
+            {"bytesPerOrder": 4, "microsecondsPerOrder": 2},
+        )
+        for change in (
+            {"operations": 5},
+            {"bytes": [4096]},
+            {"ticks": [0] * 16},
+            {"frequency": 0},
+        ):
+            with self.assertRaisesRegex(ValueError, "runtime"):
+                order_placement.runtime_costs({**rows, **change})
+
+    def test_binary_costs_weight_only_observed_operators(self):
+        """Use unequal prices to catch unweighted sums and double counting."""
+        record = read_json(PROBE / "binary-capabilities/before-operators/counters.json")
+        rows = record["results"]
+        for op, cost in rows["costs"].items():
+            cost.update(lookup={"Eq": 5, "Ne": 2, "Div": 99}.get(op, 0), wrap=0)
+        rows["costs"]["Eq"]["wrap"] = 1
+        result = order_placement.binary_costs(rows)
+        self.assertEqual(result["bytesPerOrder"], 22)
+        self.assertEqual(result["prebuiltBytesPerOrder"], 4)
+
+    def test_binary_costs_reject_changed_paths_and_identifiers(self):
+        """A missing check or renamed operator must invalidate the comparison."""
+        record = read_json(PROBE / "binary-capabilities/after-operators/counters.json")
+        rows = record["results"]
+        for change in (
+            {"id": "expr.operator.binary.ne"},
+            {"lookup": -1},
+            {"wrap": False},
+        ):
+            costs = {**rows["costs"], "Eq": {**rows["costs"]["Eq"], **change}}
+            with self.assertRaisesRegex(ValueError, "Eq"):
+                order_placement.binary_costs({**rows, "costs": costs})
+        rows["samples"][-1]["Eq"] -= 1
+        with self.assertRaisesRegex(ValueError, "calls"):
+            order_placement.binary_costs(rows)
+
+    def test_update_intervals_do_not_double_count_reads(self):
+        """A byte inside a nested original read must be removed from the parent interval."""
+        record = read_json(PROBE / "transition-updates/before-updates/counters.json")
+        debit = record["results"]["debit"]
+        count = record["count"]
+        report = order_placement.update_traffic(record["results"], count)
+        costs = report["bytesPerOrder"]
+        self.assertEqual(costs["Read"] + costs["Original"], debit["Read"] / count)
+        self.assertEqual(
+            costs["Evaluate"] + costs["Operands"] + costs["Typed"],
+            debit["Evaluate"] / count,
+        )
+        self.assertEqual(
+            sum(costs.values()) + report["unattributed"], debit["Total"] / count
+        )
+
+    def test_update_intervals_reject_impossible_measurements(self):
+        """Reject missing sets, impossible nesting, corrupted totals and updates on creates."""
+        record = read_json(PROBE / "transition-updates/before-updates/counters.json")
+        rows = record["results"]
+        debit = rows["debit"]
+        for name, changes in (
+            ("debit", {"Sets": debit["Sets"] - 1}),
+            ("submit", {"Calls": 1}),
+            ("hold", {"Total": 1}),
+            ("enqueue", {"Read": False}),
+            ("debit", {"Original": debit["Read"] + 1}),
+            ("debit", {"Typed": debit["Evaluate"]}),
+            ("debit", {"Total": debit["Candidate"]}),
+        ):
+            with self.subTest(name=name, changes=changes):
+                sample = {**rows, name: {**rows[name], **changes}}
+                with self.assertRaisesRegex(ValueError, name):
+                    order_placement.update_traffic(sample, record["count"])
+
+    def test_role_reversal_checks_loaded_libraries(self):
+        """Replaying the original samples under reversed labels must fail on worker hashes."""
+        study = order_allocations.PROPERTIES
+        folder = PROBE / study.folder / "warm"
+        inputs = read_json(folder / "inputs.json")
+        libraries = {
+            "baseline": inputs["libraries"]["old"],
+            "candidate": inputs["libraries"]["new"],
+        }
+        with self.assertRaisesRegex(ValueError, "Changed contention worker"):
+            order_completion.warm_report(
+                PROBE, folder, inputs, libraries, study.pair, study.design("reversed")
+            )
+
+    def test_projection_traffic_rejects_overlapping_or_missing_counters(self):
+        """Nested hit bytes cannot be counted twice or attributed to a single receiver."""
+        record = read_json(PROBE / "clr-properties/before-traffic/counters.json")
+        rows = record["results"]
+        for name, changes in (
+            ("stock", {"Calls": record["count"]}),
+            ("request", {"Vectors": rows["request"]["bytes"]}),
+            ("missing", {"Getters": False}),
+            ("stock", {"Paths": -1}),
+        ):
+            with self.subTest(name=name, changes=changes):
+                sample = {**rows, name: {**rows[name], **changes}}
+                with self.assertRaisesRegex(ValueError, name):
+                    order_placement.projection_traffic(sample, record["count"])
+
+    def test_projection_traffic_uses_matching_control_after_reordering(self):
+        """A valid transition runtime cannot hide a mismatched projection runtime."""
+        folder = PROBE / "clr-properties"
+        reports = {
+            key: read_json(folder / key / "summary.json")
+            for key in ("before-traffic", "before-projection", "before-transition")
+        }
+        reports["before-projection"]["version"] += "-other"
+        study = order_allocations.PROPERTIES._replace(
+            costs=(order_placement.TRANSITION, order_placement.PROJECTION)
+        )
+        with self.assertRaisesRegex(ValueError, "diagnostic runtime"):
+            order_allocations.check_evidence(reports, study)
+
+    def test_projection_traffic_preserves_unattributed_bytes(self):
+        """Keep any measured overhead outside all four direct intervals visible."""
+        rows = {
+            key: {
+                "Calls": calls,
+                "Paths": 1,
+                "Vectors": 2,
+                "Wrappers": 3,
+                "Getters": 0,
+                "bytes": 7,
+            }
+            for key, calls in (("request", 1), ("stock", 2), ("missing", 1))
+        }
+        result = order_placement.projection_traffic(rows, 1)
+        self.assertEqual(result["unattributed"], 3)
+        self.assertEqual(result["total"], 21)
+
+    def test_buffer_counts_enforce_projection_boundaries(self):
+        """Reject partial samples, misplaced validation and malformed byte counts."""
+        record = read_json(PROBE / "validation-buffers/before-arrays/counters.json")
+        rows = record["results"]
+        for name, changes in (
+            ("debit", {"Calls": 1}),
+            ("hold", {"Original": rows["hold"]["Original"] + record["count"]}),
+            ("submit", {"Writes": True}),
+            ("enqueue", {"Flags": -1}),
+            ("submit", {"Calls": record["count"] - 1}),
+        ):
+            with self.subTest(name=name, changes=changes):
+                sample = {**rows, name: {**rows[name], **changes}}
+                with self.assertRaisesRegex(ValueError, name):
+                    order_placement.validation_arrays(sample, record["count"])
+        # A genuine write changes the finding, not the validity of the counter.
+        rows["submit"]["Writes"] = 1
+        report = order_placement.validation_arrays(rows, record["count"])
+        self.assertEqual(report["writes"], 1)
+
+    def test_buffer_diagnostic_requires_same_runtime(self):
+        """Prevent attributing allocation changes using a different runtime."""
+        folder = PROBE / "validation-buffers"
+        reports = {
+            key: read_json(folder / key / "summary.json")
+            for key in ("before-arrays", "before-transition")
+        }
+        reports["before-arrays"]["version"] += "-other"
+        with self.assertRaisesRegex(ValueError, "diagnostic runtime"):
+            order_allocations.check_evidence(reports, order_allocations.VALIDATION)
+
+    def test_socket_controls_cannot_be_interchanged(self):
+        """Reject a complete inline schedule presented as a default-worker control."""
+        folder = PROBE / "state-fields/replicas"
+        inputs = read_json(folder / "inputs.json")
+        pair = order_allocations.FIELDS.pair
+        inputs["libraries"] = {
+            version: inputs["libraries"][key]
+            for key, version in (("old", "baseline"), ("new", "candidate"))
+        }
+        order_allocations.replica_report(
+            PROBE, folder, inputs, pair, order_allocations.duplicates("1")
+        )
+        with self.assertRaisesRegex(ValueError, "warm comparison inputs"):
+            order_allocations.replica_report(
+                PROBE, folder, inputs, pair, order_allocations.duplicates("0")
+            )
+
+    def test_projection_costs_require_all_three_inputs(self):
+        """Reject omitted read misses, arbitrary totals and invalid allocation counters."""
+        record = read_json(PROBE / "state-fields/before-projection/counters.json")
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            for changes in (
+                {"missing": 0},
+                {"stock": -1},
+                {"total": 1},
+                {"request": True},
+                {"missing": None},
+            ):
+                rows = {**record["results"], **changes}
+                if changes.get("missing", 0) is None:
+                    del rows["missing"]
+                dump(folder / "counters.json", {**record, "results": rows})
+                with (
+                    self.subTest(changes=changes),
+                    self.assertRaisesRegex(ValueError, "projection"),
+                ):
+                    order_placement.cost_summary(
+                        folder, PROBE, record["sdk"], order_placement.PROJECTION
+                    )
+
+    def test_subject_profiles_reject_both_extra_inventory_reads(self):
+        """Replay both excluded pairs against the accepted baseline's exact binaries."""
+        study = order_allocations.SUBJECTS
+        root = PROBE / study.folder
+        control = read_trials(root / "before", ("sdk", "csharp"))
+        for folder in ("excluded-before", "excluded-before-repeat"):
+            records = read_trials(root / folder, ("sdk", "csharp"))
+            for arm, record in records.items():
+                expected = control[arm]
+                for field in ("sdk", "sources", "binaries", "analyzer", "client"):
+                    self.assertEqual(record[field], expected[field])
+                self.assertEqual(record["reads"], 2 if arm == "sdk" else 1)
+                self.assertEqual(record["hints"] + record["reads"], record["count"])
+            with self.assertRaisesRegex(ValueError, "Invalid shared-stock profile"):
+                order_allocations.profile(
+                    PROBE,
+                    root / folder,
+                    study.pair.baseline,
+                    control["sdk"]["binaries"]["Npgsql.dll"],
+                    detail=study.detail,
+                )
+
+    def test_shared_profile_rejects_wrong_path(self):
+        """A matched order count cannot hide extra reads or a changed provider."""
+        record = read_trials(PROBE / "allocations/before", ["sdk"])["sdk"]
+        expected = (record["sdk"], record["sources"], record["binaries"]["Npgsql.dll"])
+        for changes in (
+            {"hints": record["count"] - 2, "reads": 2},
+            {"skus": 8},
+            {"binaries": {**record["binaries"], "Npgsql.dll": "0" * 64}},
+            {"sites": record["sites"][:1]},
+        ):
+            with self.subTest(fields=list(changes)), self.assertRaises(ValueError):
+                order_allocations.checked_profile(
+                    {**record, **changes}, "sdk", *expected
+                )
+
+    def test_process_and_transition_payloads_are_independent_guards(self):
+        """Either digest changing must fail even with identical counts and access costs."""
+        reports = {}
+        for label, revision in order_allocations.PROCESS.revisions.items():
+            for kind in order_allocations.PROCESS.costs:
+                name = f"{label}-{kind.name}"
+                reports[name] = order_placement.cost_summary(
+                    PROBE / "allocations" / name, PROBE, revision, kind
+                )
+        order_allocations.check_evidence(reports)
+        for name in ("after-storage", "after-trace-reads"):
+            changed = {**reports, name: {**reports[name], "evidence": "0" * 64}}
+            with (
+                self.subTest(name=name),
+                self.assertRaisesRegex(ValueError, "evidence"),
+            ):
+                order_allocations.check_evidence(changed)
+
+    def test_warm_wave_weighting(self):
+        """Take the median across independent launches, never a median of wave medians."""
+        reports = {}
+        for wave, values in (("warm", [1, 2, 3, 10]), ("repeat", [4, 5, 6, 7])):
+            launches = {
+                index: {
+                    key: {"cost": value if key == "new" else 1}
+                    for key in order_completion.WARM
+                }
+                for index, value in enumerate(values)
+            }
+            reports[wave] = {"orders": 16, "launches": launches}
+        result = order_allocations.combined(reports)
+        self.assertEqual(result["launches"], 8)
+        self.assertEqual(result["ratios"]["newOverOld"]["cost"], 4.5)
+
+    def test_socket_boundaries_allow_early_reply(self):
+        """A reply may win the submission race without changing elapsed phase totals."""
+        point = {
+            "Prior": 1,
+            "Setup": 2,
+            "Start": 3,
+            "FlushSetup": 5,
+            "Socket": 9,
+            "Receive": 10,
+            "Posted": 11,
+            "Received": 16,
+            "Result": 20,
+            "Disposed": 22,
+            "Resumed": 26,
+            "Ready": False,
+            "Submitted": 24,
+            "Sender": 3,
+            "Receiver": 4,
+            "Caller": 3,
+            "Calls": 1,
+        }
+        parts = order_completion.durations(point)
+        self.assertEqual(parts["Send"], 4)
+        self.assertEqual(parts["Wait"], 5)
+        self.assertEqual(parts["Resume"], 4)
+        self.assertEqual(sum(parts.values()), 25)
+        self.assertEqual(parts, order_completion.durations({**point, "Submitted": 12}))
+        for key, value in (
+            ("Received", 10),
+            ("Calls", 2),
+            ("Submitted", 27),
+            ("Sender", 0),
+        ):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                order_completion.durations({**point, key: value})
+
+    def test_socket_chain_rejects_damaged_evidence(self):
+        """A valid duration alone cannot establish serial execution or cancellation."""
+        row = read_trials(PROBE / "completion/receive", ("first",))["first"]["samples"][
+            0
+        ]
+        span, tick = next(
+            (s, t)
+            for s, t in zip(row["spans"], row["ticks"], strict=True)
+            if s["Variant"] == "sdk"
+        )
+        spec = order_completion.BEFORE
+        result = order_completion.measure(span, tick, spec, "sdk")
+        self.assertEqual(result["Insert"], span["Insert"] / 1000)
+        first, second, third = span["Samples"]
+        for changed in (
+            {"Samples": [first, {**second, "Prior": second["Prior"] - 1}, third]},
+            {"Cancellable": 2},
+            {"Dispatch": span["Dispatch"] + 1},
+        ):
+            with self.assertRaises(ValueError):
+                order_completion.measure({**span, **changed}, tick, spec, "sdk")
+
+    def test_socket_workers_check_the_live_setting(self):
+        """A worker that disagrees with its assigned mode invalidates the launch."""
+        folder = PROBE / "completion/scheduler"
+        manifest = order_placement.read_json(folder / "inputs.json")
+        with self.assertRaisesRegex(ValueError, "Wrong worker setting"):
+            order_reduction.paired_report(
+                PROBE,
+                folder,
+                manifest,
+                order_completion.ADAPTER,
+                expected={"inline": {"baseline": "1", "candidate": "0"}},
+            )
+
+    def test_warm_workers_rotate_roles_and_predecessors(self):
+        """Each treatment must see every startup slot and every other predecessor equally."""
+        slots = Counter()
+        for index in range(4):
+            roles, sequence = order_completion.warm_layout(index)
+            slots.update(roles.items())
+            rows = [roles[arm] for number, arm in sequence if number >= 0]
+            blocks = [rows[i : i + 4] for i in range(0, len(rows), 4)]
+            positions = Counter(
+                (position, label)
+                for block in blocks
+                for position, label in enumerate(block)
+            )
+            adjacent = Counter(edge for block in blocks for edge in pairwise(block))
+            self.assertEqual(len(positions), 16)
+            self.assertEqual(len(adjacent), 12)
+            self.assertEqual(set(positions.values()), {8})
+            self.assertEqual(set(adjacent.values()), {8})
+        self.assertEqual(len(slots), 16)
+        self.assertEqual(set(slots.values()), {1})
+
+    def test_socket_completion_replay(self):
+        """Check all outcomes and separate the same-build scheduler and adapter studies."""
+        reports = order_completion.replay(PROBE)
+        self.assertEqual(sum(r["orders"] for r in reports.values()), 503296)
+        for name in ("receive", "inline", "after", "after-inline", "spacing"):
+            self.assertEqual(
+                sum(c["reads"] for c in reports[name]["completion"].values()),
+                3 * reports[name]["orders"],
+            )
+        self.assertEqual(len(reports["scheduler"]["paired"]["batchP99Us"]["byPair"]), 6)
+        self.assertEqual(
+            reports["inline-handoff"]["cases"]["contended"]["sdk"]["retries"]["after"],
+            0,
+        )
+
+    def test_insert_dispatch_schedule(self):
+        """Each implementation occupies every position and follows every other one."""
+        for spec in order_insert_dispatch.PROFILES.values():
+            width = len(spec.modes)
+            orders = [
+                [spec.mode(0, 0, block * width + pos) for pos in range(width)]
+                for block in range(width)
+            ]
+            for column in zip(*orders, strict=True):
+                self.assertCountEqual(column, spec.modes)
+            self.assertCountEqual(
+                [pair for row in orders for pair in pairwise(row)],
+                [(a, b) for a in spec.modes for b in spec.modes if a != b],
+            )
+
+    def test_insert_dispatch_rejects_changed_calls(self):
+        """Detect unaccounted dispatch, missing provider marks and disabled cancellation."""
+        data = read_trials(PROBE / "dispatch/wire", ("first",))["first"]
+        row = data["samples"][0]
+        span, tick = next(
+            (s, t)
+            for s, t in zip(row["spans"], row["ticks"], strict=True)
+            if s["Variant"] == "sdk"
+        )
+        spec = order_insert_dispatch.PROFILES["wire"]
+        values = order_insert_dispatch.measurements(span, tick, spec, "sdk")
+        self.assertAlmostEqual(
+            values["Dispatch"],
+            values["Return"] + sum(values[key] for key in spec.clocks),
+        )
+        for change in (
+            {"Marks": 0},
+            {"Clock": {**span["Clock"], "Socket": span["Dispatch"]}},
+            {"Parameters": 14},
+            {"Cancellable": 0},
+            {"Submissions": 2},
+            {"Variant": "three"},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                order_insert_dispatch.measurements(
+                    {**span, **change}, tick, spec, "sdk"
+                )
+
+    def test_insert_dispatch_replay(self):
+        """Keep the four diagnostics distinct from the uninstrumented paired comparison."""
+        reports = order_insert_dispatch.replay(PROBE)
+        self.assertEqual(sum(item["orders"] for item in reports.values()), 294_912)
+        self.assertEqual(
+            reports["profile"]["providerDigest"], reports["final"]["providerDigest"]
+        )
+        self.assertNotIn("Encode", reports["final"]["medians"]["sdk"])
+        self.assertNotIn("Socket", reports["layers"]["medians"]["sdk"])
+        for name in ("handoff", "handoff-repeat", "read-handoff"):
+            sdk = reports[name]["cases"]["contended"]["sdk"]
+            self.assertEqual(sdk["retries"]["after"], 0)
+            self.assertGreater(sdk["hints"]["after"], 0)
+
+    def test_insert_profile_rejects_missing_work_and_changed_sql(self):
+        """A skipped insert or a result-bearing count control invalidates attribution."""
+        data = read_trials(PROBE / "inserts/profile", ("first",))["first"]
+        rows = {row["mode"]: row for row in data["samples"][:4]}
+        count = rows["count"]
+        with self.assertRaisesRegex(ValueError, "Incomplete insert timing"):
+            order_inserts.intervals(
+                {**count["spans"][0], "Outbox": 0}, count["ticks"][0], "count", False
+            )
+        with self.assertRaisesRegex(ValueError, "insert shape"):
+            order_inserts.statements(rows["drain"]["inserts"], "count")
+        with self.assertRaisesRegex(ValueError, "execution count"):
+            order_inserts.statements(
+                [{**insert, "calls": 1} for insert in count["inserts"]], "count"
+            )
+        count["inserts"][0]["sql"] += " RETURNING 1"
+        with self.assertRaisesRegex(ValueError, "differ beyond"):
+            list(order_inserts.rounds(data, 0, False))
+
+    def test_adjacent_inserts_follow_stock_revision(self):
+        """Arrival order may vary, but each serial position must occur once."""
+        data = read_trials(PROBE / "inserts/adjacent", ("first",))["first"]
+        row = data["samples"][0]
+        expected = list(order_inserts.observations(row, 0, 0, True))
+        for key in ("ticks", "spans", "handed", "stockReads", "retries"):
+            row[key].reverse()
+        self.assertEqual(list(order_inserts.observations(row, 0, 0, True)), expected)
+        row["spans"][0]["Revision"] = row["spans"][1]["Revision"]
+        with self.assertRaises(ValueError):
+            list(order_inserts.observations(row, 0, 0, True))
+
+    def test_atomic_insert_study(self):
+        """Replay all native schedules and keep the adapter comparison uninstrumented."""
+        runs = order_inserts.replay(PROBE)
+        self.assertEqual(sum(run["orders"] for run in runs.values()), 299_520)
+        self.assertNotIn("bytes", runs["adjacent"]["medians"]["scalar"])
+        for name in ("paired", "repeat"):
+            metrics = runs[name]["paired"]
+            self.assertNotIn("batchReducer", metrics)
+            self.assertEqual(len(metrics["batchP99Us"]["byPair"]), 6)
+            self.assertEqual(metrics["attemptsPerOrder"]["candidateOverControl"], 1)
+        for name in ("handoff", "handoff-repeat", "read-handoff"):
+            sdk = runs[name]["cases"]["contended"]["sdk"]
+            self.assertEqual(sdk["retries"]["after"], 0)
+            self.assertGreater(sdk["hints"]["after"], 0)
+
+    def test_reducer_intervals(self):
+        """Subtract nested work once and reject impossible attempts and counter totals."""
+        span = {
+            "Open": 1,
+            "Reads": 10,
+            "Writes": 50,
+            "Insert": 35,
+            "Prepare": 10,
+            "Commit": 8,
+            "Wait": 40,
+            "Attempt": 100,
+            "ReadCalls": 2,
+            "WriteCalls": 4,
+            "Reduce": 88,
+            "Host": 75,
+            "Evaluate": 4,
+            "Validate": 2,
+            "Decision": 6,
+            "Evidence": 1,
+            "Bind": 1,
+            "Decode": 1,
+        }
+        parts = order_reduction.components(span, 145, True, True)
+        self.assertEqual(parts["Reducer"], 13)
+        self.assertEqual(parts["Coordination"], 7)
+        self.assertEqual(parts["Projection"], 4)
+        self.assertEqual(parts["Update"], 15)
+        self.assertEqual(parts["HostOther"], 5)
+        for key, value in (
+            ("ReadCalls", 1),
+            ("WriteCalls", 5),
+            ("Host", 90),
+            ("Insert", 51),
+            ("Decision", 11),
+            ("Wait", 46),
+            ("Evaluate", -1),
+        ):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                order_reduction.components({**span, key: value}, 145, True, True)
+
+    def test_reducer_build_comparison(self):
+        """Replay both profiles, independent conflicts, and the direct library comparison."""
+        runs = order_reduction.replay(PROBE)
+        self.assertEqual(sum(r["orders"] for r in runs.values()), 470_016)
+        self.assertEqual(runs["deep"]["instrumented"], 9_216)
+        for name in ("paired", "repeat"):
+            paired = runs[name]["paired"]
+            self.assertEqual(len(paired["batchP50Us"]["byPair"]), 6)
+            self.assertLess(paired["bytesPerOrder"]["candidateOverControl"], 1)
+            self.assertNotIn("batchReducer", paired)
+        self.assertEqual(len(runs["intervals"]["paired"]["batchReducer"]["byPair"]), 6)
+        for name in ("handoff", "handoff-repeat", "read-handoff"):
+            sdk = runs[name]["cases"]["contended"]["sdk"]
+            self.assertEqual(sdk["retries"]["after"], 0)
+            original = order_placement.read_json(PROBE / name / "summary.json")
+            self.assertLess(
+                sdk["bytes"]["after"],
+                original["cases"]["contended"]["sdk"]["bytes"]["after"],
+            )
+        self.assertGreater(
+            runs["handoff-split"]["cases"]["contended"]["sdk"]["retries"]["after"], 0
+        )
+
+    def test_queue_profile(self):
+        """An uncontended wait can finish within a tick but cannot overlap a database phase."""
+        data = read_trials(PROBE / "queue", ("first",))["first"]
+        row = data["samples"][0]
+        row["wait"][0] = 0
+        order_handoff.phases(row)
+        row["wait"][0] = row["ticks"][0]
+        with self.assertRaisesRegex(ValueError, "Invalid queue"):
+            order_handoff.phases(row)
+
+    def test_handoff_pairs(self):
+        """Check one-shot delivery, independent writers, allocations and trace consumption."""
+        reports = order_handoff.replay(PROBE)
+        self.assertEqual(sum(item["orders"] for item in reports.values()), 248_832)
+        for name in ("handoff", "handoff-repeat", "read-handoff", "handoff-split"):
+            cases = reports[name]["cases"]
+            for arm in ("sdk", "csharp"):
+                cost = cases["contended"][arm]
+                self.assertGreater(cost["hints"]["after"], 0)
+                self.assertLess(cost["bytes"]["ratio"], 1)
+                self.assertEqual(cases["parallel"][arm]["hints"]["after"], 0)
+                if name == "handoff-split":
+                    self.assertGreater(cost["retries"]["after"], 0)
+                else:
+                    self.assertEqual(cost["retries"]["after"], 0)
+
+    def test_handoff_never_replaces_a_retry_read(self):
+        """Even a failed hinted first attempt must reload before its second transaction."""
+        data = read_trials(PROBE / "handoff-split", ("first",))["first"]
+        row = next(
+            r for r in data["samples"] if r["name"] == "contended" and r["handoff"]
+        )
+        i = row["handed"].index(True)
+        original = order_handoff.handoffs(row, 2)[1]
+        row["retries"][i] = 1
+        with self.assertRaisesRegex(ValueError, "revision source"):
+            order_handoff.handoffs(row, 2)
+        row["stockReads"][i] = 1
+        self.assertEqual(order_handoff.handoffs(row, 2)[1], original + 1)
+
+    def test_handoff_detects_policy_drift(self):
+        """A valid pair cannot be reported with its treatment and control swapped."""
+        data = read_trials(PROBE / "handoff", ("first",))["first"]
+        data["samples"][0]["handoff"] = not data["samples"][0]["handoff"]
+        with self.assertRaisesRegex(ValueError, "handoff order"):
+            list(order_handoff.policies(data, 0, order_handoff.Run("handoff")))
+
+    def test_stale_attempt_attribution(self):
+        """Charge the p99 order its own stale transactions, including repeated failures."""
+        row = {
+            "ticks": list(range(228, 100, -1)),
+            "retries": [4, 2] + [0] * 126,
+            "staleRead": [5, 9] + [0] * 126,
+            "staleCommit": [100, 61] + [0] * 126,
+            "finalRead": [1] * 128,
+            "finalCommit": [30] * 128,
+        }
+        shares = order_placement.attempt_shares(row)
+        self.assertEqual(shares["staleCommit"]["all"], 161 / sum(row["ticks"]))
+        self.assertEqual(shares["staleCommit"]["p99"], 61 / 227)
+        for field, value in (
+            ("retries", 0),
+            ("staleRead", 0),
+            ("staleCommit", -1),
+            ("finalRead", 225),
+        ):
+            with self.subTest(field=field):
+                values = row[field].copy()
+                values[1] = value
+                with self.assertRaisesRegex(ValueError, "Invalid attempt"):
+                    order_placement.attempt_shares({**row, field: values})
+
+    def test_admission_requires_matching_group_count(self):
+        """Reject a no-gate archive relabeled as coordinated, even with valid file hashes."""
+        with self.assertRaisesRegex(ValueError, "group count"):
+            order_placement.summarize(
+                PROBE / "optimistic",
+                PROBE / "matrix",
+                (PROBE / "admission.patch",),
+                admission=1,
+            )
+
+    def test_admission_does_not_bypass_external_conflicts(self):
+        """Independent lock instances still need retries, and one local owner avoids them."""
+        reports = order_placement.replay_admission(
+            PROBE, order_placement.read_json(PROBE / "blocks/summary.json")
+        )
+        for name in (
+            "optimistic",
+            "optimistic-repeat",
+            "split",
+            "split-repeat",
+            "read-optimistic",
+        ):
+            self.assertTrue(
+                all(
+                    n > 0
+                    for n in reports[name]["cases"]["contended"]["retries"].values()
+                )
+            )
+        for name, control in (
+            ("admitted", "optimistic"),
+            ("admitted-repeat", "optimistic-repeat"),
+            ("read-admitted", "read-optimistic"),
+        ):
+            coordinated = reports[name]["cases"]["contended"]
+            baseline = reports[control]["cases"]["contended"]
+            self.assertEqual(coordinated["retries"], {"sdk": 0, "csharp": 0})
+            self.assertLess(coordinated["bytes"]["sdk"], baseline["bytes"]["sdk"])
+            # Retain the prior trace savings even on independent keys with no retries to remove.
+            prior = "read-sku-control" if name.startswith("read-") else "sku-control"
+            old = order_placement.read_json(PROBE / prior / "summary.json")
+            self.assertLess(
+                reports[name]["cases"]["parallel"]["bytes"]["sdk"],
+                old["cases"]["parallel"]["bytes"]["sdk"],
+            )
+
+    def test_shared_sku_crossover(self):
+        """Check both layouts and keep the statement profiler out of primary timing."""
+        report = order_contention.replay(PROBE)
+        self.assertEqual(report["orders"], 55_296)
+        self.assertEqual(len(report["launches"]), 24)
+        self.assertNotIn("stockMsPerAttempt", report["native"])
+        self.assertIn("stockMsPerAttempt", report["profile"])
+        for mode in ("native", "profile"):
+            metrics = report[mode]
+            self.assertEqual(len(metrics["pooledP99Ms"]["byPair"]), 6)
+            self.assertLess(metrics["bytesPerOrder"]["candidateOverControl"], 1)
+            self.assertGreaterEqual(metrics["ordersPerSecond"]["duplicateSpread"], 1)
+
+    def test_reversed_contention_layout(self):
+        """Cancel an artificial placement effect and preserve the actual version ratio."""
+
+        def fake(ratio):
+            """Supply the known metric ratio from one synthetic launch."""
+            return {"effects": {"rate": {"ratio": ratio, "spread": 1.05}}}
+
+        result = order_contention.paired([(fake(1.1 * 2), fake(1.1 / 2))])
+        self.assertAlmostEqual(result["rate"]["candidateOverControl"], 1.1)
+
+    def test_shared_sku_rejects_drift(self):
+        """Detect mixed binaries, wrong command order and lost lock attempts."""
+        folder = PROBE / "contention"
+        manifest = order_placement.read_json(folder / "inputs.json")
+        runtime = order_placement.read_json(PROBE / "storage/summary.json")["runtime"]
+        name, index, duplicate, profile = next(
+            spec for spec in order_contention.launches() if spec[-1]
+        )
+        for field in ("binary", "schedule", "locks"):
+            with self.subTest(field=field):
+                data = read_trials(folder, [name])[name]
+                row = data["samples"][0]
+                if field == "binary":
+                    data["ready"]["clone"]["processes"] = data["ready"]["other"][
+                        "processes"
+                    ]
+                elif field == "schedule":
+                    row["round"] += 1
+                else:
+                    row["statements"][0]["calls"] += 1
+                with self.assertRaises(ValueError):
+                    order_contention.checked_batches(
+                        data, index, duplicate, profile, manifest, runtime
+                    )
+
+    def test_native_placement(self):
+        """Require full pairs and evidence that the hot SKU actually saw contention."""
+        report = order_placement.replay(NATIVE, PROBE / "matrix")
+        self.assertEqual(report["placements"], 27_648)
+        cases = report["cases"]
+        self.assertEqual(set(cases), {"single", "parallel", "contended"})
+        for case in cases.values():
+            for metric in ("p50Us", "p99Us", "bytes"):
+                self.assertEqual(case[metric]["pairs"], 36)
+                self.assertEqual(len(case[metric]["trials"]), 3)
+        for arm in ("csharp", "sdk"):
+            self.assertEqual(cases["single"]["retries"][arm], 0)
+            self.assertEqual(cases["parallel"]["retries"][arm], 0)
+            self.assertGreater(cases["contended"]["retries"][arm], 0)
+
+    def test_order_and_checks(self):
+        """Reject a reordered pair and a trial missing the rollback check."""
+        data = read_trials(NATIVE, ("first",))["first"]
+        rows = data["samples"]
+        rows[0], rows[1] = rows[1], rows[0]
+        with self.assertRaisesRegex(ValueError, "order or contention"):
+            list(order_placement.batches(data, 0))
+        rows[0], rows[1] = rows[1], rows[0]
+        data["checks"].remove("rollback")
+        with self.assertRaisesRegex(ValueError, "incomplete checks"):
+            list(order_placement.batches(data, 0))
+
+    def test_impossible_observations(self):
+        """Fail on impossible durations, retries and allocation counters."""
+        for field, value in (
+            ("allocated", 0),
+            ("elapsed", 1),
+            ("retries", [1] * 128),
+            ("ticks", [0] * 128),
+            ("ticks", [1] * 127),
+        ):
+            with self.subTest(field=field):
+                data = read_trials(NATIVE, ("first",))["first"]
+                data["samples"][0][field] = value
+                with self.assertRaisesRegex(ValueError, "Invalid placement"):
+                    list(order_placement.batches(data, 0))
+
+    def test_tail_attribution(self):
+        """Use the retry count on the p99 order even if a faster order retried more."""
+        data = read_trials(NATIVE, ("first",))["first"]
+        row = data["samples"][4]
+        row["ticks"] = list(range(128, 0, -1))
+        row["retries"] = [1, 3, 7] + [0] * 125
+        _, _, metrics = list(order_placement.batches(data, 0))[4]
+        self.assertEqual(metrics["p99Us"], 0.127)
+        self.assertEqual(metrics["p99Retries"], 3)
+
+    def test_stale_archive(self):
+        """Distinguish an edited summary from a changed raw trial."""
+        with TemporaryDirectory() as root:
+            folder = shutil.copytree(NATIVE, Path(root) / "results")
+            (folder / "summary.json").write_text("{}")
+            with self.assertRaisesRegex(ValueError, "Stale placement"):
+                order_placement.replay(folder, PROBE / "matrix")
+            (folder / "first.json.gz").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "Changed native"):
+                order_placement.replay(folder, PROBE / "matrix")
+
+    def test_single_pass_allocation(self):
+        """Require allocation savings across every trial of each SDK revision."""
+        reports = order_placement.replay_study(PROBE)
+        for report in reports.values():
+            self.assertEqual(report["placements"], 27_648)
+            self.assertEqual(
+                report["cases"]["parallel"]["retries"], {"sdk": 0, "csharp": 0}
+            )
+        # Include every repeat on both sides, even when collection order is reversed.
+        ratios = {}
+        for name, reference, _ in order_placement.RUNS:
+            values = reports[name]["cases"]["parallel"]["bytes"]["trials"]
+            ratios.setdefault(reference, []).extend(values)
+        self.assertLess(max(ratios["resumed"]), min(ratios["native"]) / 2)
+        revisions = (
+            "resumed",
+            "prepared",
+            "decision",
+            "interpreter",
+            "bindings",
+            "finalization",
+            "commands",
+            "repository",
+            "locked",
+            "deferred",
+            "normalized",
+            "resolver",
+            "engine",
+            "validation",
+            "values",
+            "storage",
+            "blocks",
+        )
+        for before, after in pairwise(revisions):
+            with self.subTest(before=before, after=after):
+                self.assertLess(max(ratios[after]), min(ratios[before]))
+
+    def test_lock_reads(self):
+        """Require the absent order lookup and a returned row per inventory lock."""
+        stock = {
+            "sql": 'SELECT id FROM "public"."stock" FOR UPDATE',
+            "calls": 2,
+            "rows": 2,
+        }
+        order = {"sql": "SELECT id FROM orders FOR UPDATE", "calls": 1, "rows": 0}
+        self.assertEqual(
+            order_placement.lock_counts([order, stock]), {"stock": 2, "orders": 1}
+        )
+        for rows in (
+            [stock],
+            [stock, stock, order],
+            [stock, dict(order, rows=1)],
+            [dict(stock, calls=1), order],
+            [dict(stock, sql="SELECT id FROM stock"), order],
+        ):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                order_placement.lock_counts(rows)
+
+    def test_setup_stage(self):
+        """Preserve attribution across helper extraction without matching unrelated frames."""
+        stage = order_placement.setup_stage
+        engine = "Cohesive.Processes.Execution.ProcessReferenceInterpreter+Engine."
+        helper = "Cohesive.Processes.Execution.ProcessExpressionReferenceEvaluation."
+        self.assertEqual(stage(helper + "Evaluate(...)"), "processExpressions")
+        self.assertEqual(stage(engine + "ExecuteTransition(...)"), "invocation")
+        for method in (
+            "CompleteDecision()",
+            "OrderedSnapshot[T](...)",
+            "FindSafePoint(...)",
+        ):
+            self.assertEqual(stage(engine + method), "finalization")
+        self.assertIsNone(stage(engine + "ExecuteTransitionHelper(...)"))
+        self.assertIsNone(stage("Other.Engine.CompleteDecision()"))
+
+    def test_repository_stages(self):
+        """Count command objects once across both arms, independent of caller and build number."""
+        stage = order_placement.repository_stage
+        repository = "Cohesive.Adapters.Postgres.PostgresEntityRepository"
+        lock = repository + "+<LockLocalRow>d__72.MoveNext()"
+        for site in (
+            lock,
+            "Npgsql.NpgsqlCommand.Execute()",
+            "ConventionalStore.Commit()",
+        ):
+            self.assertEqual(stage(site, "Npgsql.NpgsqlParameter"), "parameters")
+            self.assertEqual(stage(site, "Npgsql.NpgsqlParameter`1"), "parameters")
+            self.assertEqual(
+                stage(site, "Npgsql.NpgsqlParameterCollection"), "commands"
+            )
+        self.assertEqual(stage(lock, "AsyncStateMachineBox`1"), "rowLock")
+        self.assertEqual(
+            stage(repository + ".ReadSnapshot(...)", "ObservationValue"), "snapshot"
+        )
+        self.assertIsNone(
+            stage(repository + ".ReadSnapshotCopy(...)", "ObservationValue")
+        )
+        self.assertIsNone(
+            stage("Other+<LockLocalRow>d__4.MoveNext()", "AsyncStateMachineBox`1")
+        )
+
+    def test_native_parameter_weights(self):
+        """Verify the provider totals directly against raw parameter ticks for SDK and C#."""
+        for name in ("finalization", "commands", "repository"):
+            folder = PROBE / name / "profile"
+            profiles = order_placement.read_json(folder / "summary.json")["profiles"]
+            for arm, record in read_trials(folder, ("sdk", "csharp")).items():
+                expected = sum(
+                    row["weight"]
+                    for row in record["sites"]
+                    if row["type"] == "Npgsql.NpgsqlParameter"
+                    or row["type"].startswith("Npgsql.NpgsqlParameter`1[")
+                )
+                stages = profiles[arm]["setupBytesByType"]
+                self.assertAlmostEqual(
+                    sum(stages.get("parameters", {}).values()),
+                    expected / record["count"],
+                )
+
+    def test_trace_storage_attribution(self):
+        """Count only the trace's own blocks whether Append was inlined or not."""
+        belongs = order_placement.is_trace_allocation
+        for site in (
+            "Cohesive.Processes.Execution.EphemeralProcessTrace.Append(value class Entry)",
+            "Cohesive.Processes.Execution.ProcessReferenceInterpreter+Engine.AddTrace(...)",
+        ):
+            self.assertTrue(belongs(site, "Block"))
+            self.assertFalse(belongs(site, "OtherBlock"))
+        self.assertFalse(belongs("Other.Append(value class Entry)", "Block"))
+        transition = "Cohesive.Transitions.Execution."
+        for kind in ("Write", "Routing"):
+            self.assertTrue(
+                belongs(transition + "TransitionTraceEvent..ctor(...)", kind)
+            )
+            self.assertTrue(
+                belongs(
+                    transition + "TransitionReferenceInterpreter+Engine.AddTrace(...)",
+                    kind,
+                )
+            )
+            self.assertFalse(belongs("Other.Write(...)", kind))
+        name = "Cohesive.Processes.Execution.ProcessTraceEvent"
+        self.assertTrue(belongs("MoveNext()", name))
+        self.assertTrue(belongs("MoveNext()", name + "[]"))
+
+    def test_trace_reads(self):
+        """Check the complete evidence digest and both sides of first access."""
+        before, after = (
+            order_placement.read_json(PROBE / name / "trace-reads" / "summary.json")
+            for name in ("trace-control", "deferred")
+        )
+        self.assertEqual(before["evidence"], after["evidence"])
+        self.assertEqual(before["first"], 0)
+        self.assertGreater(after["first"], 0)
+        self.assertEqual(after["again"], 0)
+        with TemporaryDirectory() as root:
+            folder = shutil.copytree(
+                PROBE / "deferred" / "trace-reads", Path(root) / "reads"
+            )
+            path = folder / "counters.json"
+            record = order_placement.read_json(path)
+            record["results"]["again"][-1] = 1
+            order_placement.dump(path, record)
+            with self.assertRaisesRegex(ValueError, "Invalid trace read"):
+                order_placement.cost_summary(
+                    folder, PROBE, after["sdk"], order_placement.TRACE_READS
+                )
+
+    def test_evidence_materialization_control(self):
+        """Pin the full-read client separately and account for the shifted cost."""
+        with self.assertRaisesRegex(ValueError, "Changed native operation inputs"):
+            order_placement.replay(PROBE / "read-deferred", PROBE / "matrix")
+
+        def allocation(name):
+            """Read the median allocated bytes for one independent placement."""
+            report = order_placement.read_json(PROBE / name / "summary.json")
+            return report["cases"]["parallel"]["bytes"]["sdk"]
+
+        # The independent case places once. The shared SKU can expand on every retry.
+        reads = order_placement.read_json(
+            PROBE / "deferred" / "trace-reads" / "summary.json"
+        )
+        self.assertAlmostEqual(
+            allocation("read-control"), allocation("trace-control"), delta=256
+        )
+        self.assertAlmostEqual(
+            allocation("read-deferred") - allocation("deferred"),
+            reads["first"],
+            delta=256,
+        )
+
+    def test_trace_costs(self):
+        """Require comparable events and separate the populated control from placement."""
+        before, after = (
+            order_placement.read_json(PROBE / name / "trace-costs" / "summary.json")
+            for name in ("decision", "interpreter")
+        )
+        self.assertEqual(before["events"], after["events"])
+        count = sum(before["events"].values())
+        self.assertLess(after["local"], before["local"])
+        self.assertGreater(after["interaction"], after["local"])
+        self.assertAlmostEqual(
+            before["order"] - after["order"],
+            count * (before["local"] - after["local"]),
+            delta=1,
+        )
+        with TemporaryDirectory() as root:
+            folder = shutil.copytree(
+                PROBE / "decision" / "trace-costs", Path(root) / "costs"
+            )
+            path = folder / "counters.json"
+            counters = order_placement.read_json(path)
+            counters["results"]["events"]["OperationCompleted"] -= 1
+            order_placement.dump(path, counters)
+            with self.assertRaisesRegex(ValueError, "Invalid trace costs"):
+                order_placement.cost_summary(
+                    folder, PROBE, before["sdk"], order_placement.TRACE
+                )
+
+    def test_interpreter_sites(self):
+        """Account for each interpreter tick once, excluding the separate scheduler."""
+        for name in ("decision", "interpreter", "bindings", "finalization"):
+            profile = order_placement.read_json(
+                PROBE / name / "profile" / "summary.json"
+            )["profiles"]["sdk"]
+            sites = profile["interpreterBytesByMethod"]
+            stages = profile["setupBytesByType"]
+            self.assertAlmostEqual(
+                sum(stages["invocation"].values()), sites["Engine.ExecuteTransition"]
+            )
+            self.assertAlmostEqual(
+                sum(stages["finalization"].values()),
+                sum(
+                    amount
+                    for method, amount in sites.items()
+                    if method.startswith(
+                        (
+                            "Engine.CompleteDecision",
+                            "Engine.FindSafePoint",
+                            "Engine.OrderedSnapshot",
+                        )
+                    )
+                ),
+            )
+            self.assertIn("Engine.AddTrace", sites)
+            self.assertNotIn("Engine.ReplaceToken", sites)
+            self.assertAlmostEqual(
+                sum(sites.values()), profile["sampledBytesPerOrder"]["interpreter"]
+            )
+
+    def test_deferred_trace_buffer(self):
+        """Check storage savings without shifting work to evidence access or other tokens."""
+        before, after = (
+            order_placement.read_json(PROBE / name / "buffer/summary.json")
+            for name in ("blocks-control", "blocks")
+        )
+        self.assertLess(after["placement"], before["placement"] / 2)
+        for field in ("empty", "fragmented", "retained"):
+            self.assertLessEqual(after[field], before[field])
+        first_reads = []
+        for name, buffer in (("storage", before), ("blocks", after)):
+            reads = order_placement.read_json(PROBE / name / "trace-reads/summary.json")
+            self.assertEqual(buffer["evidence"], reads["evidence"])
+            first_reads.append(reads["first"])
+            self.assertEqual(reads["again"], 0)
+        self.assertEqual(first_reads[0], first_reads[1])
+        self.assertEqual(before["evidence"], after["evidence"])
+
+    def test_trace_profile_gap(self):
+        """Rank sampled types against C# and check trace attribution in both profiles."""
+        for name in ("storage", "blocks"):
+            folder = PROBE / name / "profile"
+            arms = read_trials(folder, order_placement.matrix.READERS)
+            delta = Counter()
+            for arm, record in arms.items():
+                sign = 1 if arm == "sdk" else -1
+                for site in record["sites"]:
+                    delta[site["type"]] += sign * site["weight"] / record["count"]
+            profile = order_placement.read_json(folder / "summary.json")["profiles"]
+            self.assertAlmostEqual(
+                delta["Block"], profile["sdk"]["traceBytesByType"]["Block"]
+            )
+            if name == "storage":
+                self.assertEqual(delta.most_common(1)[0][0], "Block")
+            else:
+                self.assertNotEqual(delta.most_common(1)[0][0], "Block")
+
+    def test_transition_and_token_storage(self):
+        """Require identical evidence and independent reductions in both storage costs."""
+        before, after = (
+            order_placement.read_json(PROBE / name / "objects/summary.json")
+            for name in ("storage-control", "storage")
+        )
+        self.assertEqual(before["evidence"], after["evidence"])
+        self.assertGreater(before["eventBytes"], before["tokenBytes"])
+        for field in ("eventBytes", "copies", "tokenBytes"):
+            self.assertLess(after[field], before[field])
+        # The uninstrumented decision counter should independently reproduce
+        # the event saving. Token movement is outside this synchronous control.
+        control, candidate = (
+            order_placement.read_json(PROBE / name / "costs/summary.json")
+            for name in ("values", "storage")
+        )
+        self.assertAlmostEqual(
+            control["decision"] - candidate["decision"],
+            before["eventBytes"] - after["eventBytes"],
+            delta=2,
+        )
+
+    def test_reject_storage_drift(self):
+        """Reject a lost read, a changed digest or an inconsistent copy count."""
+        for field in ("events", "evidence", "copies"):
+            with self.subTest(field=field):
+                rows = order_placement.read_json(
+                    PROBE / "storage/objects/counters.json"
+                )["results"]
+                sample = rows["samples"][-1]
+                if field == "events":
+                    sample[field]["ObservationRead"] -= 1
+                elif field == "evidence":
+                    sample[field] = "0" * 64
+                else:
+                    sample[field] -= 1
+                with self.assertRaisesRegex(ValueError, "storage counters"):
+                    order_placement.storage_counts(rows)
+
+    def test_portable_construction(self):
+        """Separate validation-only conversions from repeat reads on the same order."""
+        before, checked, reused = (
+            order_placement.read_json(PROBE / name / "constructors/summary.json")[
+                "counts"
+            ]
+            for name in ("value-control", "validation", "values")
+        )
+        self.assertGreater(before["parameters"], 0)
+        self.assertEqual(checked, {**before, "parameters": 0})
+        self.assertGreater(reused["frameReads"], 0)
+        self.assertLess(reused["frameReads"], checked["frameReads"])
+        self.assertEqual(reused, {**checked, "frameReads": reused["frameReads"]})
+
+    def test_value_counter_integrity(self):
+        """Reject unstable call sites, invalid sizes and accidental substring matches."""
+        sites = {
+            "Engine.ResolveParameter / caller": 1,
+            "Engine.ResolveParameterCopy": 2,
+        }
+        samples = [sites.copy() for _ in range(order_placement.VALUES.count)]
+        rows = {"samples": samples, "bytes": 64}
+        counts = order_placement.value_counts(rows)["counts"]
+        self.assertEqual(counts, {"parameters": 1, "frameReads": 0, "other": 2})
+        for invalid in (0, float("nan"), True):
+            with self.assertRaises(ValueError):
+                order_placement.value_counts(dict(rows, bytes=invalid))
+        samples[-1]["Engine.ResolveParameterCopy"] += 1
+        with self.assertRaises(ValueError):
+            order_placement.value_counts(rows)
+
+    def test_engine_setup(self):
+        """Isolate the two decision changes from downstream projection and storage."""
+        costs = [
+            order_placement.read_json(PROBE / name / "costs/summary.json")
+            for name in ("normalized", "resolver", "engine", "validation", "values")
+        ]
+        for before, after in pairwise(costs):
+            self.assertLess(after["decision"], before["decision"])
+            for key in ("projection", "construction", "typedSnapshot", "frames"):
+                self.assertEqual(before[key], after[key])
+        frame = "Cohesive.Transitions.Execution.TransitionReferenceInterpreter+Engine."
+        self.assertEqual(
+            order_placement.setup_stage(frame + ".ctor(...)"), "transitionEngine"
+        )
+        self.assertIsNone(order_placement.setup_stage(frame + "Run()"))
+        self.assertIsNone(order_placement.setup_stage("Other.Engine..ctor(...)"))
+
+    def test_state_field_reuse(self):
+        """Check construction and projection independently of decision costs."""
+        control, candidate = (
+            order_placement.read_json(PROBE / name / "costs" / "summary.json")
+            for name in ("state-control", "normalized")
+        )
+        self.assertLess(candidate["construction"], control["construction"] / 2)
+        self.assertLess(candidate["projection"], control["projection"])
+        self.assertEqual(candidate["typedSnapshot"], control["typedSnapshot"])
+        self.assertEqual(candidate["frames"], control["frames"])
+
+    def test_full_evidence_savings(self):
+        """Compare all trials for optimizations after trace deferral."""
+        for baseline, candidate in (
+            ("read-state-control", "read-normalized"),
+            ("read-engine-control", "read-engine"),
+            ("read-engine-control-repeat", "read-engine-repeat"),
+            ("read-value-control", "read-values"),
+            ("read-value-control-repeat", "read-values-repeat"),
+            ("read-storage-control", "read-storage"),
+            ("read-storage-control-repeat", "read-storage-repeat"),
+            ("read-blocks-control", "read-blocks"),
+            ("read-blocks-control-repeat", "read-blocks-repeat"),
+            ("read-sku-control", "read-sku-current"),
+            ("read-sku-control-repeat", "read-sku-current-repeat"),
+        ):
+            with self.subTest(candidate=candidate):
+                before, after = (
+                    order_placement.read_json(PROBE / name / "summary.json")["cases"][
+                        "parallel"
+                    ]["bytes"]["trials"]
+                    for name in (baseline, candidate)
+                )
+                self.assertLess(max(after), min(before))
+
+    def test_repeated_binaries(self):
+        """Check fresh trials on identical builds, including the reverse-order comparison."""
+        for original, repeat in (
+            ("state-control", "state-control-repeat"),
+            ("normalized", "engine-control"),
+            ("read-normalized", "read-engine-control"),
+            ("engine", "engine-repeat"),
+            ("engine-control", "engine-control-repeat"),
+            ("read-engine", "read-engine-repeat"),
+            ("read-engine-control", "read-engine-control-repeat"),
+            ("engine", "value-control"),
+            ("read-engine", "read-value-control"),
+            ("values", "values-repeat"),
+            ("value-control", "value-control-repeat"),
+            ("read-values", "read-values-repeat"),
+            ("read-value-control", "read-value-control-repeat"),
+            ("values", "storage-control"),
+            ("read-values", "read-storage-control"),
+            ("storage", "storage-repeat"),
+            ("storage-control", "storage-control-repeat"),
+            ("read-storage", "read-storage-repeat"),
+            ("read-storage-control", "read-storage-control-repeat"),
+            ("storage", "blocks-control"),
+            ("read-storage", "read-blocks-control"),
+            ("blocks", "blocks-repeat"),
+            ("blocks-control", "blocks-control-repeat"),
+            ("read-blocks", "read-blocks-repeat"),
+            ("read-blocks-control", "read-blocks-control-repeat"),
+            ("storage", "sku-control"),
+            ("blocks", "sku-current"),
+            ("read-storage", "read-sku-control"),
+            ("read-blocks", "read-sku-current"),
+            ("sku-control", "sku-control-repeat"),
+            ("sku-current", "sku-current-repeat"),
+            ("read-sku-control", "read-sku-control-repeat"),
+            ("read-sku-current", "read-sku-current-repeat"),
+        ):
+            with self.subTest(repeat=repeat):
+                first, second = (
+                    order_placement.read_json(PROBE / name / "inputs.json")
+                    for name in (original, repeat)
+                )
+                self.assertEqual(first["binaries"], second["binaries"])
+                self.assertNotEqual(first["trials"], second["trials"])
+
+    def test_normalization_attribution(self):
+        """Separate entity normalization from computed fields and validation."""
+        stage = order_placement.setup_stage
+        prefix = "Cohesive.Transitions.Model."
+        self.assertEqual(
+            stage(prefix + "EntityDefinition.NormalizeStateValues(...)"),
+            "stateNormalization",
+        )
+        self.assertEqual(
+            stage(prefix + "EntityDefinition.ValidateStateValues(...)"),
+            "stateValidation",
+        )
+        self.assertIsNone(
+            stage(prefix + "EntityStateInterpreter.NormalizeStateValues(...)")
+        )
+        self.assertIsNone(
+            stage(prefix + "EntityDefinition.NormalizeStateValuesCopy(...)")
+        )
+
+    def test_decision_controls(self):
+        """Check where allocations fell without assuming independent controls add up."""
+        before, after = (
+            order_placement.read_json(PROBE / name / "costs" / "summary.json")
+            for name in ("prepared", "decision")
+        )
+        self.assertGreater(before["decision"], before["projection"])
+        self.assertLess(after["decision"], before["decision"] * 0.75)
+        self.assertLess(after["frames"], before["frames"])
+        for stage in (
+            "projection",
+            "construction",
+            "typedSnapshot",
+            "creationValidation",
+        ):
+            self.assertAlmostEqual(
+                after[stage], before[stage], delta=before[stage] * 0.01
+            )
+
+    def test_invalid_transition_counters(self):
+        """Reject mismatched revisions and incomplete per-operation measurements."""
+        with TemporaryDirectory() as root:
+            folder = shutil.copytree(PROBE / "prepared" / "costs", Path(root) / "costs")
+            path = folder / "counters.json"
+            counters = order_placement.read_json(path)
+            with self.assertRaisesRegex(ValueError, "Invalid transition costs"):
+                order_placement.cost_summary(folder, PROBE, "f" * 40)
+            del counters["results"]["debit"]["project"]
+            order_placement.dump(path, counters)
+            with self.assertRaisesRegex(ValueError, "Invalid transition costs"):
+                order_placement.cost_summary(folder, PROBE, counters["sdk"])
+
+    def test_scheduler_sites(self):
+        """Recognize both state-machine versions without charging trace events to scheduling."""
+        group = order_placement.allocation_group
+        engine = "Cohesive.Processes.Execution.ProcessReferenceInterpreter+Engine"
+        for method in (".Run()", "+<RunAsync>d__1.MoveNext()", ".ResolveJoins()"):
+            self.assertEqual(group(engine + method), "scheduler")
+        self.assertEqual(group(engine + ".AddTrace()"), "interpreter")
+        self.assertEqual(
+            group("Cohesive.Execution.ExecutionSourceMap.ParseLocation()"), "sourceMap"
+        )
+        self.assertEqual(group("Unrelated.Engine.ResolveJoins()"), "other")
+
+    def test_mismatched_profile(self):
+        """Reject mixed SDK versions and a sample that cannot cover measured traffic."""
+        source = NATIVE / "profile"
+        with self.assertRaisesRegex(ValueError, "Changed placement profile"):
+            order_placement.profile_summary(source, PROBE, "f" * 40)
+        with TemporaryDirectory() as root:
+            folder = shutil.copytree(source, Path(root) / "profile")
+            record = read_trials(folder, ("sdk",))["sdk"]
+            record["sites"] = record["sites"][:1]
+            order_placement.save_profile(folder, "sdk", record)
+            with self.assertRaisesRegex(ValueError, "do not cover"):
+                order_placement.profile_summary(folder, PROBE, record["sdk"])

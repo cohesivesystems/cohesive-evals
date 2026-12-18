@@ -1,0 +1,102 @@
+--- a/src/Cohesive.Transitions/Execution/TransitionReferenceInterpreter.cs
++++ b/src/Cohesive.Transitions/Execution/TransitionReferenceInterpreter.cs
+@@ -468,9 +468,14 @@
+             UpdateTransitionNode update,
+             Dictionary<ValueBindingId, PortableExpressionValue> scope)
+         {
++            UpdateTraffic.Calls++;
++            var observed = UpdateTraffic.Observed;
++            var start = GC.GetAllocatedBytesForCurrentThread();
+             var contract = ResolveObservationContract(update.Path);
+             var before = ReadCandidate(update.Path, update.Id);
+             RequireKnownPriorValue(before, update.Path, update.Id);
++            UpdateTraffic.Original += UpdateTraffic.Observed - observed;
++            UpdateTraffic.Read += GC.GetAllocatedBytesForCurrentThread() - start;
+             var executed = update.Operation switch
+             {
+                 SetTransitionPatch set => ExecuteSet(update, set, contract, before, scope),
+@@ -495,8 +500,11 @@
+                     $"Patch operation '{update.Operation.GetType().Name}' is unsupported.",
+                     update.Id)
+             };
++            var candidate = GC.GetAllocatedBytesForCurrentThread();
+             WriteCandidate(executed.Path, PortableExpressionValue.FromPortable(executed.After));
++            UpdateTraffic.Candidate += GC.GetAllocatedBytesForCurrentThread() - candidate;
+             RecordPatch(executed, TransitionTraceEventKind.PatchExecuted);
++            UpdateTraffic.Total += GC.GetAllocatedBytesForCurrentThread() - start;
+             return null;
+         }
+
+@@ -507,13 +515,23 @@
+             PortableExpressionValue before,
+             Dictionary<ValueBindingId, PortableExpressionValue> scope)
+         {
+-            var after = EvaluateTyped(operation.Value, contract, update.Id, candidateState: false, scope);
+-            return new(
+-                update.Id,
+-                update.Path,
+-                new EvaluatedSetTransitionPatch(after),
+-                before.ToPortable(contract),
+-                after);
++            UpdateTraffic.Sets++;
++            var start = GC.GetAllocatedBytesForCurrentThread();
++            var reads = UpdateTraffic.Observed;
++            var value = Evaluate(operation.Value, update.Id, candidateState: false, scope);
++            var computed = GC.GetAllocatedBytesForCurrentThread();
++            var after = ValidateTyped(value, contract, update.Id);
++            var evaluated = GC.GetAllocatedBytesForCurrentThread();
++            UpdateTraffic.Operands += UpdateTraffic.Observed - reads;
++            UpdateTraffic.Typed += evaluated - computed;
++            var prior = before.ToPortable(contract);
++            var wrapped = GC.GetAllocatedBytesForCurrentThread();
++            var result = new TransitionExecutedPatch(
++                update.Id, update.Path, new EvaluatedSetTransitionPatch(after), prior, after);
++            UpdateTraffic.Evaluate += evaluated - start;
++            UpdateTraffic.Prior += wrapped - evaluated;
++            UpdateTraffic.Patch += GC.GetAllocatedBytesForCurrentThread() - wrapped;
++            return result;
+         }
+
+         static TransitionExecutedPatch ExecuteRemove(
+@@ -1110,6 +1128,7 @@
+             TransitionObservationAccess access,
+             ExecutionNodeId node)
+         {
++            var start = GC.GetAllocatedBytesForCurrentThread();
+             // Only the immutable original frame is shared within this decision. Candidate
+             // writes use their own map and fresh commit evidence must always be resolved anew.
+             if (observedReads is null || !observedReads.TryGetValue(access, out var portable))
+@@ -1125,6 +1144,7 @@
+             }
+
+             AddTrace(TransitionTraceEventKind.ObservationRead, node, access: access);
++            UpdateTraffic.Observed += GC.GetAllocatedBytesForCurrentThread() - start;
+             return PortableExpressionValue.FromPortable(portable);
+         }
+
+@@ -1471,10 +1491,14 @@
+         void RecordPatch(TransitionExecutedPatch patch, TransitionTraceEventKind kind)
+         {
+             // No-ops remain in execution evidence but never enter the commit patch.
++            var start = GC.GetAllocatedBytesForCurrentThread();
+             var changed = patch.Changed;
+             if (changed)
+                 (changedPatches ??= []).Add(patch);
++            UpdateTraffic.Changes += GC.GetAllocatedBytesForCurrentThread() - start;
++            var trace = GC.GetAllocatedBytesForCurrentThread();
+             AddTrace(kind, patch.Node, path: patch.Path, before: patch.Before, after: patch.After, changed: changed);
++            UpdateTraffic.Trace += GC.GetAllocatedBytesForCurrentThread() - trace;
+         }
+
+         void AddTrace(
+@@ -1546,3 +1570,10 @@
+         public DocumentValidationDiagnostic Diagnostic { get; } = diagnostic;
+     }
+ }
++
++// Single-threaded allocation diagnostic on the baseline export only.
++public static class UpdateTraffic
++{
++    public static long Original, Observed, Operands, Typed, Calls, Sets, Read, Evaluate, Prior, Patch, Candidate, Changes, Trace, Total;
++    public static void Reset() => Original = Observed = Operands = Typed = Calls = Sets = Read = Evaluate = Prior = Patch = Candidate = Changes = Trace = Total = 0;
++}
