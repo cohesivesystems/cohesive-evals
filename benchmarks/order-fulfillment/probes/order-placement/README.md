@@ -1,5 +1,55 @@
 # Native order placement
 
+## When buyers start their next order immediately
+
+With four units for eight buyers per shared SKU, **Cohesive committed 2.28× as many orders per second** when buyers could move on independently. It won all 72 paired rounds against synchronized waves. Overlapping work on different keys also changed who got the inventory. In 239 of 576 buyer runs, a buyer placed none of its 16 orders, compared with two such runs under the wave barrier.
+
+### Design
+
+[SDK 9af087cd](https://github.com/cohesivesystems/cohesive/commit/9af087cd2552649f43fffdf0fa8d4f9109017b36) runs unchanged. Each buyer visits the same 16 shared SKUs in order, locking a private SKU first on every request. In waves, all eight buyers wait for the slowest response before moving to the next shared SKU. In the closed loop each buyer starts its next request as soon as its own response arrives. The median number of overlapping group boundaries was 15 of 15 for every closed-loop arm and zero for waves.
+
+Each 128-attempt batch commits 64 orders. Even stock supplies four units per shared SKU. Clustered stock alternates four full SKUs and four empty ones, twice. Both fixtures reset the same tables, seed private stock and update the same shared rows before timing. Clustered rejections occur on the second lock and must undo the private debit. The closed loop models eight clients without think time. It allows contention to move between keys and does not impose a fixed external arrival rate.
+
+### Committed throughput and per-attempt costs
+
+| Schedule and stock | SDK orders/s | EF Core orders/s | Npgsql orders/s | SDK throughput vs EF | SDK p99 vs EF | SDK bytes vs EF |
+|---|---:|---:|---:|---:|---:|---:|
+| Waves, even | 1,259 | 1,132 | 1,822 | +6.6% | +3.7% | −53.9% |
+| Waves, clustered | 1,410 | 1,198 | 2,036 | +5.7% | −1.3% | −55.3% |
+| Closed loop, even | 3,023 | 2,768 | 3,868 | +6.0% | −0.7% | −55.1% |
+| Closed loop, clustered | 3,191 | 3,066 | 4,087 | +3.0% | −2.5% | −54.9% |
+
+Rates are independent medians. Changes are medians of ratios within each round. The SDK uses ordered primary-key writes. The second SDK arm retains the single-statement final write. EF Core and Npgsql match database effects and omit the SDK execution history. Closed-loop SDK throughput was 21.0% below raw Npgsql with even stock and 19.5% below with clustered stock. SDK p99 beat EF in only 37/72 and 40/72 rounds respectively.
+
+**Stockout clustering increased closed-loop SDK p99 by 56.8%** against even stock. P99 increased in 69/72 rounds even as throughput rose 6.5%. Median successful latency rose 7.0% and median rejection latency fell 57.5%. In the clustered case every buyer gets eight wins by construction, while requests for full SKUs serialize eight successful writes.
+
+### Who gets the stock?
+
+Each buyer run covers one client in one timed batch. With evenly distributed stock, earlier requests tended to keep winning across successive groups. Client timestamps measure request starts. The study does not observe PostgreSQL lock grant order.
+
+| Implementation | No wins in waves | No wins in closed loop | All 16 wins in closed loop | Closed-loop orders won by the first four starters |
+|---|---:|---:|---:|---:|
+| Ordered Cohesive | 2 | 239 | 246 | 96.7% |
+| Prior Cohesive | 2 | 248 | 252 | 97.0% |
+| EF Core | 6 | 215 | 233 | 96.7% |
+| Npgsql | 1 | 214 | 236 | 95.7% |
+
+Counts use 576 buyer runs per arm and schedule. The last column ranks starts independently for each shared SKU, with lane order breaking timestamp ties. This pattern depends on the fixed key order and immediate resubmission. It cannot establish starvation for customers with random baskets or think time.
+
+### Replay
+
+The [combined report](flow/combined.json) pools the [forward](flow/forward/validated/summary.json) and [reverse](flow/reverse/validated/summary.json) rotations. Six fresh Linux/PostgreSQL 17.10 trials each use two warmup rounds and twelve measured rounds per case, for 147,456 verified attempts. The verifier checks buyer timelines, per-SKU placement counts, stock and revisions, exact successful rows, rollback, tenant isolation, trace and deadlock preflights. Histogram index i counts buyers with i wins.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in flow flow-reverse; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+python3 -m unittest tests.test_order_placement -k traffic
+```
+
+For a fresh collection, add `--sdk /path/to/cohesive --work /new/path` for each rotation using a distinct work directory outside the probe.
+
 ## Ordered writes and the stockout tail
 
 [SDK eae0ad17](https://github.com/cohesivesystems/cohesive/pull/1123) adds an opt-in `PipelinedPrimaryKeyWrites` mode. With four units for eight buyers and the popular SKU locked last, ordered writes reduced p99 by **9.3%** against the previous mode in the same build. They won 96/144 rounds and all 12 trial medians. Committed throughput rose **6.4%** and bytes per attempt fell **0.5%**. Against EF Core p99 was 1.4% lower (76/144 wins), throughput was 2.5% higher and allocation was 53.5% lower. The p99 results against EF are consistent with parity on this workload.

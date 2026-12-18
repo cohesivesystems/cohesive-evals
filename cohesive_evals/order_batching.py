@@ -694,6 +694,19 @@ ORDERED_REPEAT_REVERSE = replace(
     repeat_of="stock-ordered-reverse",
 )
 ORDERED_RUNS = (ORDERED, ORDERED_REVERSE, ORDERED_REPEAT_REVERSE, ORDERED_REPEAT)
+FLOW = replace(
+    ORDERED,
+    folder="flow/forward",
+    revision="9af087cd2552649f43fffdf0fa8d4f9109017b36",
+    two_line=order_multi.Schedule.TRAFFIC,
+    overlays=(*ORDERED.overlays, "flow/traffic.patch"),
+)
+FLOW_REVERSE = replace(
+    FLOW,
+    folder="flow/reverse",
+    two_line=order_multi.Schedule.TRAFFIC_REVERSED,
+    overlays=(*FLOW.overlays, "flow/reverse.patch"),
+)
 ROTATED_RACES = replace(
     STOCK_RACES,
     folder="races-rotated",
@@ -799,6 +812,8 @@ STUDIES = {
     "multi-writes": MULTI_WRITES,
     "multi-before": MULTI_BEFORE,
     "multi-after": MULTI_AFTER,
+    "flow": FLOW,
+    "flow-reverse": FLOW_REVERSE,
     "stock-counters": STOCK_COUNTERS,
     "stock-prototype": STOCK_PROTOTYPE,
     "stock-ordered": ORDERED,
@@ -1703,13 +1718,17 @@ def summarize(probe, folder, expanded, study=CREATIONS):
         return variability_report(trials, expanded, study)
     if study.tail == TailProfile.CROSSOVER:
         return tail_report(trials, expanded, study)
-    if study.two_line and (study.two_line.scarcity or study.two_line.by_length):
+    if study.two_line and (
+        study.two_line.traffic or study.two_line.scarcity or study.two_line.by_length
+    ):
         rows = rotation_groups(study)
         for index, name in enumerate(study.trials):
             for case, batch in checked(trials[name], index, True, study):
                 rows[case].append(batch)
         if study.repeat_of:
             verify_repeat(probe, inputs, trials, expanded, STUDIES[study.repeat_of])
+        if study.two_line.traffic:
+            return traffic_summary(rows, study)
         if study.two_line == order_multi.Schedule.STOCK_PLANS:
             return order_multi.stock_plan_summary(rows, study)
         if study.two_line == order_multi.Schedule.PREVIEW:
@@ -1824,7 +1843,7 @@ def compare_cases(rows, study, candidate, control, metrics=METRICS):
     }
 
 
-def scarcity_summary(rows, study):
+def stockout_cases(rows, study):
     """Pair outcomes under each stock level. Only successful attempts count as orders."""
     cases = {}
     totals = {"placed": 0, "rejected": 0}
@@ -1853,6 +1872,15 @@ def scarcity_summary(rows, study):
         "attempts": sum(totals.values()),
         **totals,
         "cases": cases,
+    }
+
+
+def scarcity_summary(rows, study):
+    """Compare both lock orders at the same stock level."""
+    report = stockout_cases(rows, study)
+    cases = report["cases"]
+    return {
+        **report,
         "lastOverFirst": {
             level: compare_cases(
                 rows,
@@ -1864,6 +1892,50 @@ def scarcity_summary(rows, study):
             for level in ("full", "limited")
         },
     }
+
+
+def traffic_summary(rows, study):
+    """Compare scheduling and stock distribution while keeping the number of commits fixed."""
+    report = stockout_cases(rows, study)
+    for name, batches in rows.items():
+        report["cases"][name]["medianOverlappingGroups"] = {
+            arm: median(batch[arm]["overlaps"] for batch in batches)
+            for arm in study.strategies
+        }
+    metrics = (*METRICS, "placedP50Us", "rejectedP50Us")
+    report["flowOverWave"] = {
+        stock: compare_cases(rows, study, "flow-" + stock, "wave-" + stock, metrics)
+        for stock in ("even", "clustered")
+    }
+    report["clusteredOverEven"] = {
+        mode: compare_cases(rows, study, mode + "-clustered", mode + "-even", metrics)
+        for mode in ("wave", "flow")
+    }
+    return report
+
+
+def traffic_comparison(probe):
+    """Pool both validated rotations and count per-buyer wins within each 16-request batch."""
+    rows = rotation_rows(probe, (FLOW, FLOW_REVERSE))
+    report = traffic_summary(rows, FLOW)
+    for name, clients, _ in FLOW.scenarios:
+        by_arm = {}
+        for arm in FLOW.strategies:
+            batches = [group[arm] for group in rows[name]]
+            wins = [n for batch in batches for n in batch["buyerWins"]]
+            by_arm[arm] = {
+                "buyers": len(wins),
+                "winsHistogram": [
+                    wins.count(n) for n in range(matrix.COUNT // clients + 1)
+                ],
+                "placed": sum(wins),
+            }
+            if name.endswith("-even"):
+                by_arm[arm]["earliestHalfPlaced"] = sum(
+                    batch["earlyWins"] for batch in batches
+                )
+        report["cases"][name]["buyerOutcomes"] = by_arm
+    return report
 
 
 def scarcity_comparison(probe):
@@ -2117,7 +2189,7 @@ def main():
     probe = args.probe.resolve()
     if not (args.sdk or args.reuse or args.work):
         reports = replay(probe, study)
-        if study.two_line and study.two_line.scarcity:
+        if study.two_line and (study.two_line.scarcity or study.two_line.traffic):
             totals = reports["validated"]
             print(
                 f"Verified {totals['attempts']:,} attempts ({totals['placed']:,} placed, {totals['rejected']:,} rejected)"

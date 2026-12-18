@@ -16,6 +16,11 @@ SCARCITY = (
     ("full-last", 8, 8),
     ("limited-last", 8, 4),
 )
+# The third field is the mean shared stock over a complete cycle.
+TRAFFIC = tuple(
+    (name, 8, 4)
+    for name in ("wave-even", "flow-even", "wave-clustered", "flow-clustered")
+)
 LENGTHS = (matrix.COUNT, matrix.COUNT * 8)
 RESETS = ("truncate", "delete", "discard")
 DEADLOCK = "40P01"
@@ -45,6 +50,13 @@ class Schedule(Enum):
     SCARCITY_REVERSED = auto()
     PREVIEW = auto()
     STOCK_PLANS = auto()
+    TRAFFIC = auto()
+    TRAFFIC_REVERSED = auto()
+
+    @property
+    def traffic(self):
+        """Identify the closed-loop comparison with a matched barrier control."""
+        return self in (Schedule.TRAFFIC, Schedule.TRAFFIC_REVERSED)
 
     @property
     def scarcity(self):
@@ -74,21 +86,20 @@ class Schedule(Enum):
     @property
     def overlapping(self):
         """Identify baskets with a single common SKU and one lane-specific SKU."""
-        return self.scarcity or (
-            self.plans
+        return (
+            self.traffic
+            or self.scarcity
+            or self.plans
             or self.popular
-            or self
-            in (
-                Schedule.OVERLAP,
-                Schedule.OVERLAP_REVERSED,
-                Schedule.LENGTH,
-                Schedule.LENGTH_REVERSED,
-            )
+            or self.by_length
+            or self in (Schedule.OVERLAP, Schedule.OVERLAP_REVERSED)
         )
 
     @property
     def scenarios(self):
         """Choose the pinned case rotation and number of distinct baskets per wave."""
+        if self.traffic:
+            return TRAFFIC
         if self.scarcity:
             return SCARCITY
         return OVERLAP if self.overlapping else SCENARIOS
@@ -143,7 +154,7 @@ def preflight(check):
         raise ValueError("Incorrect lock order, rollback or deadlock recovery")
 
 
-def scarcity_metrics(row, scenario, frequency, *, counters=False):
+def scarcity_metrics(row, scenario, frequency, *, counters=False, group_stock=None):
     """Reconstruct both keys and enforce the winner count per wave, independent of lane order."""
     name, clients, capacity = scenario
     count = matrix.COUNT
@@ -168,19 +179,22 @@ def scarcity_metrics(row, scenario, frequency, *, counters=False):
     metrics = order_placement.attempt_metrics(row, clients, frequency, count)
     winners = []
     rejected = []
+    expected_winners = 0
     for i, (first, second, placed, elapsed) in enumerate(
         zip(row["first"], row["second"], row["placed"], row["ticks"], strict=True)
     ):
         wave, lane = divmod(i, clients)
         common = wave * (clients + 1)
         expected = [f"sku{common}", f"sku{common + 1 + lane}"]
-        if name.endswith("-last"):
+        if group_stock is not None or name.endswith("-last"):
             expected.reverse()
         if [first, second] != expected or type(placed) is not bool:
             raise ValueError("Invalid basket or placement outcome")
         (winners if placed else rejected).append(elapsed)
-        if lane == clients - 1 and len(winners) != (wave + 1) * capacity:
-            raise ValueError("Wrong number of placed orders in a wave")
+        if lane == clients - 1:
+            expected_winners += capacity if group_stock is None else group_stock[wave]
+            if len(winners) != expected_winners:
+                raise ValueError("Wrong number of placed orders in a wave")
     metrics.update(
         placed=len(winners),
         rejected=len(rejected),
@@ -198,6 +212,51 @@ def scarcity_metrics(row, scenario, frequency, *, counters=False):
     if rejected:
         metrics["rejectedP50Us"] = median(rejected) / 1000
     return metrics
+
+
+def traffic_metrics(row, scenario, frequency):
+    """Validate a closed-loop or barrier run, including the timeline of each buyer."""
+    name, clients, _ = scenario
+    groups = matrix.COUNT // clients
+    if name.endswith("-clustered"):
+        stock = [clients, clients, clients, clients, 0, 0, 0, 0] * (groups // 8)
+    else:
+        stock = [clients // 2] * groups
+    if row.get("stock") != stock or any(type(n) is not int for n in row["stock"]):
+        raise ValueError("Incorrect starting inventory")
+    stats = scarcity_metrics(row, scenario, frequency, group_stock=stock)
+    starts = row.get("starts")
+    if (
+        not isinstance(starts, list)
+        or len(starts) != matrix.COUNT
+        or any(type(n) is not int or n < 0 for n in starts)
+    ):
+        raise ValueError("Invalid buyer start times")
+    ends = [
+        start + duration for start, duration in zip(starts, row["ticks"], strict=True)
+    ]
+    if max(ends) > row["elapsed"] or any(
+        starts[i] < ends[i - clients] for i in range(clients, matrix.COUNT)
+    ):
+        raise ValueError("Requests overlap on the same buyer or exceed the batch")
+    # A group overlaps if its first request starts before the previous group's
+    # last response. This is observed from clocks, independent of the driver label.
+    overlaps = sum(
+        min(starts[i : i + clients]) < max(ends[i - clients : i])
+        for i in range(clients, matrix.COUNT, clients)
+    )
+    if name.startswith("wave-") and overlaps:
+        raise ValueError("Wave started before the previous barrier")
+    stats["overlaps"] = overlaps
+    stats["buyerWins"] = [sum(row["placed"][i::clients]) for i in range(clients)]
+    # Client start order is observable. PostgreSQL grant order is not.
+    if name.endswith("-even"):
+        first = 0
+        for base in range(0, matrix.COUNT, clients):
+            sent = sorted(range(base, base + clients), key=starts.__getitem__)
+            first += sum(row["placed"][i] for i in sent[: clients // 2])
+        stats["earlyWins"] = first
+    return stats
 
 
 PREVIEW_STAGES = ("arguments", "decide", "project", "validate")
@@ -821,6 +880,7 @@ def checked(data, index, strategies, schedule, statements=None):
             Schedule.OVERLAP_REVERSED,
             Schedule.LENGTH_REVERSED,
             Schedule.SCARCITY_REVERSED,
+            Schedule.TRAFFIC_REVERSED,
         )
         else tuple(strategies)
     )
@@ -869,6 +929,9 @@ def checked(data, index, strategies, schedule, statements=None):
                 row = next(samples)
                 if (row["round"], row["scenario"], row["arm"]) != (r, scenario[0], arm):
                     raise ValueError("Unpaired multi-item schedule")
+                if schedule.traffic:
+                    batch[arm] = traffic_metrics(row, scenario, data["frequency"])
+                    continue
                 if schedule.scarcity:
                     counters = schedule == Schedule.STOCK_PLANS
                     batch[arm] = scarcity_metrics(

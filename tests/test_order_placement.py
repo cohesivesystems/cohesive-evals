@@ -404,6 +404,108 @@ class PlacementTests(unittest.TestCase):
                 paired["ordersPerSecond"]["ratio"], median(throughput)
             )
 
+    def test_traffic_schedule_and_stock(self):
+        """Reject buyer overlap, broken barriers and stock shifted between groups."""
+        study = order_batching.FLOW
+        folder = PROBE / study.folder / "validated"
+        data = read_trials(folder, ("first",))["first"]
+        case = next(c for c in study.scenarios if c[0] == "wave-clustered")
+        row = next(r for r in data["samples"] if r["scenario"] == case[0])
+        result = order_multi.traffic_metrics(row, case, data["frequency"])
+        self.assertEqual(
+            (result["placed"], result["rejected"], result["overlaps"]), (64, 64, 0)
+        )
+        placed = row["placed"].copy()
+        placed[0], placed[32] = placed[32], placed[0]
+        for change in (
+            {"stock": [4] * 16},
+            {"placed": placed},
+            {"starts": row["starts"][:-1]},
+            {"starts": [False] * 128},
+            {"starts": [0] * 128},
+            {"starts": [row["elapsed"]] * 128},
+            {"first": row["second"], "second": row["first"]},
+        ):
+            with self.subTest(change=tuple(change)), self.assertRaises(ValueError):
+                order_multi.traffic_metrics(row | change, case, data["frequency"])
+
+        # Move the next request for the first buyer to finish into the preceding
+        # wave. This preserves per-buyer order but violates the group barrier.
+        ends = [s + t for s, t in zip(row["starts"][:8], row["ticks"][:8], strict=True)]
+        lane = ends.index(min(ends))
+        starts = row["starts"].copy()
+        starts[8 + lane] = ends[lane]
+        with self.assertRaisesRegex(ValueError, "barrier"):
+            order_multi.traffic_metrics(
+                row | {"starts": starts}, case, data["frequency"]
+            )
+
+    def test_traffic_comparison(self):
+        """Recompute paired pacing, tail and clustering ratios from both raw rotations."""
+        studies = (order_batching.FLOW, order_batching.FLOW_REVERSE)
+        throughput, p99, allocations = [], [], []
+        wins = Counter()
+        early = 0
+        for study in studies:
+            order_batching.replay(PROBE, study)
+            for trial in read_trials(
+                PROBE / study.folder / "validated", study.trials
+            ).values():
+                batches = {
+                    (r["round"], r["scenario"], r["arm"]): r for r in trial["samples"]
+                }
+                for index in range(trial["rounds"]):
+                    even = batches[index, "flow-even", "sdk"]
+                    burst = batches[index, "flow-clustered", "sdk"]
+                    ef = batches[index, "flow-clustered", "ef"]
+                    wave = batches[index, "wave-even", "sdk"]
+                    self.assertEqual(sum(burst["placed"]), 64)
+                    wins.update(sum(even["placed"][i::8]) for i in range(8))
+                    for g in range(0, 128, 8):
+                        requests = zip(
+                            even["starts"][g : g + 8],
+                            even["placed"][g : g + 8],
+                            strict=True,
+                        )
+                        early += sum(
+                            placed
+                            for _, placed in sorted(requests, key=lambda x: x[0])[:4]
+                        )
+                    throughput.append(wave["elapsed"] / even["elapsed"])
+                    p99.append(sorted(burst["ticks"])[-2] / sorted(ef["ticks"])[-2])
+                    allocations.append(burst["allocated"] / even["allocated"])
+        report = order_batching.traffic_comparison(PROBE)
+        buyers = report["cases"]["flow-even"]["buyerOutcomes"]["sdk"]
+        self.assertEqual(buyers["winsHistogram"], [wins[n] for n in range(17)])
+        self.assertEqual(buyers["earliestHalfPlaced"], early)
+        self.assertEqual(buyers["placed"], 72 * 64)
+        self.assertEqual(
+            report["cases"]["flow-clustered"]["buyerOutcomes"]["sdk"]["winsHistogram"][
+                8
+            ],
+            72 * 8,
+        )
+        self.assertEqual(report, read_json(PROBE / "flow/combined.json"))
+        self.assertEqual((report["placed"], report["rejected"]), (73728, 73728))
+        self.assertAlmostEqual(
+            report["flowOverWave"]["even"]["sdk"]["ordersPerSecond"]["ratio"],
+            median(throughput),
+        )
+        self.assertAlmostEqual(
+            report["cases"]["flow-clustered"]["sdkOver"]["ef"]["p99Us"]["ratio"],
+            median(p99),
+        )
+        self.assertAlmostEqual(
+            report["clusteredOverEven"]["flow"]["sdk"]["bytes"]["ratio"],
+            median(allocations),
+        )
+        for name, case in report["cases"].items():
+            for overlap in case["medianOverlappingGroups"].values():
+                if name.startswith("wave-"):
+                    self.assertEqual(overlap, 0)
+                else:
+                    self.assertGreater(overlap, 0)
+
     def test_stockout_write_plans(self):
         """Count committed saves separately from the first private updates that roll back."""
         for study in (order_batching.STOCK_COUNTERS, order_batching.ORDERED_COUNTERS):
