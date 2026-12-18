@@ -1,9 +1,11 @@
 """Verify basket-size trials and distinguish PostgreSQL replies from driver dispatches."""
 
+from itertools import product
 from statistics import median
 
 from cohesive_evals import order_multi, order_placement
 from cohesive_evals.order_details import matrix
+from cohesive_evals.paired import compare
 
 CREATION_LIMIT = 16
 
@@ -66,7 +68,14 @@ def checked(data, trial, study):
             yield name, batch
 
 
-def creation_groups(check, *, ordered=False):
+def ordered_groups(width, limit):
+    """Include header and event, allowing only the first group to share the update."""
+    first = min(width + 2, limit)
+    full, tail = divmod(width + 2 - first, CREATION_LIMIT)
+    return [first] + [CREATION_LIMIT] * full + ([tail] if tail else [])
+
+
+def creation_groups(check, *, ordered=False, limit=CREATION_LIMIT):
     """Predict creation groups from the checked trace and the pinned planning policy."""
     width = check["width"]
     trace = check["TraceOrder"]
@@ -77,10 +86,8 @@ def creation_groups(check, *, ordered=False):
         or definition != sorted(trace)
     ):
         raise ValueError("Incomplete or unordered SDK transition evidence")
-    # Header and event count toward the same bound as the reservations.
     if ordered:
-        full, tail = divmod(width + 2, CREATION_LIMIT)
-        return [CREATION_LIMIT] * full + ([tail] if tail else [])
+        return ordered_groups(width, limit)
     # These graphs have only independent creations after the inventory prefix.
     # Each eligible start claims unassigned successors, up to the SDK limit of 16.
     # A single remaining step is written separately.
@@ -119,8 +126,10 @@ def preflight(data, study):
             {
                 "width": width,
                 "arm": arm,
-                "failure": "processes.atomic.conflict" if arm == "sdk" else "23505",
-                "operations": 2 * width + 2 if arm == "sdk" else None,
+                "failure": "processes.atomic.conflict"
+                if arm in ("sdk", "split")
+                else "23505",
+                "operations": 2 * width + 2 if arm in ("sdk", "split") else None,
             }
             for width in study.two_line.widths
             for arm in study.strategies
@@ -130,14 +139,21 @@ def preflight(data, study):
                 "Missing final outbox conflict or incomplete operation prefix"
             )
     groups = {}
+    traces = {}
     for check, (width, arm, reject) in zip(data["checks"], expected, strict=True):
         if (check["width"], check["arm"]) != (width, arm) or (
             check["reject"] is not reject or check["placed"] is not (not reject)
         ):
             raise ValueError("Unexpected final-lock preflight")
-        if arm == "sdk" and not reject:
+        if arm == "split" and not reject:
+            if traces[width] != (check["DefinitionOrder"], check["TraceOrder"]):
+                raise ValueError("Different operation order for the split control")
+        elif arm == "sdk" and not reject:
+            traces[width] = check["DefinitionOrder"], check["TraceOrder"]
             groups[width] = creation_groups(
-                check, ordered=study.two_line != order_multi.Schedule.WIDTH
+                check,
+                ordered=study.two_line != order_multi.Schedule.WIDTH,
+                limit=study.ordered_limit,
             )
         elif check["TraceOrder"] is not None or check["DefinitionOrder"] is not None:
             raise ValueError("Unexpected success trace")
@@ -210,7 +226,10 @@ def profile(trials, study):
                 or len(record["samples"]) != 32
             ):
                 raise ValueError("Incomplete sequential profile")
-            tags = commands(arm, width, groups[width])
+            if arm == "split":
+                tags = commands("sdk", width, ordered_groups(width, CREATION_LIMIT))
+            else:
+                tags = commands(arm, width, groups[width])
             for sample in record["samples"]:
                 buckets[pair].append(durations(sample, tags, width))
     report = {}
@@ -227,3 +246,47 @@ def profile(trials, study):
             },
         }
     return report
+
+
+def dispatch_summary(trials, study):
+    """Recover alternating same-SQL pairs and retain trial-level delay variation."""
+    buckets = {15: [], 16: []}
+    for index, name in enumerate(study.trials):
+        data = trials[name]
+        if (
+            data["trial"] != index
+            or data["strategies"] != study.strategies
+            or data["count"] != matrix.COUNT
+            or data["frequency"] != 1_000_000_000
+            or data["warm"] != 32
+        ):
+            raise ValueError("Unexpected prepared dispatch settings")
+        widths = (16, 15) if index % 2 else (15, 16)
+        schedule = product(widths, range(matrix.COUNT))
+        for (width, i), row in zip(schedule, data["samples"], strict=True):
+            split_first = (index + i) % 2 == 0
+            if (
+                (row["width"], row["i"]) != (width, i)
+                or row["splitFirst"] is not split_first
+                or any(type(row[k]) is not int or row[k] <= 0 for k in ("a", "b"))
+            ):
+                raise ValueError("Wrong submission order or invalid clock")
+            split, together = (
+                (row["a"], row["b"]) if split_first else (row["b"], row["a"])
+            )
+            buckets[width].append((split, together))
+    cases = {}
+    for width, pairs in buckets.items():
+        split, together = zip(*pairs, strict=True)
+        delays = [(a - b) / 1000 for a, b in pairs]
+        cases[str(width)] = {
+            "splitUs": median(split) / 1000,
+            "togetherUs": median(together) / 1000,
+            "extraUs": median(delays),
+            "trialExtraUs": [
+                median(delays[i : i + matrix.COUNT])
+                for i in range(0, len(delays), matrix.COUNT)
+            ],
+            "togetherOverSplit": compare(together, split),
+        }
+    return {"pairs": sum(map(len, buckets.values())), "cases": cases}
