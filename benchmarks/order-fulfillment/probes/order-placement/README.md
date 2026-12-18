@@ -1,5 +1,58 @@
 # Native order placement
 
+## Ordered writes and the stockout tail
+
+[SDK eae0ad17](https://github.com/cohesivesystems/cohesive/pull/1123) adds an opt-in `PipelinedPrimaryKeyWrites` mode. With four units for eight buyers and the popular SKU locked last, ordered writes reduced p99 by **9.3%** against the previous mode in the same build. They won 96/144 rounds and all 12 trial medians. Committed throughput rose **6.4%** and bytes per attempt fell **0.5%**. Against EF Core p99 was 1.4% lower (76/144 wins), throughput was 2.5% higher and allocation was 53.5% lower. The p99 results against EF are consistent with parity on this workload.
+
+### Why rejected buyers waited
+
+The [original two rotations](scarcity/tail/baseline.json) at b84837b1 put Cohesive 11.2% above EF Core at p99 when eight buyers competed for four units and locked the popular SKU last. With 128 attempts per round, nearest-rank p99 is the second slowest. **70 of 72 SDK p99 requests were rejections**. In 55 rounds the selected request came from the first wave after truncation. Measuring just the remaining 120 attempts reduced the gap to 4.1%. The headline score includes every attempt.
+
+A rejected buyer waits behind four successful buyers. The first wave after a reset has to replan the winners’ final writes while each holds the shared lock. In the [original PostgreSQL profile](scarcity/tail/tail-plans/validated/summary.json), planning that dependent statement cost 83.5 µs per first-wave winner against 17.1 µs for EF's save commands. The paired planning difference was +66.5 µs. Execution saved 25.0 µs, leaving a paired total of +40.5 µs per winner. Planning in subsequent waves cost 6.0 µs against 1.6 µs. The SDK already sent the private update with the second lock. EF sends both updates in its final save.
+
+### Change and checks
+
+The new mode sends the fenced update and four simple inserts as separately planned statements in one Npgsql batch. Each creation has its own confirmation. A direct primary-key conflict identifies the exact completed prefix, including which reservation failed. The SDK still authorizes every transition, delays previews after stockout, retains the execution trace and rolls back the entire transaction on rejection. Under Read Committed each statement can see a fresh snapshot. Use the existing mode if the writes must share one. The new mode reserves PostgreSQL error 2201X on the first statement for a lost update fence.
+
+The [first prototype](scarcity/tail/direct/validated/summary.json) used a test-only count guard and aggregate affected rows. Its results describe a feasibility experiment. It lacked production conflict attribution. The published SDK uses per-insert confirmations and stops the batch on a missed update. A sequence-based test catches insert attempts even if rollback removes the rows.
+
+The [matched PostgreSQL counters](scarcity/tail/ordered-plans/validated/summary.json) measured 36.9 µs of first-wave planning per winner with ordered writes, 84.0 µs with the previous mode and 17.5 µs with EF. Against the previous mode, planning fell 45.5 µs and execution rose 18.2 µs. The paired total fell **26.9 µs per winner**. The remaining first-wave database gap to EF was 12.1 µs, down from 38.8 µs in the same rounds. Later waves saved 3.2 µs of planning and 6.4 µs of execution per winner versus the previous mode. Each change is the median of the corresponding paired differences. These counters exclude client scheduling, network time and commit.
+
+### Native comparison
+
+| Units and popular lock | p99 vs previous | Throughput vs previous | Bytes vs previous | p99 vs EF | Throughput vs EF | Bytes vs EF |
+|---|---:|---:|---:|---:|---:|---:|
+| Eight, first | −11.4% | +6.3% | −0.8% | −1.5% | +4.6% | −64.5% |
+| Eight, last | −8.4% | +3.8% | −0.8% | −0.8% | +4.8% | −64.3% |
+| Four, first | −6.8% | +4.6% | −0.5% | +1.7% | +2.2% | −56.7% |
+| Four, last | −9.3% | +6.4% | −0.5% | −1.4% | +2.5% | −53.5% |
+
+At four units with the popular SKU last, the new mode used a median 25,654 bytes/attempt against 25,766 for the previous mode, 55,159 for EF and 5,883 for Npgsql. Raw Npgsql still led the SDK by a wide margin. Cohesive had 23.1% lower throughput and 22.4% higher p99 against it.
+
+Each cell below shows the trial's paired p99 change against the **previous SDK / EF Core**. Other Docker workloads were active during part of collection. SDK trial medians ranged from 618 to 2,174 committed orders/s. We retained every trial. The sign against EF varies, while the direction against the previous SDK is consistent.
+
+| Four units, popular lock last | Trial 1 | Trial 2 | Trial 3 |
+|---|---:|---:|---:|
+| Forward | −16.1% / −22.2% | −0.5% / +1.3% | −11.6% / +1.2% |
+| Reverse | −1.0% / +5.0% | −14.5% / −4.2% | −16.7% / −3.2% |
+| Reverse repeat | −4.1% / +1.3% | −13.1% / −6.2% | −14.1% / −3.3% |
+| Forward repeat | −5.0% / −2.9% | −8.7% / +1.6% | −4.0% / −7.6% |
+
+The [combined results](scarcity/tail/combined.json) cover 294,912 checked attempts across 12 Linux/PostgreSQL 17.10 trials. Forward and reverse rotations each use three fresh processes and databases, then repeat in reverse collection order with matching assemblies. Each trial includes all four cases, 12 timed rounds per case and four arms. The raw `sdk` arm uses ordered writes and `batched` uses the preceding `PipelinedLockedUpdates` mode on the same unmodified SDK build. EF Core and raw Npgsql match durable outcomes and omit SDK execution history.
+
+Throughput counts commits. P99, CPU and allocation include rejections. Changes use median ratios within paired rounds. The driver verifies each wave, including the stock, revisions, header, reservation pair, outbox and other tenant. The profiles sample PostgreSQL after eight and 128 attempts, so their timings stay out of the throughput and latency comparison.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in stock-counters stock-prototype stock-ordered stock-ordered-reverse \
+             stock-ordered-counters stock-repeat-reverse stock-repeat; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+python3 -m unittest tests.test_order_placement -k stockout
+```
+
+Use the collection flags described below with the matching original build for each repeat.
+
 ## Speculative work on rejected orders
 
 [SDK b84837b1](https://github.com/cohesivesystems/cohesive/pull/1123) keeps the pipelined private debit and second lock. When the second debit rejects and ends the path, the bound batch delays speculative creation work until a later debit succeeds. This hint is shared across SKUs in that binding. It can be stale or wrong under concurrency. Authorization, locking, evaluation of reached transitions and transaction outcomes still depend on the current request.

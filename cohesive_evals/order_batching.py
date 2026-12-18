@@ -649,6 +649,51 @@ SPEC_COMPARISONS = {
 }
 SPEC_INITIAL = preview_profile(SCARCITY, "initial")
 SPEC_PROFILE = preview_profile(SPEC, "profile")
+STOCK_TAIL = "scarcity/tail"
+STOCK_COUNTERS = replace(
+    SPEC_NATIVE,
+    folder=f"{STOCK_TAIL}/tail-plans",
+    strategies={k: v for k, v in SPEC_NATIVE.strategies.items() if k in ("sdk", "ef")},
+    overlays=(*SPEC_NATIVE.overlays, f"{STOCK_TAIL}/counters.patch"),
+    server_args=LOCK_PROFILE.server_args,
+    two_line=order_multi.Schedule.STOCK_PLANS,
+)
+STOCK_PROTOTYPE = replace(
+    SPEC_NATIVE,
+    folder=f"{STOCK_TAIL}/direct",
+    strategies={**SPEC_NATIVE.strategies, "sdk": "Commands", "batched": "Chain"},
+    overlays=(*SPEC_NATIVE.overlays, f"{STOCK_TAIL}/direct.patch"),
+    sdk_patches=(f"{STOCK_TAIL}/direct-sdk.patch",),
+)
+ORDERED = replace(
+    SPEC_NATIVE,
+    folder=f"{STOCK_TAIL}/ordered",
+    revision="eae0ad175d834cbe1a40fc298aec1450bd940169",
+    strategies={**SPEC_NATIVE.strategies, "sdk": "Ordered", "batched": "Pipelined"},
+    overlays=(*SPEC_NATIVE.overlays, f"{STOCK_TAIL}/ordered.patch"),
+)
+ORDERED_REVERSE = replace(
+    ORDERED,
+    folder=f"{STOCK_TAIL}/ordered-reverse",
+    two_line=SPEC_NATIVE_REVERSED.two_line,
+    overlays=(*SPEC_NATIVE_REVERSED.overlays, f"{STOCK_TAIL}/ordered.patch"),
+)
+ORDERED_COUNTERS = replace(
+    STOCK_COUNTERS,
+    folder=f"{STOCK_TAIL}/ordered-plans",
+    revision=ORDERED.revision,
+    strategies={k: v for k, v in ORDERED.strategies.items() if k != "csharp"},
+    overlays=(*STOCK_COUNTERS.overlays, f"{STOCK_TAIL}/ordered-counters.patch"),
+)
+ORDERED_REPEAT = replace(
+    ORDERED, folder=f"{STOCK_TAIL}/again-ordered", repeat_of="stock-ordered"
+)
+ORDERED_REPEAT_REVERSE = replace(
+    ORDERED_REVERSE,
+    folder=f"{STOCK_TAIL}/again-ordered-reverse",
+    repeat_of="stock-ordered-reverse",
+)
+ORDERED_RUNS = (ORDERED, ORDERED_REVERSE, ORDERED_REPEAT_REVERSE, ORDERED_REPEAT)
 ROTATED_RACES = replace(
     STOCK_RACES,
     folder="races-rotated",
@@ -754,6 +799,13 @@ STUDIES = {
     "multi-writes": MULTI_WRITES,
     "multi-before": MULTI_BEFORE,
     "multi-after": MULTI_AFTER,
+    "stock-counters": STOCK_COUNTERS,
+    "stock-prototype": STOCK_PROTOTYPE,
+    "stock-ordered": ORDERED,
+    "stock-ordered-reverse": ORDERED_REVERSE,
+    "stock-ordered-counters": ORDERED_COUNTERS,
+    "stock-repeat": ORDERED_REPEAT,
+    "stock-repeat-reverse": ORDERED_REPEAT_REVERSE,
     "spec-initial": SPEC_INITIAL,
     "spec-profile": SPEC_PROFILE,
     "spec-matched": SPEC,
@@ -1658,6 +1710,8 @@ def summarize(probe, folder, expanded, study=CREATIONS):
                 rows[case].append(batch)
         if study.repeat_of:
             verify_repeat(probe, inputs, trials, expanded, STUDIES[study.repeat_of])
+        if study.two_line == order_multi.Schedule.STOCK_PLANS:
+            return order_multi.stock_plan_summary(rows, study)
         if study.two_line == order_multi.Schedule.PREVIEW:
             return order_multi.preview_summary(rows, study)
         if study.two_line.scarcity:
@@ -1883,6 +1937,27 @@ def rotation_rows(probe, studies):
                 rows[case].append(batch)
 
     return rows
+
+
+def stock_tail_report(probe, studies):
+    """Keep all attempts in scores and isolate reset sensitivity as a separate comparison."""
+    if not studies or any(
+        s.two_line
+        not in (order_multi.Schedule.SCARCITY, order_multi.Schedule.SCARCITY_REVERSED)
+        for s in studies
+    ):
+        raise ValueError("Expected uninterrupted stockout studies")
+    rows = rotation_rows(probe, studies)
+    report = scarcity_summary(rows, studies[0])
+    for case, group in rows.items():
+        report["cases"][case]["sensitivity"] = {
+            **wave_effect(group, studies[0].strategies),
+            "rejectedTails": {
+                arm: sum(batch[arm]["rejectedTail"] for batch in group)
+                for arm in studies[0].strategies
+            },
+        }
+    return report
 
 
 def wave_report(probe, studies):

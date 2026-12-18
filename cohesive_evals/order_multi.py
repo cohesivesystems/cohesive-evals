@@ -44,11 +44,17 @@ class Schedule(Enum):
     SCARCITY = auto()
     SCARCITY_REVERSED = auto()
     PREVIEW = auto()
+    STOCK_PLANS = auto()
 
     @property
     def scarcity(self):
         """Time independent inventory races with either enough or half the required stock."""
-        return self in (Schedule.SCARCITY, Schedule.SCARCITY_REVERSED, Schedule.PREVIEW)
+        return self in (
+            Schedule.SCARCITY,
+            Schedule.SCARCITY_REVERSED,
+            Schedule.PREVIEW,
+            Schedule.STOCK_PLANS,
+        )
 
     @property
     def by_length(self):
@@ -137,12 +143,13 @@ def preflight(check):
         raise ValueError("Incorrect lock order, rollback or deadlock recovery")
 
 
-def scarcity_metrics(row, scenario, frequency):
+def scarcity_metrics(row, scenario, frequency, *, counters=False):
     """Reconstruct both keys and enforce the winner count per wave, independent of lane order."""
     name, clients, capacity = scenario
     count = matrix.COUNT
     if (
         row["capacity"] != capacity
+        or any((key in row) != counters for key in ("initial", "statements"))
         or row["verified"] != count
         or type(row["cpuNs"]) is not int
         or row["cpuNs"] <= 0
@@ -154,7 +161,6 @@ def scarcity_metrics(row, scenario, frequency):
                 "states",
                 "client",
                 "server",
-                "statements",
             )
         )
     ):
@@ -181,6 +187,13 @@ def scarcity_metrics(row, scenario, frequency):
         cpuUs=row["cpuNs"] / (1000 * count),
         ordersPerSecond=len(winners) * frequency / row["elapsed"],
         placedP50Us=median(winners) / 1000,
+    )
+    ticks = row["ticks"]
+    tail = ticks.index(percentile(ticks))
+    metrics.update(
+        firstWaveTail=tail < clients,
+        rejectedTail=not row["placed"][tail],
+        laterP99Us=percentile(ticks[clients:]) / 1000,
     )
     if rejected:
         metrics["rejectedP50Us"] = median(rejected) / 1000
@@ -430,7 +443,9 @@ def lock_metrics(row, *, selective):
     return result
 
 
-def checked_writes(statements, arm, count, selective):
+def checked_writes(
+    statements, arm, count, selective, *, first_updates=None, ordered=False
+):
     """Check statement shapes and affected rows, then isolate the final save commands."""
     if not statements:
         raise ValueError("Missing PostgreSQL write statistics")
@@ -441,6 +456,18 @@ def checked_writes(statements, arm, count, selective):
             ("INSERT INTO reservations ", 2),
             ("UPDATE stock ", 2),
         )
+    elif ordered:
+        expected = (
+            ('INSERT INTO "public"."orders" ', 1),
+            ('INSERT INTO "public"."outbox" ', 1),
+            ('INSERT INTO "public"."reservations" ', 2),
+            ('UPDATE "public"."stock"', 1),
+            ('WITH changed AS (UPDATE "public"."stock"', 1),
+        )
+        if " OFFSET " not in statements[-1]["sql"] or any(
+            " RETURNING " not in stmt["sql"] for stmt in statements
+        ):
+            raise ValueError("Missing update fence or ordered confirmation")
     else:
         expected = (
             ('UPDATE "public"."stock"', 1),
@@ -453,25 +480,53 @@ def checked_writes(statements, arm, count, selective):
             or ("COALESCE" in sql) != selective
         ):
             raise ValueError("Wrong projected insert policy")
+    final = []
     for item, (prefix, multiple) in zip(statements, expected, strict=True):
+        # The SDK sends the first UPDATE with its second locking read.
+        separate = arm != "ef" and prefix.startswith("UPDATE ")
+        calls = (
+            first_updates
+            if separate and first_updates is not None
+            else multiple * count
+        )
         if (
             not item["sql"].startswith(prefix)
-            or item["calls"] != multiple * count
+            or item["calls"] != calls
             or item["rows"] != item["calls"]
             or not item["executionMs"] > 0
             or not item["planningMs"] >= 0
         ):
             raise ValueError("Unexpected PostgreSQL write statistics")
-    # The SDK sends its first UPDATE earlier, in the second lock call.
-    return statements if arm == "ef" else statements[-1:]
+        if not separate:
+            final.append(item)
+    return final
 
 
-def plan_metrics(row, compact):
+def plan_metrics(row, compact, *, stock=False, ordered=False):
     """Validate cumulative write counters and separate first-wave from later server work."""
     arm = row["arm"]
-    early = checked_writes(row["initial"], arm, 8, True)
-    all_writes = checked_writes(row["statements"], arm, matrix.COUNT, True)
-    if arm != "ef":
+    # A losing request that locked the private SKU first already sent that
+    # UPDATE. Count the rolled-back command, but exclude it from the final save.
+    capacity = row["capacity"] if stock else 8
+    waves = matrix.COUNT // 8
+    first_updates = 8 if stock and row["scenario"].endswith("-last") else capacity
+    early = checked_writes(
+        row["initial"],
+        arm,
+        capacity,
+        True,
+        first_updates=first_updates,
+        ordered=ordered,
+    )
+    all_writes = checked_writes(
+        row["statements"],
+        arm,
+        capacity * waves,
+        True,
+        first_updates=first_updates * waves,
+        ordered=ordered,
+    )
+    if arm != "ef" and not ordered:
         sql = early[-1]["sql"]
         if ("ON CONFLICT DO NOTHING" in sql) != compact or sql.count("SELECT") != (
             6 if compact else 7
@@ -490,12 +545,47 @@ def plan_metrics(row, compact):
     for name in ("planning", "execution"):
         first = sum(x[name + "Ms"] for x in early)
         total = sum(x[name + "Ms"] for x in all_writes)
-        metrics[name + "Us"] = first * 1000 / 8
+        metrics[name + "Us"] = first * 1000 / capacity
         metrics["later" + name.title() + "Us"] = (
-            (total - first) * 1000 / (matrix.COUNT - 8)
+            (total - first) * 1000 / ((waves - 1) * capacity)
         )
     metrics["saveUs"] = metrics["planningUs"] + metrics["executionUs"]
     return metrics
+
+
+def stock_plan_summary(rows, study):
+    """Report final write costs per winner without timing interrupted batches."""
+    fields = (
+        "planningUs",
+        "executionUs",
+        "saveUs",
+        "laterPlanningUs",
+        "laterExecutionUs",
+    )
+    totals = {
+        key: sum(
+            point[key]
+            for group in rows.values()
+            for batch in group
+            for point in batch.values()
+        )
+        for key in ("placed", "rejected")
+    }
+    return {
+        "sdk": study.revision,
+        "attempts": sum(totals.values()),
+        **totals,
+        "cases": {
+            case: {
+                **paired_phases(group, study.strategies, fields),
+                "medianFirstWavePlans": {
+                    arm: median(r[arm]["firstPlans"] for r in group)
+                    for arm in study.strategies
+                },
+            }
+            for case, group in rows.items()
+        },
+    }
 
 
 def plan_summary(trials, study):
@@ -780,7 +870,19 @@ def checked(data, index, strategies, schedule, statements=None):
                 if (row["round"], row["scenario"], row["arm"]) != (r, scenario[0], arm):
                     raise ValueError("Unpaired multi-item schedule")
                 if schedule.scarcity:
-                    batch[arm] = scarcity_metrics(row, scenario, data["frequency"])
+                    counters = schedule == Schedule.STOCK_PLANS
+                    batch[arm] = scarcity_metrics(
+                        row, scenario, data["frequency"], counters=counters
+                    )
+                    if counters:
+                        batch[arm].update(
+                            plan_metrics(
+                                row,
+                                False,
+                                stock=True,
+                                ordered=strategies[arm] == "Ordered",
+                            )
+                        )
                     if schedule == Schedule.PREVIEW:
                         batch[arm]["profile"] = preview_points(row, strategies[arm])
                     elif "profile" in row:

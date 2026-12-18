@@ -404,6 +404,90 @@ class PlacementTests(unittest.TestCase):
                 paired["ordersPerSecond"]["ratio"], median(throughput)
             )
 
+    def test_stockout_write_plans(self):
+        """Count committed saves separately from the first private updates that roll back."""
+        for study in (order_batching.STOCK_COUNTERS, order_batching.ORDERED_COUNTERS):
+            report = order_batching.replay(PROBE, study)["validated"]
+            self.assertNotIn("sdkOver", report["cases"]["limited-last"])
+            self.assertEqual(report["attempts"], 18432 * len(study.strategies))
+        folder = PROBE / order_batching.ORDERED_COUNTERS.folder / "validated"
+        data = read_trials(folder, ("first",))["first"]
+        row = next(
+            r
+            for r in data["samples"]
+            if r["arm"] == "sdk" and r["scenario"] == "limited-last"
+        )
+        stats = order_multi.plan_metrics(row, False, stock=True, ordered=True)
+        saves = [
+            item for item in row["initial"] if not item["sql"].startswith("UPDATE")
+        ]
+        self.assertEqual(sum(x["rows"] for x in saves), 4 * 5)
+        self.assertAlmostEqual(
+            stats["planningUs"], sum(x["planningMs"] for x in saves) * 1000 / 4
+        )
+        with self.assertRaises(ValueError):
+            order_multi.scarcity_metrics(row, ("limited-last", 8, 4), data["frequency"])
+        for prefix, change in (
+            ("UPDATE", {"calls": 4, "rows": 4}),
+            ("WITH", {"sql": "WITH changed AS (UPDATE missing)"}),
+            ("INSERT", {"plans": -1}),
+        ):
+            initial = row["initial"].copy()
+            index = next(
+                i for i, x in enumerate(initial) if x["sql"].startswith(prefix)
+            )
+            initial[index] = initial[index] | change
+            with self.assertRaises(ValueError):
+                order_multi.plan_metrics(
+                    row | {"initial": initial}, False, stock=True, ordered=True
+                )
+
+    def test_stockout_tail(self):
+        """Reconstruct p99, throughput and rejected tail identities from paired raw attempts."""
+        order_batching.replay(PROBE, order_batching.STOCK_PROTOTYPE)
+        for name, runs in (
+            ("baseline", order_batching.SPEC_COMPARISONS["native"]),
+            ("combined", order_batching.ORDERED_RUNS),
+        ):
+            p99, later, throughput = [], [], []
+            first = rejected = 0
+            for study in runs:
+                order_batching.replay(PROBE, study)
+                folder = PROBE / study.folder / "validated"
+                for data in read_trials(folder, study.trials).values():
+                    pairs = {
+                        (r["round"], r["arm"]): r
+                        for r in data["samples"]
+                        if r["scenario"] == "limited-last"
+                    }
+                    for i in range(data["rounds"]):
+                        sdk, ef = pairs[i, "sdk"], pairs[i, "ef"]
+                        # Nearest rank at both 128 and 120 attempts is the second slowest.
+                        ticks = sdk["ticks"]
+                        tail = sorted(ticks)[-2]
+                        first += ticks.index(tail) < 8
+                        rejected += not sdk["placed"][ticks.index(tail)]
+                        p99.append(tail / sorted(ef["ticks"])[-2])
+                        later.append(
+                            sorted(ticks[8:])[-2] / sorted(ef["ticks"][8:])[-2]
+                        )
+                        throughput.append(ef["elapsed"] / sdk["elapsed"])
+            report = order_batching.stock_tail_report(PROBE, runs)
+            self.assertEqual(
+                report, read_json(PROBE / order_batching.STOCK_TAIL / f"{name}.json")
+            )
+            case = report["cases"]["limited-last"]
+            sensitivity = case["sensitivity"]
+            self.assertEqual(sensitivity["firstWaveTails"]["sdk"], first)
+            self.assertEqual(sensitivity["rejectedTails"]["sdk"], rejected)
+            self.assertAlmostEqual(case["sdkOver"]["ef"]["p99Us"]["ratio"], median(p99))
+            self.assertAlmostEqual(
+                sensitivity["sdkOver"]["ef"]["laterP99Us"]["pairedRatio"], median(later)
+            )
+            self.assertAlmostEqual(
+                case["sdkOver"]["ef"]["ordersPerSecond"]["ratio"], median(throughput)
+            )
+
     def test_reset_plan_snapshots(self):
         """Recompute first-wave costs and reject the wrong reset, SQL policy or snapshot."""
         for study, orders in (
