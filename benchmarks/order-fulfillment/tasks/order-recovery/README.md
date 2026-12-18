@@ -1,5 +1,7 @@
 # H2 · Recover lost order rows
 
+[SDK replay on PostgreSQL and Cosmos](sdk/README.md) · The original SQL controls and reports below use the H1 SDK pin.
+
 [Issue #446](https://github.com/cohesivesystems/cohesive-evals/issues/446) · [Product request](task.md) · [Additional practice constraint](practice.md) · [Independent ledger](recovery_checks.py)
 
 Both [H1](../historical-balance/README.md) applications use the same PostgreSQL recovery code. Only the order table, identity column and existing audit trigger differ. The comparison measures feasibility and recovery behavior. It cannot establish an SDK authoring advantage.
