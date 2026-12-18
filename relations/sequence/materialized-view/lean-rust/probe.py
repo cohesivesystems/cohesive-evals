@@ -53,7 +53,7 @@ def stage(folder, sdk, defect):
 
     model = (HERE / "Search.lean").read_text()
     if defect:
-        model = replace(model, 'stops.postgres "ops" "stops"', 'stops.postgres "ops" "truncated_stops"')
+        model = replace(model, 'search.postgres (path% stops) "ops" "stops"', 'search.postgres (path% stops) "ops" "truncated_stops"')
     entry = folder / "Search.lean"
     entry.write_text(model)
     artifact = folder / "view.cohesive"

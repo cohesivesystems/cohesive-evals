@@ -6,7 +6,7 @@ from cohesive_evals.evidence import dump
 from cohesive_evals.lean_rust import build_runtime
 from cohesive_evals.runtime import run
 
-SDK = "aceda688b765f39e394b2e8e31f28ebd6af3bf92"
+SDK = "db52f669fdda3c6857252e42707b607a750200a2"
 
 
 def prepare(repo, build):

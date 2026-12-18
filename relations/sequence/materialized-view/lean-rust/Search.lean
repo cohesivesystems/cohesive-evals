@@ -1,32 +1,32 @@
 import Cohesive
 
 /-! Materialized Load Search, stage one. Page size is counted in Loads. -/
-open Cohesive Cohesive.Portable Cohesive.Rooted
-open scoped Cohesive.Entity Cohesive.ExpressionSyntax
+open Cohesive
+open scoped Cohesive.RelationSyntax Cohesive.ExpressionSyntax
 
 def Load := shape { id : text, reference : text }
 def Stop := shape { id : text, loadId : text, sequence : integer }
+def Inputs := shape { loads : .collection Load, stops : .collection Stop }
+def Item := shape { Id : text, Sequence : integer }
+def Document := shape { Id : text, Reference : text, Stops : .collection Item }
 
-def loads : Input Load where
-  name := "loads"
-  key := path% id
-  columns := projection fun l => { Id := l.id Reference := l.reference }
+def search : Rooted.Relation Inputs Document := relation Inputs {
+  from l in loads key l.id
+  select {
+    Id := l.id,
+    Reference := l.reference,
+    Stops := collect {
+      from s in stops key s.id
+      where s.loadId == l.id
+      orderBy s.sequence asc
+      select { Id := s.id, Sequence := s.sequence }
+    }
+  }
+}
 
-def stops : Input Stop where
-  name := "stops"
-  key := path% id
-  columns := projection fun s => { Id := s.id Sequence := s.sequence }
-
-def search : Mapping Load where
-  id := "load/search"
-  revision := 1
-  source := location%
-  root := loads
-  lookups := []
-  children := [⟨"Stops", stops, path% loadId, path% sequence⟩]
-
-def main : IO Unit :=
-  search.exportBackfill [
-    loads.postgres "ops" "loads",
-    stops.postgres "ops" "stops" [("loadId", "load_id")]
+def main : IO Unit := do
+  let plan ← IO.ofExcept (search.mapping "load/search" 1 location%)
+  plan.exportBackfill [
+    search.postgres (path% loads) "ops" "loads",
+    search.postgres (path% stops) "ops" "stops" [("loadId", "load_id")]
   ] (maxRoots := 100) (sourceRows := 100)

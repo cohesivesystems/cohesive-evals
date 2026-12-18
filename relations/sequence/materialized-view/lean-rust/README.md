@@ -1,13 +1,20 @@
 # Materialized Load Search in Lean and Rust
 
 [Stage 1](../README.md#1-build-the-paged-load-index) passed MV-01 through
-MV-03 on the [pinned SDK](https://github.com/cohesivesystems/cohesive/commit/aceda688b765f39e394b2e8e31f28ebd6af3bf92).
+MV-03 on the [pinned SDK](https://github.com/cohesivesystems/cohesive/commit/db52f669fdda3c6857252e42707b607a750200a2).
 The [record](report.json) includes all verdicts, the matched failure, per-build
 page sizes and fingerprints. This is a correctness qualification. It makes
 no latency or agent-cost claim.
 
-[Search.lean](Search.lean) defines the projection, child ordering, table
-bindings and limits. The generic runtime owns acquisition, document assembly,
+[Search.lean](Search.lean) declares `search : Rooted.Relation Inputs Document`.
+Lean checks both the outer fields and the shape of each Stop. The driver key
+defines the page unit. The child key breaks sequence ties and must be unique
+within each Load. Table aliases and limits appear only at deployment.
+
+The [relational compiler](https://github.com/cohesivesystems/cohesive/blob/db52f669fdda3c6857252e42707b607a750200a2/lean/design/Relational.md)
+specializes the query for the existing rooted profile. The new source
+location changes the artifact digest, so this qualification builds into
+fresh databases. The generic runtime owns acquisition, document assembly,
 atomic page commits, promotion and point reads. There is no application Rust
 or application SQL. The [bridge](Bridge.cs) implements the scorer's C#
 transport contract, starts a fresh process per request and supplies a
