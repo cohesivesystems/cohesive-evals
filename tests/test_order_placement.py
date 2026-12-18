@@ -22,6 +22,7 @@ from cohesive_evals import (
     order_placement,
     order_races,
     order_reduction,
+    order_width,
     order_write_plans,
     order_write_response,
 )
@@ -404,6 +405,205 @@ class PlacementTests(unittest.TestCase):
             self.assertAlmostEqual(
                 paired["ordersPerSecond"]["ratio"], median(throughput)
             )
+
+    def test_planner_replay(self):
+        """Recount physical exchanges and reconstruct old/new throughput from raw clocks."""
+        report = order_batching.planner_report(PROBE, PROBE)
+        runs = []
+        for study in (order_batching.PLANNER_BASE, order_batching.PLANNER):
+            trials = read_trials(PROBE / study.folder / "validated", study.trials)
+            rates = {}
+            turns = Counter()
+            for trial, data in trials.items():
+                for row in data["samples"]:
+                    if row["arm"] == "sdk" and row["shared"] and row["width"] == 9:
+                        rates[trial, row["round"]] = len(row["ticks"]) / row["elapsed"]
+                for record in data["profiles"]:
+                    if record["arm"] == "sdk":
+                        for sample in record["samples"]:
+                            turns[record["width"], len(sample["turns"])] += 1
+            runs.append((rates, turns))
+        (old, previous), (new, updated) = runs
+        ratios = [new[key] / old[key] for key in old]
+        paired = report["afterOverBefore"]["shared-9"]["sdk"]["ordersPerSecond"]
+        self.assertAlmostEqual(median(ratios), paired["ratio"])
+        self.assertEqual(sum(r > 1 for r in ratios), paired["wins"])
+        self.assertEqual(previous[9, 13], 128)
+        for width in (2, 5, 6, 7, 8, 9, 10):
+            self.assertEqual(updated[width, width + 2], 128)
+
+    def test_planner_rejects_unmatched_runs(self):
+        """Reject control library drift, a no-op DLL swap and unbalanced trial order."""
+        studies = order_batching.PLANNER_BASE, order_batching.PLANNER
+        old, new = [
+            read_json(PROBE / s.folder / "validated/inputs.json") for s in studies
+        ]
+        changed = new["binaries"] | {"matrix.dll": "0" * 64}
+        for edit in (
+            {"binaries": changed},
+            {"binaries": old["binaries"]},
+            {"order": new["order"][::-1]},
+        ):
+            with self.subTest(edit=tuple(edit)), self.assertRaises(ValueError):
+                order_batching.validate_pair([old, new | edit], studies)
+
+    def test_planner_rejects_split_wire_sequence(self):
+        """Require the fixed planner to issue all eleven nine-lock creations with the update."""
+        study = order_batching.PLANNER_BASE
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        record = next(
+            row for row in data["profiles"] if row["arm"] == "sdk" and row["width"] == 9
+        )
+        groups = order_width.preflight(data, order_batching.PLANNER)
+        expected = order_width.commands("sdk", 9, groups[9])
+        with self.assertRaisesRegex(ValueError, "database exchange"):
+            order_width.durations(record["samples"][0], expected, 9)
+
+    def test_basket_width_replay(self):
+        """Recompute exchange counts and matched rates independently from each raw trial."""
+        study = order_batching.WIDTH
+        verified = order_batching.replay(PROBE, study)["validated"]
+        trials = read_trials(PROBE / study.folder / "validated", study.trials)
+        counts = Counter()
+        measured = profiled = 0
+        ratios = []
+        for data in trials.values():
+            durations = {}
+            for row in data["samples"]:
+                measured += len(row["ticks"])
+                if row["shared"] and row["width"] == 9:
+                    durations[row["round"], row["arm"]] = row["elapsed"]
+            for r in range(data["rounds"]):
+                ratios.append(durations[r, "ef"] / durations[r, "sdk"])
+            for record in data["profiles"]:
+                width, arm = record["width"], record["arm"]
+                for sample in record["samples"]:
+                    counts[width, arm, len(sample["turns"])] += 1
+                    profiled += 1
+        self.assertEqual(measured, verified["orders"])
+        self.assertEqual(profiled, 3 * 7 * 3 * 32)
+        self.assertAlmostEqual(
+            median(ratios),
+            verified["cases"]["shared-9"]["sdkOver"]["ef"]["ordersPerSecond"]["ratio"],
+        )
+        for width in (2, 5, 6, 7, 8, 9, 10):
+            for arm in ("sdk", "ef", "csharp"):
+                trips = verified["profile"][str(width)][arm]["roundTrips"]
+                self.assertEqual(counts[width, arm, trips], 96)
+
+    def test_basket_width_controls(self):
+        """Reject broken barriers, failed final-lock rollback and mismatched execution order."""
+        study = order_batching.WIDTH
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        row = data["samples"][0]
+        row["starts"] = [0] * len(row["ticks"])
+        with self.assertRaises(ValueError):
+            list(order_width.checked(data, 0, study))
+        data["checks"][0]["placed"] = True
+        with self.assertRaisesRegex(ValueError, "preflight"):
+            order_width.preflight(data, study)
+        sdk = next(
+            check
+            for check in data["checks"]
+            if check["width"] == 5 and check["arm"] == "sdk" and check["placed"]
+        )
+        self.assertEqual(order_width.creation_groups(sdk), [5, 2])
+        sdk["DefinitionOrder"] = sdk["TraceOrder"]
+        with self.assertRaisesRegex(ValueError, "transition evidence"):
+            order_width.creation_groups(sdk)
+
+    def test_basket_width_exchanges(self):
+        """Detect a merged response even when it retains the same SQL completion tags."""
+        study = order_batching.WIDTH
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        record = next(
+            r for r in data["profiles"] if r["arm"] == "sdk" and r["width"] == 5
+        )
+        sample = record["samples"][0]
+        turns = sample["turns"]
+        expected = [t["tags"].copy() for t in turns]
+        self.assertEqual(len(turns), 8)
+        with self.assertRaisesRegex(ValueError, "clock"):
+            order_width.durations(sample | {"elapsed": 1}, expected, 5)
+        turns[5]["tags"].extend(turns.pop(6)["tags"])
+        with self.assertRaisesRegex(ValueError, "exchange"):
+            order_width.durations(sample, expected, 5)
+
+    def test_quantity_replay(self):
+        """Recount successful lines and recompute paired delivery rates from both rotations."""
+        studies = (order_batching.QUANTITY, order_batching.QUANTITY_REVERSE)
+        totals = Counter()
+        ratios = []
+        for study in studies:
+            order_batching.replay(PROBE, study)
+            raw = read_trials(PROBE / study.folder / "validated", study.trials)
+            for trial in raw.values():
+                rates = {}
+                for row in trial["samples"]:
+                    if row["scenario"] != "mixed-limited":
+                        continue
+                    arm = row["arm"]
+                    delivered = 0
+                    for size, accepted in zip(
+                        row["quantities"], row["placed"], strict=True
+                    ):
+                        totals[arm, size, "attempts"] += 1
+                        if accepted:
+                            delivered += size
+                            totals[arm, size, "placed"] += 1
+                    totals[arm, "units"] += delivered
+                    rates[row["round"], arm] = delivered / row["elapsed"]
+                for r in range(trial["rounds"]):
+                    ratios.append(rates[r, "sdk"] / rates[r, "ef"])
+        report = order_batching.quantity_comparison(PROBE)
+        self.assertEqual(report, read_json(PROBE / "quantity/combined.json"))
+        case = report["cases"]["mixed-limited"]
+        self.assertAlmostEqual(
+            median(ratios), case["sdkOver"]["ef"]["unitsPerSecond"]["ratio"]
+        )
+        for arm, result in case["outcomes"].items():
+            self.assertEqual(result["units"], totals[arm, "units"])
+            self.assertEqual(
+                result["units"] + result["remaining"], 8 * 16 * len(ratios)
+            )
+            for size in (1, 3):
+                for label in ("placed", "attempts"):
+                    self.assertEqual(
+                        totals[arm, size, label], result["bySize"][str(size)][label]
+                    )
+
+    def test_quantity_checks(self):
+        """Distinguish legal leftover stock from an oversell or an avoidable rejection."""
+        study = order_batching.QUANTITY
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        case = next(c for c in study.scenarios if c[0] == "mixed-limited")
+        row = next(
+            r for r in data["samples"] if r["scenario"] == case[0] and r["round"] == 0
+        )
+        # Four small baskets and a large one use seven units. All remaining requests
+        # need three. With just three small winners the fourth one should still fit.
+        placed = row["placed"].copy()
+        placed[:8] = [True, True, True, False, True, False, True, False]
+        result = order_multi.quantity_metrics(
+            row | {"placed": placed}, case, data["frequency"], 0, 0
+        )
+        self.assertGreaterEqual(result["remaining"], 1)
+        for index in (3, 6):
+            invalid = placed.copy()
+            invalid[index] = not invalid[index]
+            with self.assertRaisesRegex(ValueError, "Oversold"):
+                order_multi.quantity_metrics(
+                    row | {"placed": invalid}, case, data["frequency"], 0, 0
+                )
+        sizes = row["quantities"].copy()
+        sizes[0], sizes[1] = sizes[1], sizes[0]
+        with self.assertRaisesRegex(ValueError, "quantities"):
+            order_multi.quantity_metrics(
+                row | {"quantities": sizes}, case, data["frequency"], 0, 0
+            )
+        data["checks"]["sdk"]["partial"] = [True, False, False]
+        with self.assertRaisesRegex(ValueError, "partial-stock"):
+            list(order_multi.checked(data, 0, study.strategies, study.two_line))
 
     def test_fairness_replay(self):
         """Reconstruct buyer counts, actual idle gaps and common winners from raw requests."""
