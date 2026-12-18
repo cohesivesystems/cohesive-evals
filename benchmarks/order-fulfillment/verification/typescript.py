@@ -20,7 +20,7 @@ from cohesive_evals.runtime import capture, host, run, wait
 sys.path.insert(0, str(ROOT / "evolution"))
 import harness
 
-STACKS = ("conventional-typescript", "effect", "alchemy")
+STACKS = ("conventional-typescript", "effect", "alchemy", "alchemy-native")
 
 
 class ObservationFailure(AssertionError):
@@ -102,7 +102,14 @@ def verify(output, stack):
                           for state, actions in packing.items() for action in actions)
     with verification_run(output, "ts-orders", ObservationFailure) as pg, tempfile.TemporaryDirectory() as temp:
         folder = Path(temp) / stack
-        shutil.copytree(ROOT / "conditions" / stack, folder, ignore=shutil.ignore_patterns("node_modules", "dist"))
+        if stack == "alchemy-native":
+            # The native condition is a checked overlay on the raw catalog, not a standalone tree.
+            sys.path.insert(0, str(ROOT / "tasks/driver"))
+            from participant import stage_native
+
+            stage_native(folder)
+        else:
+            shutil.copytree(ROOT / "conditions" / stack, folder, ignore=shutil.ignore_patterns("node_modules", "dist"))
         pg.condition = stack
         run("npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund", cwd=folder)
         try:

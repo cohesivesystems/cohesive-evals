@@ -4,13 +4,13 @@ import asyncio
 import runpy
 from functools import partial
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
 from author_typescript import ARMS, CALIBRATION, NODE, POSTGRES_ENV, assess, author, files, prepare, read_json, record, sha
 from author_database import carried_database
 from grade_release import command, compiled_host, http, serve
+from participant import apply_overlay
 
 FULL = Path(__file__).resolve().parents[1]
 RUN = FULL.parent / "campaigns/multi-model-preview-01/gpt-typescript-01"
@@ -35,7 +35,7 @@ def restore_patch(work, parent):
         raise ValueError("Parent input mismatch")
     patch = parent / "submission.patch"
     if patch.stat().st_size:
-        subprocess.run(["git", "apply", str(patch)], cwd=work, check=True)
+        apply_overlay(work, patch)
 
 
 def ship(host, db):

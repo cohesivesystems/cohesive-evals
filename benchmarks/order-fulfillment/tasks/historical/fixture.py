@@ -26,7 +26,7 @@ def expected_history():
                 {("H","archive"):1})
 
 
-def stage(host, database):
+def stage(host, database, *, insert_orders=None):
     """Install the warehouse-owned staging table and already-existing orders before handing over the database."""
     sql(database, """CREATE TABLE picking_history(batch_id text NOT NULL, ordinal int NOT NULL,
         order_id text NOT NULL, location text NOT NULL, priority int NOT NULL, sku text NOT NULL,
@@ -36,5 +36,9 @@ def stage(host, database):
         add_rows("picking_stock",[("H","archive",1)]))
     seed = dict(orders=[dict(id=k,status=s,remaining=1) for k,s,_ in rows],
                 inventory=[],reservations=[])
+    if insert_orders is not None:
+        # Node's --seed creates the whole schema. Append to the carried catalog instead.
+        insert_orders(database, seed["orders"])
+        return
     command(host,"sh","-ec",'printf "%s" "$1" >/tmp/history.json',"sh",json.dumps(seed))
     command(host,"env","FULFILLMENT_SETUP=1","dotnet",DLL,"--seed","/tmp/history.json")
