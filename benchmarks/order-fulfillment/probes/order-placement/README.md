@@ -1,5 +1,53 @@
 # Native order placement
 
+## Preparing four creations while the second inventory lock is pending
+
+[SDK #1112](https://github.com/cohesivesystems/cohesive/pull/1112) at [eb5042a3](https://github.com/cohesivesystems/cohesive/commit/eb5042a323823291e0c2a3f5352426b2a95df440) improved throughput **2.6%** over deferring the same work, with the popular SKU locked last. In the separate [unmodified SDK run](popular/plain.json), Cohesive still trailed EF Core by **2.1%** on throughput and had **13.9% higher p99**. The earlier 5.6% deficit came from a different run. The controlled comparison gives the best estimate of the scheduling change.
+
+### Where the time went
+
+Eight buyers each lock a private SKU before competing for one shared row. In the [initial profile](popular/initial/validated/summary.json) on `d3e74a51`, the longest interval was reaching the second lock, including queueing (2.02 ms). After the second authorization callback began, the SDK spent 120.1 µs preparing the final write, 88.2 µs more than EF. The largest movable part was evaluating and validating four creations for the order, two reservations and outbox entry (58.8 µs). The difference in PostgreSQL planning and execution for the final save was 3.3 µs. EF performs part of its preparation inside SaveChanges, so the callback intervals alone cannot identify an end-to-end gap.
+
+In `PipelinedLockedUpdates`, the SDK starts the first debit and second locking read together as before. While the read is pending, it can evaluate an immediately following batch of creations that depend only on the original process input. Candidates belong to one attempt. Authorization, version checks, writes, result publication and trace recording still follow process order. An invalid candidate defers to ordinary evaluation, so an earlier failure retains precedence. A failed attempt can discard speculative work.
+
+The [matched profile](popular/profile/validated/summary.json) observed early evaluation on 4,606 of 4,608 SDK orders. Client preparation after reaching the second lock fell 20.5 µs against deferred evaluation. The PostgreSQL interval from shared lock grant to recorded commit fell only 1.3 µs and the next handoff took 4.7 µs longer. These are paired differences of batch means. PostgreSQL records commit before actual lock release. Handoff includes the remainder of commit and waking the next waiter. Client and server clocks have separate origins. The profiles show where work moved but do not reproduce the original EF throughput gap. Each diagnostic covers 13,824 placements and stays separate from throughput measurements.
+
+### Matched scheduling control
+
+Both SDK arms use the same binary and SQL. An evaluation-only switch defers creation evaluation for the `batched` arm. The [first six trials](popular/combined.json) showed a 5.0% gain in forward rotation and a 0.4% loss in reverse. Repeating with identical binaries in reverse collection order yielded gains of 3.9% and 1.3%, respectively for reverse and forward rotation. The [pooled comparison](popular/pooled.json) covers 221,184 placements. The SDK won 88/144 hot-last rounds and 11/12 trial medians.
+
+| Lock pattern | Throughput vs deferred | p50 | p99 | App CPU/order | Bytes/order |
+|---|---:|---:|---:|---:|---:|
+| Four shared pairs | +1.4% | −2.3% | −2.2% | −0.7% | −0.04% |
+| Popular first | +4.1% | −4.0% | −3.9% | −1.4% | +0.01% |
+| Popular last | +2.6% | −1.9% | −2.6% | +0.2% | +0.01% |
+
+### Published SDK against EF Core and raw Npgsql
+
+The [forward](popular/plain-forward/validated/summary.json) and [reverse](popular/plain-reverse/validated/summary.json) runs restore the original four arms from the previous study, including the non-pipelined SDK control, and apply **no SDK patches**. They cover 110,592 verified placements. EF Core and raw Npgsql match durable effects and omit SDK execution history. Rates are independent medians. Percentages are medians of 72 within-round ratios per case.
+
+| Lock pattern | SDK orders/s | EF orders/s | Raw orders/s | SDK throughput vs EF | p99 vs EF | Bytes vs EF |
+|---|---:|---:|---:|---:|---:|---:|
+| Four shared pairs | 5,915 | 5,898 | 7,968 | +1.9% | +3.1% | −63.8% |
+| Popular first | 2,590 | 2,614 | 3,668 | −2.7% | +12.1% | −64.1% |
+| Popular last | 2,916 | 2,955 | 4,168 | −2.1% | +13.9% | −63.9% |
+
+With the popular SKU last, Cohesive used 5.9% less app CPU and 29,802 B/order versus EF's 82,664. The previous SDK archive measured 29,649 B/order. Both matched arms pay for the new candidate storage. The matched run put the SDK 1.6% ahead of EF, while the unmodified SDK trailed EF in five of six trials. A consistent lead over EF is unproven. Raw Npgsql remains faster.
+
+Each arm checks stockout rollback, a forced deadlock with canonical retry, both lock orders and durable state, as described below. No timed order needed a retry. SDK tests also compare sequential and pipelined evidence after two debits, including duplicate keys, rejected creation input and authorization failures.
+
+### Replay
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in initial profile forward reverse plain-forward plain-reverse repeat-reverse repeat-forward; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "popular-$study"
+done
+python3 -m unittest tests.test_order_placement -k popular
+```
+
+For fresh collection add `--sdk /path/to/cohesive --work /new/directory` per study. The repeat recipes take `--reuse` pointing to the corresponding original matched work directory in place of `--sdk` and require identical archived binary hashes.
+
 ## Orders sharing one popular SKU
 
 The [merged SDK](https://github.com/cohesivesystems/cohesive/commit/d3e74a51366840a2c49f66107dc308ada6ae72aa) runs unchanged in this study. Eight clients each purchase two items. The control keeps four pairs of buyers, each pair sharing both SKUs. In the other two cases every buyer needs `sku0` and one private SKU. For example, the eighth basket always contains `sku0` and `sku8`. Only the acquisition order changes between `hot-first` and `hot-last`. The order header, reservation IDs, quantities, tenant, outbox message and requested effects stay identical.

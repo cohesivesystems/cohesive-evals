@@ -26,11 +26,18 @@ class Schedule(Enum):
     FINISH = auto()
     OVERLAP = auto()
     OVERLAP_REVERSED = auto()
+    POPULAR_INITIAL = auto()
+    POPULAR = auto()
+
+    @property
+    def popular(self):
+        """Select the hot-last clock profiles, with or without the overlap marker."""
+        return self in (Schedule.POPULAR_INITIAL, Schedule.POPULAR)
 
     @property
     def overlapping(self):
         """Identify baskets with a single common SKU and one lane-specific SKU."""
-        return self in (Schedule.OVERLAP, Schedule.OVERLAP_REVERSED)
+        return self.popular or self in (Schedule.OVERLAP, Schedule.OVERLAP_REVERSED)
 
     @property
     def scenarios(self):
@@ -48,12 +55,14 @@ class Schedule(Enum):
             Schedule.FINISH: "batched",
             Schedule.OVERLAP: "batched",
             Schedule.OVERLAP_REVERSED: "batched",
+            Schedule.POPULAR_INITIAL: "batched",
+            Schedule.POPULAR: "batched",
         }.get(self)
 
     @property
     def profiled(self):
-        """Only instrument the ordered case and keep timings separate from the headline."""
-        return self in (
+        """Only instrument a single case and keep timings separate from the headline."""
+        return self.popular or self in (
             Schedule.BEFORE,
             Schedule.AFTER,
             Schedule.PIPELINE_PROFILE,
@@ -272,6 +281,75 @@ def lock_metrics(row, *, selective):
     return result
 
 
+def popular_metrics(row, *, matched):
+    """Check the chain of eight grants per wave and four creations per SDK order."""
+    result = lock_metrics(row, selective=True)
+    result["popularUs"] = result["toWriteUs"] + result["toCommitUs"]
+    handoffs = []
+    for wave in range(0, matrix.COUNT, 8):
+        # The first grant in a wave has no preceding commit in that wave.
+        gaps = [
+            x["handoffUs"]
+            for x in row["server"][wave : wave + 8]
+            if x["handoffUs"] is not None
+        ]
+        if len(gaps) != 7 or any(type(g) is not int or g <= 0 for g in gaps):
+            raise ValueError("Invalid popular SKU handoff")
+        handoffs.extend(gaps)
+    result["handoffUs"] = sum(handoffs) / len(handoffs)
+
+    sdk = row["arm"] != "ef"
+    stages = ("decide", "project", "prepareBatch")
+    fields = {*stages, "count"}
+    if matched:
+        fields.add("preview")
+    previews = 0
+    for item, client in zip(row["creation"], row["client"], strict=True):
+        if (
+            item.keys() != fields
+            or any(type(v) is not int for v in item.values())
+            or item["count"] != (4 if sdk else 0)
+            or any(item[k] < 1 if sdk else item[k] != 0 for k in stages)
+        ):
+            raise ValueError("Incomplete creation profile")
+        early = item.get("preview", 0)
+        # A synchronous read can finish before the SDK has an opportunity to overlap.
+        if early not in (0, 1) or (early and row["arm"] != "sdk"):
+            raise ValueError("Unexpected early creation")
+        limit = client["betweenLocks"] if early else item["prepareBatch"]
+        if (
+            item["prepareBatch"] > client["prepare"]
+            or item["decide"] + item["project"] > limit
+        ):
+            raise ValueError("Creation outside the measured interval")
+        previews += early
+    for key in stages:
+        result[key + "Us"] = sum(item[key] for item in row["creation"]) / (
+            1000 * matrix.COUNT
+        )
+    result["evaluationUs"] = result["decideUs"] + result["projectUs"]
+    result["previews"] = previews
+    return result
+
+
+def popular_summary(batches, strategies):
+    """Pair hot-last clocks across arms, counting actual overlaps separately from timings."""
+    fields = (
+        *SERVER,
+        "popularUs",
+        "handoffUs",
+        "saveUs",
+        *(key + "Us" for key in CLIENT),
+        "prepareBatchUs",
+        "decideUs",
+        "projectUs",
+        "evaluationUs",
+    )
+    result = paired_phases(batches, strategies, fields)
+    result["previewedSdkOrders"] = sum(batch["sdk"]["previews"] for batch in batches)
+    return result
+
+
 def lock_summary(batches, strategies):
     """Pair batch means within rounds, keeping server and client timings distinct."""
     fields = (
@@ -390,6 +468,7 @@ def checked(data, index, strategies, schedule, statements=None):
         else tuple(strategies)
     )
     scenarios = schedule.scenarios
+    focus = "hot-last" if schedule.popular else "ordered"
     cases = 1 if schedule.profiled else len(scenarios)
     if (
         data["trial"] != index
@@ -421,7 +500,7 @@ def checked(data, index, strategies, schedule, statements=None):
         for step in range(len(scenarios)):
             pos = (r + index + step) % len(scenarios)
             scenario = scenarios[pos]
-            if schedule.profiled and scenario[0] != "ordered":
+            if schedule.profiled and scenario[0] != focus:
                 continue
             batch = {}
             for j in range(len(arms)):
@@ -437,7 +516,11 @@ def checked(data, index, strategies, schedule, statements=None):
                     data["frequency"],
                     bounded=schedule.comparator is not None,
                 )
-                if schedule == Schedule.FINISH:
+                if schedule.popular:
+                    batch[arm].update(
+                        popular_metrics(row, matched=schedule == Schedule.POPULAR)
+                    )
+                elif schedule == Schedule.FINISH:
                     batch[arm].update(finish_metrics(row))
                 elif schedule == Schedule.OCCUPANCY:
                     batch[arm].update(
@@ -449,7 +532,14 @@ def checked(data, index, strategies, schedule, statements=None):
                     )
                 elif any(
                     key in row
-                    for key in ("calls", "server", "client", "statements", "stages")
+                    for key in (
+                        "calls",
+                        "server",
+                        "client",
+                        "statements",
+                        "stages",
+                        "creation",
+                    )
                 ):
                     raise ValueError("Instrumented placement in ordinary trial")
             yield scenario[0], batch

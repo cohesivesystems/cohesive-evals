@@ -467,6 +467,59 @@ OVERLAP_REVERSED = replace(
     two_line=order_multi.Schedule.OVERLAP_REVERSED,
     overlays=(*OVERLAP.overlays, "overlap/reverse.patch"),
 )
+POPULAR_INITIAL = replace(
+    OVERLAP,
+    folder="popular/initial",
+    strategies=LOCK_PROFILE.strategies,
+    two_line=order_multi.Schedule.POPULAR_INITIAL,
+    overlays=(*OVERLAP.overlays, "popular/popular.patch"),
+    sdk_patches=(
+        "lock-time/clock-context.patch",
+        "lock-time/clocks-sdk.patch",
+        "popular/popular-sdk.patch",
+    ),
+    server_args=LOCK_PROFILE.server_args,
+)
+POPULAR = replace(
+    OVERLAP,
+    revision="eb5042a323823291e0c2a3f5352426b2a95df440",
+    folder="popular/forward",
+    strategies=OVERLAP.strategies | {"sdk": "Overlap", "batched": "Deferred"},
+    overlays=(*OVERLAP.overlays, "popular/control.patch"),
+    sdk_patches=("popular/control-sdk.patch",),
+)
+POPULAR_REVERSED = replace(
+    POPULAR,
+    folder="popular/reverse",
+    two_line=order_multi.Schedule.OVERLAP_REVERSED,
+    overlays=(*OVERLAP_REVERSED.overlays, "popular/control.patch"),
+)
+POPULAR_REPEAT = replace(
+    POPULAR, folder="popular/repeat-forward", repeat_of="popular-forward"
+)
+POPULAR_REPEAT_REVERSED = replace(
+    POPULAR_REVERSED, folder="popular/repeat-reverse", repeat_of="popular-reverse"
+)
+POPULAR_PROFILE = replace(
+    POPULAR_INITIAL,
+    revision=POPULAR.revision,
+    folder="popular/profile",
+    two_line=order_multi.Schedule.POPULAR,
+    strategies={arm: POPULAR.strategies[arm] for arm in POPULAR_INITIAL.strategies},
+    overlays=(*POPULAR_INITIAL.overlays, "popular/post.patch"),
+    sdk_patches=(
+        *POPULAR.sdk_patches,
+        "lock-time/clock-context.patch",
+        "lock-time/clocks-sdk.patch",
+        "popular/shift-sdk.patch",
+    ),
+)
+POPULAR_NATIVE = replace(
+    OVERLAP, folder="popular/plain-forward", revision=POPULAR.revision
+)
+POPULAR_NATIVE_REVERSED = replace(
+    OVERLAP_REVERSED, folder="popular/plain-reverse", revision=POPULAR.revision
+)
 ROTATED_RACES = replace(
     STOCK_RACES,
     folder="races-rotated",
@@ -572,6 +625,14 @@ STUDIES = {
     "multi-writes": MULTI_WRITES,
     "multi-before": MULTI_BEFORE,
     "multi-after": MULTI_AFTER,
+    "popular-repeat-forward": POPULAR_REPEAT,
+    "popular-repeat-reverse": POPULAR_REPEAT_REVERSED,
+    "popular-plain-forward": POPULAR_NATIVE,
+    "popular-plain-reverse": POPULAR_NATIVE_REVERSED,
+    "popular-initial": POPULAR_INITIAL,
+    "popular-profile": POPULAR_PROFILE,
+    "popular-forward": POPULAR,
+    "popular-reverse": POPULAR_REVERSED,
     "overlap-forward": OVERLAP,
     "overlap-reverse": OVERLAP_REVERSED,
     "finish-initial": FINISH_INITIAL,
@@ -1100,9 +1161,12 @@ def tail_report(trials, expanded, study):
     }
 
 
-def repeat_tails(probe, inputs, trials, expanded, base=EF_EVIDENCE):
-    """Check the same build and report sensitivity to batch boundaries without trimming scores."""
-    baseline = probe / base.folder / ("expanded" if expanded else "ordinary")
+def verify_repeat(probe, inputs, trials, expanded, base):
+    """Require new samples from the original binary, runtime and source inputs."""
+    schedule = (
+        "validated" if base.two_line else ("expanded" if expanded else "ordinary")
+    )
+    baseline = probe / base.folder / schedule
     previous = read_json(baseline / "inputs.json")
     if any(
         previous[key] != inputs[key]
@@ -1114,12 +1178,21 @@ def repeat_tails(probe, inputs, trials, expanded, base=EF_EVIDENCE):
     original = matrix.verified_trials(
         baseline, probe / "matrix", inputs_for(probe, base), base.trials
     )
+    settings = (
+        "postgresImage",
+        "runtimes",
+        "strategies" if base.two_line else "commands",
+    )
     for name, data in trials.items():
-        if any(
-            data[key] != original[name][key]
-            for key in ("commands", "postgresImage", "runtimes")
-        ):
+        if any(data[key] != original[name][key] for key in settings):
             raise ValueError("Changed repeat SQL or runtime")
+
+    return original
+
+
+def repeat_tails(probe, inputs, trials, expanded, base=EF_EVIDENCE):
+    """Report sensitivity to batch boundaries without trimming scores."""
+    original = verify_repeat(probe, inputs, trials, expanded, base)
 
     def sensitivity(*runs):
         """Compute the same paired statistic after skipping the first one or eight requests."""
@@ -1426,6 +1499,8 @@ def summarize(probe, folder, expanded, study=CREATIONS):
     if study.two_line and study.two_line.profiled:
         report = {
             order_multi.Schedule.OCCUPANCY: order_multi.lock_summary,
+            order_multi.Schedule.POPULAR_INITIAL: order_multi.popular_summary,
+            order_multi.Schedule.POPULAR: order_multi.popular_summary,
             order_multi.Schedule.FINISH: finish_summary,
         }.get(study.two_line, order_multi.profile_summary)
         statements = (
@@ -1493,7 +1568,9 @@ def summarize(probe, folder, expanded, study=CREATIONS):
             for batch in batches
             for costs in batch.values()
         )
-    if study.repeat_of:
+    if study.repeat_of and study.two_line:
+        verify_repeat(probe, inputs, trials, expanded, STUDIES[study.repeat_of])
+    elif study.repeat_of:
         result["sensitivity"] = repeat_tails(
             probe, inputs, trials, expanded, STUDIES[study.repeat_of]
         )
@@ -1523,7 +1600,7 @@ def compare_cases(rows, study, candidate, control):
     }
 
 
-def pipeline_comparison(probe, studies=(PIPELINED, PIPELINE_REVERSED)):
+def pipeline_comparison(probe, studies=(PIPELINED, PIPELINE_REVERSED), *, repeats=()):
     """Pool verified rotations by workload, retaining trial boundaries for each paired ratio."""
     forward, reverse = studies
     if (
@@ -1536,8 +1613,13 @@ def pipeline_comparison(probe, studies=(PIPELINED, PIPELINE_REVERSED)):
         or forward.revision != reverse.revision
     ):
         raise ValueError("Mismatched pipeline rotations")
+    if repeats and tuple(STUDIES.get(run.repeat_of) for run in repeats) != (
+        reverse,
+        forward,
+    ):
+        raise ValueError("Expected a repeat in reverse collection order")
     rows = {case: [] for case, _, _ in forward.scenarios}
-    for study in studies:
+    for study in (*studies, *repeats):
         folder = probe / study.folder / "validated"
         inputs = read_json(folder / "inputs.json")
         if inputs["sdk"] != forward.revision or "environment" in inputs:
@@ -1545,6 +1627,8 @@ def pipeline_comparison(probe, studies=(PIPELINED, PIPELINE_REVERSED)):
         trials = matrix.verified_trials(
             folder, probe / "matrix", inputs_for(probe, study), study.trials
         )
+        if study.repeat_of:
+            verify_repeat(probe, inputs, trials, True, STUDIES[study.repeat_of])
         for index, name in enumerate(study.trials):
             for case, batch in checked(trials[name], index, True, study):
                 rows[case].append(batch)
@@ -1620,7 +1704,9 @@ def collect(probe, sdk, work, study=CREATIONS, *, reuse=None):
         if not study.repeat_of or sdk is not None:
             raise ValueError("Only repeat studies can reuse their original build")
         client = build_output(reuse / "matrix")
-        original = read_json(probe / study.repeat_of / "ordinary/inputs.json")
+        base = STUDIES[study.repeat_of]
+        schedule = "validated" if base.two_line else "ordinary"
+        original = read_json(probe / base.folder / schedule / "inputs.json")
         if matrix.binaries(client) != original["binaries"]:
             raise ValueError("Changed repeat assemblies")
     work.mkdir()
