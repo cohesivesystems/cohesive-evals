@@ -1,0 +1,37 @@
+[
+  {
+    "name": "priority",
+    "arm": "Cohesive",
+    "source": "bf464ee02dc1588b5e29f07d632228fe5902f01a88597742a5f4b6a4eb786462",
+    "failed": "EV-22-1",
+    "reason": "document B expected {\n  \"Id\": \"B\",\n  \"Reference\": \"ref-B\",\n  \"CarrierName\": null,\n  \"CustomerName\": null,\n  \"EquipmentType\": null,\n  \"Preferences\": null,\n  \"Profile\": null,\n  \"Stops\": [],\n  \"Shipments\": [],\n  \"Events\": [],\n  \"Notes\": [],\n  \"CustomerReference\": null,\n  \"AccountManagerName\": null,\n  \"AdditionalEquipment\": [\n    {\n      \"AssignmentId\": \"b\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": \"Unit\"\n    },\n    {\n      \"AssignmentId\": \"bb\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": \"Unit\"\n    }\n  ]\n} got {\n  \"Id\": \"B\",\n  \"Reference\": \"ref-B\",\n  \"CarrierName\": null,\n  \"CustomerName\": null,\n  \"EquipmentType\": null,\n  \"Preferences\": null,\n  \"Profile\": null,\n  \"Stops\": [],\n  \"Shipments\": [],\n  \"Events\": [],\n  \"Notes\": [],\n  \"CustomerReference\": null,\n  \"AccountManagerName\": null,\n  \"AdditionalEquipment\": [\n    {\n      \"AssignmentId\": \"b\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": \"West\"\n    },\n    {\n      \"AssignmentId\": \"bb\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": \"Unit\"\n    }\n  ]\n}"
+  },
+  {
+    "name": "missing-unit",
+    "arm": "Conventional",
+    "source": "4412a299e11ec19341b41845fca92569693ce5f829874ac24f90a37707866465",
+    "failed": "EV-22-2",
+    "reason": "affected roots expected [A,B] got []"
+  },
+  {
+    "name": "after-only",
+    "arm": "Conventional",
+    "source": "784800831e50b901fe0ddb0416e3abaa1f32a3a0ab1fe7186b26a40eff62a2f5",
+    "failed": "EV-22-4",
+    "reason": "affected roots expected [A,B] got []"
+  },
+  {
+    "name": "clip-delete",
+    "arm": "Conventional",
+    "source": "ebe40476b2e293e913883d9f3a0f3b05c79beac18c2e3896bb966416952e5eae",
+    "failed": "EV-22-5",
+    "reason": "affected roots expected [A,B,C] got []"
+  },
+  {
+    "name": "market-end",
+    "arm": "Cohesive",
+    "source": "ce3f6c16f1ae5444a5d2131ac667aa457aa797016db37e8dc308f37c293febf3",
+    "failed": "EV-22-7",
+    "reason": "document B expected {\n  \"Id\": \"B\",\n  \"Reference\": \"ref-B\",\n  \"CarrierName\": null,\n  \"CustomerName\": null,\n  \"EquipmentType\": null,\n  \"Preferences\": null,\n  \"Profile\": null,\n  \"Stops\": [],\n  \"Shipments\": [],\n  \"Events\": [],\n  \"Notes\": [],\n  \"CustomerReference\": null,\n  \"AccountManagerName\": null,\n  \"AdditionalEquipment\": [\n    {\n      \"AssignmentId\": \"b\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": \"Live\"\n    },\n    {\n      \"AssignmentId\": \"bb\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": \"Live\"\n    }\n  ]\n} got {\n  \"Id\": \"B\",\n  \"Reference\": \"ref-B\",\n  \"CarrierName\": null,\n  \"CustomerName\": null,\n  \"EquipmentType\": null,\n  \"Preferences\": null,\n  \"Profile\": null,\n  \"Stops\": [],\n  \"Shipments\": [],\n  \"Events\": [],\n  \"Notes\": [],\n  \"CustomerReference\": null,\n  \"AccountManagerName\": null,\n  \"AdditionalEquipment\": [\n    {\n      \"AssignmentId\": \"b\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": \"Updated\"\n    },\n    {\n      \"AssignmentId\": \"bb\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": \"Live\"\n    }\n  ]\n}"
+  }
+]
