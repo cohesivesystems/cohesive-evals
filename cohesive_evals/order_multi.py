@@ -72,6 +72,12 @@ class Schedule(Enum):
     QUANTITY = auto()
     QUANTITY_REVERSED = auto()
     WIDTH = auto()
+    WIDTH_ORDERED = auto()
+
+    @property
+    def width(self):
+        """Identify matched lock-count studies with a separate warmed wire probe."""
+        return self in (Schedule.WIDTH, Schedule.WIDTH_ORDERED)
 
     @property
     def quantity(self):
@@ -131,7 +137,7 @@ class Schedule(Enum):
     @property
     def scenarios(self):
         """Choose the pinned case rotation and number of distinct baskets per wave."""
-        if self == Schedule.WIDTH:
+        if self.width:
             return WIDE_CASES
         if self.quantity:
             return QUANTITY

@@ -54,7 +54,11 @@ def sources(folder, patches=()):
     for patch in patches:
         # Keep historical manifest keys. A follow-up overlay can share a basename
         # with a pinned predecessor, but must never silently replace its digest.
-        key = patch.name if patch.name not in files else f"{patch.parent.name}/{patch.name}"
+        key = (
+            patch.name
+            if patch.name not in files
+            else f"{patch.parent.name}/{patch.name}"
+        )
         if key in files:
             raise ValueError(f"Ambiguous matrix source {key}")
         files[key] = sha(patch)
@@ -161,19 +165,24 @@ def capture_trial(client, work, dump_path, index, *arguments, server_args=(), en
         )
 
 
-def capture_trials(
-    source, client, work, revision, patches, names, *arguments, server_args=(), env=()
-):
-    """Run one already built matrix binary in fresh processes and databases."""
-    result = work / "results"
-    result.mkdir()
-    manifest = {
+def trial_manifest(source, client, revision, patches):
+    """Pin the exact executable assemblies, source inputs and host images used for collection."""
+    return {
         "sdk": revision,
         "sources": sources(source, patches),
         "postgres": POSTGRES,
         "linux": IMAGE,
         "binaries": binaries(client),
     }
+
+
+def capture_trials(
+    source, client, work, revision, patches, names, *arguments, server_args=(), env=()
+):
+    """Run one already built matrix binary in fresh processes and databases."""
+    result = work / "results"
+    result.mkdir()
+    manifest = trial_manifest(source, client, revision, patches)
     if env:
         manifest["environment"] = list(env)
     for index, name in enumerate(names):

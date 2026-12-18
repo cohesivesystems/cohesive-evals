@@ -20,6 +20,7 @@ from cohesive_evals import order_handoff as gate
 from cohesive_evals import order_placement as placement
 from cohesive_evals.evidence import dump, read_json
 from cohesive_evals.order_details import matrix
+from cohesive_evals.order_details.experiments import ADAPTER
 from cohesive_evals.order_details.load import build_output, percentile
 from cohesive_evals.paired import TRIALS, compare
 from cohesive_evals.runtime import run
@@ -736,6 +737,13 @@ WIDTH = replace(
         "width/ExchangeProbe.cs",
     ),
 )
+PLANNER_BASE = replace(WIDTH, folder="width/before", trials=(*TRIALS, "fourth"))
+PLANNER = replace(
+    PLANNER_BASE,
+    folder="width/after",
+    revision="d5690cfb6b07e415eb9827c2c8f4079b54572dda",
+    two_line=order_multi.Schedule.WIDTH_ORDERED,
+)
 QUANTITY_REVERSE = replace(
     QUANTITY,
     folder="quantity/reverse",
@@ -864,6 +872,7 @@ STUDIES = {
     "fairness": FAIRNESS,
     "quantity": QUANTITY,
     "width": WIDTH,
+    "width-planner": PLANNER,
     "quantity-reverse": QUANTITY_REVERSE,
     "fairness-tempo": TEMPO,
     "flow-reverse": FLOW_REVERSE,
@@ -1082,7 +1091,7 @@ def check_rules(data, study):
 
 def checked(data, index, expanded, study=CREATIONS):
     """Yield matched measurements after checking schedule, handoffs and command counts."""
-    if study.two_line == order_multi.Schedule.WIDTH:
+    if study.two_line and study.two_line.width:
         yield from order_width.checked(data, index, study)
         return
     if study.two_line:
@@ -1755,7 +1764,7 @@ def finish_summary(batches, strategies):
     return result
 
 
-def summarize(probe, folder, expanded, study=CREATIONS):
+def verified_inputs(probe, folder, study):
     """Verify the SDK, driver, assemblies and raw files before pairing any workloads."""
     trials = matrix.verified_trials(
         folder,
@@ -1767,8 +1776,14 @@ def summarize(probe, folder, expanded, study=CREATIONS):
     inputs = read_json(folder / "inputs.json")
     if inputs["sdk"] != study.revision or "environment" in inputs:
         raise ValueError("Unexpected SDK or runtime override")
-    if study.two_line == order_multi.Schedule.WIDTH:
-        return width_summary(trials, study)
+    return trials, inputs
+
+
+def summarize(probe, folder, expanded, study=CREATIONS):
+    """Summarize only trials that match the published source and assembly digests."""
+    trials, inputs = verified_inputs(probe, folder, study)
+    if study.two_line and study.two_line.width:
+        return width_summary(trials, study, width_groups(trials, study))
     if study.two_line and study.two_line.fairness:
         return order_fairness.summary(trials, study)
     if study.reader in (EvidenceProfile.TRACE_STAGES, EvidenceProfile.TRACE_PAIR):
@@ -1959,12 +1974,17 @@ def scarcity_summary(rows, study):
     }
 
 
-def width_summary(trials, study):
-    """Keep the post-run wire profiles separate from the paired direct measurements."""
+def width_groups(trials, study):
+    """Return validated batches in trial and round order for each lock-count case."""
     groups = rotation_groups(study)
     for trial, name in enumerate(study.trials):
         for case, batch in checked(trials[name], trial, True, study):
             groups[case].append(batch)
+    return groups
+
+
+def width_summary(trials, study, groups):
+    """Keep the post-run wire profiles separate from the paired direct measurements."""
     return {
         "sdk": study.revision,
         "orders": sum(map(len, groups.values())) * matrix.COUNT * len(study.strategies),
@@ -2260,6 +2280,128 @@ def build(probe, sdk, work, study):
     return gate.build(source, work, patch=patches(probe, study))
 
 
+def planner_clients(probe, sdk, work, studies):
+    """Compile both pins and isolate the changed PostgreSQL adapter in the same driver."""
+    clients = []
+    for study in studies:
+        build_root = work / study.folder / "build"
+        build_root.mkdir(parents=True)
+        clients.append(build(probe, sdk, build_root, study))
+    original, updated = clients
+    isolated = work / "candidate"
+    shutil.copytree(original.parent, isolated)
+    shutil.copy2(updated.parent / ADAPTER, isolated / ADAPTER)
+    return original, isolated / original.name
+
+
+def capture_pair(probe, work, clients, studies):
+    """Alternate old/new process order across fresh databases and preserve assembly identities."""
+    old, new = studies
+    if old.trials != new.trials or len(old.trials) % 2:
+        raise ValueError("Expected matched, balanced trials")
+    roots = [work / study.folder for study in studies]
+    for root in roots:
+        (root / "validated").mkdir(parents=True)
+    order = []
+    for index, name in enumerate(old.trials):
+        for slot in (0, 1) if index % 2 == 0 else (1, 0):
+            study, root = studies[slot], roots[slot]
+            print("Native", study.folder, name, flush=True)
+            matrix.capture_trial(
+                clients[slot],
+                root / name,
+                root / "validated" / f"{name}.json.gz",
+                index,
+                "multi",
+            )
+            order.append([study.revision, name])
+    for study, client, root in zip(studies, clients, roots, strict=True):
+        folder = root / "validated"
+        manifest = matrix.trial_manifest(
+            probe / "matrix", client, study.revision, inputs_for(probe, study)
+        )
+        manifest["order"] = order
+        manifest["trials"] = {
+            file.name: matrix.sha(file) for file in sorted(folder.glob("*.json.gz"))
+        }
+        dump(folder / "inputs.json", manifest)
+
+
+def validate_pair(manifests, studies):
+    """Require the same driver and dependencies, distinct adapters and balanced trial order."""
+    left, right = manifests
+    before, after = studies
+    expected = [
+        [study.revision, name]
+        for i, name in enumerate(before.trials)
+        for study in (studies if i % 2 == 0 else reversed(studies))
+    ]
+    if any(m["order"] != expected for m in manifests):
+        raise ValueError("Unexpected planner trial order")
+    if before.trials != after.trials or left["sources"] != right["sources"]:
+        raise ValueError("Different planner workloads")
+    a, b = left["binaries"], right["binaries"]
+    if a.keys() != b.keys() or {k for k in a if a[k] != b[k]} != {ADAPTER}:
+        raise ValueError("Expected only the PostgreSQL adapter to change")
+
+
+def planner_report(probe, root, *, archive=False):
+    """Pair equal schedules in adjacent fresh processes, also measuring control-arm drift."""
+    studies = PLANNER_BASE, PLANNER
+    folders = [root / study.folder / "validated" for study in studies]
+    runs = [
+        verified_inputs(probe, folder, study)
+        for folder, study in zip(folders, studies, strict=True)
+    ]
+    validate_pair([manifest for _, manifest in runs], studies)
+    baseline, candidate = (trials for trials, _ in runs)
+    for name in PLANNER.trials:
+        for field in ("postgresImage", "runtimes", "checks", "client"):
+            if baseline[name][field] != candidate[name][field]:
+                raise ValueError(f"Planner comparison changed {field}")
+    groups = [
+        width_groups(trials, study)
+        for (trials, _), study in zip(runs, studies, strict=True)
+    ]
+    changes = {}
+    for case, _, _ in PLANNER.scenarios:
+        matched = list(zip(groups[0][case], groups[1][case], strict=True))
+        changes[case] = {
+            arm: effect(
+                [{"baseline": a[arm], "sdk": b[arm]} for a, b in matched], "baseline"
+            )
+            for arm in PLANNER.strategies
+        }
+    reports = {
+        folder / "summary.json": width_summary(trials, study, rows)
+        for (trials, _), study, rows, folder in zip(
+            runs, studies, groups, folders, strict=True
+        )
+    }
+    report = {
+        "before": PLANNER_BASE.revision,
+        "after": PLANNER.revision,
+        "orders": sum(item["orders"] for item in reports.values()),
+        "afterOverBefore": changes,
+    }
+    reports[root / "width/planner.json"] = report
+    for path, result in reports.items():
+        if archive:
+            dump(path, result)
+        elif read_json(path) != result:
+            raise ValueError(f"Stale planner comparison in {path}")
+    return report
+
+
+def collect_planner(probe, sdk, work):
+    """Collect the two isolated builds in a new scratch directory and verify all evidence."""
+    work.mkdir()
+    studies = PLANNER_BASE, PLANNER
+    clients = planner_clients(probe, sdk, work, studies)
+    capture_pair(probe, work, clients, studies)
+    return planner_report(probe, work, archive=True)
+
+
 def collect(probe, sdk, work, study=CREATIONS, *, reuse=None):
     """Build once outside the checkout and preserve each schedule without replacing archives."""
     if study.repeat_of and reuse is None:
@@ -2322,6 +2464,17 @@ def main():
     ):
         parser.error("Budgets require the full EF evidence comparison")
     probe = args.probe.resolve()
+    if study is PLANNER:
+        if not (args.sdk or args.reuse or args.work):
+            report = planner_report(probe, probe)
+        elif args.sdk and args.work and not args.work.resolve().is_relative_to(probe):
+            report = collect_planner(probe, args.sdk.resolve(), args.work.resolve())
+        else:
+            parser.error(
+                "Use --sdk and a new --work directory outside the probe together"
+            )
+        print(f"Verified {report['orders']:,} placements across both planner revisions")
+        return
     if not (args.sdk or args.reuse or args.work):
         reports = replay(probe, study)
         if study.two_line and (

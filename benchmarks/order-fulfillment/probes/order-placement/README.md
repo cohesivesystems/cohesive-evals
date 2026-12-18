@@ -1,6 +1,63 @@
 # Native order placement
 
-## Five to ten inventory locks per transaction
+## Planning creation batches in execution order
+
+**With nine inventory locks and a shared final SKU, the revised planner raised throughput 53.4%, reduced p99 latency 36.0% and allocated 1.9% fewer bytes per order.** Throughput improved in 47 of 48 matched rounds and p99 improved in 45. Across the four pairs the throughput gains ranged from 43.6% to 54.4%. The unchanged EF Core and Npgsql arms moved −0.9% and −0.7% overall on throughput.
+
+The old planner let transition 10 claim the reservations and outbox event before transition 9 could group them with the order header. Following the execution edges keeps all eleven creations together. They travel with the final stock update in one exchange. At nine locks this cut the median time spent on writes after locking from 285 to 116 µs in the separate relay probe, excluding COMMIT. Each implementation now uses one exchange per inventory row, one for remaining writes and one for COMMIT at every tested size.
+
+### Direct results with eight buyers
+
+Each row compares the revised SDK with the indicated baseline. Percentages are medians of paired round ratios. Lower p99 and fewer bytes are better. Trips count PostgreSQL exchanges on the old and revised SDKs. EF Core uses a tracked domain model. Raw Npgsql uses conditional updates. Both reproduce the durable effects and omit the SDK execution history.
+
+**Shared final SKU**
+
+| Locks | Trips | Rate vs old | p99 vs old | Bytes vs old | Rate vs EF | p99 vs EF | Bytes vs EF | Rate vs Npgsql |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2 | 4 → 4 | −2.3% | +2.6% | 0.0% | +5.2% | +4.9% | −64.9% | −21.1% |
+| 5 | 8 → 7 | +13.2% | −14.1% | −1.6% | +13.7% | −6.3% | −68.2% | −22.5% |
+| 6 | 9 → 8 | +22.3% | −20.4% | −1.3% | +18.1% | −6.6% | −68.2% | −22.4% |
+| 7 | 10 → 9 | +34.0% | −25.5% | −1.2% | +19.9% | −6.0% | −68.3% | −23.6% |
+| 8 | 11 → 10 | +39.8% | −31.2% | −1.0% | +27.7% | −8.7% | −69.9% | −23.9% |
+| 9 | 13 → 11 | +53.4% | −36.0% | −1.9% | +28.8% | −12.8% | −69.8% | −23.8% |
+| 10 | 12 → 12 | −2.1% | +1.1% | 0.0% | +29.2% | −10.1% | −69.7% | −25.1% |
+
+At nine locks median orders/s were 1,404 on the previous SDK, 2,163 on the revised SDK, 1,674 on EF Core and 2,839 on Npgsql in the revised runs. Cohesive went from 15.8% behind EF Core to 28.8% ahead and led in all 48 revised rounds. Nine locks now deliver 6.2% more throughput than ten.
+
+**Disjoint inventory**
+
+| Locks | Trips | Rate vs old | p99 vs old | Bytes vs old | Rate vs EF | p99 vs EF | Bytes vs EF | Rate vs Npgsql |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2 | 4 → 4 | −3.3% | +7.3% | 0.0% | +6.9% | −13.0% | −64.5% | −19.3% |
+| 5 | 8 → 7 | +7.6% | −6.0% | −1.8% | +9.4% | −14.5% | −68.1% | −21.2% |
+| 6 | 9 → 8 | +9.7% | −4.0% | −1.5% | +9.7% | −11.8% | −68.1% | −22.4% |
+| 7 | 10 → 9 | +11.1% | −5.1% | −1.4% | +8.9% | −6.1% | −68.2% | −22.8% |
+| 8 | 11 → 10 | +11.1% | −10.8% | −1.2% | +9.9% | −14.7% | −69.8% | −23.5% |
+| 9 | 13 → 11 | +17.6% | −6.1% | −2.2% | +9.8% | −7.1% | −69.7% | −23.3% |
+| 10 | 12 → 12 | 0.0% | +1.1% | 0.0% | +10.9% | −14.0% | −69.6% | −22.9% |
+
+Two and ten locks already used one write exchange. Neither shows a consistent gain. At two disjoint locks SDK p99 rose 7.3% and EF Core p99 rose 8.0%. The data cannot isolate a planner effect at those control sizes. At nine disjoint locks all four pairs improved throughput, while p99 improved in three.
+
+### Method and replay
+
+[SDK #1137](https://github.com/cohesivesystems/cohesive/pull/1137) changes how the PostgreSQL adapter selects candidate batch starts at registration. It follows each direct transition chain from the head. Node IDs, reducer execution order, the 16-creation limit, transaction fences and evidence contracts are unchanged. The SDK regression covers 18 creations, including conflicts on either side of the boundary, against sequential execution.
+
+- Four pairs of fresh Linux/PostgreSQL processes use the [baseline](https://github.com/cohesivesystems/cohesive/commit/9af087cd2552649f43fffdf0fa8d4f9109017b36) and [revised](https://github.com/cohesivesystems/cohesive/commit/d5690cfb6b07e415eb9827c2c8f4079b54572dda) SDK pins. Each pair runs in the opposite order from the previous pair. Both client directories use the same baseline driver. Only `Cohesive.Adapters.Postgres.dll` changes. EF Core and raw Npgsql run again in every process.
+- The driver and workload are identical to the original width sweep. Each trial has two warmups and twelve measured rounds per case, balanced over all six implementation permutations. The eight trials cover **516,096 timed placements** plus 5,376 separately profiled orders. The first width sweep is excluded from this comparison.
+- Ratios against EF Core or Npgsql pair arms within a round on the revised build. Changes against the old SDK match the same trial index, round, inventory layout and basket size across separate processes. The [comparison](width/planner.json) reports control drift and individual trial ratios. Compare small changes with that variability.
+- Replay checks the build manifests, database and runtime images, launch order, rollback and trace preflights, clocks and PostgreSQL command responses. Every direct batch must reconcile exact balances, versions, reservations, headers and outbox rows. The relay records warmed exchanges only after direct timings finish.
+
+[Baseline results](width/before/validated/summary.json) · [Revised results](width/after/validated/summary.json) · [Matched ratios](width/planner.json)
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study width-planner
+python3 -m unittest tests.test_order_placement -k test_planner
+```
+
+For a fresh collection, add `--sdk /path/to/cohesive --work /new/scratch/directory` to the first command. The checkout must contain both commits.
+
+## Earlier five-to-ten-lock baseline on 9af087cd
 
 **Nine items cost Cohesive more than ten.** When eight buyers competed for the last SKU, nine-item throughput was 30.4% lower than ten-item throughput in paired rounds. At nine locks Cohesive trailed EF Core by 16.4% on throughput and its p99 was 38.2% higher. At ten locks Cohesive led by 31.6% on throughput and its p99 was 19.3% lower. All three trials showed the reversal. Raw Npgsql had the highest median throughput at every size.
 

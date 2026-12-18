@@ -64,7 +64,7 @@ def checked(data, trial, study):
             yield name, batch
 
 
-def creation_groups(check):
+def creation_groups(check, *, ordered=False):
     """Find the creation runs claimed in definition order along this linear execution trace."""
     width = check["width"]
     trace = check["TraceOrder"]
@@ -75,6 +75,11 @@ def creation_groups(check):
         or definition != sorted(trace)
     ):
         raise ValueError("Incomplete or unordered SDK transition evidence")
+    # All creations in these fixtures are independent and fit in a single batch.
+    # Enforce that contract on the new pin. The old planner's partitioning below
+    # remains necessary to replay its archived, split command sequences.
+    if ordered:
+        return [width + 2]
     # These graphs have only independent creations after the inventory prefix.
     # Each eligible start claims unassigned successors, up to the SDK limit of 16.
     # A single remaining step is written separately.
@@ -115,7 +120,9 @@ def preflight(data, study):
         ):
             raise ValueError("Unexpected final-lock preflight")
         if arm == "sdk" and not reject:
-            groups[width] = creation_groups(check)
+            groups[width] = creation_groups(
+                check, ordered=study.two_line == order_multi.Schedule.WIDTH_ORDERED
+            )
         elif check["TraceOrder"] is not None or check["DefinitionOrder"] is not None:
             raise ValueError("Unexpected success trace")
     return groups

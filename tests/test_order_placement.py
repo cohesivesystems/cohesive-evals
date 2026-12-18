@@ -406,6 +406,59 @@ class PlacementTests(unittest.TestCase):
                 paired["ordersPerSecond"]["ratio"], median(throughput)
             )
 
+    def test_planner_replay(self):
+        """Recount physical exchanges and reconstruct old/new throughput from raw clocks."""
+        report = order_batching.planner_report(PROBE, PROBE)
+        runs = []
+        for study in (order_batching.PLANNER_BASE, order_batching.PLANNER):
+            trials = read_trials(PROBE / study.folder / "validated", study.trials)
+            rates = {}
+            turns = Counter()
+            for trial, data in trials.items():
+                for row in data["samples"]:
+                    if row["arm"] == "sdk" and row["shared"] and row["width"] == 9:
+                        rates[trial, row["round"]] = len(row["ticks"]) / row["elapsed"]
+                for record in data["profiles"]:
+                    if record["arm"] == "sdk":
+                        for sample in record["samples"]:
+                            turns[record["width"], len(sample["turns"])] += 1
+            runs.append((rates, turns))
+        (old, previous), (new, updated) = runs
+        ratios = [new[key] / old[key] for key in old]
+        paired = report["afterOverBefore"]["shared-9"]["sdk"]["ordersPerSecond"]
+        self.assertAlmostEqual(median(ratios), paired["ratio"])
+        self.assertEqual(sum(r > 1 for r in ratios), paired["wins"])
+        self.assertEqual(previous[9, 13], 128)
+        for width in (2, 5, 6, 7, 8, 9, 10):
+            self.assertEqual(updated[width, width + 2], 128)
+
+    def test_planner_rejects_unmatched_runs(self):
+        """Reject control library drift, a no-op DLL swap and unbalanced trial order."""
+        studies = order_batching.PLANNER_BASE, order_batching.PLANNER
+        old, new = [
+            read_json(PROBE / s.folder / "validated/inputs.json") for s in studies
+        ]
+        changed = new["binaries"] | {"matrix.dll": "0" * 64}
+        for edit in (
+            {"binaries": changed},
+            {"binaries": old["binaries"]},
+            {"order": new["order"][::-1]},
+        ):
+            with self.subTest(edit=tuple(edit)), self.assertRaises(ValueError):
+                order_batching.validate_pair([old, new | edit], studies)
+
+    def test_planner_rejects_split_wire_sequence(self):
+        """Require the fixed planner to issue all eleven nine-lock creations with the update."""
+        study = order_batching.PLANNER_BASE
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        record = next(
+            row for row in data["profiles"] if row["arm"] == "sdk" and row["width"] == 9
+        )
+        groups = order_width.preflight(data, order_batching.PLANNER)
+        expected = order_width.commands("sdk", 9, groups[9])
+        with self.assertRaisesRegex(ValueError, "database exchange"):
+            order_width.durations(record["samples"][0], expected, 9)
+
     def test_basket_width_replay(self):
         """Recompute exchange counts and matched rates independently from each raw trial."""
         study = order_batching.WIDTH
