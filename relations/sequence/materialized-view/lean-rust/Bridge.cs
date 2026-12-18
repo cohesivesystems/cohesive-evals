@@ -62,6 +62,11 @@ public sealed class Search : ISearch
 
     async Task<string> Run(string operation, string? instance = null, string? arg = null, string? message = null)
     {
+        string? resume = null;
+#if RECOVERY
+        if (operation == "build")
+            resume = await Recovery.Pending(fixture, name);
+#endif
         string session = "mv" + Guid.NewGuid().ToString("N");
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("MV_HOST")!)
         {
@@ -93,6 +98,16 @@ public sealed class Search : ISearch
         if (process.ExitCode != 0)
         {
             var reason = (await error).Trim();
+#if RECOVERY
+            // Only the scorer's trigger raises P0166. All other process and
+            // database errors must remain infrastructure failures.
+            if ((operation is "build" or "apply") &&
+                reason == "Error: \"PostgreSQL operation failed (P0166)\"")
+            {
+                await Recovery.Record(fixture, name, operation);
+                throw new PostgresException("injected storage fault", "ERROR", "ERROR", "P0166");
+            }
+#endif
             if (operation == "build" && reason == "Error: \"source row limit exceeded\"")
             {
                 // Inspect the failed candidate outside the runtime. The stock
@@ -115,7 +130,11 @@ public sealed class Search : ISearch
 #if FACILITIES
             await ServerTrace.Facilities(directory, session, trace);
 #endif
-            await ServerTrace.Observe(fixture, session, trace, operation == "apply");
+            await ServerTrace.Observe(fixture, session, trace, operation == "apply", resume);
+#if RECOVERY
+            if (resume != null)
+                await Recovery.Record(fixture, name, "published");
+#endif
             Observer.ReverseLimits.AddRange(trace.ReverseLimits);
             Observer.Scans.AddRange(trace.Scans);
             Observer.Roots.AddRange(trace.Roots);
@@ -200,11 +219,11 @@ static class ServerTrace
         return array[1..^1].Split(',');
     }
 
-    public static async Task Observe(NpgsqlConnection db, string session, Probe probe, bool change)
+    public static async Task Observe(NpgsqlConnection db, string session, Probe probe, bool change, string? resume)
     {
         int commits = 0, begins = 0;
         string[]? reverse = null;
-        string? cursor = null;
+        string? cursor = resume;
         bool scanning = false, written = false;
         foreach (var (sql, detail) in await Statements(db, session))
         {
@@ -308,6 +327,11 @@ static class ServerTrace
             }) + "\n");
             return;
         }
+        if (resume != null)
+            File.AppendAllText("pages.jsonl", JsonSerializer.Serialize(new
+            {
+                resume, acquired = probe.Roots
+            }) + "\n");
         if (!scanning || written || probe.Scans.Count != probe.Roots.Count + 1)
             throw new NotSupportedException("Incomplete page instrumentation");
         File.AppendAllText("pages.jsonl", JsonSerializer.Serialize(new
@@ -317,3 +341,42 @@ static class ServerTrace
         }) + "\n");
     }
 }
+
+#if RECOVERY
+// Observe storage independently of the SDK status command. A fresh host
+// must bind its first seek to the actual committed cursor, without help
+// from the scorer or the failed process.
+static class Recovery
+{
+    public static async Task<string?> Pending(NpgsqlConnection db, string name)
+    {
+        using var cmd = new NpgsqlCommand("""
+            select nullif(last_root,'') from cohesive_paged_generations
+            where name=$1 and last_root is not null
+            """, db);
+        cmd.Parameters.AddWithValue(name);
+        return await cmd.ExecuteScalarAsync() as string;
+    }
+
+    public static async Task Record(NpgsqlConnection db, string name, string outcome)
+    {
+        using var cmd = new NpgsqlCommand("""
+            select g.id, g.last_root,
+                array(select root from cohesive_paged_documents where scope=g.id order by root),
+                array(select root||'/'||lookup from cohesive_paged_dependencies
+                      where scope=g.id and input_id='facilities' order by root,lookup)
+            from cohesive_paged_generations g where name=$1 order by g.last_root nulls first
+            """, db);
+        cmd.Parameters.AddWithValue(name);
+        await using var rows = await cmd.ExecuteReaderAsync();
+        List<object> generations = [];
+        while (await rows.ReadAsync())
+            generations.Add(new
+            {
+                id = rows.GetInt64(0), cursor = rows.IsDBNull(1) ? null : rows.GetString(1),
+                roots = rows.GetFieldValue<string[]>(2), edges = rows.GetFieldValue<string[]>(3)
+            });
+        File.AppendAllText("pages.jsonl", JsonSerializer.Serialize(new { outcome, generations }) + "\n");
+    }
+}
+#endif

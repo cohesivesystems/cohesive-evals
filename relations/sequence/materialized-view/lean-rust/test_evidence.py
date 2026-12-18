@@ -1,4 +1,5 @@
 """Check recorded verdicts, projection sources and observed page boundaries."""
+import hashlib
 import unittest
 
 from cohesive_evals.evidence import read_json, sha
@@ -16,7 +17,8 @@ class Evidence(unittest.TestCase):
         cls.report = read_json(HERE / "report.json")
         cls.data = cls.report["conditions"]
         (cls.reference, cls.defect, cls.enriched, cls.dropped,
-         cls.incremental, cls.oneowner, cls.fanout, cls.shortpage) = cls.data["cases"]
+         cls.incremental, cls.oneowner, cls.fanout, cls.shortpage,
+         cls.recovery, cls.premature) = cls.data["cases"]
 
     def test_inputs(self):
         """Bind the archive revision, harness, grader and application to this record."""
@@ -29,18 +31,18 @@ class Evidence(unittest.TestCase):
         self.assertEqual(self.reference["model"], sha(HERE / "Stage1.lean"))
         self.assertEqual(self.enriched["model"], sha(HERE / "Search.lean"))
         self.assertEqual(self.enriched["bridge"], sha(HERE / "Bridge.cs"))
-        self.assertNotEqual(self.enriched["bridge"], self.dropped["bridge"])
-        for field in ("program", "artifact", "model"):
-            self.assertEqual(self.enriched[field], self.dropped[field])
-            self.assertEqual(self.enriched[field], self.incremental[field])
-            self.assertEqual(self.incremental[field], self.oneowner[field])
-            self.assertEqual(self.incremental[field], self.fanout[field])
-            self.assertEqual(self.fanout[field], self.shortpage[field])
-        self.assertEqual(self.incremental["bridge"], self.fanout["bridge"])
-        self.assertNotEqual(self.fanout["bridge"], self.shortpage["bridge"])
-        self.assertEqual(self.enriched["bridge"], self.incremental["bridge"])
-        self.assertNotEqual(self.incremental["bridge"], self.oneowner["bridge"])
-        self.assertEqual(self.reference["program"], self.defect["program"])
+        # The staged cases may only rebind the SDK dependency table.
+        suite = (ROOT / "scorer/Cases.cs").read_bytes().replace(
+            b"cohesive_root_dependencies", b"cohesive_paged_dependencies")
+        for case in self.data["cases"]:
+            self.assertEqual(case["program"], self.reference["program"])
+            self.assertEqual(case["suite"], hashlib.sha256(suite).hexdigest())
+        for case in self.data["cases"][2:]:
+            for field in ("model", "artifact"):
+                self.assertEqual(case[field], self.enriched[field])
+        for positive, negative in zip(self.data["cases"][2::2], self.data["cases"][3::2], strict=True):
+            self.assertEqual(positive["bridge"], self.enriched["bridge"])
+            self.assertNotEqual(positive["bridge"], negative["bridge"])
         self.assertNotEqual(self.reference["artifact"], self.defect["artifact"])
 
     def test_verdicts(self):
@@ -63,7 +65,14 @@ class Evidence(unittest.TestCase):
         self.assertEqual(self.shortpage["checks"], {
             **passed, TARGET[4]["id"]: "unexpected root refresh", "MV-11": "unexpected root refresh"
         })
-        self.assertEqual(self.data["targets"], [TARGET[i]["id"] for i in (1, 2, 3, 4)])
+        self.assertEqual(self.recovery["condition"], "recovery")
+        self.assertEqual(self.premature["condition"], "premature")
+        passed = {f"MV-{i:02}": "passed" for i in range(1, 15)}
+        self.assertEqual(self.recovery["checks"], passed)
+        self.assertEqual(self.premature["checks"], {
+            **passed, TARGET[5]["id"]: "incorrect resume cursor", "MV-13": "incorrect resume cursor"
+        })
+        self.assertEqual(self.data["targets"], [TARGET[i]["id"] for i in range(1, 6)])
         self.assertEqual(self.defect["checks"][TARGET[1]["id"]], "persisted document A")
         self.assertEqual(self.dropped["checks"][TARGET[2]["id"]], "document Q differs from source projection")
 
@@ -146,3 +155,45 @@ class Evidence(unittest.TestCase):
         self.assertEqual([p["truncated"] for p in pages if "truncated" in p], [["D", "F", "K"], ["F"]])
         shared = [p for p in pages if p.get("reverse") == ["shared"]]
         self.assertEqual([p["refresh"] for p in shared], [[["A", "B9"]], [["A", "D"]]])
+
+    def test_recovery(self):
+        """Verify staged and visible generations, actual resume batches and retired dependencies."""
+        pages = self.recovery["pages"]
+        self.assertEqual(pages[:51], self.fanout["pages"])
+        self.assertEqual(len(pages), 69)
+        roots = ["A", "B9", "D", "F", "K", "Q", "Z"]
+        edges = ["A/east", "A/shared", "B9/shared", "D/shared", "F/shared", "K/shared", "Q/late"]
+        events = [p for p in pages if "outcome" in p]
+        self.assertEqual([p["outcome"] for p in events], ["build", "published", "build", "published", "apply"])
+        initial, first, replacement, second, retry = [p["generations"] for p in events]
+        self.assertEqual([len(p["generations"]) for p in events], [1, 1, 2, 1, 1])
+        for failed, published in ((initial, first), (replacement, second)):
+            candidate = failed[-1]
+            self.assertEqual(candidate, dict(id=candidate["id"], cursor="B9", roots=roots[:2], edges=edges[:3]))
+            self.assertEqual(published[0]["id"], candidate["id"])
+            self.assertIsNone(published[0]["cursor"])
+        self.assertNotEqual(replacement[0]["id"], replacement[1]["id"])
+        # The live predecessor and the failed move retain their complete original projection.
+        for live in (first[0], replacement[0], retry[0]):
+            self.assertEqual(live, dict(id=live["id"], cursor=None, roots=roots, edges=edges))
+        self.assertEqual(second[0]["roots"], [key for key in roots if key != "K"])
+        self.assertEqual(second[0]["edges"], [edge for edge in edges if edge != "K/shared"])
+        self.assertEqual([p for p in pages if "resume" in p], [
+            dict(resume="B9", acquired=[["D", "F"], ["K", "Q"], ["Z"]]),
+            dict(resume="B9", acquired=[["D", "F"], ["Q", "Z"]]),
+        ])
+        self.assertEqual([p["refresh"] for p in pages[51:] if "refresh" in p], [
+            [["A", "B9"], ["D", "F"], ["K"]], [["A", "B9"], ["D", "F"]],
+            [["B9", "F"]], [["A", "F"]], [["A", "D"], ["F", "K"]],
+        ])
+
+    def test_premature_cursor(self):
+        """The injected cursor must advance past the surviving page in both failed builds."""
+        pages = self.premature["pages"]
+        self.assertFalse(any("resume" in p for p in pages))
+        staged = [p["generations"][-1] for p in pages if p.get("outcome") == "build"]
+        self.assertEqual(len(staged), 2)
+        for generation in staged:
+            self.assertEqual(generation["cursor"], "F")
+            self.assertEqual(generation["roots"], ["A", "B9"])
+            self.assertEqual(generation["edges"], ["A/east", "A/shared", "B9/shared"])

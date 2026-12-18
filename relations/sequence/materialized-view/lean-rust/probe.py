@@ -1,4 +1,4 @@
-"""Replay Load Search stages one through four and require matched failures on private copies."""
+"""Replay Load Search stages one through five and require matched failures on private copies."""
 import argparse
 import json
 import os
@@ -20,8 +20,11 @@ sys.path.insert(0, str(ROOT))
 from qualify import MONGO, VerdictError, build_locked, mongo, score
 from scorer.defects import TARGET, replace, seed
 
+# Each observation follows one client through disconnect in pg_current_logfile.
+# Keep the full trace together for the lifetime of this disposable fixture.
 LOGGING = ("postgres", "-c", "logging_collector=on", "-c", "log_destination=jsonlog",
-           "-c", "log_statement=all", "-c", "log_disconnections=on")
+           "-c", "log_statement=all", "-c", "log_disconnections=on",
+           "-c", "log_rotation_age=0", "-c", "log_rotation_size=0")
 
 
 def checked(sdk):
@@ -45,8 +48,12 @@ def stage(folder, sdk, number, defect):
     program = folder / "scorer/Program.cs"
     source = replace(program.read_text(), "using var probe = new Probe();",
                      "using var probe = new Probe();\nSearch.Observer = probe; Search.MongoPort = args[1];")
-    source = replace(source, ': "documents";', ': "cohesive_paged_documents";')
-    program.write_text(replace(source, ': "builds";', ': "cohesive_paged_generations";'))
+    # Bind the SDK table names, including the SDK-only dependency checkpoint assertion.
+    source = replace(source, "'cohesive_root_documents'", "'cohesive_paged_documents'")
+    source = replace(source, '"cohesive_root_documents"', '"cohesive_paged_documents"')
+    program.write_text(replace(source, '"cohesive_root_generations"', '"cohesive_paged_generations"'))
+    suite = folder / "scorer/Cases.cs"
+    suite.write_text(replace(suite.read_text(), "cohesive_root_dependencies", "cohesive_paged_dependencies"))
     (folder / "references").mkdir()
     bridge = (HERE / "Bridge.cs").read_text()
     if defect and number == 2:
@@ -66,6 +73,11 @@ def stage(folder, sdk, number, defect):
             await TruncateOwners.Inject(fixture, name, target.Id, size);
         await Run("apply",""")
         bridge += "\n" + (HERE / "TruncateOwners.cs").read_text()
+    if defect and number == 5:
+        hook = "await Recovery.Record(fixture, name, operation);"
+        injection = 'if (operation == "build") await AdvanceCursor.Inject(fixture, name, size);'
+        bridge = replace(bridge, hook, injection + "\n                " + hook)
+        bridge += "\n" + (HERE / "AdvanceCursor.cs").read_text()
     entrypoint = folder / "references/LeanRust.cs"
     entrypoint.write_text(bridge)
     build_locked(folder, "LeanRust", f"-p:Stage={number}")
@@ -77,7 +89,8 @@ def stage(folder, sdk, number, defect):
     entry.write_text(model)
     artifact = folder / "view.cohesive"
     run(sdk / COMPILER, "mapping-backfill", entry, artifact, cwd=sdk / "lean")
-    return dict(bridge=sha(entrypoint), model=sha(entry), artifact=sha(artifact), program=sha(program))
+    return dict(bridge=sha(entrypoint), model=sha(entry), artifact=sha(artifact),
+                program=sha(program), suite=sha(suite))
 
 
 def probe(sdk, output):
@@ -89,7 +102,8 @@ def probe(sdk, output):
             for number, defect, label in ((1, False, "reference"), (1, True, "truncated"),
                                           (2, False, "enriched"), (2, True, "dropped"),
                                           (3, False, "incremental"), (3, True, "oneowner"),
-                                          (4, False, "fanout"), (4, True, "shortpage")):
+                                          (4, False, "fanout"), (4, True, "shortpage"),
+                                          (5, False, "recovery"), (5, True, "premature")):
                 session.condition = label
                 folder = output / session.condition
                 hashes = stage(folder, sdk, number, defect)
@@ -104,11 +118,16 @@ def probe(sdk, output):
                 if not defect and {"overflowCursor": "B9"} not in pages:
                     raise VerdictError("MV-03", "Unexpected progress after overflowing the second page")
                 expected = {1: "persisted document A", 2: "document Q differs from source projection",
-                            3: "unexpected root refresh", 4: "unexpected root refresh"}[number]
+                            3: "unexpected root refresh", 4: "unexpected root refresh",
+                            5: "incorrect resume cursor"}[number]
                 if defect and number == 4:
                     removed = [page["truncated"] for page in pages if "truncated" in page]
                     if removed != [["D", "F", "K"], ["F"]]:
                         raise AdapterError("infrastructure", "Unexpected owners removed by storage fault")
+                if defect and number == 5:
+                    staged = [p["generations"][-1] for p in pages if p.get("outcome") == "build"]
+                    if [(g["cursor"], g["roots"]) for g in staged] != [("F", ["A", "B9"])] * 2:
+                        raise AdapterError("infrastructure", "Unexpected injected checkpoint")
                 if defect and checks[target] != expected:
                     raise VerdictError(target, str(checks))
         if checked(sdk) != build:
@@ -116,10 +135,11 @@ def probe(sdk, output):
         files = [*sorted((ROOT / "scorer").glob("*.cs")), ROOT / "scorer/obligations.json",
                  ROOT / "scorer/defects.py", ROOT / "qualify.py", ROOT / "Contract.cs",
                  ROOT / "LoadSearch.csproj", ROOT / "locks/Conventional.json",
-                 HERE / "Bridge.cs", HERE / "TruncateOwners.cs", HERE / "prepare.py", HERE / "probe.py", HERE / "Search.lean", HERE / "Stage1.lean"]
+                 HERE / "Bridge.cs", HERE / "TruncateOwners.cs", HERE / "AdvanceCursor.cs",
+                 HERE / "prepare.py", HERE / "probe.py", HERE / "Search.lean", HERE / "Stage1.lean"]
         session.report(dict(build=build, mongoImage=MONGO, mongoImageId=image,
                             builder=sha(ROOT.parents[2] / "cohesive_evals/lean_rust.py"),
-                            dotnet=capture("dotnet", "--version"), targets=[TARGET[i]["id"] for i in (1, 2, 3, 4)], cases=cases,
+                            dotnet=capture("dotnet", "--version"), targets=[TARGET[i]["id"] for i in (1, 2, 3, 4, 5)], cases=cases,
                             inputs={str(f.relative_to(ROOT)): sha(f) for f in files}))
 
 
