@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from build_dispatch import HERE, PREVIOUS, SDK
+from build_dispatch import HERE, MODES, PREVIOUS, SDK
 from adapter import Service, validate
 from cohesive_evals.evidence import read_json, sha
 from cohesive_evals.postgres import verification_run
@@ -38,7 +38,7 @@ def resync(app):
     return result.returncode
 
 
-def qualify(db, build, info):
+def qualify(db, build, info, mode):
     """Restore the pre-cancellation parent and verify the new view against unchanged observations."""
     db.condition = "dispatch"
     archive = PREVIOUS / "evidence/database.dump"
@@ -59,13 +59,14 @@ def qualify(db, build, info):
         SELECT to_jsonb(r) FROM cohesive.receipts r ORDER BY instance,step;
         SELECT to_jsonb(i) FROM cohesive.invocations i ORDER BY instance"""
     before = app.sql(ledger)
-    app.model = build / "Dispatch.cohesive"
+    app.model = build / f"{mode}.cohesive"
     equal("install", 0, resync(app))
     equal("source-ledger", before, app.sql(ledger))
     result = exercise(app, db.container, "lean-rust", serve=Service.serve, get=Service.get,
                       http=Service.http, write_order=write_order, resync=resync)
     return dict(sdk=SDK, archive=info["archive"], host=info["host"], source=info["dispatch"],
-                parent=info["models"]["Parent"], artifact=info["models"]["Dispatch"],
+                entry=info["entries"][mode], maintenance=MODES[mode],
+                parent=info["models"]["Parent"], artifact=info["models"][mode],
                 checkpoint=sha(archive), grader=sha(HERE.parent / "verify_view.py"),
                 runner=sha(Path(__file__)), parentStatus=404, ledgerPreserved=True, observations=result)
 
@@ -74,10 +75,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--mode", choices=MODES, default="Transactional")
     args = parser.parse_args()
     build = args.build.resolve()
     info = validate(build, SDK)
-    if info["dispatch"] != sha(HERE / "Dispatch.lean") or info["models"]["Dispatch"] != sha(build / "Dispatch.cohesive"):
+    mode = args.mode
+    if (info["dispatch"] != sha(HERE / "Dispatch.lean")
+            or info["entries"][mode] != sha(HERE / f"{mode}.lean")
+            or info["models"][mode] != sha(build / f"{mode}.cohesive")):
         raise ValueError("Dispatch model changed")
     with verification_run(args.output.resolve(), "lean-dispatch", WrongObservation) as session:
-        session.report(qualify(session, build, info))
+        session.report(qualify(session, build, info, mode))

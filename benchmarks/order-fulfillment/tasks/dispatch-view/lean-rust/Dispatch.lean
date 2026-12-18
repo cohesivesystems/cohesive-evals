@@ -15,25 +15,23 @@ def shippable := query Purchase "orders/shippable" 1 {
   }
 }
 
-def published := materialize shippable {
-  key := orderId
-  maintenance := .transactional
-}
+/-- Both deployments share the projection, route, authority and table. -/
+def deployment (policy : Maintenance) : Deployment :=
+  let published := materialize shippable {
+    key := orderId
+    maintenance := policy
+  }
+  let dispatchApi : Api := {
+    name := "dispatch"
+    endpoints := [.get "shippable" "/orders/{id}/shippable" published]
+  }
+  let dispatchStore := storeView published (.postgres Benchmark.database) {
+    table := "order_shippable"
+    columns := { orderId := "order_id" }
+  }
+  let dispatchService : Application := { Pilot.service with
+    apis := Pilot.service.apis ++ [dispatchApi] }
+  realize dispatchService { Pilot.deployment.infrastructure with
+    materializations := [dispatchStore] }
 
-def dispatchApi : Api where
-  name := "dispatch"
-  endpoints := [.get "shippable" "/orders/{id}/shippable" published]
-
-def dispatchStore := storeView published (.postgres Benchmark.database) {
-  table := "order_shippable"
-  columns := { orderId := "order_id" }
-}
-
-def dispatchService : Application := { Pilot.service with
-  apis := Pilot.service.apis ++ [dispatchApi] }
-
-def deployment := realize dispatchService { Pilot.deployment.infrastructure with
-  materializations := [dispatchStore] }
-
-#eval deployment.exportVerified
 end Dispatch
