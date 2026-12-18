@@ -1,4 +1,5 @@
 """Verify private checkpoint receipts and report separate final and retained test outcomes."""
+import json
 from pathlib import Path
 import re
 import sys
@@ -47,6 +48,24 @@ def restore(root, slot, label, folder, work):
     return result
 
 
+def navigation_pages(actions):
+    """Count complete CLI navigation responses in mixed shell output, excluding truncated pages."""
+    sizes = []
+    for action in actions:
+        if action["type"] != "commandExecution" or "cohesive navigate" not in action["command"]:
+            continue
+        output = action.get("aggregatedOutput") or ""
+        for match in re.finditer(r'\{"snapshot":', output):
+            try:
+                page, _ = json.JSONDecoder().raw_decode(output[match.start():])
+            except json.JSONDecodeError:
+                continue
+            if str(page.get("scope", "")).startswith("Host source snapshot") and isinstance(page.get("items"), list):
+                sizes.append(len(page["items"]))
+    return dict(cliPages=len(sizes), emptyPages=sizes.count(0),
+                firstPageHits=sizes[0] if sizes else None)
+
+
 def inspect_slot(root, slot, replay=False):
     """Verify frozen evidence before joining receipt timing, source reads and navigation use."""
     item = list(campaign.schedule())[slot]
@@ -63,7 +82,14 @@ def inspect_slot(root, slot, replay=False):
         raise ValueError("Missing replay")
     final = restore(root, slot, "tests", folder, work)
     retained = restore(root, slot, "last", folder, last)
+    # A first receipt might be a smoke test. Verify its own tree as well.
+    first = retained
+    if len(captures) > 1 and source_identity(captures[0] / "work") != retained["digest"]:
+        if not replay and not (root / f"first-{slot}.json").exists():
+            raise ValueError("Missing first replay")
+        first = restore(root, slot, "first", folder, captures[0] / "work")
     result = milestones(events)
+    result.update(navigation_pages(actions))
     result.update(complete_reads(events, folder / "trees" / campaign.prior.CS / "work"))
     changed = None
     if last:
@@ -74,7 +100,8 @@ def inspect_slot(root, slot, replay=False):
     cli = sum(bool(re.search(r"\bcohesive\s+navigate\b", action["command"]))
               for action in actions if action["type"] == "commandExecution")
     mcp = sum(action.get("tool") == "navigate" for action in actions if action["type"] == "mcpToolCall")
-    return dict(result, cliSignal=cli, mcpNavigate=mcp, receipts=len(captures), changedFiles=changed,
+    return dict(result, firstReplay=first["outcome"], firstReplayScans=first["scans"],
+                cliSignal=cli, mcpNavigate=mcp, receipts=len(captures), changedFiles=changed,
                 replayScans=final["scans"], retained=retained["outcome"], retainedScans=retained["scans"])
 
 

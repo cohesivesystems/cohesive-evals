@@ -93,3 +93,11 @@ class CaptureTests(unittest.TestCase):
         (paths[0] / "work/Program.cs").write_text("altered")
         with self.assertRaises(ValueError):
             audit(self.root, events)
+
+    def test_navigation_pages(self):
+        """Count multiple bounded responses and ignore unrelated or partial JSON."""
+        from evidence import navigation_pages
+        page = dict(snapshot="digest", scope="Host source snapshot", items=[])
+        output = "list " + json.dumps(page) + json.dumps(dict(page, items=[1])) + '{"snapshot":'
+        item = dict(action(2), command="cohesive navigate --query picking", aggregatedOutput=output)
+        self.assertEqual(navigation_pages([item]), dict(cliPages=2, emptyPages=1, firstPageHits=0))

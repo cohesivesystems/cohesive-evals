@@ -38,3 +38,11 @@ python3.13 evidence.py "$ROOT" report
 ```
 
 Control scan counts can vary. Both reference suites must pass within 48,000 scans. Inspect any other differences before proceeding.
+
+## Replay and lookup audit
+
+The report also replays the first passing tree when its digest differs from the last passing tree. If they match, both columns use the same restore. Every final replay uses a separate restore. The changed file count includes documentation. A blank count means no saved receipt. The firstFiveSignal field is a literal command text heuristic only. Standard slot 7 used WaitForDeliveryAsync(5) and per-delivery checks instead. Source inspection of retained trees supplements the transcript signal without treating either as a coverage score.
+
+CLI signal counts shell actions mentioning the command. CLI pages count complete navigation JSON objects inside those outputs, including multiple responses in a single shell action. First page hits counts returned bindings, including zero. MCP usage is a separate tool count. The inherited #429 activity categories keep their original rules. They do not isolate navigation from other shell commands. Whole file bytes count exact original file bodies in shell output, including repeats, and exclude partial reads and changed files.
+
+See [the ten-session results](results.md).
