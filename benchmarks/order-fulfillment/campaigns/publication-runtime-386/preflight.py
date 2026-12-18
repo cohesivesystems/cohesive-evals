@@ -17,7 +17,7 @@ from telemetry import grade
 from transfer import catalog
 
 
-async def verify(root, work, host, db, performance=None, *, compact=False, cloning=False):
+async def verify(root, work, host, db, performance=None, *, compact=False, cloning=False, navigation=False):
     """Exercise identical selectors before and after committed direct and indirect writes."""
     config, mounts = catalog(root, work)
     extra = performance.ENV if performance else []
@@ -50,6 +50,8 @@ async def verify(root, work, host, db, performance=None, *, compact=False, cloni
             expected.append("lookup_many")
         if cloning:
             expected.append("cloning")
+        if navigation:
+            expected.append("navigate")
         if sorted(tool["name"] for tool in listing["tools"]) != sorted(expected):
             raise ValueError("Unexpected live tool inventory")
         relation = await compare(3, "database", relation="picking_line")

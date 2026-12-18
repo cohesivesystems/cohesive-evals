@@ -132,7 +132,7 @@ async def controller(work, binary, model, mcp, *, writable=False, extra_args=(),
         yield app, container, thread, env, exposed
 
 
-async def observe(app, thread, turn, output, start, policy=ORIGINAL, *, seconds=SECONDS):
+async def observe(app, thread, turn, output, start, policy=ORIGINAL, *, seconds=SECONDS, completed=None):
     """Enforce the selected usage policy and wall deadline. Keep completed tool events and the exact stop reason."""
     meter = Meter(policy)
     reason = None
@@ -145,6 +145,8 @@ async def observe(app, thread, turn, output, start, policy=ORIGINAL, *, seconds=
                     if method in ("item/completed", USAGE_EVENT, "turn/completed", "error"):
                         log.write(json.dumps(event) + "\n")
                         log.flush()
+                    if completed is not None and method == "item/completed":
+                        completed(output, event["params"]["item"])
                     update = token_update(event)
                     if update is not None and meter.update(*update):
                         reason = "token-budget"
@@ -165,7 +167,7 @@ async def observe(app, thread, turn, output, start, policy=ORIGINAL, *, seconds=
                 elapsedSeconds=round(asyncio.get_running_loop().time()-start, 3))
 
 
-async def run(app, thread, env, packet, output, policy, *, effort=None, seconds=SECONDS):
+async def run(app, thread, env, packet, output, policy, *, effort=None, seconds=SECONDS, completed=None):
     """Start a bounded author turn, inheriting model effort only when it was left unspecified."""
     start = asyncio.get_running_loop().time()
     params = dict(threadId=thread, environments=env,
@@ -174,4 +176,4 @@ async def run(app, thread, env, packet, output, policy, *, effort=None, seconds=
     if effort is not None:
         params["effort"] = effort
     result = await rpc(app, 5, "turn/start", params)
-    return await observe(app, thread, result["turn"]["id"], output, start, policy, seconds=seconds)
+    return await observe(app, thread, result["turn"]["id"], output, start, policy, seconds=seconds, completed=completed)

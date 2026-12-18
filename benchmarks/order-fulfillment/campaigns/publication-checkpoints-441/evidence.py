@@ -1,0 +1,99 @@
+"""Verify private checkpoint receipts and report separate final and retained test outcomes."""
+from pathlib import Path
+import re
+import sys
+
+import paired_navigation as campaign
+from controls import HERE, read_json, record
+from outcomes import complete_reads, execute, milestones, passed
+from passing_source import files, scan_receipt, source_identity
+from summarize import summarize, trace_events, write_tables
+
+
+def audit(session, events):
+    """Require one matching source digest per receipt in chronological order."""
+    captures = sorted((session / "passes").glob("pass-*"))
+    actions = [event["params"]["item"] for event in events if event["method"] == "item/completed"]
+    successes = [item for item in actions if scan_receipt(item)]
+    for directory, item in zip(captures, successes, strict=True):
+        expected = dict(action=item["id"], completed=item["completedAtMs"],
+                        scans=scan_receipt(item), digest=source_identity(directory / "work"))
+        if read_json(directory / "receipt.json") != expected:
+            raise ValueError("Checkpoint receipt mismatch")
+    return captures, actions
+
+
+def restore(root, slot, label, folder, work):
+    """Replay on a fresh store once per source and keep process failures separate."""
+    path = root / f"{label}-{slot}.json"
+    digest = source_identity(work) if work else None
+    if path.exists():
+        result = read_json(path)
+        if result["digest"] != digest or result["slot"] != slot:
+            raise ValueError("Replay input changed")
+        return result
+    outcome, scans = "no-receipt", None
+    if work:
+        process = execute(folder, work, True)
+        (root / f"{label}-{slot}.log").write_text(process.stdout + process.stderr)
+        scans = passed(process.returncode, process.stdout)
+        failures = {2: "missing-or-ambiguous", 3: "build", 4: "suite", 5: "scan-report", 6: "scan-budget"}
+        if not scans and process.returncode not in failures:
+            raise RuntimeError(f"Unexpected replay exit {process.returncode}")
+        outcome = "passed" if scans else failures[process.returncode]
+    result = dict(slot=slot, outcome=outcome, scans=scans, dll=False, digest=digest)
+    record(path, result)
+    print(slot, label, outcome, scans, flush=True)
+    return result
+
+
+def inspect_slot(root, slot, replay=False):
+    """Verify frozen evidence before joining receipt timing, source reads and navigation use."""
+    item = list(campaign.schedule())[slot]
+    folder = root / item["condition"]
+    session = folder / "runs" / item["id"]
+    saved = folder / "frozen" / item["id"]
+    if not (saved / "metrics.json").is_file():
+        raise ValueError("Await frozen grade")
+    events = list(trace_events(saved / "events.jsonl.gz"))
+    captures, actions = audit(session, events)
+    work = session / "work"
+    last = captures[-1] / "work" if captures else None
+    if not replay and not all((root / f"{label}-{slot}.json").exists() for label in ("tests", "last")):
+        raise ValueError("Missing replay")
+    final = restore(root, slot, "tests", folder, work)
+    retained = restore(root, slot, "last", folder, last)
+    result = milestones(events)
+    result.update(complete_reads(events, folder / "trees" / campaign.prior.CS / "work"))
+    changed = None
+    if last:
+        before = files(last)
+        after = {key: value for key, value in files(work).items()
+                 if not set(Path(key).parts).intersection({"bin", "obj", ".git", "__pycache__"})}
+        changed = sum(before.get(key) != after.get(key) for key in before.keys() | after.keys())
+    cli = sum(bool(re.search(r"\bcohesive\s+navigate\b", action["command"]))
+              for action in actions if action["type"] == "commandExecution")
+    mcp = sum(action.get("tool") == "navigate" for action in actions if action["type"] == "mcpToolCall")
+    return dict(result, cliSignal=cli, mcpNavigate=mcp, receipts=len(captures), changedFiles=changed,
+                replayScans=final["scans"], retained=retained["outcome"], retainedScans=retained["scans"])
+
+
+def report(root):
+    """Publish aggregate columns only after official metrics and private replays reconcile."""
+    rows, activities = summarize(root, campaign)
+    for row in rows:
+        row.update(inspect_slot(root, row["slot"]))
+        row["inspection"] = sum(part["charged"] for part in activities
+                                if part["slot"] == row["slot"] and part["activity"] == "inspect")
+    write_tables(HERE, rows, activities)
+
+
+if __name__ == "__main__":
+    root = Path(sys.argv[1])
+    if sys.argv[2] == "report":
+        report(root)
+    elif sys.argv[2] == "replay":
+        for slot in sys.argv[3:]:
+            inspect_slot(root, int(slot), True)
+    else:
+        raise ValueError("Expected replay or report")

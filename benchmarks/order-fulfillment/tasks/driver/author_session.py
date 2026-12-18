@@ -297,6 +297,13 @@ invocation in SUBMISSION.md, plus the commands to run your tests. {dotnet_test_i
         if checkpoint["databasePreparation"] != "vacuum-analyze":
             raise ValueError("Unknown database preparation")
         environment["databasePreparation"] = checkpoint["databasePreparation"]
+    observations = {}
+    if checkpoint.get("retainPublicationPasses"):
+        if "publicationTools" not in checkpoint or claude:
+            raise ValueError("Checkpoint capture requires the supported test command and controller")
+        from passing_source import retain
+        observations["completed"] = retain
+        environment["retainPublicationPasses"] = True
     if "publicationTools" in checkpoint:
         if arm != "cohesive-mcp" or not catalog or not search:
             raise ValueError("Expected the warehouse discovery arm")
@@ -409,7 +416,7 @@ touch /semantic-refresh/request and wait for that request file to disappear. The
                         report = await claude_author.run(container, packet, output, policy, SECONDS, bounded=bounded,
                                                          discovery=discovery)
                     else:
-                        report = await run_codex(app, thread, env, packet, output, policy)
+                        report = await run_codex(app, thread, env, packet, output, policy, **observations)
                     # PostgreSQL occupies a separate container and remains available for the evaluator's dump.
                     subprocess.run(["docker", "pause", container], check=True, stdout=subprocess.DEVNULL)
                     paused = True
