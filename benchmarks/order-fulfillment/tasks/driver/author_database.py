@@ -16,7 +16,7 @@ CONNECTION = "Host={PGHOST};Port={PGPORT};Database={PGDATABASE};Username={PGUSER
 
 
 @contextmanager
-def carried_database(participant, snapshot, digest, final_dump=None, *, logical=False, exclude_dump_data=()):
+def carried_database(participant, snapshot, digest, final_dump=None, *, logical=False, exclude_dump_data=(), vacuum_analyze=False):
     """Restore a checked archive and optionally dump it, omitting explicitly named nonportable table data."""
     if hashlib.sha256(snapshot.read_bytes()).hexdigest() != digest:
         raise ValueError("Inherited database hash does not match the admitted seed")
@@ -40,6 +40,11 @@ def carried_database(participant, snapshot, digest, final_dump=None, *, logical=
         with snapshot.open("rb") as data:
             subprocess.run(["docker", "exec", "-i", name, "pg_restore", "-U", "postgres", "-d", "orders",
                             "--exit-on-error", "--single-transaction"], stdin=data, check=True)
+        if vacuum_analyze:
+            # Match the warehouse grader before the author can create any database clones.
+            subprocess.run(["docker", "exec", name, "psql", "-U", "postgres", "-d", "orders",
+                            "-v", "ON_ERROR_STOP=1", "-c", "VACUUM ANALYZE;"],
+                           check=True, stdout=subprocess.DEVNULL)
         yield name
         if final_dump:
             tmp = final_dump.with_suffix(".partial")
