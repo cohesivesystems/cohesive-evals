@@ -8,6 +8,7 @@ from cohesive_evals.order_details import matrix
 from cohesive_evals.order_details.load import percentile
 
 SCENARIOS = (("disjoint", 8, 8), ("ordered", 8, 4), ("opposed", 8, 4))
+OVERLAP = (("ordered", 8, 4), ("hot-first", 8, 8), ("hot-last", 8, 8))
 DEADLOCK = "40P01"
 
 
@@ -23,6 +24,18 @@ class Schedule(Enum):
     PIPELINE_PROFILE = auto()
     OCCUPANCY = auto()
     FINISH = auto()
+    OVERLAP = auto()
+    OVERLAP_REVERSED = auto()
+
+    @property
+    def overlapping(self):
+        """Identify baskets with a single common SKU and one lane-specific SKU."""
+        return self in (Schedule.OVERLAP, Schedule.OVERLAP_REVERSED)
+
+    @property
+    def scenarios(self):
+        """Choose the pinned case rotation and number of distinct baskets per wave."""
+        return OVERLAP if self.overlapping else SCENARIOS
 
     @property
     def comparator(self):
@@ -33,6 +46,8 @@ class Schedule(Enum):
             Schedule.REVERSED: "batched",
             Schedule.OCCUPANCY: "batched",
             Schedule.FINISH: "batched",
+            Schedule.OVERLAP: "batched",
+            Schedule.OVERLAP_REVERSED: "batched",
         }.get(self)
 
     @property
@@ -89,10 +104,16 @@ def check_batch(row, scenario, trial, round_index, frequency, *, bounded=False):
     if len(errors) != matrix.COUNT or (not bounded and "retryErrors" in row):
         raise ValueError("Unexpected retry schedule")
     for i, first, second, state, retries in requests:
-        pair = i % clients if name == "disjoint" else i % clients // 2
-        keys = [f"sku{2 * pair}", f"sku{2 * pair + 1}"]
-        if name == "opposed" and (i + trial + round_index) % 2:
-            keys.reverse()
+        if name in ("hot-first", "hot-last"):
+            # Every lane buys a different private SKU alongside the same sku0.
+            keys = ["sku0", f"sku{i % clients + 1}"]
+            if name == "hot-last":
+                keys.reverse()
+        else:
+            pair = i % clients if name == "disjoint" else i % clients // 2
+            keys = [f"sku{2 * pair}", f"sku{2 * pair + 1}"]
+            if name == "opposed" and (i + trial + round_index) % 2:
+                keys.reverse()
         if [first, second] != keys:
             raise ValueError("Wrong inventory lock sequence")
         if state is not None and (state != DEADLOCK or name != "opposed"):
@@ -365,10 +386,11 @@ def checked(data, index, strategies, schedule, statements=None):
     """Yield paired rounds only after checking all controls and their rotated launch order."""
     arms = (
         tuple(reversed(strategies))
-        if schedule == Schedule.REVERSED
+        if schedule in (Schedule.REVERSED, Schedule.OVERLAP_REVERSED)
         else tuple(strategies)
     )
-    cases = 1 if schedule.profiled else len(SCENARIOS)
+    scenarios = schedule.scenarios
+    cases = 1 if schedule.profiled else len(scenarios)
     if (
         data["trial"] != index
         or data["strategies"] != strategies
@@ -383,11 +405,22 @@ def checked(data, index, strategies, schedule, statements=None):
         raise ValueError("Unexpected multi-item trial settings")
     for check in data["checks"].values():
         preflight(check)
+        if schedule.overlapping:
+            winners = check.get("winners", [])
+            if (
+                check.get("sharedLocks") != [["sku0", "sku8"], ["sku8", "sku0"]]
+                or sorted(check.get("privateLocks", []))
+                != [f"sku{i}" for i in range(1, 9)]
+                or len(winners) != 4
+                or any(type(lane) is not int or not 0 <= lane < 8 for lane in winners)
+                or winners != sorted(set(winners))
+            ):
+                raise ValueError("Incorrect shared SKU lock preflight")
     samples = iter(data["samples"])
     for r in range(matrix.ROUNDS):
-        for step in range(len(SCENARIOS)):
-            pos = (r + index + step) % len(SCENARIOS)
-            scenario = SCENARIOS[pos]
+        for step in range(len(scenarios)):
+            pos = (r + index + step) % len(scenarios)
+            scenario = scenarios[pos]
             if schedule.profiled and scenario[0] != "ordered":
                 continue
             batch = {}

@@ -74,7 +74,7 @@ class Study:
     def scenarios(self):
         """Choose the workloads for a diagnostic or the full native schedule."""
         if self.two_line:
-            return order_multi.SCENARIOS
+            return self.two_line.scenarios
         if isinstance(self.mixed, order_races.Launch):
             return order_races.SCENARIOS
         if self.mixed:
@@ -454,6 +454,19 @@ FINISH_PROFILE = replace(
     overlays=(*FINISH_INITIAL.overlays, "finish/stage-index.patch"),
     sdk_patches=(*FINISH_INITIAL.sdk_patches, *LEAF.sdk_patches),
 )
+OVERLAP = replace(
+    PIPELINED,
+    folder="overlap/forward",
+    revision="d3e74a51366840a2c49f66107dc308ada6ae72aa",
+    two_line=order_multi.Schedule.OVERLAP,
+    overlays=(*PIPELINED.overlays, "overlap/driver.patch"),
+)
+OVERLAP_REVERSED = replace(
+    OVERLAP,
+    folder="overlap/reverse",
+    two_line=order_multi.Schedule.OVERLAP_REVERSED,
+    overlays=(*OVERLAP.overlays, "overlap/reverse.patch"),
+)
 ROTATED_RACES = replace(
     STOCK_RACES,
     folder="races-rotated",
@@ -559,6 +572,8 @@ STUDIES = {
     "multi-writes": MULTI_WRITES,
     "multi-before": MULTI_BEFORE,
     "multi-after": MULTI_AFTER,
+    "overlap-forward": OVERLAP,
+    "overlap-reverse": OVERLAP_REVERSED,
     "finish-initial": FINISH_INITIAL,
     "finish-profile": FINISH_PROFILE,
     "finish-matched": LEAF,
@@ -1439,13 +1454,7 @@ def summarize(probe, folder, expanded, study=CREATIONS):
         "commands": study.commands,
         "cases": {
             case: {
-                "medians": {
-                    arm: {
-                        metric: median(row[arm][metric] for row in batches)
-                        for metric in metrics
-                    }
-                    for arm in study.strategies
-                },
+                "medians": arm_medians(batches, study.strategies, metrics),
                 **workload_details(batches, study),
                 **(
                     {
@@ -1469,18 +1478,14 @@ def summarize(probe, folder, expanded, study=CREATIONS):
         },
     }
     if study.two_line:
-        # Compare policies within the same implementation, trial and round.
-        result["orderedOverOpposed"] = {
-            arm: effect(
-                [
-                    {"ordered": a[arm], "opposed": b[arm]}
-                    for a, b in zip(rows["ordered"], rows["opposed"], strict=True)
-                ],
-                "opposed",
-                candidate_arm="ordered",
+        if study.two_line.overlapping:
+            result["hotLastOverFirst"] = compare_cases(
+                rows, study, "hot-last", "hot-first"
             )
-            for arm in study.strategies
-        }
+        else:
+            result["orderedOverOpposed"] = compare_cases(
+                rows, study, "ordered", "opposed"
+            )
     if study.mixed or study.two_line:
         result["attempts"] = result["orders"] + sum(
             costs["retries"]
@@ -1495,18 +1500,44 @@ def summarize(probe, folder, expanded, study=CREATIONS):
     return result
 
 
+def arm_medians(batches, strategies, metrics):
+    """Report absolute medians independently of the paired within-round effects."""
+    return {
+        arm: {metric: median(row[arm][metric] for row in batches) for metric in metrics}
+        for arm in strategies
+    }
+
+
+def compare_cases(rows, study, candidate, control):
+    """Pair the same implementation within a trial and round under two lock orders."""
+    return {
+        arm: effect(
+            [
+                {candidate: a[arm], control: b[arm]}
+                for a, b in zip(rows[candidate], rows[control], strict=True)
+            ],
+            control,
+            candidate_arm=candidate,
+        )
+        for arm in study.strategies
+    }
+
+
 def pipeline_comparison(probe, studies=(PIPELINED, PIPELINE_REVERSED)):
-    """Pool ordered rounds from both launch directions without pairing unrelated requests."""
-    rows = []
+    """Pool verified rotations by workload, retaining trial boundaries for each paired ratio."""
     forward, reverse = studies
     if (
-        forward.two_line != order_multi.Schedule.PIPELINED
-        or reverse.two_line != order_multi.Schedule.REVERSED
+        (forward.two_line, reverse.two_line)
+        not in (
+            (order_multi.Schedule.PIPELINED, order_multi.Schedule.REVERSED),
+            (order_multi.Schedule.OVERLAP, order_multi.Schedule.OVERLAP_REVERSED),
+        )
         or forward.strategies != reverse.strategies
         or forward.revision != reverse.revision
     ):
         raise ValueError("Mismatched pipeline rotations")
-    for study in (forward, reverse):
+    rows = {case: [] for case, _, _ in forward.scenarios}
+    for study in studies:
         folder = probe / study.folder / "validated"
         inputs = read_json(folder / "inputs.json")
         if inputs["sdk"] != forward.revision or "environment" in inputs:
@@ -1515,19 +1546,35 @@ def pipeline_comparison(probe, studies=(PIPELINED, PIPELINE_REVERSED)):
             folder, probe / "matrix", inputs_for(probe, study), study.trials
         )
         for index, name in enumerate(study.trials):
-            rows.extend(
-                batch
-                for case, batch in checked(trials[name], index, True, study)
-                if case == "ordered"
-            )
+            for case, batch in checked(trials[name], index, True, study):
+                rows[case].append(batch)
+
+    def comparison(batches):
+        """Compare the pipeline to each concurrent control using within-round ratios."""
+        return {
+            "orders": len(batches) * matrix.COUNT * len(forward.strategies),
+            "sdkOver": {
+                arm: effect(batches, arm) for arm in forward.strategies if arm != "sdk"
+            },
+            "batchedOverEf": effect(batches, "ef", candidate_arm="batched"),
+        }
+
+    if forward.two_line.overlapping:
+        return {
+            "sdk": forward.revision,
+            "cases": {
+                name: {
+                    **comparison(batches),
+                    "medians": arm_medians(batches, forward.strategies, METRICS),
+                }
+                for name, batches in rows.items()
+            },
+            "hotLastOverFirst": compare_cases(rows, forward, "hot-last", "hot-first"),
+        }
     return {
         "sdk": forward.revision,
         "scenario": "ordered",
-        "orders": len(rows) * matrix.COUNT * len(forward.strategies),
-        "sdkOver": {
-            arm: effect(rows, arm) for arm in forward.strategies if arm != "sdk"
-        },
-        "batchedOverEf": effect(rows, "ef", candidate_arm="batched"),
+        **comparison(rows["ordered"]),
     }
 
 

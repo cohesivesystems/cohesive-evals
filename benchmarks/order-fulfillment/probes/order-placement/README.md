@@ -1,5 +1,41 @@
 # Native order placement
 
+## Orders sharing one popular SKU
+
+The [merged SDK](https://github.com/cohesivesystems/cohesive/commit/d3e74a51366840a2c49f66107dc308ada6ae72aa) runs unchanged in this study. Eight clients each purchase two items. The control keeps four pairs of buyers, each pair sharing both SKUs. In the other two cases every buyer needs `sku0` and one private SKU. For example, the eighth basket always contains `sku0` and `sku8`. Only the acquisition order changes between `hot-first` and `hot-last`. The order header, reservation IDs, quantities, tenant, outbox message and requested effects stay identical.
+
+**Locking the common SKU second improved pipelined Cohesive throughput by 17.4% and reduced p99 by 12.5%.** Throughput improved in all six trial medians and 60/72 paired rounds. The improvement was 16.3% in forward rotation and 18.1% in reverse. P99 improved in 55/72 rounds. App CPU/order fell 9.6% and bytes/order rose 0.5%.
+
+| Basket pattern | Cohesive orders/s | EF Core orders/s | Raw Npgsql orders/s | Cohesive throughput vs EF | p99 vs EF | Bytes vs EF |
+|---|---:|---:|---:|---:|---:|---:|
+| Four shared pairs | 5,131 | 5,040 | 6,899 | −1.2% | +4.4% | −64.0% |
+| Common SKU first | 2,240 | 2,417 | 3,280 | −7.6% | +14.9% | −64.3% |
+| Common SKU last | 2,626 | 2,761 | 3,776 | −5.6% | +12.6% | −64.2% |
+
+EF Core gained 13.7% throughput and raw Npgsql gained 13.9% when the common SKU came last. The pipelined SDK still trailed EF throughput in all six trial medians with the common SKU last, despite using 9.3% less application CPU per order. The four-pair control changed direction across rotations. Treat that smaller difference cautiously.
+
+The result is consistent with doing independent work before contending for the common row. The benchmark measures end-to-end effects and cannot separate lock waits from time holding each lock. These baskets have one shared key and a private counterpart. A general lock policy also has to handle several shared keys, conflicting orderings, authorization and transition dependencies. The SDK continues to follow the authored order.
+
+### Safety checks and scope
+
+Each arm first proves both orders through the actual debit callbacks. A separate stockout check makes all eight transactions hold their private row before they compete for four units of `sku0`. Exactly four must succeed. The verifier reconstructs the expected rows from the winning lanes, checks all stock balances and versions, and rejects any extra order, reservation or event. Winners are allowed to vary. The SDK driver checks all six transition results and 20 trace events for each successful stockout preflight order. The existing forced deadlock and ordered retry checks still run before timing.
+
+Each timed batch seeds enough stock for all 128 orders and runs in waves of eight. The verifier checks every durable effect after the batch, including the other tenant's unchanged row. A rejection or deadlock fails the timed batch. This workload isolates contention among successful orders. It does not measure stockout latency.
+
+The [forward](overlap/forward/validated/summary.json) and [reverse](overlap/reverse/validated/summary.json) rotations each use three fresh Linux processes with PostgreSQL 17.10, two warmup rounds and 12 measured rounds. The four arms are the pipelined SDK, the batched SDK without update-and-lock pipelining, EF Core and raw Npgsql. EF and raw Npgsql match durable effects and omit the SDK execution history. The [combined report](overlap/combined.json) pools 72 within-round ratios per case, covering 110,592 verified orders. Absolute rates are separate medians and need not divide to the paired ratios.
+
+### Reproduction
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in overlap-forward overlap-reverse; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+python3 -m unittest tests.test_order_placement.PlacementTests.test_overlap_rotations
+```
+
+Add `--sdk /path/to/cohesive --work /new/scratch/directory` with a separate fresh directory per rotation to collect native trials. Only the evaluation driver is patched. Historical profiles keep their original SDK revisions.
+
 ## Evaluating transition inputs after the final write
 
 [SDK 30290601](https://github.com/cohesivesystems/cohesive/commit/30290601388092e1759814b741e26109ec86f9d8) reads a leaf expression's binding directly from an ordered token. The reducer still checks the entire list, including entries after the requested binding. Duplicate and null entries must still fail. Unordered tokens, local overrides and compound expressions use the existing index. Capability checks, field navigation, typed validation, the six transition results and commit ordering are unchanged.

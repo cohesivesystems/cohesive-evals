@@ -218,6 +218,77 @@ class PlacementTests(unittest.TestCase):
                     row | change, ("opposed", 8, 4), 0, row["round"], data["frequency"]
                 )
 
+    def test_overlap_lock_sequences(self):
+        """Check both lock orders and reject missing lane isolation or partial orders."""
+        study = order_batching.OVERLAP
+        folder = PROBE / study.folder / "validated"
+        data = read_trials(folder, ("first",))["first"]
+        for case, common in (("hot-first", "first"), ("hot-last", "second")):
+            row = next(
+                r
+                for r in data["samples"]
+                if r["scenario"] == case and r["arm"] == "sdk"
+            )
+            private = "second" if common == "first" else "first"
+            self.assertEqual(row[common], ["sku0"] * 128)
+            self.assertEqual(row[private], [f"sku{i + 1}" for i in range(8)] * 16)
+            for change in (
+                {common: row[private], private: row[common]},
+                {private: ["sku1"] * 128},
+                {"verified": 127},
+                {"states": ["40P01"] + [None] * 127},
+            ):
+                with (
+                    self.subTest(case=case, field=next(iter(change))),
+                    self.assertRaises(ValueError),
+                ):
+                    order_multi.check_batch(
+                        row | change,
+                        (case, 8, 8),
+                        0,
+                        row["round"],
+                        data["frequency"],
+                        bounded=True,
+                    )
+        check = data["checks"]["sdk"]
+        for change in (
+            {"sharedLocks": list(reversed(check["sharedLocks"]))},
+            {"winners": [0, 1, 2, 2]},
+            {"winners": [0, 1, 2, 8]},
+            {"privateLocks": ["sku1"] * 8},
+        ):
+            data["checks"]["sdk"] = check | change
+            with (
+                self.subTest(change=change),
+                self.assertRaisesRegex(ValueError, "lock preflight"),
+            ):
+                list(order_batching.checked(data, 0, True, study))
+
+    def test_overlap_rotations(self):
+        """Rebuild both schedules and independently pair the lock orders within each round."""
+        studies = (order_batching.OVERLAP, order_batching.OVERLAP_REVERSED)
+        ratios = []
+        for study in studies:
+            report = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(report["orders"], 55296)
+            self.assertEqual(report["attempts"], report["orders"])
+            folder = PROBE / study.folder / "validated"
+            for data in read_trials(folder, study.trials).values():
+                elapsed = {
+                    (r["round"], r["scenario"]): r["elapsed"]
+                    for r in data["samples"]
+                    if r["arm"] == "sdk"
+                }
+                # With equal completed counts, throughput is inverse elapsed time.
+                for i in range(12):
+                    ratios.append(elapsed[i, "hot-first"] / elapsed[i, "hot-last"])
+        result = order_batching.pipeline_comparison(PROBE, studies)
+        self.assertEqual(result, read_json(PROBE / "overlap/combined.json"))
+        effect = result["hotLastOverFirst"]["sdk"]["ordersPerSecond"]
+        self.assertEqual(effect["pairs"], 72)
+        self.assertAlmostEqual(effect["ratio"], median(ratios))
+        self.assertEqual(effect["wins"], sum(x > 1 for x in ratios))
+
     def test_post_write_clocks(self):
         """Keep the same request for every p99 interval and reject damaged timings."""
         for study in (order_batching.FINISH_INITIAL, order_batching.FINISH_PROFILE):
