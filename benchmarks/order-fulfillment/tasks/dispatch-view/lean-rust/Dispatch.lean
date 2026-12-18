@@ -25,7 +25,7 @@ def deployment (policy : Maintenance) : Deployment :=
     name := "dispatch"
     endpoints := [.get "shippable" "/orders/{id}/shippable" published]
   }
-  let dispatchStore := storeView published (.postgres Benchmark.database) {
+  let dispatchStore := store published (.postgres Benchmark.database) {
     table := "order_shippable"
     columns := { orderId := "order_id" }
   }

@@ -11,7 +11,7 @@ from cohesive_evals.runtime import run
 
 HERE = Path(__file__).resolve().parent
 PREVIOUS = HERE.parents[1] / "remainder/lean-rust"
-SDK = "bfdbe52dc1081e4e4a48bec44c399fcee80bb5c0"
+SDK = "7415ffd7a68d85517d7bf722b3711f901c243523"
 MODES = {"Transactional": "transactional", "Bounded": {"asynchronous": {"bounded": 3000}}}
 sys.path[:0] = [str(PREVIOUS), str(HERE.parents[1] / "ranked/lean-rust")]
 from prepare import build_from

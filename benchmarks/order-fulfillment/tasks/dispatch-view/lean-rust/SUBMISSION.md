@@ -1,6 +1,6 @@
 # Published shippable quantity with Lean and Rust
 
-[Declaration](Dispatch.lean) · [Shared schedule](../verify_view.py) · [Transactional evidence](report.json) · [Bounded evidence](bounded.json) · [SDK #1121](https://github.com/cohesivesystems/cohesive/pull/1121)
+[Declaration](Dispatch.lean) · [Shared schedule](../verify_view.py) · [Transactional evidence](report.json) · [Bounded evidence](bounded.json) · [SDK #1126](https://github.com/cohesivesystems/cohesive/pull/1126)
 
 This maintainer qualification forks from the partial-release checkpoint.
 The archived legacy order has two units remaining and one released. The
@@ -19,8 +19,9 @@ row. The condition appears only in Lean.
   policy from the Lean entry point.
 - `dispatchApi` exposes that result at `GET /orders/{id}/shippable`.
   The application appends the API to the inherited shipping service.
-- `dispatchStore` places the result on the existing PostgreSQL resource,
-  in table `order_shippable` with key column `order_id`. The generic adapter
+- `dispatchStore` uses `store published (.postgres Benchmark.database)`
+  to place the result in `order_shippable` with key column `order_id`.
+  Both configurations keep the result on the source database. The generic adapter
   uses one checked projection for installation, maintenance and repair.
 
 The API and infrastructure both reference `published`. A stored read
@@ -43,7 +44,7 @@ The grader separately requires each change to become visible within three
 seconds. A 503 alone cannot satisfy that requirement. The SDK live tests
 exercise the refusal path when maintenance fails.
 
-This SDK uses deployment profile `postgres-serial/12`. Both deployments
+This SDK uses deployment profile `postgres-serial/13`. Both deployments
 are rebuilt from source. The restored database contains the original
 partial-release service without a published view. This exercise does
 not migrate a database that already contains an older view definition.
