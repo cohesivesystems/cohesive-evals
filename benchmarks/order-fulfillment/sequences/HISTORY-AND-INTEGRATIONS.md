@@ -17,7 +17,7 @@ Start from v1 `remainder` with a partially shipped order. [A1 qualification and 
 
 ## H · Historical recovery and event sourcing
 
-Start from A2. [First qualification PR scope](https://github.com/cohesivesystems/cohesive-evals/issues/402).
+Start from [A2](../tasks/audit-attribution/README.md). [H1 qualification](../tasks/historical-balance/README.md) · [SDK capabilities](../tasks/historical-balance/SDK-AUDIT.md) · [#402](https://github.com/cohesivesystems/cohesive-evals/issues/402).
 
 | Step | Product request | Independent check |
 |---|---|---|
