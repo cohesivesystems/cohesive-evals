@@ -10,7 +10,7 @@ from transfer import catalog, read_json, record, sha
 TOOLS = read_json(Path(__file__).with_name("pins.json"))["tools"]
 
 
-async def check(root, *, work=None, examples=("WatchMapped", "WatchMappedThrough"), database=False, compact=False, navigation=False):
+async def check(root, *, work=None, examples=("WatchMapped", "WatchMappedThrough"), database=False, compact=False, navigation=False, navigation_queries=()):
     """Fail on inventory drift, stale inputs or mismatched examples and method details."""
     work = work or root / "trees/search-cutover/cohesive-mcp/work"
     config, mounts = catalog(root, work)
@@ -43,9 +43,9 @@ async def check(root, *, work=None, examples=("WatchMapped", "WatchMappedThrough
 
         if navigation:
             evidence["navigation"] = {}
-            for serial, query in enumerate(("PUT /v2/picking", "publication", "Eligible"), 110):
+            for serial, query in enumerate(("PUT /v2/picking", "publication", "Eligible", *navigation_queries), 110):
                 page = await call(serial, "navigate", query=query)
-                if page != cli(root, work, "navigate", "--query", query) or page["nextOffset"] is not None:
+                if page != cli(root, work, "navigate", "--query", query) or (query not in navigation_queries and page["nextOffset"] is not None):
                     raise ValueError("Navigation parity or pagination mismatch")
                 evidence["navigation"][query] = page
 

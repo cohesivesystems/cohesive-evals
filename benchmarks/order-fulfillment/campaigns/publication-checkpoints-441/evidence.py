@@ -112,7 +112,10 @@ def report(root):
         row.update(inspect_slot(root, row["slot"]))
         row["inspection"] = sum(part["charged"] for part in activities
                                 if part["slot"] == row["slot"] and part["activity"] == "inspect")
-    write_tables(HERE, rows, activities)
+    directory = HERE
+    if "archive" in read_json(root / "pins.json"):
+        directory = HERE.parent / "publication-ranked-451"
+    write_tables(directory, rows, activities)
 
 
 if __name__ == "__main__":

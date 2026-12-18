@@ -28,7 +28,16 @@ def inventory(name):
 def pins(root, binary):
     """Reject differences beyond the cue and the reviewed source view before dispatch."""
     old = read_json(BASE / "pins.json")
-    if (root / "revision").read_text().strip() != REVISION:
+    revision = (root / "revision").read_text().strip()
+    gate = {}
+    if revision == "91ac16b6f806b183c798476a204925f340d3cc1b":
+        archive = read_json(root / "archive-check.json")
+        if (archive["revision"], archive["requests"], archive["keyword"], archive["recovered"],
+                archive["negatives"], archive["exact"]) != (revision, 12, 5, 7, 3, 3):
+            raise ValueError("Missing ranked search validation")
+        gate["archive"] = archive
+        gate["archiveRunner"] = sha(HERE.parent / "publication-ranked-451/archived.py")
+    elif revision != REVISION:
         raise ValueError("Wrong SDK release")
     protocol = dict(model=prior.MODEL, seconds=prior.SECONDS, tokens=BUDGET.limit, policy=BUDGET.name,
                     image=SDK, controller=subprocess.check_output(["codex", "--version"], text=True).strip(),
@@ -74,7 +83,7 @@ def pins(root, binary):
         standard = shared
         settings[name] = dict(stage=fixed["stage"], prompt=sha(folder / "prompt.txt"),
                               distribution=prior.tool_digest(folder / "tools"), control=control, inventory=inventory(name))
-    return dict(protocol, sdk=old["sdk"], discovery=REVISION, application=old["application"],
+    return dict(protocol, sdk=old["sdk"], discovery=revision, **gate, application=old["application"],
                 overview=overview, shell=asset, conditions=settings, runner=sha(Path(__file__)),
                 fixture=sha(HERE / "controls.py"), controllerSource=sha(HERE.parents[3] / "cohesive_evals/harness/codex.py"),
                 drivers={key: sha(prior.TASK.parent / "driver" / key) for key in [*old["drivers"], "passing_source.py"]})
