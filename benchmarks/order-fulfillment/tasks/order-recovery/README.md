@@ -1,6 +1,6 @@
 # H2 · Recover lost order rows
 
-[SDK replay on PostgreSQL and Cosmos](sdk/README.md) · The original SQL controls and reports below use the H1 SDK pin.
+[Live shipping reads from quantity events](events/README.md) · [SDK replay on PostgreSQL and Cosmos](sdk/README.md) · The original SQL controls and reports below use the H1 SDK pin.
 
 [Issue #446](https://github.com/cohesivesystems/cohesive-evals/issues/446) · [Product request](task.md) · [Additional practice constraint](practice.md) · [Independent ledger](recovery_checks.py)
 
