@@ -1,6 +1,6 @@
 # Published shippable quantity with Lean and Rust
 
-[Declaration](Dispatch.lean) · [Shared schedule](../verify_view.py) · [Evidence](report.json) · [SDK #1113](https://github.com/cohesivesystems/cohesive/pull/1113)
+[Declaration](Dispatch.lean) · [Shared schedule](../verify_view.py) · [Evidence](report.json) · [SDK #1116](https://github.com/cohesivesystems/cohesive/pull/1116)
 
 This maintainer qualification forks from the partial-release checkpoint.
 The archived legacy order has two units remaining and one released. The
@@ -8,17 +8,25 @@ evaluator adds the same independent four-unit control as the other arms.
 The original host returns 404 for the new route. No cancellation migration
 runs. Installation preserves the entity, receipt and invocation rows.
 
-## Query and storage
+## Query, API and storage
 
 The point query selects the order ID and a conditional quantity. Packed
 orders under hold expose the released allowance. Other packed orders
 expose the remainder. All other states yield zero. A missing order has no
-row. The deployment binds the query to `order_shippable` with the stored
-key `order_id`, a GET route and transactional maintenance. The condition
-appears only in Lean. The generic PostgreSQL adapter uses the checked
-projection for both initial installation and subsequent changes.
+row. The condition appears only in Lean.
 
-This SDK uses deployment profile `postgres-serial/10`. Both deployments
+- `published` selects `orderId` as the result key and requires the stored
+  quantity to change in the source transaction.
+- `dispatchApi` exposes that result at `GET /orders/{id}/shippable`.
+  The application appends the API to the inherited shipping service.
+- `dispatchStore` places the result on the existing PostgreSQL resource,
+  in table `order_shippable` with key column `order_id`. The generic adapter
+  uses one checked projection for installation, maintenance and repair.
+
+The API and infrastructure both reference `published`. A stored read
+uses only the maintained table. The control-row deletion tests that behavior.
+
+This SDK uses deployment profile `postgres-serial/11`. Both deployments
 are rebuilt from source. The restored database contains the original
 partial-release service without a published view. This exercise does
 not migrate a database that already contains an older view definition.
