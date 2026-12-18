@@ -585,6 +585,115 @@ TAIL_CANDIDATE_REVERSED = replace(
     folder="popular-tail/candidate-reverse",
     revision=TAIL_MATCHED.revision,
 )
+SCARCITY = replace(
+    POPULAR_NATIVE,
+    folder="scarcity/forward",
+    revision="a828e7d4d6d0eb159d88c02bde425d7e755e1ef5",
+    two_line=order_multi.Schedule.SCARCITY,
+    overlays=(*POPULAR_NATIVE.overlays, "scarcity/driver.patch"),
+)
+SCARCITY_REVERSED = replace(
+    SCARCITY,
+    folder="scarcity/reverse",
+    two_line=order_multi.Schedule.SCARCITY_REVERSED,
+    overlays=(*SCARCITY.overlays, "scarcity/reverse.patch"),
+)
+SPEC_ROOT = "scarcity/speculation"
+SPEC_NATIVE = replace(
+    SCARCITY,
+    folder=f"{SPEC_ROOT}/plain",
+    revision="b84837b105781971070a6c6df0a0095996347ba6",
+)
+SPEC_NATIVE_REVERSED = replace(
+    SCARCITY_REVERSED,
+    folder=f"{SPEC_ROOT}/plain-reverse",
+    revision=SPEC_NATIVE.revision,
+)
+
+
+def preview_control(base, name):
+    """Compare both scheduling policies in one binary, switching only between batches."""
+    return replace(
+        base,
+        folder=f"{SPEC_ROOT}/{name}",
+        strategies={**base.strategies, "sdk": "Adaptive", "batched": "Always"},
+        overlays=(*base.overlays, f"{SPEC_ROOT}/control.patch"),
+        sdk_patches=(f"{SPEC_ROOT}/control-sdk.patch",),
+    )
+
+
+def preview_profile(base, name):
+    """Add synchronous allocation counters without using diagnostic timings for comparisons."""
+    return replace(
+        base,
+        folder=f"{SPEC_ROOT}/{name}",
+        two_line=order_multi.Schedule.PREVIEW,
+        overlays=(*base.overlays, f"{SPEC_ROOT}/profile.patch"),
+        sdk_patches=(*base.sdk_patches, f"{SPEC_ROOT}/profile-sdk.patch"),
+    )
+
+
+SPEC = preview_control(SPEC_NATIVE, "matched")
+SPEC_REVERSED = preview_control(SPEC_NATIVE_REVERSED, "matched-reverse")
+SPEC_REPEAT = replace(
+    SPEC, folder=f"{SPEC_ROOT}/repeat-matched", repeat_of="spec-matched"
+)
+SPEC_REPEAT_REVERSED = replace(
+    SPEC_REVERSED,
+    folder=f"{SPEC_ROOT}/repeat-matched-reverse",
+    repeat_of="spec-matched-reverse",
+)
+SPEC_COMPARISONS = {
+    "matched": (SPEC, SPEC_REVERSED, SPEC_REPEAT_REVERSED, SPEC_REPEAT),
+    "native": (SPEC_NATIVE, SPEC_NATIVE_REVERSED),
+}
+SPEC_INITIAL = preview_profile(SCARCITY, "initial")
+SPEC_PROFILE = preview_profile(SPEC, "profile")
+STOCK_TAIL = "scarcity/tail"
+STOCK_COUNTERS = replace(
+    SPEC_NATIVE,
+    folder=f"{STOCK_TAIL}/tail-plans",
+    strategies={k: v for k, v in SPEC_NATIVE.strategies.items() if k in ("sdk", "ef")},
+    overlays=(*SPEC_NATIVE.overlays, f"{STOCK_TAIL}/counters.patch"),
+    server_args=LOCK_PROFILE.server_args,
+    two_line=order_multi.Schedule.STOCK_PLANS,
+)
+STOCK_PROTOTYPE = replace(
+    SPEC_NATIVE,
+    folder=f"{STOCK_TAIL}/direct",
+    strategies={**SPEC_NATIVE.strategies, "sdk": "Commands", "batched": "Chain"},
+    overlays=(*SPEC_NATIVE.overlays, f"{STOCK_TAIL}/direct.patch"),
+    sdk_patches=(f"{STOCK_TAIL}/direct-sdk.patch",),
+)
+ORDERED = replace(
+    SPEC_NATIVE,
+    folder=f"{STOCK_TAIL}/ordered",
+    revision="eae0ad175d834cbe1a40fc298aec1450bd940169",
+    strategies={**SPEC_NATIVE.strategies, "sdk": "Ordered", "batched": "Pipelined"},
+    overlays=(*SPEC_NATIVE.overlays, f"{STOCK_TAIL}/ordered.patch"),
+)
+ORDERED_REVERSE = replace(
+    ORDERED,
+    folder=f"{STOCK_TAIL}/ordered-reverse",
+    two_line=SPEC_NATIVE_REVERSED.two_line,
+    overlays=(*SPEC_NATIVE_REVERSED.overlays, f"{STOCK_TAIL}/ordered.patch"),
+)
+ORDERED_COUNTERS = replace(
+    STOCK_COUNTERS,
+    folder=f"{STOCK_TAIL}/ordered-plans",
+    revision=ORDERED.revision,
+    strategies={k: v for k, v in ORDERED.strategies.items() if k != "csharp"},
+    overlays=(*STOCK_COUNTERS.overlays, f"{STOCK_TAIL}/ordered-counters.patch"),
+)
+ORDERED_REPEAT = replace(
+    ORDERED, folder=f"{STOCK_TAIL}/again-ordered", repeat_of="stock-ordered"
+)
+ORDERED_REPEAT_REVERSE = replace(
+    ORDERED_REVERSE,
+    folder=f"{STOCK_TAIL}/again-ordered-reverse",
+    repeat_of="stock-ordered-reverse",
+)
+ORDERED_RUNS = (ORDERED, ORDERED_REVERSE, ORDERED_REPEAT_REVERSE, ORDERED_REPEAT)
 ROTATED_RACES = replace(
     STOCK_RACES,
     folder="races-rotated",
@@ -690,6 +799,23 @@ STUDIES = {
     "multi-writes": MULTI_WRITES,
     "multi-before": MULTI_BEFORE,
     "multi-after": MULTI_AFTER,
+    "stock-counters": STOCK_COUNTERS,
+    "stock-prototype": STOCK_PROTOTYPE,
+    "stock-ordered": ORDERED,
+    "stock-ordered-reverse": ORDERED_REVERSE,
+    "stock-ordered-counters": ORDERED_COUNTERS,
+    "stock-repeat": ORDERED_REPEAT,
+    "stock-repeat-reverse": ORDERED_REPEAT_REVERSE,
+    "spec-initial": SPEC_INITIAL,
+    "spec-profile": SPEC_PROFILE,
+    "spec-matched": SPEC,
+    "spec-matched-reverse": SPEC_REVERSED,
+    "spec-repeat": SPEC_REPEAT,
+    "spec-repeat-reverse": SPEC_REPEAT_REVERSED,
+    "spec-native": SPEC_NATIVE,
+    "spec-native-reverse": SPEC_NATIVE_REVERSED,
+    "scarcity": SCARCITY,
+    "scarcity-reverse": SCARCITY_REVERSED,
     "tail-delete": TAIL_DELETE,
     "tail-length-reverse": TAIL_LENGTH_REVERSED,
     "tail-length": TAIL_LENGTH,
@@ -1010,7 +1136,12 @@ def effect(rows, control, metrics=METRICS, *, candidate_arm="sdk"):
     for metric in metrics:
         candidate = [row[candidate_arm][metric] for row in rows]
         baseline = [row[control][metric] for row in rows]
-        if metric not in METRICS:
+        if metric not in (
+            *METRICS,
+            "attemptsPerSecond",
+            "placedP50Us",
+            "rejectedP50Us",
+        ):
             differences = [x - y for x, y in zip(candidate, baseline, strict=True)]
             result[metric] = {
                 "deltaUs": median(differences),
@@ -1024,7 +1155,7 @@ def effect(rows, control, metrics=METRICS, *, candidate_arm="sdk"):
             continue
         paired = compare(candidate, baseline)
         wins = paired["faster"]
-        if metric == "ordersPerSecond":
+        if metric in ("ordersPerSecond", "attemptsPerSecond"):
             wins = compare(baseline, candidate)["faster"]
         result[metric] = {
             "ratio": paired["pairedRatio"],
@@ -1572,11 +1703,19 @@ def summarize(probe, folder, expanded, study=CREATIONS):
         return variability_report(trials, expanded, study)
     if study.tail == TailProfile.CROSSOVER:
         return tail_report(trials, expanded, study)
-    if study.two_line and study.two_line.by_length:
-        rows = {length: [] for length in order_multi.LENGTHS}
+    if study.two_line and (study.two_line.scarcity or study.two_line.by_length):
+        rows = rotation_groups(study)
         for index, name in enumerate(study.trials):
-            for length, batch in checked(trials[name], index, True, study):
-                rows[length].append(batch)
+            for case, batch in checked(trials[name], index, True, study):
+                rows[case].append(batch)
+        if study.repeat_of:
+            verify_repeat(probe, inputs, trials, expanded, STUDIES[study.repeat_of])
+        if study.two_line == order_multi.Schedule.STOCK_PLANS:
+            return order_multi.stock_plan_summary(rows, study)
+        if study.two_line == order_multi.Schedule.PREVIEW:
+            return order_multi.preview_summary(rows, study)
+        if study.two_line.scarcity:
+            return scarcity_summary(rows, study)
         return length_summary(rows, study.strategies)
     if study.two_line and study.two_line.plans:
         return order_multi.plan_summary(trials, study)
@@ -1669,7 +1808,7 @@ def arm_medians(batches, strategies, metrics):
     }
 
 
-def compare_cases(rows, study, candidate, control):
+def compare_cases(rows, study, candidate, control, metrics=METRICS):
     """Pair the same implementation within a trial and round under two lock orders."""
     return {
         arm: effect(
@@ -1678,10 +1817,60 @@ def compare_cases(rows, study, candidate, control):
                 for a, b in zip(rows[candidate], rows[control], strict=True)
             ],
             control,
+            metrics,
             candidate_arm=candidate,
         )
         for arm in study.strategies
     }
+
+
+def scarcity_summary(rows, study):
+    """Pair outcomes under each stock level. Only successful attempts count as orders."""
+    cases = {}
+    totals = {"placed": 0, "rejected": 0}
+    for name, clients, capacity in study.scenarios:
+        batches = rows[name]
+        metrics = (*METRICS, "attemptsPerSecond", "placedP50Us")
+        if capacity < clients:
+            metrics += ("rejectedP50Us",)
+        counts = {
+            key: sum(arm[key] for batch in batches for arm in batch.values())
+            for key in totals
+        }
+        for key, value in counts.items():
+            totals[key] += value
+        cases[name] = {
+            **counts,
+            "medians": arm_medians(batches, study.strategies, metrics),
+            "sdkOver": {
+                arm: effect(batches, arm, metrics)
+                for arm in study.strategies
+                if arm != "sdk"
+            },
+        }
+    return {
+        "sdk": study.revision,
+        "attempts": sum(totals.values()),
+        **totals,
+        "cases": cases,
+        "lastOverFirst": {
+            level: compare_cases(
+                rows,
+                study,
+                level + "-last",
+                level + "-first",
+                tuple(cases[level + "-first"]["medians"]["sdk"]),
+            )
+            for level in ("full", "limited")
+        },
+    }
+
+
+def scarcity_comparison(probe):
+    """Pool both verified rotations of the same stockout workload."""
+    return scarcity_summary(
+        rotation_rows(probe, (SCARCITY, SCARCITY_REVERSED)), SCARCITY
+    )
 
 
 def length_summary(rows, strategies):
@@ -1718,14 +1907,16 @@ def wave_effect(batches, strategies):
     }
 
 
+def rotation_groups(study):
+    """Allocate one list per expected case or batch length before reading samples."""
+    if study.two_line.by_length:
+        return {length: [] for length in order_multi.LENGTHS}
+    return {name: [] for name, _, _ in study.scenarios}
+
+
 def rotation_rows(probe, studies):
     """Verify each rotation, including repeat provenance, before grouping paired batches."""
-    cases = (
-        order_multi.LENGTHS
-        if studies[0].two_line.by_length
-        else [case for case, _, _ in studies[0].scenarios]
-    )
-    rows = {case: [] for case in cases}
+    rows = rotation_groups(studies[0])
     for study in studies:
         if (
             study.revision != studies[0].revision
@@ -1746,6 +1937,27 @@ def rotation_rows(probe, studies):
                 rows[case].append(batch)
 
     return rows
+
+
+def stock_tail_report(probe, studies):
+    """Keep all attempts in scores and isolate reset sensitivity as a separate comparison."""
+    if not studies or any(
+        s.two_line
+        not in (order_multi.Schedule.SCARCITY, order_multi.Schedule.SCARCITY_REVERSED)
+        for s in studies
+    ):
+        raise ValueError("Expected uninterrupted stockout studies")
+    rows = rotation_rows(probe, studies)
+    report = scarcity_summary(rows, studies[0])
+    for case, group in rows.items():
+        report["cases"][case]["sensitivity"] = {
+            **wave_effect(group, studies[0].strategies),
+            "rejectedTails": {
+                arm: sum(batch[arm]["rejectedTail"] for batch in group)
+                for arm in studies[0].strategies
+            },
+        }
+    return report
 
 
 def wave_report(probe, studies):
@@ -1905,9 +2117,15 @@ def main():
     probe = args.probe.resolve()
     if not (args.sdk or args.reuse or args.work):
         reports = replay(probe, study)
-        print(
-            f"Verified {sum(report['orders'] for report in reports.values()):,} placements"
-        )
+        if study.two_line and study.two_line.scarcity:
+            totals = reports["validated"]
+            print(
+                f"Verified {totals['attempts']:,} attempts ({totals['placed']:,} placed, {totals['rejected']:,} rejected)"
+            )
+        else:
+            print(
+                f"Verified {sum(report['orders'] for report in reports.values()):,} placements"
+            )
     elif (
         (args.sdk or args.reuse)
         and args.work
