@@ -18,7 +18,7 @@ class Evidence(unittest.TestCase):
         cls.data = cls.report["conditions"]
         (cls.reference, cls.defect, cls.enriched, cls.dropped,
          cls.incremental, cls.oneowner, cls.fanout, cls.shortpage,
-         cls.recovery, cls.premature) = cls.data["cases"]
+         cls.recovery, cls.premature, cls.carriers, cls.ignored) = cls.data["cases"]
 
     def test_inputs(self):
         """Bind the archive revision, harness, grader and application to this record."""
@@ -37,7 +37,11 @@ class Evidence(unittest.TestCase):
         for case in self.data["cases"]:
             self.assertEqual(case["program"], self.reference["program"])
             self.assertEqual(case["suite"], hashlib.sha256(suite).hexdigest())
-        for case in self.data["cases"][2:]:
+        self.assertEqual(self.carriers["model"], sha(HERE / "Carriers.lean"))
+        self.assertNotEqual(self.carriers["artifact"], self.recovery["artifact"])
+        for field in ("model", "artifact"):
+            self.assertEqual(self.carriers[field], self.ignored[field])
+        for case in self.data["cases"][2:10]:
             for field in ("model", "artifact"):
                 self.assertEqual(case[field], self.enriched[field])
         for positive, negative in zip(self.data["cases"][2::2], self.data["cases"][3::2], strict=True):
@@ -72,7 +76,12 @@ class Evidence(unittest.TestCase):
         self.assertEqual(self.premature["checks"], {
             **passed, TARGET[5]["id"]: "incorrect resume cursor", "MV-13": "incorrect resume cursor"
         })
-        self.assertEqual(self.data["targets"], [TARGET[i]["id"] for i in range(1, 6)])
+        self.assertEqual(self.carriers["condition"], "carriers")
+        self.assertEqual(self.ignored["condition"], "ignored")
+        passed = {f"MV-{i:02}": "passed" for i in range(1, 16)}
+        self.assertEqual(self.carriers["checks"], passed)
+        self.assertEqual(self.ignored["checks"], {**passed, TARGET[6]["id"]: "unexpected root refresh"})
+        self.assertEqual(self.data["targets"], [TARGET[i]["id"] for i in range(1, 7)])
         self.assertEqual(self.defect["checks"][TARGET[1]["id"]], "persisted document A")
         self.assertEqual(self.dropped["checks"][TARGET[2]["id"]], "document Q differs from source projection")
 
@@ -197,3 +206,71 @@ class Evidence(unittest.TestCase):
             self.assertEqual(generation["cursor"], "F")
             self.assertEqual(generation["roots"], ["A", "B9"])
             self.assertEqual(generation["edges"], ["A/east", "A/shared", "B9/shared"])
+
+    def test_carrier_dependencies(self):
+        """Check the durable edges in each interrupted, resumed and rolled-back generation."""
+        events = [p for p in self.carriers["pages"] if "outcome" in p]
+        self.assertEqual([p["outcome"] for p in events], ["build", "published", "build", "published", "apply"])
+        initial = ["A/shared", "B9/shared", "D/shared", "F/shared", "K/shared", "Q/late"]
+        # The replacement omits K and clears A's reference. Z never has a Carrier.
+        replacement = ["B9/shared", "D/shared", "F/shared", "Q/late"]
+        self.assertEqual([[g["carriers"] for g in p["generations"]] for p in events], [
+            [initial[:2]], [initial], [initial, replacement[:1]], [replacement], [initial],
+        ])
+
+    def check_prior_deliveries(self, earlier):
+        """Remove only Carrier observations and recover the entire stage-five trace."""
+        replay = []
+        for original in earlier:
+            if "carrierBatches" in original:
+                self.assertIn(original["reverseInput"], (None, "facilities"))
+                continue
+            page = original.copy()
+            if "generations" in page:
+                page["generations"] = [
+                    {k: v for k, v in g.items() if k != "carriers"} for g in page["generations"]
+                ]
+            replay.append(page)
+        self.assertEqual(replay, self.recovery["pages"])
+
+    def test_carrier_pages(self):
+        """Reconstruct MV-15 from server binds independently of the Lean relation."""
+        pages = self.carriers["pages"]
+        original = [["A", "B9"], ["D", "F"], ["K"]]
+        remaining = [["A", "B9"], ["F", "K"]]
+        build = (None, None, [["A", "B9"], ["D", "F"], ["K", "Q"], ["Z"]])
+        # Initial build, late insert, shared rename, D moves, shared removal and
+        # recreation, Facility rename, late rename, then the independent rebuild.
+        expected = [
+            build,
+            ("carriers", "late", [["Q"]]),
+            ("carriers", "shared", original),
+            (None, None, [["D"]]),
+            ("carriers", "shared", remaining),
+            ("carriers", "shared", remaining),
+            ("facilities", "shared", original),
+            ("carriers", "late", [["D", "Q"]]),
+            build,
+        ]
+        start = len(pages) - 2 * len(expected)
+        self.check_prior_deliveries(pages[:start])
+        trace = pages[start:]
+        for i, (source, key, roots) in enumerate(expected):
+            lookup, delivery = trace[2 * i:2 * i + 2]
+            self.assertEqual(lookup["reverseInput"], source)
+            self.assertEqual(lookup["roots"], roots)
+            late = {"Q", "D"} if i >= 3 else {"Q"}
+            batches = {}
+            for slot, owners in enumerate(roots):
+                keys = {"late" if owner in late else "shared" for owner in owners if owner != "Z"}
+                if keys:
+                    batches[str(slot)] = sorted(keys)
+            self.assertEqual(lookup["carrierBatches"], batches)
+            if source:
+                self.assertEqual(delivery["reverse"], [key])
+                self.assertEqual(delivery["refresh"], roots)
+                self.assertEqual(delivery["cursors"], [""] + [batch[-1] for batch in roots])
+                self.assertEqual(delivery["limits"], [2] * (len(roots) + 1))
+                self.assertEqual(delivery["commits"], 1)
+        # The private defect still performs the insert but skips the first rename.
+        self.assertEqual(self.ignored["pages"], pages[:start + 4])

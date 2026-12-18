@@ -1,4 +1,4 @@
-"""Replay Load Search stages one through five and require matched failures on private copies."""
+"""Replay Load Search stages one through six and require matched failures on private copies."""
 import argparse
 import json
 import os
@@ -64,8 +64,7 @@ def stage(folder, sdk, number, defect):
         bridge = replace(seed(bridge, "Cohesive", 2), "await view.GetAsync(id)", "await Read(id)")
     if defect and number == 3:
         # Mirror the scorer's Stop mutation at the delivery boundary.
-        bridge = replace(bridge, "new { input, before, after }",
-                         "new { input, before = after is Stop ? null : before, after }")
+        bridge = replace(bridge, "if (before != null)", "if (before != null && after is not Stop)")
     if defect and number == 4:
         # Corrupt durable dependencies only in the mutant database, before delivery.
         bridge = replace(bridge, "public Task ApplyAsync<T>", "public async Task ApplyAsync<T>")
@@ -78,11 +77,14 @@ def stage(folder, sdk, number, defect):
         injection = 'if (operation == "build") await AdvanceCursor.Inject(fixture, name, size);'
         bridge = replace(bridge, hook, injection + "\n                " + hook)
         bridge += "\n" + (HERE / "AdvanceCursor.cs").read_text()
+    if defect and number == 6:
+        hook = "string input = typeof(T)"
+        bridge = replace(bridge, hook, "if (before is Carrier && after is Carrier) return Task.CompletedTask;\n        " + hook)
     entrypoint = folder / "references/LeanRust.cs"
     entrypoint.write_text(bridge)
     build_locked(folder, "LeanRust", f"-p:Stage={number}")
 
-    model = (HERE / ("Stage1.lean" if number == 1 else "Search.lean")).read_text()
+    model = (HERE / {1: "Stage1.lean", 6: "Carriers.lean"}.get(number, "Search.lean")).read_text()
     if defect and number == 1:
         model = replace(model, 'search.postgres (path% stops) "ops" "stops"', 'search.postgres (path% stops) "ops" "truncated_stops"')
     entry = folder / "Search.lean"
@@ -103,7 +105,8 @@ def probe(sdk, output):
                                           (2, False, "enriched"), (2, True, "dropped"),
                                           (3, False, "incremental"), (3, True, "oneowner"),
                                           (4, False, "fanout"), (4, True, "shortpage"),
-                                          (5, False, "recovery"), (5, True, "premature")):
+                                          (5, False, "recovery"), (5, True, "premature"),
+                                          (6, False, "carriers"), (6, True, "ignored")):
                 session.condition = label
                 folder = output / session.condition
                 hashes = stage(folder, sdk, number, defect)
@@ -119,7 +122,7 @@ def probe(sdk, output):
                     raise VerdictError("MV-03", "Unexpected progress after overflowing the second page")
                 expected = {1: "persisted document A", 2: "document Q differs from source projection",
                             3: "unexpected root refresh", 4: "unexpected root refresh",
-                            5: "incorrect resume cursor"}[number]
+                            5: "incorrect resume cursor", 6: "unexpected root refresh"}[number]
                 if defect and number == 4:
                     removed = [page["truncated"] for page in pages if "truncated" in page]
                     if removed != [["D", "F", "K"], ["F"]]:
@@ -136,10 +139,11 @@ def probe(sdk, output):
                  ROOT / "scorer/defects.py", ROOT / "qualify.py", ROOT / "Contract.cs",
                  ROOT / "LoadSearch.csproj", ROOT / "locks/Conventional.json",
                  HERE / "Bridge.cs", HERE / "TruncateOwners.cs", HERE / "AdvanceCursor.cs",
-                 HERE / "prepare.py", HERE / "probe.py", HERE / "Search.lean", HERE / "Stage1.lean"]
+                 HERE / "prepare.py", HERE / "probe.py", HERE / "Search.lean", HERE / "Stage1.lean",
+                 HERE / "Carriers.lean"]
         session.report(dict(build=build, mongoImage=MONGO, mongoImageId=image,
                             builder=sha(ROOT.parents[2] / "cohesive_evals/lean_rust.py"),
-                            dotnet=capture("dotnet", "--version"), targets=[TARGET[i]["id"] for i in (1, 2, 3, 4, 5)], cases=cases,
+                            dotnet=capture("dotnet", "--version"), targets=[TARGET[i]["id"] for i in range(1, 7)], cases=cases,
                             inputs={str(f.relative_to(ROOT)): sha(f) for f in files}))
 
 

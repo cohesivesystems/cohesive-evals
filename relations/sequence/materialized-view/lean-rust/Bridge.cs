@@ -45,17 +45,19 @@ public sealed class Search : ISearch
 #if CHANGES
     // Only translate the fixture type and JSON spelling. The compiled mapping
     // owns impact routing, including both sides of an owner change.
-    static readonly JsonSerializerOptions Images = new(JsonSerializerDefaults.Web)
-    {
-        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
-    };
+    static readonly JsonSerializerOptions Images = new(JsonSerializerDefaults.Web);
 
     public Task ApplyAsync<T>(T? before, T? after) where T : class
     {
         string input = typeof(T) == typeof(Load) ? "loads" :
             typeof(T) == typeof(Stop) ? "stops" :
+            typeof(T) == typeof(Carrier) ? "carriers" :
             typeof(T) == typeof(Facility) ? "facilities" : throw new NotSupportedException(typeof(T).Name);
-        var message = JsonSerializer.Serialize(new { input, before, after }, Images);
+        // Omit absent images while preserving explicit nulls in complete rows.
+        var images = new Dictionary<string, object> { ["input"] = input };
+        if (before != null) images["before"] = before;
+        if (after != null) images["after"] = after;
+        var message = JsonSerializer.Serialize(images, Images);
         return Run("apply", name, size.ToString(), message);
     }
 #endif
@@ -223,6 +225,8 @@ static class ServerTrace
     {
         int commits = 0, begins = 0;
         string[]? reverse = null;
+        string? reverseInput = null;
+        Dictionary<int, string[]> carriers = [];
         string? cursor = resume;
         bool scanning = false, written = false;
         foreach (var (sql, detail) in await Statements(db, session))
@@ -235,8 +239,11 @@ static class ServerTrace
                 {
                     if (begins != 1 || commits != 0 || !sql.EndsWith(
                         "WHERE scope=$1 AND input_id=$5 AND lookup=keys.lookup AND root>$2 ORDER BY root LIMIT $3 ) AS d ORDER BY d.root LIMIT $3")
-                        || Parameter(detail, 5) != "facilities")
+                        || Parameter(detail, 5) is not ("facilities" or "carriers"))
                         throw new NotSupportedException(sql);
+                    reverseInput ??= Parameter(detail, 5);
+                    if (reverseInput != Parameter(detail, 5))
+                        throw new Mismatch("reverse input changed across pages");
                     var requested = Keys(detail, 4);
                     if (reverse != null && !reverse.SequenceEqual(requested))
                         throw new Mismatch("reverse keys changed across pages");
@@ -288,6 +295,14 @@ static class ServerTrace
                     throw new Mismatch("wrong child acquisition or overflow bound");
                 probe.Stops.Add(Keys(detail, 1));
             }
+            else if (sql.Contains("FROM public.carriers "))
+            {
+                if (!sql.EndsWith("AS t WHERE t.id COLLATE C = ANY($1) LIMIT $2"))
+                    throw new NotSupportedException(sql);
+                if (!scanning || written || commits != 0 || Parameter(detail, 2) != "101" ||
+                    probe.Stops.Count == 0 || !carriers.TryAdd(probe.Stops.Count - 1, Keys(detail, 1)))
+                    throw new Mismatch("unexpected carrier acquisition or overflow bound");
+            }
             else if (sql.StartsWith("INSERT INTO public.cohesive_paged_documents"))
             {
                 if (!scanning || written)
@@ -301,9 +316,32 @@ static class ServerTrace
             {
                 scanning = written = false;
             }
-            else if (Regex.IsMatch(sql, @"\b(from|join)\s+(public\.)?(loads|stops|truncated_stops)\b", RegexOptions.IgnoreCase))
+            else if (Regex.IsMatch(sql, @"\b(from|join)\s+(public\.)?(loads|stops|truncated_stops|carriers)\b", RegexOptions.IgnoreCase))
                 throw new NotSupportedException(sql);
         }
+#if CARRIERS
+        // Keep verification reads outside both the measured Rust session and
+        // the scorer's instrumented candidate connection.
+        await using var witness = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(db.ConnectionString)
+        {
+            Password = "fixture-only"
+        }.ConnectionString);
+        await witness.OpenAsync();
+        for (int i = 0; i < probe.Stops.Count; i++)
+        {
+            using var expected = new NpgsqlCommand("""
+                select array(select distinct carrier_id collate "C" from loads
+                             where id=any($1) and carrier_id is not null order by 1)
+                """, witness);
+            expected.Parameters.AddWithValue(probe.Stops[i]);
+            if (!((string[])(await expected.ExecuteScalarAsync())!).SequenceEqual(carriers.GetValueOrDefault(i, [])))
+                throw new Mismatch("carrier keys");
+        }
+        File.AppendAllText("pages.jsonl", JsonSerializer.Serialize(new
+        {
+            reverseInput, carrierBatches = carriers, roots = probe.Stops
+        }) + "\n");
+#endif
         if (change)
         {
             if (begins != 1 || commits != 1)
@@ -364,7 +402,9 @@ static class Recovery
             select g.id, g.last_root,
                 array(select root from cohesive_paged_documents where scope=g.id order by root),
                 array(select root||'/'||lookup from cohesive_paged_dependencies
-                      where scope=g.id and input_id='facilities' order by root,lookup)
+                      where scope=g.id and input_id='facilities' order by root,lookup),
+                array(select root||'/'||lookup from cohesive_paged_dependencies
+                      where scope=g.id and input_id='carriers' order by root,lookup)
             from cohesive_paged_generations g where name=$1 order by g.last_root nulls first
             """, db);
         cmd.Parameters.AddWithValue(name);
@@ -375,6 +415,9 @@ static class Recovery
             {
                 id = rows.GetInt64(0), cursor = rows.IsDBNull(1) ? null : rows.GetString(1),
                 roots = rows.GetFieldValue<string[]>(2), edges = rows.GetFieldValue<string[]>(3)
+#if CARRIERS
+                , carriers = rows.GetFieldValue<string[]>(4)
+#endif
             });
         File.AppendAllText("pages.jsonl", JsonSerializer.Serialize(new { outcome, generations }) + "\n");
     }

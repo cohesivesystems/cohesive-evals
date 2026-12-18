@@ -5,8 +5,9 @@
 Stage three refreshes just the Loads affected by a Load or Stop change.
 Stage four propagates Facility changes to every current Load owner.
 Stage five resumes interrupted builds and retries failed writes.
-All five use the same [pinned SDK](https://github.com/cohesivesystems/cohesive/commit/6567d2413bc7f077e26f065b45ff64cc554dd72f).
-The [record](report.json) covers MV-01 through MV-14, five negative controls,
+[Stage six](Carriers.lean) adds an independent PostgreSQL Carrier lookup.
+All six use the same [pinned SDK](https://github.com/cohesivesystems/cohesive/commit/0440b30eda53dce5edf126e3b7da677f11f2a879).
+The [record](report.json) covers MV-01 through MV-15, six negative controls,
 source hashes, page sizes and observed key sets. This measures correctness.
 It supplies no latency or agent-cost estimate.
 
@@ -39,7 +40,7 @@ def search : Rooted.Relation Inputs Document := relation Inputs {
 }
 ```
 
-The [relational compiler](https://github.com/cohesivesystems/cohesive/blob/6567d2413bc7f077e26f065b45ff64cc554dd72f/lean/design/Relational.md)
+The [relational compiler](https://github.com/cohesivesystems/cohesive/blob/0440b30eda53dce5edf126e3b7da677f11f2a879/lean/design/Relational.md)
 checks both shapes. The same `visits` relation can drive a standalone
 Stop query or supply the nested Items. Here `from s of visits` binds the
 original Stop so the caller can filter by `loadId` without publishing it.
@@ -54,7 +55,7 @@ commits, promotion and point reads. The application has no Rust or SQL.
 Stages two through five compile the same [relation](Search.lean) to identical
 artifacts. The scorer commits source edits and the bridge forwards the
 logical input name and complete before and/or after images to
-[`mapping-backfill apply`](https://github.com/cohesivesystems/cohesive/blob/6567d2413bc7f077e26f065b45ff64cc554dd72f/lean/design/Storage.md#refresh-a-published-rooted-projection).
+[`mapping-backfill apply`](https://github.com/cohesivesystems/cohesive/blob/0440b30eda53dce5edf126e3b7da677f11f2a879/lean/design/Storage.md#refresh-a-published-rooted-projection).
 The host derives owners from `l.id` and `s.loadId` and rereads current rows.
 The bridge supplies no affected IDs.
 
@@ -72,7 +73,7 @@ The bridge supplies no affected IDs.
 
 The host records each distinct Facility request per Load in the PostgreSQL
 generation, including requests that return no document. On a Facility
-change, the [runtime](https://github.com/cohesivesystems/cohesive/blob/6567d2413bc7f077e26f065b45ff64cc554dd72f/lean/design/Storage.md#reverse-lookup-changes)
+change, the [runtime](https://github.com/cohesivesystems/cohesive/blob/0440b30eda53dce5edf126e3b7da677f11f2a879/lean/design/Storage.md#reverse-lookup-changes)
 pages through this index, then uses the usual bounded Load, Stop and
 Facility readers. One transaction covers all pages of a delivery.
 
@@ -88,7 +89,7 @@ Facility readers. One transaction covers all pages of a delivery.
 
 ## Recovery and replacement
 
-The [SDK](https://github.com/cohesivesystems/cohesive/blob/6567d2413bc7f077e26f065b45ff64cc554dd72f/lean/design/Storage.md#inspect-and-resume-an-interrupted-build)
+The [SDK](https://github.com/cohesivesystems/cohesive/blob/0440b30eda53dce5edf126e3b7da677f11f2a879/lean/design/Storage.md#inspect-and-resume-an-interrupted-build)
 owns the cursor and generation switch. The scorer installs a real
 PostgreSQL trigger that fails a write to F. The bridge maps the exact
 `P0166` failure from the Rust host back to the exception expected by
@@ -119,13 +120,41 @@ MV-12 and MV-13 report an incorrect resume cursor before another build
 starts. The SDK harness separately checks that the host itself rejects
 this inconsistency on resume.
 
+## Carrier and Facility changes
+
+[Stage six](Carriers.lean) adds `carrierId : .nullable .text` to the Load,
+a keyed Carrier source in PostgreSQL and `CarrierName : .nullable .text`
+to the document. Facility still comes from MongoDB. The Load selection gains
+one field.
+
+```lean
+CarrierName := lookup optional c in carriers key c.id via l.carrierId select c.name
+```
+
+MV-15 gives both sources the keys `shared` and `late`. Load Z has a null
+reference and causes no Carrier read. Q refers to a missing Carrier, so
+inserting `late` refreshes Q. Renaming `shared` refreshes five Loads in
+three pages. After D changes Carrier, the two owner sets diverge.
+
+| Subsequent delivery | PostgreSQL root batches |
+| --- | --- |
+| Delete or recreate Carrier `shared` | A and B9, then F and K |
+| Rename Facility `shared` | A and B9, then D and F, then K |
+| Rename Carrier `late` | D and Q |
+
+A separate verification connection checks the observed PostgreSQL lookup
+arrays against the distinct non-null IDs for each hydrated page. The trace
+records the logical input bound to each reverse scan and both dependency
+sets during recovery. The control skips Carrier updates but still delivers
+the initial insert. Only MV-15 fails with an unexpected root refresh.
+
 ## How the observations work
 
 The [bridge](Bridge.cs) implements the scorer contract and starts a fresh
 host per request. [probe.py](probe.py) stages the stock cases, fixture,
 contract and write trigger. In a disposable copy it binds the observer
 and redirects SDK detection and three SQL table names to the Rust storage
-layout. This enables the scorer's SDK dependency assertions. All ten
+layout. This enables the scorer's SDK dependency assertions. All twelve
 conditions run against separate databases with the conventional package lock.
 
 The Rust drivers run outside the C# listeners. The disposable PostgreSQL
@@ -174,8 +203,8 @@ cursor, limit, point keys, directory reads and commit count for each
 of the nine Facility deliveries, including the two cold-process changes.
 
 The fixture keeps inputs stable through each build and its retries.
-Automatic change capture, concurrent rebuild catch-up and Carrier
-maintenance remain outside these five stages.
+Automatic change capture and concurrent rebuild catch-up remain outside
+these six stages.
 
 ## Reproduce
 
@@ -194,6 +223,6 @@ python3.13 "$task/probe.py" /tmp/load-search-sdk /tmp/load-search-result
 python3.13 -m unittest discover -s "$task" -p test_evidence.py
 ```
 
-The probe writes `report.json` only after all ten conditions qualify. Failure
+The probe writes `report.json` only after all twelve conditions qualify. Failure
 diagnostics and build logs stay in the chosen output directory. The last
 command checks the committed report offline.
