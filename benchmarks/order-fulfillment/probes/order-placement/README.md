@@ -1,5 +1,71 @@
 # Native order placement
 
+## Saturation with 90% inventory reads and 10% order attempts
+
+**Cohesive kept pace through 10,000 calls/s across the tested rates when every sweep had to pass.** That represents 9,000 point reads and 1,000 order attempts per second on eight pooled connections, with shared inventory locked first. At that rate the median was 432 successful orders/s because many buyers encountered stockouts. The corresponding conservative rates were 6,000 calls/s for EF Core and 14,000 for raw Npgsql.
+
+**The same binaries produced substantially different results on repeat.** At 25,000 calls/s, Cohesive went from zero passes to six out of six. The median unfinished count at the last deadline fell from 5,814 to 7.5 calls. Scheduled order p99 fell from 315.8 to 6.2 ms. All three implementations improved on the second broad sweep. The trial archives cannot identify which machine or runtime conditions changed. These short runs, with nominal durations of 0.32 to 5.12 seconds, do not establish a production capacity limit.
+
+| Highest contiguous passing rate (calls/s) | Cohesive | EF Core | Npgsql |
+|---|---:|---:|---:|
+| Initial sweep | 8,000 | Below 8,000 | 12,000 |
+| Additional rates | 18,000 | 14,000 | 18,000 |
+| Same-binary repeat | 25,000 | 16,000 | 32,000 |
+| All sweeps, requiring repeatability | 10,000 | 6,000 | 14,000 |
+
+### Where the backlog formed
+
+At 32,000 calls/s on repeat, Cohesive completed 29,883 calls/s during the middle window. A median of 1,280 calls remained unfinished at the final deadline, with only 4.5 still awaiting launch. Most backlog had accumulated after entering the client APIs. These clocks include waiting for a connection and do not separate that wait from SDK, network or database time. Scheduled p99 reached 48.7 ms for orders and 47.3 ms for reads.
+
+Each pass count is out of six. Arrows show the initial sweep followed by its same-binary repeat. Single values come from the additional rates. The two rightmost columns give Cohesive medians, with latency measured from scheduled arrival through response, including rejected orders.
+
+| Offered calls/s | Cohesive passes | EF Core passes | Npgsql passes | Cohesive unfinished calls | Cohesive order p99 (ms) |
+|---:|---:|---:|---:|---:|---:|
+| 4,000 | 6 | 6 | 6 | 10 | 8.6 |
+| 6,000 | 6 | 6 | 6 | 8 | 6.4 |
+| 8,000 | 6 → 6 | 4 → 6 | 6 → 6 | 8.5 → 8 | 16.5 → 5.7 |
+| 10,000 | 6 | 6 | 6 | 7.5 | 5.7 |
+| 12,000 | 3 → 6 | 0 → 6 | 5 → 6 | 475.5 → 8 | 50.2 → 5.4 |
+| 14,000 | 6 | 5 | 6 | 9.5 | 6.2 |
+| 16,000 | 2 → 6 | 0 → 5 | 4 → 6 | 2,262 → 7.5 | 156.4 → 5.4 |
+| 18,000 | 5 | 2 | 6 | 6 | 7.9 |
+| 20,000 | 1 → 6 | 0 → 3 | 4 → 6 | 3,984.5 → 10 | 229.6 → 6.5 |
+| 25,000 | 0 → 6 | 0 → 0 | 1 → 6 | 5,814 → 7.5 | 315.8 → 6.2 |
+| 32,000 | 0 → 1 | 0 → 0 | 0 → 6 | 12,526 → 1,280 | 831.8 → 48.7 |
+| 48,000 | 0 → 0 | 0 → 0 | 0 → 0 | 12,162 → 8,490 | 600.9 → 279.6 |
+| 64,000 | 0 → 0 | 0 → 0 | 0 → 0 | 16,204.5 → 11,956 | 801.6 → 382.5 |
+
+Across nine native trials, replay verified **6,967,296 stock reads and 774,144 order attempts**. Of those attempts, 334,876 committed and 439,268 rolled back. There were 4,396,366 reads overlapping a successful order that touched the same item.
+
+### Load and pass rule
+
+Each run schedules 2,048 order attempts and 18,432 point reads against one eight-connection pool. The shared inventory locks come first. Groups of eight buyers compete for the same two items as in the overlapping-basket study. Within each group, orders keep their 8 ms offsets and reads keep their 12 ms offsets. Increasing load shortens the time **between** groups. This preserves the demand, keys and buyer offsets across rates while letting more groups overlap. Launches follow absolute deadlines even when replies slow down.
+
+A passing run must meet both checks below. The 2% tolerance is a study-specific diagnostic for short bursts.
+
+1. Completions during the middle 80% of the nominal run must reach at least 98% of the arrivals scheduled in that interval. The nominal duration is 20,480 divided by the offered calls per second. Counts use events in the same time window, including completions of calls scheduled earlier.
+2. At the final scheduled arrival, no more than 2% of all calls can be unfinished. The count includes calls the driver has yet to launch and calls already awaiting a response. Drain time runs from that last deadline until the final response.
+
+A rate passes in a sweep if at least five of six runs pass. Each summary gives the highest contiguous passing rate within that sweep, starting with its lowest rate. For the combined conservative figure, a rate must pass in every sweep that tested it, and so must each lower rate. The additional sweep began at 4,000 and stopped at 18,000. The broad sweeps began at 8,000 and stopped at 64,000. All thresholds use the original per-run counts. The tables show medians of six runs, so the medians alone cannot establish a pass. A call is one inventory read or order attempt, including a stockout. It can involve multiple PostgreSQL exchanges.
+
+### Evidence and replay
+
+All three sweeps ran on [SDK 3ced3a2d](https://github.com/cohesivesystems/cohesive/commit/3ced3a2d315b1a983ea982c93a2184d130a8cbee) and native Linux/PostgreSQL 17.10. The initial sweep covered 8, 12, 16, 20, 25, 32, 48 and 64 thousand calls/s. A second sweep added 4, 6, 10, 14 and 18 thousand to resolve the lower boundary after observing variable results near 8 and 12 thousand. The third sweep repeated the initial grid. The replay checks the original source and binary fingerprints, runtime versions and fresh trial hashes. Each sweep used three fresh databases and processes. Each trial ran two 128-order warmups per case and two measured rounds in opposite rate orders. The starting rate rotated across trials. Each rate saw all six implementation permutations.
+
+The driver reconciled final inventory, revisions, orders, reservations and outbox events after each batch. Replay verified every scheduled key and deadline, successful order and stockout count, and whether all point reads could coexist with atomic commits. Separate preflights and wire profiles ran outside timed batches. The archived per-run results include submitted and unlaunched backlog, read and order latency, completion rates, successful orders and committed lines. The summaries apply the pass rule within each sweep. The table above combines their rates in ascending order.
+
+[Initial sweep](width/mixed/traffic/saturation/validated/summary.json) · [Additional rates](width/mixed/traffic/saturation/fine/validated/summary.json) · [Same-binary repeat](width/mixed/traffic/saturation/repeat/validated/summary.json) · [Driver changes](width/mixed/traffic/saturation/saturation.patch) · [Rate changes](width/mixed/traffic/saturation/fine/rates.patch)
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study saturation
+python3 -m cohesive_evals.order_batching "$probe" --study saturation-fine
+python3 -m cohesive_evals.order_batching "$probe" --study saturation-repeat
+python3 -m unittest tests.test_order_placement -k test_saturation
+```
+
+For a fresh collection, use `--sdk /path/to/cohesive --work /new/scratch` on the first two study commands, with different new scratch directories outside the probe. Run the repeat with `--reuse /original/sweep/work --work /new/repeat` using the first study’s build directory. The repeat checks assembly hashes against the archived original.
+
 ## Inventory reads during order placement
 
 **At nine reads per order attempt, Cohesive was close to raw Npgsql on stock reads and still slower on order placement.** With shared locks first, paired read p99 was 1.3% higher than Npgsql and 26.3% lower than EF Core. Order p99 was 34.2% higher than Npgsql and 11.3% lower than EF Core. These comparisons use actual call duration.

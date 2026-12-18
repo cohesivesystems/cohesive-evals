@@ -9,6 +9,7 @@ from cohesive_evals import (
     order_multi,
     order_placement,
     order_read_write,
+    order_saturation,
 )
 from cohesive_evals.order_details import matrix
 from cohesive_evals.order_details.load import percentile
@@ -34,22 +35,28 @@ def checked(data, trial, study):
     arms = tuple(study.strategies)
     cases = study.scenarios
     arrivals = study.two_line.scheduled_arrivals
+    saturation = bool(study.two_line.rates)
+    count = order_saturation.ATTEMPTS if saturation else matrix.COUNT
+    rounds = order_saturation.ROUNDS if saturation else matrix.ROUNDS
     if (
         data["trial"] != trial
         or data["strategies"] != study.strategies
-        or data["count"] != matrix.COUNT
-        or data["rounds"] != matrix.ROUNDS
+        or data["count"] != count
+        or data["rounds"] != rounds
         or data["warmups"] != 2
+        or (saturation and data.get("warmCount") != matrix.COUNT)
         or data["frequency"] != 1_000_000_000
         or data["clients"] != 8
         or (arrivals and data.get("pool") != 8)
-        or len(data["samples"]) != len(cases) * matrix.ROUNDS * len(arms)
+        or len(data["samples"]) != len(cases) * rounds * len(arms)
     ):
         raise ValueError("Unexpected basket trial settings")
     samples = iter(data["samples"])
-    for r in range(matrix.ROUNDS):
+    for r in range(rounds):
         for step in range(len(cases)):
             index = (r + trial + step) % len(cases)
+            if saturation:
+                index = order_saturation.rate_index(trial, r, step, len(cases))
             name, clients, size = cases[index]
             batch = {}
             for j in range(len(arms)):
@@ -58,7 +65,7 @@ def checked(data, trial, study):
                 row = next(samples)
                 if (
                     (row["arm"], row["round"]) != (arm, r)
-                    or row["verified"] != matrix.COUNT
+                    or row["verified"] != count
                     or type(row["cpuNs"]) is not int
                     or row["cpuNs"] <= 0
                 ):
@@ -69,19 +76,23 @@ def checked(data, trial, study):
                 # connections, not in-flight attempts waiting to borrow one.
                 stats = order_placement.attempt_metrics(
                     row,
-                    matrix.COUNT if arrivals else clients,
+                    count if arrivals else clients,
                     data["frequency"],
-                    matrix.COUNT,
+                    count,
                 )
                 if not arrivals and order_multi.wave_overlaps(row, clients):
                     raise ValueError("Overlapping waves")
-                stats["cpuUs"] = row["cpuNs"] / (1000 * matrix.COUNT)
+                stats["cpuUs"] = row["cpuNs"] / (1000 * count)
                 if study.two_line.shared_stock:
                     stats.update(
                         shared_metrics(row, cases[index], trial, r, data["frequency"])
                     )
-                    if study.two_line == order_multi.Schedule.READ_WRITE:
+                    if saturation or study.two_line == order_multi.Schedule.READ_WRITE:
                         stats.update(order_read_write.checked_reads(row, trial, r))
+                    if saturation:
+                        stats.update(
+                            order_saturation.pressure(row, study.two_line.rates[name])
+                        )
                 elif study.two_line.mixed_width:
                     stats.update(
                         mix_metrics(
@@ -110,7 +121,7 @@ def shuffle(items, trial, round_index, group, stream):
         items[j], items[k] = items[k], items[j]
 
 
-def arrival_plan(trial, round_index, window, count):
+def arrival_plan(trial, round_index, window, count, rate=None):
     """Rebuild independent arrival offsets and balanced size draws for each SKU."""
     sizes = []
     targets = []
@@ -122,7 +133,7 @@ def arrival_plan(trial, round_index, window, count):
             offset = order_fairness.draw(
                 trial, round_index, group, "arrival", lane, 1_000_000
             )
-            targets.append(group * 12_000_000 + window * offset)
+            targets.append(order_read_write.epoch(group, rate) + window * offset)
     return sizes, targets
 
 
@@ -292,10 +303,12 @@ def shared_group(row, order, needs, stock):
 def shared_metrics(row, scenario, trial, round_index, frequency):
     """Reconstruct two overlapping demands per group and verify all keys and outcomes."""
     name, clients, max_orders = scenario
-    count = matrix.COUNT
+    count = row["verified"]
     stock = max_orders // 2
     check_baskets(row, name, stock, count)
-    sizes, targets = arrival_plan(trial, round_index, int(name.split("ms-")[0]), count)
+    rate = order_multi.ALL_RATES.get(name)
+    window = 8 if rate else int(name.split("ms-")[0])
+    sizes, targets = arrival_plan(trial, round_index, window, count, rate)
     timing = arrival_metrics(row, targets)
     by_need = {
         key: {"attempts": 0, "placed": 0, "serial": 0, "displaced": 0}
@@ -435,13 +448,7 @@ def preflight(data, study):
         for arm in study.strategies
         for reject in (True, False)
     ]
-    if study.two_line in (
-        order_multi.Schedule.BATCH_LIMIT,
-        order_multi.Schedule.MIXED_WIDTH,
-        order_multi.Schedule.ARRIVALS,
-        order_multi.Schedule.SHARED_STOCK,
-        order_multi.Schedule.READ_WRITE,
-    ):
+    if study.two_line == order_multi.Schedule.BATCH_LIMIT or study.two_line.mixed_width:
         conflicts = [
             {
                 "width": width,

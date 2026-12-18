@@ -23,6 +23,7 @@ from cohesive_evals import (
     order_races,
     order_read_write,
     order_reduction,
+    order_saturation,
     order_width,
     order_write_plans,
     order_write_response,
@@ -406,6 +407,105 @@ class PlacementTests(unittest.TestCase):
             self.assertAlmostEqual(
                 paired["ordersPerSecond"]["ratio"], median(throughput)
             )
+
+    def test_saturation_replay(self):
+        """Recount completions, waiting submissions and pass flags from archived clocks."""
+        self.check_sweep(
+            order_batching.SATURATION,
+            (8000, 12000, 16000, 20000, 25000, 32000, 48000, 64000),
+        )
+
+    def test_saturation_repeat(self):
+        """Verify new timings and the original assembly fingerprints for the same grid."""
+        self.check_sweep(
+            order_batching.SATURATION_REPEAT,
+            (8000, 12000, 16000, 20000, 25000, 32000, 48000, 64000),
+        )
+
+    def test_saturation_fine_replay(self):
+        """Apply identical thresholds to the supplemental rates around the capacity boundary."""
+        self.check_sweep(
+            order_batching.SATURATION_FINE, (4000, 6000, 10000, 14000, 18000)
+        )
+
+    def check_sweep(self, study, rates):
+        """Independently recover the pass counts and the contiguous passing range."""
+        folder = PROBE / study.folder / "validated"
+        report = order_batching.replay(PROBE, study)["validated"]
+        attempts = len(rates) * 6 * 3 * 2048
+        self.assertEqual(
+            (report["reads"], report["attempts"]), (9 * attempts, attempts)
+        )
+        self.assertEqual(report["placed"] + report["rejected"], report["attempts"])
+        passes = Counter()
+        for trial, name in enumerate(study.trials):
+            data = read_trials(folder, (name,))[name]
+            for row in data["samples"]:
+                arm = row["arm"]
+                rate = row["scenario"].split("cps")[0]
+                run = report["cases"][rate][arm]["runs"][2 * trial + row["round"]]
+                reads = row["reads"]
+                deadlines = row["targets"] + reads["targets"]
+                stop = max(deadlines)
+                starts = row["starts"] + reads["starts"]
+                finishes = [
+                    a + b
+                    for a, b in zip(starts, row["ticks"] + reads["ticks"], strict=True)
+                ]
+                waiting = sum(t > stop for t in starts)
+                active = sum(
+                    s <= stop < f for s, f in zip(starts, finishes, strict=True)
+                )
+                self.assertEqual(
+                    (run["unlaunched"], run["inFlight"]), (waiting, active)
+                )
+                self.assertEqual(run["unfinished"], waiting + active)
+                self.assertAlmostEqual(run["drainMs"], (max(finishes) - stop) / 1e6)
+                duration = 20_480_000_000_000 // int(rate)
+                lo, hi = duration // 10, 9 * duration // 10
+                offered = sum(lo <= t < hi for t in deadlines)
+                done = sum(lo <= t < hi for t in finishes)
+                self.assertAlmostEqual(
+                    run["windowCallsPerSecond"], done * 1e9 / (hi - lo)
+                )
+                kept = done / offered >= 0.98 and (active + waiting) / 20480 <= 0.02
+                self.assertEqual(run["keptPace"], kept)
+                passes[rate, arm] += kept
+            del data
+        for arm in study.strategies:
+            best = None
+            contiguous = True
+            for rate in rates:
+                wins = passes[str(rate), arm]
+                self.assertEqual(report["cases"][str(rate)][arm]["passes"], wins)
+                contiguous = contiguous and wins >= 5
+                if contiguous:
+                    best = rate
+            self.assertEqual(report["highestPassingCallsPerSecond"][arm], best)
+
+    def test_saturation_backlog(self):
+        """Count driver backlog even when launched requests finish almost immediately."""
+        row = {
+            "targets": [0],
+            "starts": [0],
+            "ticks": [1],
+            "reads": {
+                "targets": list(range(10, 1000, 10)),
+                "starts": list(range(10, 1000, 10)),
+                "ticks": [1] * 99,
+            },
+            "elapsed": 1001,
+        }
+        self.assertTrue(order_saturation.pressure(row, 100_000_000)["keptPace"])
+        row["reads"]["starts"][-3:] = [999] * 3
+        stalled = order_saturation.pressure(row, 100_000_000)
+        self.assertFalse(stalled["keptPace"])
+        self.assertEqual((stalled["unlaunched"], stalled["inFlight"]), (3, 0))
+        # Emptying the queue in the final tenth must not hide lost mid-run capacity.
+        row["reads"]["starts"] = [max(t, 901) for t in row["reads"]["targets"]]
+        caught_up = order_saturation.pressure(row, 100_000_000)
+        self.assertFalse(caught_up["keptPace"])
+        self.assertEqual(caught_up["unfinished"], 1)
 
     def test_read_write_replay(self):
         """Recover versions, read tails and paired write slowdown from the raw clocks."""
