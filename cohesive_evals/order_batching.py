@@ -14,6 +14,7 @@ from cohesive_evals import (
     order_mixed,
     order_multi,
     order_races,
+    order_width,
 )
 from cohesive_evals import order_handoff as gate
 from cohesive_evals import order_placement as placement
@@ -721,6 +722,20 @@ QUANTITY = replace(
     strategies=FAIRNESS.strategies,
     overlays=(*FLOW.overlays, "quantity/units.patch"),
 )
+WIDTH = replace(
+    MULTI,
+    folder="width",
+    revision=QUANTITY.revision,
+    strategies=QUANTITY.strategies,
+    two_line=order_multi.Schedule.WIDTH,
+    sources=(
+        *ROLLBACK_FIXED.sources,
+        "width/Baskets.cs",
+        "width/Processes.cs",
+        "width/RunPairs.cs",
+        "width/ExchangeProbe.cs",
+    ),
+)
 QUANTITY_REVERSE = replace(
     QUANTITY,
     folder="quantity/reverse",
@@ -848,6 +863,7 @@ STUDIES = {
     "flow": FLOW,
     "fairness": FAIRNESS,
     "quantity": QUANTITY,
+    "width": WIDTH,
     "quantity-reverse": QUANTITY_REVERSE,
     "fairness-tempo": TEMPO,
     "flow-reverse": FLOW_REVERSE,
@@ -1066,6 +1082,9 @@ def check_rules(data, study):
 
 def checked(data, index, expanded, study=CREATIONS):
     """Yield matched measurements after checking schedule, handoffs and command counts."""
+    if study.two_line == order_multi.Schedule.WIDTH:
+        yield from order_width.checked(data, index, study)
+        return
     if study.two_line:
         yield from order_multi.checked(data, index, study.strategies, study.two_line)
         return
@@ -1748,6 +1767,8 @@ def summarize(probe, folder, expanded, study=CREATIONS):
     inputs = read_json(folder / "inputs.json")
     if inputs["sdk"] != study.revision or "environment" in inputs:
         raise ValueError("Unexpected SDK or runtime override")
+    if study.two_line == order_multi.Schedule.WIDTH:
+        return width_summary(trials, study)
     if study.two_line and study.two_line.fairness:
         return order_fairness.summary(trials, study)
     if study.reader in (EvidenceProfile.TRACE_STAGES, EvidenceProfile.TRACE_PAIR):
@@ -1935,6 +1956,37 @@ def scarcity_summary(rows, study):
             )
             for level in ("full", "limited")
         },
+    }
+
+
+def width_summary(trials, study):
+    """Keep the post-run wire profiles separate from the paired direct measurements."""
+    groups = rotation_groups(study)
+    for trial, name in enumerate(study.trials):
+        for case, batch in checked(trials[name], trial, True, study):
+            groups[case].append(batch)
+    return {
+        "sdk": study.revision,
+        "orders": sum(map(len, groups.values())) * matrix.COUNT * len(study.strategies),
+        "cases": {
+            case: {
+                "medians": arm_medians(rows, study.strategies, METRICS),
+                "sdkOver": {
+                    arm: effect(rows, arm) for arm in study.strategies if arm != "sdk"
+                },
+            }
+            for case, rows in groups.items()
+        },
+        "versusTwo": {
+            case: compare_cases(groups, study, case, case.rsplit("-", 1)[0] + "-2")
+            for case, _, width in study.scenarios
+            if width != 2
+        },
+        "nineOverTen": {
+            layout: compare_cases(groups, study, f"{layout}-9", f"{layout}-10")
+            for layout in ("shared", "disjoint")
+        },
+        "profile": order_width.profile(trials, study),
     }
 
 

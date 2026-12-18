@@ -1,5 +1,81 @@
 # Native order placement
 
+## Five to ten inventory locks per transaction
+
+**Nine items cost Cohesive more than ten.** When eight buyers competed for the last SKU, nine-item throughput was 30.4% lower than ten-item throughput in paired rounds. At nine locks Cohesive trailed EF Core by 16.4% on throughput and its p99 was 38.2% higher. At ten locks Cohesive led by 31.6% on throughput and its p99 was 19.3% lower. All three trials showed the reversal. Raw Npgsql had the highest median throughput at every size.
+
+### Where the extra exchanges come from
+
+All 2,016 separately profiled orders had the same round-trip count within each size and implementation. Each of the first N exchanges acquires one inventory lock. Cohesive sends each earlier update with the next locking read. EF Core locks each row before saving changes. Npgsql uses a conditional update per row. After these N exchanges the implementations issue the remaining writes and commit.
+
+| Locks | Cohesive trips | EF Core trips | Npgsql trips | Cohesive creation group sizes | Cohesive write exchanges after locking |
+|---:|---:|---:|---:|---|---:|
+| 2 | 4 | 4 | 4 | 4 | 1 |
+| 5 | 8 | 7 | 7 | 5 + 2 | 2 |
+| 6 | 9 | 8 | 8 | 4 + 4 | 2 |
+| 7 | 10 | 9 | 9 | 3 + 6 | 2 |
+| 8 | 11 | 10 | 10 | 2 + 8 | 2 |
+| 9 | 13 | 11 | 11 | 1 + 10 | 3 |
+| 10 | 12 | 12 | 12 | 12 | 1 |
+
+The compiled definition [sorts node IDs as text](https://github.com/cohesivesystems/cohesive/blob/9af087cd2552649f43fffdf0fa8d4f9109017b36/src/Cohesive.Processes/IR/ProcessDefinition.cs). The [PostgreSQL batch planner](https://github.com/cohesivesystems/cohesive/blob/9af087cd2552649f43fffdf0fa8d4f9109017b36/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs#L43-L79) visits nodes in that order and claims consecutive unassigned creations. Execution still follows the process edges. The archived preflights include both orders.
+
+At nine locks, the header is transition 9, the reservations are 10–18 and the outbox event is 19. Transition 10 sorts before 9, so the planner claims the ten trailing creations first. The header is left alone. The wire data shows three distinct replies before COMMIT, one each for the last stock update, the header insert and the remaining creation batch. At ten locks the header is transition 10, so all twelve creations travel with the final update in a single exchange.
+
+The relay observed median post-lock write times of **337 µs at nine locks and 187 µs at ten**, excluding COMMIT. This identifies a concrete cost while the shared row is locked. The size comparison also changes the work per order. A same-size comparison with a revised planner would isolate its contribution to throughput and p99.
+
+### Direct results
+
+Each percentage compares Cohesive with the named implementation. Lower p99 and fewer allocated bytes per order are better.
+
+**Shared last SKU**
+
+| Locks | SDK orders/s | EF orders/s | Npgsql orders/s | Rate vs EF | p99 vs EF | Bytes vs EF | Rate vs Npgsql |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2 | 2,837 | 2,656 | 3,494 | +7.0% | +6.4% | −64.9% | −21.3% |
+| 5 | 1,865 | 1,950 | 2,803 | −0.7% | +13.7% | −67.7% | −32.9% |
+| 6 | 1,658 | 1,701 | 2,742 | −4.0% | +15.7% | −67.8% | −39.7% |
+| 7 | 1,513 | 1,580 | 2,648 | −4.2% | +19.0% | −68.0% | −43.2% |
+| 8 | 1,404 | 1,489 | 2,532 | −6.8% | +20.8% | −69.6% | −45.1% |
+| 9 | 1,142 | 1,422 | 2,333 | −16.4% | +38.2% | −69.3% | −49.9% |
+| 10 | 1,656 | 1,241 | 2,175 | +31.6% | −19.3% | −69.7% | −25.7% |
+
+Cohesive beat EF Core on throughput in 2/36 rounds at nine locks and 33/36 at ten. The corresponding p99 wins were 3/36 and 32/36.
+
+**Disjoint inventory**
+
+| Locks | SDK orders/s | EF orders/s | Npgsql orders/s | Rate vs EF | p99 vs EF | Bytes vs EF | Rate vs Npgsql |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2 | 7,482 | 6,659 | 9,389 | +13.5% | −10.3% | −64.6% | −18.3% |
+| 5 | 4,579 | 4,344 | 6,227 | +5.3% | −8.6% | −67.5% | −27.8% |
+| 6 | 3,889 | 3,967 | 5,620 | +1.1% | −0.7% | −67.6% | −29.4% |
+| 7 | 3,599 | 3,455 | 5,355 | +0.7% | −5.5% | −67.8% | −30.4% |
+| 8 | 3,296 | 3,292 | 4,846 | +0.1% | −3.6% | −69.4% | −32.6% |
+| 9 | 2,800 | 3,053 | 4,570 | −6.9% | +2.1% | −69.1% | −36.4% |
+| 10 | 3,135 | 2,654 | 4,278 | +13.3% | −11.9% | −69.6% | −25.3% |
+
+### Workload and measurement
+
+Each basket requests one unit of each earlier SKU and two units of the final SKU. Each wave submits eight orders together, then waits for every reply. In the disjoint case all keys are private. In the shared case the buyers compete for the same last row, which has exactly 16 units. Every timed order should commit. The driver constructs the inputs before timing and verifies stock, both versions, tenant isolation, order headers, all reservation lines and one outbox event per order afterward.
+
+Each implementation also has to reject an order with an empty final SKU and leave every previous row unchanged. The SDK checks the successful trace against the actual transition sequence. Its timed path retains the execution evidence and checks the operation count and terminal result. EF Core uses tracked entities, a locking read per SKU and one save. Raw Npgsql uses conditional updates followed by one command containing the inserts. Both conventional implementations match the durable effects and omit the SDK execution history.
+
+Three fresh native Linux/PostgreSQL trials run 2 warmups and 12 measured rounds per case. Each 128-order batch connects directly to PostgreSQL. Each case sees all six permutations of implementation order twice per trial. The 36 matched rounds per case cover **193,536 timed placements** in total. Percent differences use medians of within-round ratios. Absolute rates use independent medians.
+
+After timing, the driver runs a separate sequential diagnostic with a warmed one-connection pool, eight warmups and 32 profiled orders per size, implementation and trial. A loopback relay groups traffic by direction changes, parses PostgreSQL message lengths and checks command completions and ReadyForQuery counts. The pool reset and BEGIN travel with the first lock. COMMIT counts as one exchange. The relay records command tags and clocks only. Its durations include forwarding and scheduling overhead, so only direct runs support throughput and latency comparisons.
+
+### Evidence and replay
+
+[Combined results](width/validated/summary.json) · [Inputs and digests](width/validated/inputs.json) · [SDK processes](width/Processes.cs) · [Three implementations](width/Baskets.cs) · [Native driver](width/RunPairs.cs) · [Exchange probe](width/ExchangeProbe.cs)
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study width
+python3 -m unittest tests.test_order_placement -k basket_width
+```
+
+To collect again, add `--sdk /path/to/cohesive --work /new/scratch/directory` to the first command. The archive pins SDK 9af087cd. The preliminary two-, five- and ten-lock runs informed the full sweep and are excluded from the results.
+
 ## Mixed quantities under inventory contention
 
 **More completed orders can still mean fewer units delivered.** With eight shared units in stock, switching from uniform to mixed quantities increased Cohesive’s median paired orders/s by 2.1% and reduced shared units/s by 4.5%. EF Core and raw Npgsql showed the same direction. All three implementations accepted smaller orders more often.

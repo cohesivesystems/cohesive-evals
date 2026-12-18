@@ -30,6 +30,12 @@ QUANTITY = (
 FAIRNESS = tuple(
     (name, 8, 4) for name in ("fixed-now", "random-now", "fixed-paced", "random-paced")
 )
+WIDTHS = (2, 5, 6, 7, 8, 9, 10)
+WIDE_CASES = tuple(
+    (f"{layout}-{width}", 8, width)
+    for width in WIDTHS
+    for layout in ("disjoint", "shared")
+)
 LENGTHS = (matrix.COUNT, matrix.COUNT * 8)
 RESETS = ("truncate", "delete", "discard")
 DEADLOCK = "40P01"
@@ -65,6 +71,7 @@ class Schedule(Enum):
     TEMPO = auto()
     QUANTITY = auto()
     QUANTITY_REVERSED = auto()
+    WIDTH = auto()
 
     @property
     def quantity(self):
@@ -124,6 +131,8 @@ class Schedule(Enum):
     @property
     def scenarios(self):
         """Choose the pinned case rotation and number of distinct baskets per wave."""
+        if self == Schedule.WIDTH:
+            return WIDE_CASES
         if self.quantity:
             return QUANTITY
         if self == Schedule.TEMPO:

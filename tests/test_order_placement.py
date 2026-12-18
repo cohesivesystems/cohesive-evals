@@ -22,6 +22,7 @@ from cohesive_evals import (
     order_placement,
     order_races,
     order_reduction,
+    order_width,
     order_write_plans,
     order_write_response,
 )
@@ -404,6 +405,76 @@ class PlacementTests(unittest.TestCase):
             self.assertAlmostEqual(
                 paired["ordersPerSecond"]["ratio"], median(throughput)
             )
+
+    def test_basket_width_replay(self):
+        """Recompute exchange counts and matched rates independently from each raw trial."""
+        study = order_batching.WIDTH
+        verified = order_batching.replay(PROBE, study)["validated"]
+        trials = read_trials(PROBE / study.folder / "validated", study.trials)
+        counts = Counter()
+        measured = profiled = 0
+        ratios = []
+        for data in trials.values():
+            durations = {}
+            for row in data["samples"]:
+                measured += len(row["ticks"])
+                if row["shared"] and row["width"] == 9:
+                    durations[row["round"], row["arm"]] = row["elapsed"]
+            for r in range(data["rounds"]):
+                ratios.append(durations[r, "ef"] / durations[r, "sdk"])
+            for record in data["profiles"]:
+                width, arm = record["width"], record["arm"]
+                for sample in record["samples"]:
+                    counts[width, arm, len(sample["turns"])] += 1
+                    profiled += 1
+        self.assertEqual(measured, verified["orders"])
+        self.assertEqual(profiled, 3 * 7 * 3 * 32)
+        self.assertAlmostEqual(
+            median(ratios),
+            verified["cases"]["shared-9"]["sdkOver"]["ef"]["ordersPerSecond"]["ratio"],
+        )
+        for width in (2, 5, 6, 7, 8, 9, 10):
+            for arm in ("sdk", "ef", "csharp"):
+                trips = verified["profile"][str(width)][arm]["roundTrips"]
+                self.assertEqual(counts[width, arm, trips], 96)
+
+    def test_basket_width_controls(self):
+        """Reject broken barriers, failed final-lock rollback and mismatched execution order."""
+        study = order_batching.WIDTH
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        row = data["samples"][0]
+        row["starts"] = [0] * len(row["ticks"])
+        with self.assertRaises(ValueError):
+            list(order_width.checked(data, 0, study))
+        data["checks"][0]["placed"] = True
+        with self.assertRaisesRegex(ValueError, "preflight"):
+            order_width.preflight(data, study)
+        sdk = next(
+            check
+            for check in data["checks"]
+            if check["width"] == 5 and check["arm"] == "sdk" and check["placed"]
+        )
+        self.assertEqual(order_width.creation_groups(sdk), [5, 2])
+        sdk["DefinitionOrder"] = sdk["TraceOrder"]
+        with self.assertRaisesRegex(ValueError, "transition evidence"):
+            order_width.creation_groups(sdk)
+
+    def test_basket_width_exchanges(self):
+        """Detect a merged response even when it retains the same SQL completion tags."""
+        study = order_batching.WIDTH
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        record = next(
+            r for r in data["profiles"] if r["arm"] == "sdk" and r["width"] == 5
+        )
+        sample = record["samples"][0]
+        turns = sample["turns"]
+        expected = [t["tags"].copy() for t in turns]
+        self.assertEqual(len(turns), 8)
+        with self.assertRaisesRegex(ValueError, "clock"):
+            order_width.durations(sample | {"elapsed": 1}, expected, 5)
+        turns[5]["tags"].extend(turns.pop(6)["tags"])
+        with self.assertRaisesRegex(ValueError, "exchange"):
+            order_width.durations(sample, expected, 5)
 
     def test_quantity_replay(self):
         """Recount successful lines and recompute paired delivery rates from both rotations."""
