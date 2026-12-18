@@ -1,5 +1,6 @@
 """Verify basket-size trials and distinguish PostgreSQL replies from driver dispatches."""
 
+from collections import Counter
 from itertools import product
 from statistics import median
 
@@ -41,15 +42,14 @@ def checked(data, trial, study):
     for r in range(matrix.ROUNDS):
         for step in range(len(cases)):
             index = (r + trial + step) % len(cases)
-            name, clients, width = cases[index]
+            name, clients, size = cases[index]
             batch = {}
             for j in range(len(arms)):
                 offset = -j if r % 2 else j
                 arm = arms[(r + trial + index + offset) % len(arms)]
                 row = next(samples)
                 if (
-                    (row["arm"], row["width"], row["round"]) != (arm, width, r)
-                    or row["shared"] is not name.startswith("shared-")
+                    (row["arm"], row["round"]) != (arm, r)
                     or row["verified"] != matrix.COUNT
                     or type(row["cpuNs"]) is not int
                     or row["cpuNs"] <= 0
@@ -63,9 +63,79 @@ def checked(data, trial, study):
                 if order_multi.wave_overlaps(row, clients):
                     raise ValueError("Overlapping waves")
                 stats["cpuUs"] = row["cpuNs"] / (1000 * matrix.COUNT)
-                stats["ordersPerSecond"] = stats.pop("attemptsPerSecond")
+                if study.two_line == order_multi.Schedule.MIXED_WIDTH:
+                    stats.update(
+                        mix_metrics(row, cases[index], trial, r, data["frequency"])
+                    )
+                elif row["width"] != size or row["shared"] is not name.startswith(
+                    "shared-"
+                ):
+                    raise ValueError("Unexpected basket size or layout")
+                else:
+                    stats["ordersPerSecond"] = stats.pop("attemptsPerSecond")
                 batch[arm] = stats
             yield name, batch
+
+
+def mix_metrics(row, scenario, trial, round_index, frequency):
+    """Reconstruct every line key, balanced launch position and per-wave winner count."""
+    name, clients, capacity = scenario
+    count = matrix.COUNT
+    if (
+        row["scenario"] != name
+        or row["stock"] != 2 * capacity
+        or len(row["keys"]) != count
+        or len(row["placed"]) != count
+        or any(type(value) is not bool for value in row["placed"])
+    ):
+        raise ValueError("Wrong mixed basket or inventory budget")
+    sizes = (
+        (2, 10, 15, 5, 10, 2, 5, 15) if name.startswith("mixed-") else (8,) * clients
+    )
+    attempts = Counter()
+    accepted = Counter()
+    placed = []
+    rejected = []
+    for start in range(0, count, clients):
+        wave = start // clients
+        end = start + clients
+        if sum(row["placed"][start:end]) != capacity:
+            raise ValueError("Oversold stock or rejected an order that fits")
+        starts = row["starts"][start:end]
+        if starts != sorted(starts):
+            raise ValueError("Unexpected launch order")
+        for lane in range(clients):
+            i = start + lane
+            width = sizes[(lane + wave + trial + round_index) % clients]
+            expected = [f"sku{j * count + i}" for j in range(width - 1)]
+            expected.insert(
+                0 if name.endswith("-first") else width - 1, f"sku{14 * count + wave}"
+            )
+            if row["keys"][i] != expected:
+                raise ValueError("Incorrect mixed width, shared key or lock order")
+            attempts[width] += 1
+            if row["placed"][i]:
+                placed.append(row["ticks"][i])
+                accepted[width] += 1
+            else:
+                rejected.append(row["ticks"][i])
+    lines = sum(size * n for size, n in accepted.items())
+    stats = {
+        "placed": len(placed),
+        "rejected": len(rejected),
+        "lines": lines,
+        "slotWins": [sum(row["placed"][slot::clients]) for slot in range(clients)],
+        "ordersPerSecond": len(placed) * frequency / row["elapsed"],
+        "linesPerSecond": lines * frequency / row["elapsed"],
+        "placedP50Us": median(placed) / 1000,
+        "bySize": {
+            str(size): {"attempts": n, "placed": accepted[size]}
+            for size, n in sorted(attempts.items())
+        },
+    }
+    if rejected:
+        stats["rejectedP50Us"] = median(rejected) / 1000
+    return stats
 
 
 def ordered_groups(width, limit):
@@ -121,7 +191,10 @@ def preflight(data, study):
         for arm in study.strategies
         for reject in (True, False)
     ]
-    if study.two_line == order_multi.Schedule.BATCH_LIMIT:
+    if study.two_line in (
+        order_multi.Schedule.BATCH_LIMIT,
+        order_multi.Schedule.MIXED_WIDTH,
+    ):
         conflicts = [
             {
                 "width": width,

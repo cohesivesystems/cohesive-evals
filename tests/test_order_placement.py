@@ -406,6 +406,74 @@ class PlacementTests(unittest.TestCase):
                 paired["ordersPerSecond"]["ratio"], median(throughput)
             )
 
+    def test_mixed_width_replay(self):
+        """Recover line throughput, acceptance by size and launch balance from raw keys."""
+        study = order_batching.MIXED_WIDTH
+        report = order_batching.replay(PROBE, study)["validated"]
+        self.assertEqual(
+            (report["attempts"], report["placed"], report["rejected"]),
+            (110592, 82944, 27648),
+        )
+        trials = read_trials(PROBE / study.folder / "validated", study.trials)
+        for position in ("first", "last"):
+            name = f"mixed-limited-{position}"
+            case = report["cases"][name]
+            rates = {}
+            wins = Counter()
+            slots = Counter()
+            for trial, data in trials.items():
+                for row in data["samples"]:
+                    if row["scenario"] != name:
+                        continue
+                    widths = [len(keys) for keys in row["keys"]]
+                    for slot in range(8):
+                        self.assertEqual(
+                            Counter(widths[slot::8]), {2: 4, 5: 4, 10: 4, 15: 4}
+                        )
+                    lines = 0
+                    for i, placed in enumerate(row["placed"]):
+                        if placed:
+                            wins[row["arm"], widths[i]] += 1
+                            slots[row["arm"], i % 8] += 1
+                            lines += widths[i]
+                    rates.setdefault((trial, row["round"]), {})[row["arm"]] = (
+                        lines / row["elapsed"]
+                    )
+            self.assertEqual(len(rates), 36)
+            for arm in ("sdk", "ef", "csharp"):
+                total = case["outcomes"][arm]
+                self.assertEqual(total["slotWins"], [slots[arm, i] for i in range(8)])
+                self.assertEqual(sum(total["slotWins"]), 2304)
+                for width in (2, 5, 10, 15):
+                    self.assertEqual(
+                        total["bySize"][str(width)],
+                        {"attempts": 1152, "placed": wins[arm, width]},
+                    )
+            for control in ("ef", "csharp"):
+                ratios = [r["sdk"] / r[control] for r in rates.values()]
+                effect = case["sdkOver"][control]["linesPerSecond"]
+                self.assertAlmostEqual(effect["ratio"], median(ratios))
+                self.assertEqual(effect["wins"], sum(r > 1 for r in ratios))
+
+    def test_mixed_width_rejects_wrong_waves(self):
+        """Reject lock permutations, launch skew and overselling despite correct global counts."""
+        study = order_batching.MIXED_WIDTH
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        row = next(r for r in data["samples"] if r["scenario"] == "mixed-limited-last")
+        keys = row["keys"][0]
+        keys.reverse()
+        with self.assertRaisesRegex(ValueError, "lock order"):
+            list(order_width.checked(data, 0, study))
+        keys.reverse()
+        row["starts"][0] = row["starts"][1] + 1
+        with self.assertRaisesRegex(ValueError, "launch order|Overlapping waves"):
+            list(order_width.checked(data, 0, study))
+        row["starts"][0] = 0
+        row["placed"][row["placed"].index(False)] = True
+        row["placed"][row["placed"].index(True, 8)] = False
+        with self.assertRaisesRegex(ValueError, "Oversold"):
+            list(order_width.checked(data, 0, study))
+
     def test_ordered_limit_replay(self):
         """Recount the changed exchanges and recover equal-size rates from both archives."""
         pair = order_batching.LIMIT_PAIR
