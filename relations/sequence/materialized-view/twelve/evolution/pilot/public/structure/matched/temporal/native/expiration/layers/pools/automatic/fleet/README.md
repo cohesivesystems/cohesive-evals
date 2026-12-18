@@ -2,6 +2,13 @@
 
 [Requirement](requirement.md) · [Protocol](protocol.md) · [Reference extension](Fleet.cs.txt) · [Independent checks](Checks.cs.txt)
 
+We ran 16 fresh GPT-6.2 Sol implementation sessions on the
+[first-repeat stage 23 applications](../README.md). Four matched pairs
+each received build-only and executable verification in separate
+sessions, under the same 45-minute and 60,000 charged-token limits.
+The SDK and guide stayed fixed. Authors saw no hidden grades.
+The grader independently checked both sealed drafts and finals.
+
 A dispatcher wants to know how many distinct units are working in
 each pool. If loads A and B both use truck 7 in Blue, dispatch needs
 two assignments and one unit. Moving A to Red must leave truck 7
@@ -13,6 +20,8 @@ in-memory contribution per load and reference counts per pool in the
 shared example. Both applications expose the same data at this boundary.
 The test covers maintaining a downstream summary. It excludes the cost
 of computing, publishing and delivering a replacement document.
+
+See also the [native incremental counts repeat](native/README.md).
 
 ## Matched outcome
 
