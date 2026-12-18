@@ -4,12 +4,12 @@
   "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
   "conditions": {
     "build": {
-      "sdk": "713c8fec724ab70c52419a3ba98144c2e4c9e4dc",
-      "archive": "1d5b404170b905e07d5dc4139a9876dd0709ea0f9cd334db4ae39b84bb2e395a",
-      "host": "071f56f74b0ff14e8b02186405ee3b891009f43605a78d664f3b5cfa59721d91",
+      "sdk": "74a1ed644d4e22adc62d0d370679e864473c700a",
+      "archive": "a8006b668707e8366fc4206a2ec3bb54e4242f2c5e11592e74e9b8c2ef637c77",
+      "host": "550e659a301faed7785c83a0df3b4269013c74dbe4c89ebbf13ec14429ef9368",
       "lean": "Lean (version 4.36.0, arm64-apple-darwin24.6.0, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
       "rust": "rustc 1.98.1 (48a229cea 2026-09-01)",
-      "compiler": "5ee98b18c7243e881429a0af449354146ed723aea6bc9160e91c9a16294b3d79"
+      "compiler": "fc0dcac08da4d9d2a8135dca6df909ccc19d56ff9f95abfc9c2e6c0c56d60d68"
     },
     "mongoImage": "mongo:8.0",
     "mongoImageId": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
@@ -17,12 +17,13 @@
     "dotnet": "10.0.402",
     "targets": [
       "MV-02",
-      "MV-04"
+      "MV-04",
+      "MV-07"
     ],
     "cases": [
       {
         "condition": "reference",
-        "bridge": "343c06abcc792f6ee064421788098cec1c96e7af92aacbd0ac4f5f2634d516f2",
+        "bridge": "3ba77dec3853f115d212790129fe72588c89ffa9cb2d0b86d67bce6c81100935",
         "model": "cb2397dab20a76343b029f7241bc87d808a30168b4536d288e2ca99875a36ece",
         "artifact": "008db4359f357683f24189cc9316beca25eaca657cc3c9e52dbcf8d4cbe7758c",
         "program": "4c531b6e5c60ae565600513149e9547c063c9ca5ddd5d5b2a86eb37c8ad595fd",
@@ -175,7 +176,7 @@
       },
       {
         "condition": "truncated",
-        "bridge": "343c06abcc792f6ee064421788098cec1c96e7af92aacbd0ac4f5f2634d516f2",
+        "bridge": "3ba77dec3853f115d212790129fe72588c89ffa9cb2d0b86d67bce6c81100935",
         "model": "5e348414ed91eca72e989c3e431bb3c986e8b46df51e6c52114d4e41892c0375",
         "artifact": "cd55d5a67a85b7328f68c15056a52e623037e18ff7e6846888c7dcd16cce2472",
         "program": "4c531b6e5c60ae565600513149e9547c063c9ca5ddd5d5b2a86eb37c8ad595fd",
@@ -246,7 +247,7 @@
       },
       {
         "condition": "enriched",
-        "bridge": "343c06abcc792f6ee064421788098cec1c96e7af92aacbd0ac4f5f2634d516f2",
+        "bridge": "3ba77dec3853f115d212790129fe72588c89ffa9cb2d0b86d67bce6c81100935",
         "model": "475e71d6d6d49073b8c98b93168b9863d297a3c48ea7e0c6f28d1aa8987f4a81",
         "artifact": "f517a4cd6f7249e1bfc1f755675ad81f063f1a432c559ed2a921b562e3e2e343",
         "program": "4c531b6e5c60ae565600513149e9547c063c9ca5ddd5d5b2a86eb37c8ad595fd",
@@ -586,7 +587,7 @@
       },
       {
         "condition": "dropped",
-        "bridge": "e22e0a1b91fc0d3d8e6d9c760197595576695847d952547ebc78699428265ccc",
+        "bridge": "f613d49f8c5de5258d54756d52a6af4339168d68942eb52226bfd2244cc7656e",
         "model": "475e71d6d6d49073b8c98b93168b9863d297a3c48ea7e0c6f28d1aa8987f4a81",
         "artifact": "f517a4cd6f7249e1bfc1f755675ad81f063f1a432c559ed2a921b562e3e2e343",
         "program": "4c531b6e5c60ae565600513149e9547c063c9ca5ddd5d5b2a86eb37c8ad595fd",
@@ -784,6 +785,1474 @@
             ]
           }
         ]
+      },
+      {
+        "condition": "incremental",
+        "bridge": "3ba77dec3853f115d212790129fe72588c89ffa9cb2d0b86d67bce6c81100935",
+        "model": "475e71d6d6d49073b8c98b93168b9863d297a3c48ea7e0c6f28d1aa8987f4a81",
+        "artifact": "f517a4cd6f7249e1bfc1f755675ad81f063f1a432c559ed2a921b562e3e2e343",
+        "program": "4c531b6e5c60ae565600513149e9547c063c9ca5ddd5d5b2a86eb37c8ad595fd",
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed",
+          "MV-04": "passed",
+          "MV-05": "passed",
+          "MV-06": "passed",
+          "MV-07": "passed",
+          "MV-08": "passed"
+        },
+        "pages": [
+          {
+            "limits": [
+              2
+            ],
+            "batches": [],
+            "stopReads": 0,
+            "facilities": []
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "batches": [
+              1,
+              1,
+              1
+            ],
+            "stopReads": 3,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "batches": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "stopReads": 7,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2
+            ],
+            "stopReads": 3,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              5,
+              5
+            ],
+            "batches": [
+              5
+            ],
+            "stopReads": 1,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              5,
+              5,
+              5
+            ],
+            "batches": [
+              5,
+              2
+            ],
+            "stopReads": 2,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "late"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "overflowCursor": "B9"
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              5,
+              5,
+              5
+            ],
+            "batches": [
+              5,
+              2
+            ],
+            "stopReads": 2,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "late"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "batches": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "stopReads": 7,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "refresh": [
+              [
+                "new"
+              ]
+            ],
+            "owners": [
+              [
+                "new"
+              ]
+            ],
+            "facilities": [],
+            "commits": 1
+          },
+          {
+            "refresh": [
+              [
+                "new"
+              ]
+            ],
+            "owners": [
+              [
+                "new"
+              ]
+            ],
+            "facilities": [],
+            "commits": 1
+          },
+          {
+            "refresh": [
+              [
+                "new"
+              ]
+            ],
+            "owners": [
+              [
+                "new"
+              ]
+            ],
+            "facilities": [
+              [
+                "east"
+              ]
+            ],
+            "commits": 1
+          },
+          {
+            "refresh": [
+              [
+                "new"
+              ]
+            ],
+            "owners": [],
+            "facilities": [],
+            "commits": 1
+          },
+          {
+            "refresh": [
+              [
+                "new"
+              ]
+            ],
+            "owners": [],
+            "facilities": [],
+            "commits": 1
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "batches": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "stopReads": 7,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late"
+              ]
+            ]
+          },
+          {
+            "refresh": [
+              [
+                "Z"
+              ]
+            ],
+            "owners": [
+              [
+                "Z"
+              ]
+            ],
+            "facilities": [
+              [
+                "east"
+              ]
+            ],
+            "commits": 1
+          },
+          {
+            "refresh": [
+              [
+                "Z"
+              ]
+            ],
+            "owners": [
+              [
+                "Z"
+              ]
+            ],
+            "facilities": [
+              [
+                "shared"
+              ]
+            ],
+            "commits": 1
+          },
+          {
+            "refresh": [
+              [
+                "Z"
+              ],
+              [
+                "Q"
+              ]
+            ],
+            "owners": [
+              [
+                "Z"
+              ],
+              [
+                "Q"
+              ]
+            ],
+            "facilities": [
+              [
+                "late",
+                "shared"
+              ]
+            ],
+            "commits": 1
+          },
+          {
+            "refresh": [
+              [
+                "Q"
+              ]
+            ],
+            "owners": [
+              [
+                "Q"
+              ]
+            ],
+            "facilities": [
+              [
+                "shared"
+              ]
+            ],
+            "commits": 1
+          },
+          {
+            "refresh": [
+              [
+                "Q"
+              ]
+            ],
+            "owners": [
+              [
+                "Q"
+              ]
+            ],
+            "facilities": [],
+            "commits": 1
+          },
+          {
+            "limits": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "batches": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "stopReads": 7,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "refresh": [
+              [
+                "B9"
+              ]
+            ],
+            "owners": [
+              [
+                "B9"
+              ]
+            ],
+            "facilities": [
+              [
+                "shared"
+              ]
+            ],
+            "commits": 1
+          },
+          {
+            "refresh": [
+              [
+                "B9"
+              ]
+            ],
+            "owners": [
+              [
+                "B9"
+              ]
+            ],
+            "facilities": [
+              [
+                "shared"
+              ]
+            ],
+            "commits": 1
+          },
+          {
+            "refresh": [
+              [
+                "B9"
+              ]
+            ],
+            "owners": [
+              [
+                "B9"
+              ]
+            ],
+            "facilities": [
+              [
+                "shared"
+              ]
+            ],
+            "commits": 1
+          },
+          {
+            "refresh": [
+              [
+                "B9"
+              ]
+            ],
+            "owners": [
+              [
+                "B9"
+              ]
+            ],
+            "facilities": [
+              [
+                "shared"
+              ]
+            ],
+            "commits": 1
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "condition": "oneowner",
+        "bridge": "12a96b60ee9c970adeb29a02772eddbe9e1316dbf7fb156d303abe42699c8808",
+        "model": "475e71d6d6d49073b8c98b93168b9863d297a3c48ea7e0c6f28d1aa8987f4a81",
+        "artifact": "f517a4cd6f7249e1bfc1f755675ad81f063f1a432c559ed2a921b562e3e2e343",
+        "program": "4c531b6e5c60ae565600513149e9547c063c9ca5ddd5d5b2a86eb37c8ad595fd",
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed",
+          "MV-04": "passed",
+          "MV-05": "passed",
+          "MV-06": "passed",
+          "MV-07": "unexpected root refresh",
+          "MV-08": "passed"
+        },
+        "pages": [
+          {
+            "limits": [
+              2
+            ],
+            "batches": [],
+            "stopReads": 0,
+            "facilities": []
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "batches": [
+              1,
+              1,
+              1
+            ],
+            "stopReads": 3,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "batches": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "stopReads": 7,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2
+            ],
+            "stopReads": 3,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              5,
+              5
+            ],
+            "batches": [
+              5
+            ],
+            "stopReads": 1,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              5,
+              5,
+              5
+            ],
+            "batches": [
+              5,
+              2
+            ],
+            "stopReads": 2,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "late"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "overflowCursor": "B9"
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              5,
+              5,
+              5
+            ],
+            "batches": [
+              5,
+              2
+            ],
+            "stopReads": 2,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "late"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "batches": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "stopReads": 7,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "refresh": [
+              [
+                "new"
+              ]
+            ],
+            "owners": [
+              [
+                "new"
+              ]
+            ],
+            "facilities": [],
+            "commits": 1
+          },
+          {
+            "refresh": [
+              [
+                "new"
+              ]
+            ],
+            "owners": [
+              [
+                "new"
+              ]
+            ],
+            "facilities": [],
+            "commits": 1
+          },
+          {
+            "refresh": [
+              [
+                "new"
+              ]
+            ],
+            "owners": [
+              [
+                "new"
+              ]
+            ],
+            "facilities": [
+              [
+                "east"
+              ]
+            ],
+            "commits": 1
+          },
+          {
+            "refresh": [
+              [
+                "new"
+              ]
+            ],
+            "owners": [],
+            "facilities": [],
+            "commits": 1
+          },
+          {
+            "refresh": [
+              [
+                "new"
+              ]
+            ],
+            "owners": [],
+            "facilities": [],
+            "commits": 1
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "batches": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "stopReads": 7,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late"
+              ]
+            ]
+          },
+          {
+            "refresh": [
+              [
+                "Z"
+              ]
+            ],
+            "owners": [
+              [
+                "Z"
+              ]
+            ],
+            "facilities": [
+              [
+                "east"
+              ]
+            ],
+            "commits": 1
+          },
+          {
+            "refresh": [
+              [
+                "Z"
+              ]
+            ],
+            "owners": [
+              [
+                "Z"
+              ]
+            ],
+            "facilities": [
+              [
+                "shared"
+              ]
+            ],
+            "commits": 1
+          },
+          {
+            "refresh": [
+              [
+                "Q"
+              ]
+            ],
+            "owners": [
+              [
+                "Q"
+              ]
+            ],
+            "facilities": [
+              [
+                "late",
+                "shared"
+              ]
+            ],
+            "commits": 1
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "refresh": [
+              [
+                "B9"
+              ]
+            ],
+            "owners": [
+              [
+                "B9"
+              ]
+            ],
+            "facilities": [
+              [
+                "shared"
+              ]
+            ],
+            "commits": 1
+          },
+          {
+            "refresh": [
+              [
+                "B9"
+              ]
+            ],
+            "owners": [
+              [
+                "B9"
+              ]
+            ],
+            "facilities": [
+              [
+                "shared"
+              ]
+            ],
+            "commits": 1
+          },
+          {
+            "refresh": [
+              [
+                "B9"
+              ]
+            ],
+            "owners": [
+              [
+                "B9"
+              ]
+            ],
+            "facilities": [
+              [
+                "shared"
+              ]
+            ],
+            "commits": 1
+          },
+          {
+            "refresh": [
+              [
+                "B9"
+              ]
+            ],
+            "owners": [
+              [
+                "B9"
+              ]
+            ],
+            "facilities": [
+              [
+                "shared"
+              ]
+            ],
+            "commits": 1
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          }
+        ]
       }
     ],
     "inputs": {
@@ -798,9 +2267,9 @@
       "Contract.cs": "25de6af7fd276b89cf7fc86351c108534a8a36298e74928399e06ee4bc8c05ee",
       "LoadSearch.csproj": "9da5430dbd63663aed617e63976cf3823e9cb1f8ffaccd479359dab70a01a38c",
       "locks/Conventional.json": "803c4db7e2fc79dac44aa9a9c4c39ceeb61451dc9708c6cc743189c3dede4dd1",
-      "lean-rust/Bridge.cs": "343c06abcc792f6ee064421788098cec1c96e7af92aacbd0ac4f5f2634d516f2",
-      "lean-rust/prepare.py": "840ddbf43efc6007458bf87ac54a6a145ca3456903636049e2c523361a50a251",
-      "lean-rust/probe.py": "78f539c99d6dbd88c38b5da4b94d5ed0b6be666276a7b7ae790c4069eaf93943",
+      "lean-rust/Bridge.cs": "3ba77dec3853f115d212790129fe72588c89ffa9cb2d0b86d67bce6c81100935",
+      "lean-rust/prepare.py": "1eaa2bfb63cabc8e88a4f8133a930df8c5e265112722ab97f7a94bbefcd7fd6f",
+      "lean-rust/probe.py": "4d7516f9b5325508bc3b0fa07b1d25dd35393de045ead46380505c6847bf2cd8",
       "lean-rust/Search.lean": "475e71d6d6d49073b8c98b93168b9863d297a3c48ea7e0c6f28d1aa8987f4a81",
       "lean-rust/Stage1.lean": "cb2397dab20a76343b029f7241bc87d808a30168b4536d288e2ca99875a36ece"
     }

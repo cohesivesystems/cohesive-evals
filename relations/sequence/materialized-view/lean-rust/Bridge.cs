@@ -42,29 +42,52 @@ public sealed class Search : ISearch
     public async Task<Document?> GetAsync(string id) =>
         JsonSerializer.Deserialize<Document>(await Run("get", name, id));
 
-    async Task<string> Run(string operation, params string[] arguments)
+#if CHANGES
+    // Only translate the fixture type and JSON spelling. The compiled mapping
+    // owns impact routing, including both sides of an owner change.
+    static readonly JsonSerializerOptions Images = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+    };
+
+    public Task ApplyAsync<T>(T? before, T? after) where T : class
+    {
+        string input = typeof(T) == typeof(Load) ? "loads" :
+            typeof(T) == typeof(Stop) ? "stops" : throw new NotSupportedException(typeof(T).Name);
+        var message = JsonSerializer.Serialize(new { input, before, after }, Images);
+        return Run("apply", name, size.ToString(), message);
+    }
+#endif
+
+    async Task<string> Run(string operation, string? instance = null, string? arg = null, string? message = null)
     {
         string session = "mv" + Guid.NewGuid().ToString("N");
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("MV_HOST")!)
         {
-            RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false
+            RedirectStandardInput = message != null, RedirectStandardOutput = true,
+            RedirectStandardError = true, UseShellExecute = false
         };
         start.Environment["COHESIVE_RESOURCE_ops"] =
             $"postgres://postgres:fixture-only@127.0.0.1:{fixture.Port}/{fixture.Database}?sslmode=disable&application_name={session}";
         start.Environment.Remove("COHESIVE_RESOURCE_directory");
 #if FACILITIES
-        if (operation == "build")
+        if (operation is "build" or "apply")
             start.Environment["COHESIVE_RESOURCE_directory"] =
                 $"mongodb://127.0.0.1:{MongoPort}/{fixture.Database}?appName={session}&directConnection=true&serverSelectionTimeoutMS=3000";
 #endif
         start.ArgumentList.Add("mapping-backfill");
         start.ArgumentList.Add("view.cohesive");
         start.ArgumentList.Add(operation);
-        foreach (string argument in arguments)
-            start.ArgumentList.Add(argument);
+        if (instance != null) start.ArgumentList.Add(instance);
+        if (arg != null) start.ArgumentList.Add(arg);
         using var process = Process.Start(start)!;
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
+        if (message != null)
+        {
+            await process.StandardInput.WriteAsync(message);
+            process.StandardInput.Close();
+        }
         await process.WaitForExitAsync();
         if (process.ExitCode != 0)
         {
@@ -80,16 +103,22 @@ public sealed class Search : ISearch
                 File.AppendAllText("pages.jsonl", JsonSerializer.Serialize(new { overflowCursor = cursor }) + "\n");
                 throw new InvalidOperationException(reason);
             }
-            if (operation == "get" && reason == "Error: \"no published generation for this revision\"")
+            if ((operation is "get" or "apply") && reason == "Error: \"no published generation for this revision\"")
                 throw new InvalidOperationException(reason);
             throw new IOException($"Runtime failed ({process.ExitCode}): {reason}");
         }
-        if (operation == "build")
+        if (operation is "build" or "apply")
         {
+            // Keep one trace per process. Only the scorer resets its own counters.
+            using var trace = new Probe();
 #if FACILITIES
-            await ServerTrace.Facilities(directory, session, Observer);
+            await ServerTrace.Facilities(directory, session, trace);
 #endif
-            await ServerTrace.Observe(fixture, session, Observer);
+            await ServerTrace.Observe(fixture, session, trace, operation == "apply");
+            Observer.Scans.AddRange(trace.Scans);
+            Observer.Roots.AddRange(trace.Roots);
+            Observer.Stops.AddRange(trace.Stops);
+            Observer.Facilities.AddRange(trace.Facilities);
         }
         return await output;
     }
@@ -169,14 +198,36 @@ static class ServerTrace
         return array[1..^1].Split(',');
     }
 
-    public static async Task Observe(NpgsqlConnection db, string session, Probe probe)
+    public static async Task Observe(NpgsqlConnection db, string session, Probe probe, bool change)
     {
+        int commits = 0, begins = 0;
         string? cursor = null;
         bool scanning = false, written = false;
         foreach (var (sql, detail) in await Statements(db, session))
         {
+            if (change)
+            {
+                if (sql == "BEGIN") begins++;
+                if (sql == "COMMIT") commits++;
+                if (sql.Contains("public.cohesive_paged_documents") &&
+                    (begins != 1 || commits != 0 || !scanning))
+                    throw new Mismatch("document access outside refresh transaction");
+            }
             if (sql.Contains("FROM public.loads "))
             {
+                if (change)
+                {
+                    if (begins != 1 || commits != 0 || !sql.EndsWith(
+                        "AS t WHERE t.id COLLATE C = ANY($1) ORDER BY t.id COLLATE C LIMIT $2"))
+                        throw new NotSupportedException(sql);
+                    var page = Keys(detail, 1);
+                    if (int.Parse(Parameter(detail, 2)) != page.Length + 1)
+                        throw new Mismatch("wrong point read bound");
+                    probe.Roots.Add(page);
+                    scanning = true;
+                    written = false;
+                    continue;
+                }
                 if (scanning)
                     throw new Mismatch("next root scan before page commit");
                 var tail = cursor == null
@@ -193,7 +244,7 @@ static class ServerTrace
             {
                 if (!sql.EndsWith("AS t WHERE t.load_id COLLATE C = ANY($1) LIMIT $2"))
                     throw new NotSupportedException(sql);
-                if (!scanning || written || Parameter(detail, 2) != "101")
+                if (!scanning || written || commits != 0 || Parameter(detail, 2) != "101")
                     throw new Mismatch("wrong child acquisition or overflow bound");
                 probe.Stops.Add(Keys(detail, 1));
             }
@@ -202,7 +253,7 @@ static class ServerTrace
                 if (!scanning || written)
                     throw new Mismatch("unexpected document batch");
                 var ids = Keys(detail, 2);
-                probe.Roots.Add(ids);
+                if (!change) probe.Roots.Add(ids);
                 cursor = ids[^1];
                 written = true;
             }
@@ -212,6 +263,16 @@ static class ServerTrace
             }
             else if (Regex.IsMatch(sql, @"\b(from|join)\s+(public\.)?(loads|stops|truncated_stops)\b", RegexOptions.IgnoreCase))
                 throw new NotSupportedException(sql);
+        }
+        if (change)
+        {
+            if (begins != 1 || commits != 1 || probe.Roots.Count == 0)
+                throw new Mismatch("expected one transaction for all refresh pages");
+            File.AppendAllText("pages.jsonl", JsonSerializer.Serialize(new
+            {
+                refresh = probe.Roots, owners = probe.Stops, facilities = probe.Facilities, commits
+            }) + "\n");
+            return;
         }
         if (!scanning || written || probe.Scans.Count != probe.Roots.Count + 1)
             throw new NotSupportedException("Incomplete page instrumentation");

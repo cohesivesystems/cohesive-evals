@@ -1,4 +1,4 @@
-"""Check recorded both stages' verdicts, projection sources and observed page boundaries."""
+"""Check recorded verdicts, projection sources and observed page boundaries."""
 import unittest
 
 from cohesive_evals.evidence import read_json, sha
@@ -15,7 +15,8 @@ class Evidence(unittest.TestCase):
         """Read the checked-in report without a database or a local SDK."""
         cls.report = read_json(HERE / "report.json")
         cls.data = cls.report["conditions"]
-        cls.reference, cls.defect, cls.enriched, cls.dropped = cls.data["cases"]
+        (cls.reference, cls.defect, cls.enriched, cls.dropped,
+         cls.incremental, cls.oneowner) = cls.data["cases"]
 
     def test_inputs(self):
         """Bind the archive revision, harness, grader and application to this record."""
@@ -31,6 +32,10 @@ class Evidence(unittest.TestCase):
         self.assertNotEqual(self.enriched["bridge"], self.dropped["bridge"])
         for field in ("program", "artifact", "model"):
             self.assertEqual(self.enriched[field], self.dropped[field])
+            self.assertEqual(self.enriched[field], self.incremental[field])
+            self.assertEqual(self.incremental[field], self.oneowner[field])
+        self.assertEqual(self.enriched["bridge"], self.incremental["bridge"])
+        self.assertNotEqual(self.incremental["bridge"], self.oneowner["bridge"])
         self.assertEqual(self.reference["program"], self.defect["program"])
         self.assertNotEqual(self.reference["artifact"], self.defect["artifact"])
 
@@ -42,7 +47,12 @@ class Evidence(unittest.TestCase):
         self.assertEqual(self.enriched["condition"], "enriched")
         self.assertEqual(self.dropped["condition"], "dropped")
         self.assertEqual(self.enriched["checks"], {f"MV-0{i}": "passed" for i in range(1, 6)})
-        self.assertEqual(self.data["targets"], [TARGET[i]["id"] for i in (1, 2)])
+        self.assertEqual(self.incremental["condition"], "incremental")
+        self.assertEqual(self.oneowner["condition"], "oneowner")
+        passed = {f"MV-0{i}": "passed" for i in range(1, 9)}
+        self.assertEqual(self.incremental["checks"], passed)
+        self.assertEqual(self.oneowner["checks"], {**passed, TARGET[3]["id"]: "unexpected root refresh"})
+        self.assertEqual(self.data["targets"], [TARGET[i]["id"] for i in (1, 2, 3)])
         self.assertEqual(self.defect["checks"][TARGET[1]["id"]], "persisted document A")
         self.assertEqual(self.dropped["checks"][TARGET[2]["id"]], "document Q differs from source projection")
 
@@ -73,3 +83,25 @@ class Evidence(unittest.TestCase):
             self.assertEqual(page["stopReads"], len(batches))
             keys = [sorted(set.union(*batch)) for batch in batches]
             self.assertEqual(page["facilities"], [group for group in keys if group])
+
+    def test_deliveries(self):
+        """Check server-observed point keys, owners and lookup sets across all deliveries."""
+        pages = self.incremental["pages"]
+        self.assertEqual(pages[:13], self.enriched["pages"])
+        self.assertEqual(len(pages), 33)  # 13 earlier observations, 3 builds, 14 changes, 3 rebuilds
+        changes = [p for p in pages if "refresh" in p]
+        expected = [
+            ("new", []), ("new", []), ("new", ["east"]), ("new", []), ("new", []),
+            ("Z", ["east"]), ("Z", ["shared"]), ("Z Q", ["late", "shared"]),
+            ("Q", ["shared"]), ("Q", []),
+        ] + [("B9", ["shared"])] * 4
+        for i, (page, (keys, facilities)) in enumerate(zip(changes, expected, strict=True)):
+            batches = [[key] for key in keys.split()]
+            # The deleted Load and the stale Stop both point at a missing root.
+            owners = [] if i in (3, 4) else batches
+            self.assertEqual(page, dict(refresh=batches, owners=owners, commits=1,
+                                        facilities=[facilities] if facilities else []))
+        mutant = [p for p in self.oneowner["pages"] if "refresh" in p]
+        self.assertEqual(mutant[7]["refresh"], [["Q"]])
+        self.assertEqual(mutant[:7], changes[:7])
+        self.assertEqual(mutant[8:], changes[10:])

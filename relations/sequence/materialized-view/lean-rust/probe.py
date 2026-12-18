@@ -1,4 +1,4 @@
-"""Replay both Load Search stages and require matched failures on private copies."""
+"""Replay Load Search stages one through three and require matched failures on private copies."""
 import argparse
 import json
 import os
@@ -55,6 +55,10 @@ def stage(folder, sdk, number, defect):
         bridge = replace(bridge, read, "public Task<Document?> GetAsync(string id) => view.GetAsync(id);\n"
                          "    async Task<Document?> Read(string id) =>")
         bridge = replace(seed(bridge, "Cohesive", 2), "await view.GetAsync(id)", "await Read(id)")
+    if defect and number == 3:
+        # Mirror the scorer's Stop mutation at the delivery boundary.
+        bridge = replace(bridge, "new { input, before, after }",
+                         "new { input, before = after is Stop ? null : before, after }")
     entrypoint = folder / "references/LeanRust.cs"
     entrypoint.write_text(bridge)
     build_locked(folder, "LeanRust", f"-p:Stage={number}")
@@ -76,7 +80,8 @@ def probe(sdk, output):
         cases = []
         with mongo(session) as (port, image), patch.dict(os.environ, MV_HOST=str(sdk / HOST)):
             for number, defect, label in ((1, False, "reference"), (1, True, "truncated"),
-                                          (2, False, "enriched"), (2, True, "dropped")):
+                                          (2, False, "enriched"), (2, True, "dropped"),
+                                          (3, False, "incremental"), (3, True, "oneowner")):
                 session.condition = label
                 folder = output / session.condition
                 hashes = stage(folder, sdk, number, defect)
@@ -90,7 +95,8 @@ def probe(sdk, output):
                     raise VerdictError(failures[0], str(checks))
                 if not defect and {"overflowCursor": "B9"} not in pages:
                     raise VerdictError("MV-03", "Unexpected progress after overflowing the second page")
-                expected = "persisted document A" if number == 1 else "document Q differs from source projection"
+                expected = {1: "persisted document A", 2: "document Q differs from source projection",
+                            3: "unexpected root refresh"}[number]
                 if defect and checks[target] != expected:
                     raise VerdictError(target, str(checks))
         if checked(sdk) != build:
@@ -101,7 +107,7 @@ def probe(sdk, output):
                  HERE / "Bridge.cs", HERE / "prepare.py", HERE / "probe.py", HERE / "Search.lean", HERE / "Stage1.lean"]
         session.report(dict(build=build, mongoImage=MONGO, mongoImageId=image,
                             builder=sha(ROOT.parents[2] / "cohesive_evals/lean_rust.py"),
-                            dotnet=capture("dotnet", "--version"), targets=[TARGET[i]["id"] for i in (1, 2)], cases=cases,
+                            dotnet=capture("dotnet", "--version"), targets=[TARGET[i]["id"] for i in (1, 2, 3)], cases=cases,
                             inputs={str(f.relative_to(ROOT)): sha(f) for f in files}))
 
 

@@ -2,8 +2,9 @@
 
 [Stage one](Stage1.lean) rebuilds a PostgreSQL index in pages of Loads.
 [Stage two](Search.lean) adds a MongoDB Facility lookup to every Stop.
-Both use the same [pinned SDK](https://github.com/cohesivesystems/cohesive/commit/713c8fec724ab70c52419a3ba98144c2e4c9e4dc).
-The [record](report.json) covers MV-01 through MV-05, two negative controls,
+Stage three refreshes just the Loads affected by a Load or Stop change.
+All three use the same [pinned SDK](https://github.com/cohesivesystems/cohesive/commit/74a1ed644d4e22adc62d0d370679e864473c700a).
+The [record](report.json) covers MV-01 through MV-08, three negative controls,
 source hashes, page sizes and observed key sets. This measures correctness.
 It supplies no latency or agent-cost estimate.
 
@@ -36,7 +37,7 @@ def search : Rooted.Relation Inputs Document := relation Inputs {
 }
 ```
 
-The [relational compiler](https://github.com/cohesivesystems/cohesive/blob/713c8fec724ab70c52419a3ba98144c2e4c9e4dc/lean/design/Relational.md)
+The [relational compiler](https://github.com/cohesivesystems/cohesive/blob/74a1ed644d4e22adc62d0d370679e864473c700a/lean/design/Relational.md)
 checks both shapes. The same `visits` relation can drive a standalone
 Stop query or supply the nested Items. Here `from s of visits` binds the
 original Stop so the caller can filter by `loadId` without publishing it.
@@ -46,19 +47,38 @@ The deployment binds the two owner tables to PostgreSQL and the directory
 to MongoDB. The generic Rust host handles acquisition, projection, page
 commits, promotion and point reads. The application has no Rust or SQL.
 
+## Incremental maintenance
+
+Stages two and three compile the same [relation](Search.lean) to identical
+artifacts. The scorer commits source edits and the bridge forwards the
+logical input name and complete before and/or after images to
+[`mapping-backfill apply`](https://github.com/cohesivesystems/cohesive/blob/74a1ed644d4e22adc62d0d370679e864473c700a/lean/design/Storage.md#refresh-a-published-rooted-projection).
+The host derives owners from `l.id` and `s.loadId` and rereads current rows.
+The bridge supplies no affected IDs.
+
+* MV-06 inserts and edits a Load, adds a Stop, deletes the Load and then
+  delivers an obsolete Stop edit. The last two point reads find no Load
+  and issue no Stop or Facility queries.
+* MV-07 moves a Stop from Z to Q at page size one. The server records two
+  root batches, one Stop read per batch and one commit. Z becomes empty.
+  Q requests `late` and `shared` together.
+* MV-08 delivers an edit twice, advances the sequence and replays the old
+  edit. The published sequence stays current. Each case ends with comparison
+  against a fresh rebuild.
+
 ## How the observations work
 
 The [bridge](Bridge.cs) implements the scorer contract and starts a fresh
 host per request. [probe.py](probe.py) stages the stock cases, fixture,
 contract and write trigger. It adjusts the two storage names and binds
-the observer in a disposable copy of the scorer entry point. All four
+the observer in a disposable copy of the scorer entry point. All six
 conditions run against separate databases with the conventional package lock.
 
 The Rust drivers run outside the C# listeners. The disposable PostgreSQL
 fixture enables JSON statement and disconnect logging. Administrator
-queries isolate one session per build and check keyset boundaries, scan
+queries isolate one session per build or delivery and check keyset boundaries, scan
 limits, Stop owner keys, document batches and intervening commits.
-The stage two fixture enables profiling in its disposable MongoDB database.
+From stage two the fixture enables profiling in its disposable MongoDB database.
 A separate observer reads the server profile by client application name.
 It records the actual `_id.$in` key arrays and checks the limit of 101.
 Catalog discovery is excluded. This instrumentation assumes the small fixture
@@ -81,8 +101,16 @@ detects a wrong persisted document for A. Stage two reuses the C# SDK
 Stops on public reads. MV-04 detects the wrong document for Q while the
 compiled model stays unchanged.
 
-This is a stable-input rebuild across two stores. Change delivery, reverse
-invalidation, recovery qualification and Carrier maintenance remain ungraded.
+The stage three control drops the before image of Stop updates in the bridge. Only
+MV-07 fails. The move refreshes Q and skips Z. PostgreSQL traces record
+the actual root array binds, including misses, and check the point-read
+limit and transaction boundary. The scorer also checks unrelated writes
+via a trigger. The [offline tests](test_evidence.py) reconstruct the 14
+successful deliveries from the recorded traces.
+
+The fixture keeps inputs stable during each run of the host. Automatic
+change capture, reverse Facility invalidation, recovery qualification and
+Carrier maintenance remain outside these three stages.
 
 ## Reproduce
 
@@ -101,6 +129,6 @@ python3.13 "$task/probe.py" /tmp/load-search-sdk /tmp/load-search-result
 python3.13 -m unittest discover -s "$task" -p test_evidence.py
 ```
 
-The probe writes `report.json` only after all four conditions qualify. Failure
+The probe writes `report.json` only after all six conditions qualify. Failure
 diagnostics and build logs stay in the chosen output directory. The last
 command checks the committed report offline.
