@@ -1,5 +1,124 @@
 # Native order placement
 
+## Ordered writes at the same basket size
+
+**With eight buyers sharing the last SKU, the revised SDK processed 6.8% more 15-item orders and 8.4% more 16-item orders per second.** The respective p99 reductions were 10.4% and 10.9%. The database probe confirmed one fewer round trip in every 15- and 16-item placement. The revised SDK sends the last stock update and all 17 or 18 inserts together. At 13 and 14 items both revisions already used one write exchange.
+
+### Published SDK revisions
+
+The first three percentage columns compare the revised SDK with the previous SDK at the same size and layout across four pairs of fresh processes. The remaining columns compare the revised SDK with EF Core or Npgsql in the same process. Each cell uses the median of 48 paired round ratios. Lower latency and allocation are better.
+
+| Final SKU | Items | SDK trips | Rate vs old | p99 vs old | Bytes vs old | Rate vs EF | p99 vs EF | Bytes vs EF | Rate vs Npgsql |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Shared | 13 | 15 → 15 | −4.5% | +3.9% | 0.0% | +28.9% | −21.7% | −69.7% | −26.5% |
+| Shared | 14 | 16 → 16 | −4.4% | +4.6% | 0.0% | +29.5% | −15.8% | −69.6% | −27.4% |
+| Shared | 15 | 18 → 17 | +6.8% | −10.4% | −0.4% | +29.5% | −17.6% | −69.5% | −28.0% |
+| Shared | 16 | 19 → 18 | +8.4% | −10.9% | −0.6% | +28.9% | −14.4% | −70.0% | −28.6% |
+| Disjoint | 13 | 15 → 15 | −4.6% | +2.1% | 0.0% | +15.7% | −16.0% | −69.6% | −23.3% |
+| Disjoint | 14 | 16 → 16 | −6.8% | −1.3% | +0.1% | +11.4% | −9.8% | −69.5% | −25.1% |
+| Disjoint | 15 | 18 → 17 | +0.6% | −1.7% | −0.6% | +10.2% | −11.6% | −69.5% | −24.8% |
+| Disjoint | 16 | 19 → 18 | −5.4% | +4.0% | −0.7% | +12.7% | −18.8% | −70.0% | −24.6% |
+
+At both affected sizes with shared stock the revised SDK won 30/48 throughput rounds against the old SDK. Individual 15-item trial differences ranged from −12.9% to +40.6%. The revised SDK led EF Core in 43/48 throughput rounds at 15 and 42/48 at 16. Raw Npgsql was fastest. Median post-lock write times in the separate sequential relay fell from 287 to 155 µs at 15 and from 331 to 154 µs at 16. These include forwarding time and exclude COMMIT.
+
+**The cross-process comparison is noisy.** At 16 disjoint items, both unchanged controls also slowed down (EF Core −5.7% and Npgsql −6.7%). The unchanged 13- and 14-item plans lost throughput in both layouts. Use the following within-process comparison to assess the effect of the dispatch limit itself.
+
+### Alternating limits in one process
+
+This diagnostic changes only the bound selected during registration on the revised SDK. The 16- and 32-creation plans share the same pool, database and process and alternate which runs first. Each row is a median of 36 paired rounds. Throughput wins count rounds where the wider plan placed more orders per second.
+
+| Final SKU | Items | Rate | p50 | p99 | Bytes per order | Throughput wins |
+|---|---:|---:|---:|---:|---:|---:|
+| Shared | 13 | −1.0% | +0.3% | +0.2% | 0.0% | 16/36 |
+| Shared | 14 | +0.1% | −0.2% | +0.6% | 0.0% | 18/36 |
+| Shared | 15 | +10.1% | −7.7% | −8.6% | −0.4% | 36/36 |
+| Shared | 16 | +11.3% | −8.4% | −8.9% | −0.6% | 34/36 |
+| Disjoint | 13 | +0.2% | −0.3% | −1.1% | 0.0% | 19/36 |
+| Disjoint | 14 | −0.1% | 0.0% | +1.4% | 0.0% | 17/36 |
+| Disjoint | 15 | +3.5% | −3.5% | −3.1% | −0.5% | 34/36 |
+| Disjoint | 16 | +3.1% | −3.9% | +0.7% | −0.7% | 30/36 |
+
+The revised limit improved shared-SKU throughput in all three trials at 15 items (+10.1%, +9.7%, +10.2%) and 16 items (+8.9%, +11.5%, +12.3%). The smaller disjoint throughput gains are consistent with less time waiting for a shared lock. At 16 disjoint items there was no clear p99 gain. The two unchanged sizes stayed within 1% on throughput.
+
+### What the extra exchange costs
+
+The [prepared-write diagnostic](width/limit/WriteDispatch.cs) uses a held final stock lock and the same parameterized PostgreSQL update fence and inserts in both schedules. One schedule sends all statements together. The other waits for the first 16 insert results before submitting the remaining statements. Both drain and check every result, then roll back. The timer excludes connection setup, lock acquisition, statement preparation and rollback. This measures an extra Npgsql submission and reply, including driver and server overhead. It is not a network-only latency measurement.
+
+| Items | Paired median extra time | Median extra time by trial | One dispatch faster |
+|---|---:|---|---:|
+| 15 | 46.7 µs | 41.6, 41.3, 242.6 µs | 353/384 |
+| 16 | 57.1 µs | 47.2, 52.0, 302.3 µs | 353/384 |
+
+Three fresh processes alternate submission order over 128 pairs per size after 32 warmup pairs. The third trial was substantially slower on both arms. All observations are included. The earlier SDK also used different SQL for the remaining creations, so the end-to-end difference includes more than dispatch cost.
+
+### Evidence and replay
+
+- Four alternating pairs of native Linux/PostgreSQL 17.10 runs compare [5d1d6f78](https://github.com/cohesivesystems/cohesive/commit/5d1d6f7886df1d9411f4fe9639bbb8e6ecc7d1ba) and [14944018](https://github.com/cohesivesystems/cohesive/commit/1494401894fd2c1446779eeaa10789a4634f5a38). Only `Cohesive.Adapters.Postgres.dll` changes. Each fresh process includes tracked EF Core and raw Npgsql. Twelve rounds per case rotate through all six implementation orders twice. Each arm places 128 orders in waves of eight after warmup.
+- Three additional trials alternate both limits in a single process on the revised SDK. A [test-only switch](width/limit/limit-control.patch) selects the limit at binding time in an exported SDK copy. The [driver](width/limit/paired-control.patch) binds both plans before warmup. The two published SDK revisions run without the switch. Wire checks require the two schedules to agree at 13 and 14 items and differ by exactly one write exchange at 15 and 16.
+- The two studies check 294,912 and 73,728 timed placements respectively, plus 3,072 and 768 separate wire profiles. Every timed wave uses sufficient stock. Verification covers committed state, versions and tenant isolation. Separate preflights check successful transition order and output, last-lock stockout and rollback on duplicate event keys. EF Core and Npgsql reproduce the durable effects and omit SDK execution history.
+- [SDK #1145](https://github.com/cohesivesystems/cohesive/pull/1145) keeps ordinary dependent SQL chains bounded at 16. A compatible staged update can carry up to 32 ordered creations. The native SDK test compares 34 creations with sequential execution on success and seven conflict positions, including both sides of both boundaries.
+
+[Prepared writes](width/limit/dispatch/validated/summary.json) · [Same-process control](width/limit/control/validated/summary.json) · [Matched revisions](width/limit/comparison.json) · [Previous SDK](width/limit/before/validated/summary.json) · [Revised SDK](width/limit/after/validated/summary.json)
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in write-dispatch ordered-limit limit-control
+do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+python3 -m unittest tests.test_order_placement -k test_write_dispatch -k test_ordered_limit -k test_limit_control
+```
+
+For new measurements, add `--sdk /path/to/cohesive --work "/new/scratch/$study"` to the collection command. The parent directory must exist and the checkout must contain both SDK commits.
+
+## Earlier 16-creation baseline on 5d1d6f78
+
+**The first extra write exchange matters most when buyers share the last SKU.** Going from 14 to 15 items lowered Cohesive throughput by 14.0% and raised p99 by 16.2% with a shared final SKU. The throughput drop appeared in 31 of 36 rounds and in all three trials (16.6%, 16.7% and 11.5%). EF Core and Npgsql throughput fell by 2.7% and 2.8%. With disjoint stock the same step cost 3.9%, 3.5% and 3.8% respectively.
+
+The [PostgreSQL planner](https://github.com/cohesivesystems/cohesive/blob/5d1d6f7886df1d9411f4fe9639bbb8e6ecc7d1ba/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs) allows 16 creations per batch. A 14-item basket fills it with one header, 14 reservations and one outbox event. With 15 items the event travels alone after the first batch. With 16 items the final reservation and event travel together in the second exchange. In both cases the last inventory row stays locked for an extra exchange before COMMIT.
+
+| Items | SDK creation groups | SDK trips | EF Core / Npgsql trips | SDK median post-lock writes |
+|---:|---|---:|---:|---:|
+| 13 | 15 | 15 | 15 | 170 µs |
+| 14 | 16 | 16 | 16 | 165 µs |
+| 15 | 16 + 1 | 18 | 17 | 282 µs |
+| 16 | 16 + 2 | 19 | 18 | 210 µs |
+
+The separate PostgreSQL probe confirms the extra exchange. Its write interval excludes COMMIT. A larger basket also adds a lock, a debit and a reservation, so these timings cannot isolate the exact cost of the batch limit. For context, the adjacent 13→14 and 15→16 steps lowered Cohesive throughput with shared stock by 2.4% and 2.3%.
+
+### Eight buyers, full stock
+
+Orders/s are medians per implementation. Differences are medians of ratios paired within a round, which can differ from ratios of the displayed medians. Lower p99 and bytes per order are better.
+
+| Final SKU | Items | SDK orders/s | EF orders/s | Npgsql orders/s | Rate vs EF | p99 vs EF | Bytes vs EF | Rate vs Npgsql |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Shared | 13 | 1,587 | 1,267 | 2,192 | +27.0% | −13.4% | −69.7% | −27.3% |
+| Shared | 14 | 1,508 | 1,186 | 2,051 | +29.5% | −19.1% | −69.6% | −26.9% |
+| Shared | 15 | 1,291 | 1,142 | 1,979 | +16.7% | −10.8% | −69.4% | −35.2% |
+| Shared | 16 | 1,323 | 1,100 | 2,026 | +16.3% | −7.0% | −69.9% | −34.6% |
+| Disjoint | 13 | 2,753 | 2,335 | 3,705 | +14.6% | −18.0% | −69.6% | −23.9% |
+| Disjoint | 14 | 2,554 | 2,336 | 3,402 | +10.1% | −12.7% | −69.5% | −25.6% |
+| Disjoint | 15 | 2,422 | 2,199 | 3,272 | +9.5% | −13.1% | −69.3% | −27.8% |
+| Disjoint | 16 | 2,215 | 1,961 | 3,018 | +12.6% | −16.1% | −69.8% | −29.0% |
+
+### Method and replay
+
+Three fresh native Linux trials used the [merged SDK](https://github.com/cohesivesystems/cohesive/commit/5d1d6f7886df1d9411f4fe9639bbb8e6ecc7d1ba) with PostgreSQL 17.10. Each trial ran two warmups and twelve measured rounds per case, covering all six implementation permutations twice. Eight buyers placed 128 orders per implementation and round in waves of eight. They locked in line order with either disjoint stock or one shared final SKU per wave. Every timed order had sufficient stock.
+
+- All 110,592 timed placements reconciled exact inventory balances, revisions, tenant separation, headers, reservations and events. Inputs were prepared outside the timers. The SDK retained its execution evidence. The tracked EF Core domain model and raw Npgsql matched the durable effects and omitted the SDK execution history.
+- Each size and implementation had separate checks for success, insufficient stock on the last line and a duplicate outbox key. All 36 outbox conflicts preserved the prior event and rolled back the other changes, including writes sent in an earlier exchange. The SDK check requires one failure on the event transition and the full operation count. The success check verifies operation values, sequence and terminal output.
+- A separate single-connection relay ran after direct timing. It checked 1,152 warmed orders using PostgreSQL command completions through COMMIT. A connection reset and BEGIN share the first lock exchange. Relay timings include forwarding overhead and exclude concurrent lock waits.
+
+[Typed processes](width/limit/LimitProcesses.cs) · [Conflict checks](width/limit/Conflict.cs) · [Trial manifest](width/limit/validated/inputs.json) · [Verified summary](width/limit/validated/summary.json)
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study batch-limit
+python3 -m unittest tests.test_order_placement -k test_batch_limit
+```
+
+For a new collection, add `--sdk /path/to/cohesive --work /new/scratch/directory` to the first command. The checkout must contain the SDK merge commit.
+
 ## Planning creation batches in execution order
 
 **With nine inventory locks and a shared final SKU, the revised planner raised throughput 53.4%, reduced p99 latency 36.0% and allocated 1.9% fewer bytes per order.** Throughput improved in 47 of 48 matched rounds and p99 improved in 45. Across the four pairs the throughput gains ranged from 43.6% to 54.4%. The unchanged EF Core and Npgsql arms moved −0.9% and −0.7% overall on throughput.

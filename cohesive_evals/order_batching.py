@@ -5,6 +5,7 @@ import json
 import shutil
 from dataclasses import dataclass, replace
 from enum import Enum, auto
+from itertools import pairwise
 from pathlib import Path
 from statistics import median
 
@@ -76,6 +77,7 @@ class Study:
     repeat_of: str | None = None
     server_args: tuple[str, ...] = ()
     two_line: order_multi.Schedule | None = None
+    ordered_limit: int = order_width.CREATION_LIMIT
     mixed: order_mixed.Schedule | order_races.Launch | None = None
 
     @property
@@ -744,6 +746,61 @@ PLANNER = replace(
     revision="d5690cfb6b07e415eb9827c2c8f4079b54572dda",
     two_line=order_multi.Schedule.WIDTH_ORDERED,
 )
+BATCH_LIMIT = replace(
+    WIDTH,
+    folder="width/limit",
+    revision="5d1d6f7886df1d9411f4fe9639bbb8e6ecc7d1ba",
+    two_line=order_multi.Schedule.BATCH_LIMIT,
+    overlays=(*WIDTH.overlays, "width/limit/limit.patch"),
+    sources=(
+        *WIDTH.sources,
+        "width/limit/LimitProcesses.cs",
+        "width/limit/Conflict.cs",
+    ),
+)
+WRITE_DISPATCH = replace(
+    BATCH_LIMIT,
+    folder="width/limit/dispatch",
+    sources=(*BATCH_LIMIT.sources, "width/limit/WriteDispatch.cs"),
+    overlays=(*BATCH_LIMIT.overlays, "width/limit/dispatch.patch"),
+    strategies={"together": "single dispatch", "split": "after 16 inserts"},
+)
+LIMIT_ORDERED_BASE = replace(
+    BATCH_LIMIT, folder="width/limit/before", trials=PLANNER_BASE.trials
+)
+LIMIT_ORDERED = replace(
+    LIMIT_ORDERED_BASE,
+    folder="width/limit/after",
+    revision="1494401894fd2c1446779eeaa10789a4634f5a38",
+    ordered_limit=32,
+)
+
+LIMIT_CONTROL = replace(
+    LIMIT_ORDERED,
+    folder="width/limit/control",
+    strategies={"sdk": "Up to 32", "split": "Up to 16"},
+    overlays=(*LIMIT_ORDERED.overlays, "width/limit/paired-control.patch"),
+    sdk_patches=("width/limit/limit-control.patch",),
+    trials=TRIALS,
+)
+
+
+@dataclass(frozen=True)
+class PlannerComparison:
+    """Pair two adapter builds on a common width schedule and pin the report location."""
+
+    before: Study
+    after: Study
+    report: str
+
+
+WIDTH_PAIR = PlannerComparison(PLANNER_BASE, PLANNER, "width/planner.json")
+LIMIT_PAIR = PlannerComparison(
+    LIMIT_ORDERED_BASE, LIMIT_ORDERED, "width/limit/comparison.json"
+)
+PLANNER_PAIRS = {"width-planner": WIDTH_PAIR, "ordered-limit": LIMIT_PAIR}
+
+
 QUANTITY_REVERSE = replace(
     QUANTITY,
     folder="quantity/reverse",
@@ -872,7 +929,10 @@ STUDIES = {
     "fairness": FAIRNESS,
     "quantity": QUANTITY,
     "width": WIDTH,
-    "width-planner": PLANNER,
+    **{name: pair.after for name, pair in PLANNER_PAIRS.items()},
+    "write-dispatch": WRITE_DISPATCH,
+    "limit-control": LIMIT_CONTROL,
+    "batch-limit": BATCH_LIMIT,
     "quantity-reverse": QUANTITY_REVERSE,
     "fairness-tempo": TEMPO,
     "flow-reverse": FLOW_REVERSE,
@@ -1782,6 +1842,8 @@ def verified_inputs(probe, folder, study):
 def summarize(probe, folder, expanded, study=CREATIONS):
     """Summarize only trials that match the published source and assembly digests."""
     trials, inputs = verified_inputs(probe, folder, study)
+    if study is WRITE_DISPATCH:
+        return order_width.dispatch_summary(trials, study)
     if study.two_line and study.two_line.width:
         return width_summary(trials, study, width_groups(trials, study))
     if study.two_line and study.two_line.fairness:
@@ -1985,7 +2047,7 @@ def width_groups(trials, study):
 
 def width_summary(trials, study, groups):
     """Keep the post-run wire profiles separate from the paired direct measurements."""
-    return {
+    result = {
         "sdk": study.revision,
         "orders": sum(map(len, groups.values())) * matrix.COUNT * len(study.strategies),
         "cases": {
@@ -1997,17 +2059,29 @@ def width_summary(trials, study, groups):
             }
             for case, rows in groups.items()
         },
-        "versusTwo": {
+        "profile": order_width.profile(trials, study),
+    }
+    if study.two_line == order_multi.Schedule.BATCH_LIMIT:
+        # Adjacent sizes show the cost of the first spill alongside two one-line controls.
+        widths = study.two_line.widths
+        result["versusPrevious"] = {
+            f"{layout}-{width}": compare_cases(
+                groups, study, f"{layout}-{width}", f"{layout}-{previous}"
+            )
+            for previous, width in pairwise(widths)
+            for layout in ("shared", "disjoint")
+        }
+    else:
+        result["versusTwo"] = {
             case: compare_cases(groups, study, case, case.rsplit("-", 1)[0] + "-2")
             for case, _, width in study.scenarios
             if width != 2
-        },
-        "nineOverTen": {
+        }
+        result["nineOverTen"] = {
             layout: compare_cases(groups, study, f"{layout}-9", f"{layout}-10")
             for layout in ("shared", "disjoint")
-        },
-        "profile": order_width.profile(trials, study),
-    }
+        }
+    return result
 
 
 def quantity_comparison(probe):
@@ -2345,9 +2419,9 @@ def validate_pair(manifests, studies):
         raise ValueError("Expected only the PostgreSQL adapter to change")
 
 
-def planner_report(probe, root, *, archive=False):
+def planner_report(probe, root, pair=WIDTH_PAIR, *, archive=False):
     """Pair equal schedules in adjacent fresh processes, also measuring control-arm drift."""
-    studies = PLANNER_BASE, PLANNER
+    studies = pair.before, pair.after
     folders = [root / study.folder / "validated" for study in studies]
     runs = [
         verified_inputs(probe, folder, study)
@@ -2355,8 +2429,11 @@ def planner_report(probe, root, *, archive=False):
     ]
     validate_pair([manifest for _, manifest in runs], studies)
     baseline, candidate = (trials for trials, _ in runs)
-    for name in PLANNER.trials:
-        for field in ("postgresImage", "runtimes", "checks", "client"):
+    fields = ["postgresImage", "runtimes", "checks", "client"]
+    if pair.after.two_line == order_multi.Schedule.BATCH_LIMIT:
+        fields.append("conflicts")
+    for name in pair.after.trials:
+        for field in fields:
             if baseline[name][field] != candidate[name][field]:
                 raise ValueError(f"Planner comparison changed {field}")
     groups = [
@@ -2364,13 +2441,13 @@ def planner_report(probe, root, *, archive=False):
         for (trials, _), study in zip(runs, studies, strict=True)
     ]
     changes = {}
-    for case, _, _ in PLANNER.scenarios:
+    for case, _, _ in pair.after.scenarios:
         matched = list(zip(groups[0][case], groups[1][case], strict=True))
         changes[case] = {
             arm: effect(
                 [{"baseline": a[arm], "sdk": b[arm]} for a, b in matched], "baseline"
             )
-            for arm in PLANNER.strategies
+            for arm in pair.after.strategies
         }
     reports = {
         folder / "summary.json": width_summary(trials, study, rows)
@@ -2379,12 +2456,12 @@ def planner_report(probe, root, *, archive=False):
         )
     }
     report = {
-        "before": PLANNER_BASE.revision,
-        "after": PLANNER.revision,
+        "before": pair.before.revision,
+        "after": pair.after.revision,
         "orders": sum(item["orders"] for item in reports.values()),
         "afterOverBefore": changes,
     }
-    reports[root / "width/planner.json"] = report
+    reports[root / pair.report] = report
     for path, result in reports.items():
         if archive:
             dump(path, result)
@@ -2393,13 +2470,13 @@ def planner_report(probe, root, *, archive=False):
     return report
 
 
-def collect_planner(probe, sdk, work):
+def collect_planner(probe, sdk, work, pair):
     """Collect the two isolated builds in a new scratch directory and verify all evidence."""
     work.mkdir()
-    studies = PLANNER_BASE, PLANNER
+    studies = pair.before, pair.after
     clients = planner_clients(probe, sdk, work, studies)
     capture_pair(probe, work, clients, studies)
-    return planner_report(probe, work, archive=True)
+    return planner_report(probe, work, pair, archive=True)
 
 
 def collect(probe, sdk, work, study=CREATIONS, *, reuse=None):
@@ -2464,11 +2541,13 @@ def main():
     ):
         parser.error("Budgets require the full EF evidence comparison")
     probe = args.probe.resolve()
-    if study is PLANNER:
+    if pair := PLANNER_PAIRS.get(args.study):
         if not (args.sdk or args.reuse or args.work):
-            report = planner_report(probe, probe)
+            report = planner_report(probe, probe, pair)
         elif args.sdk and args.work and not args.work.resolve().is_relative_to(probe):
-            report = collect_planner(probe, args.sdk.resolve(), args.work.resolve())
+            report = collect_planner(
+                probe, args.sdk.resolve(), args.work.resolve(), pair
+            )
         else:
             parser.error(
                 "Use --sdk and a new --work directory outside the probe together"
@@ -2477,7 +2556,10 @@ def main():
         return
     if not (args.sdk or args.reuse or args.work):
         reports = replay(probe, study)
-        if study.two_line and (
+        if study is WRITE_DISPATCH:
+            count = reports["validated"]["pairs"]
+            print(f"Verified {count:,} paired prepared write timings")
+        elif study.two_line and (
             study.two_line.scarcity or study.two_line.traffic or study.two_line.fairness
         ):
             totals = reports["validated"]

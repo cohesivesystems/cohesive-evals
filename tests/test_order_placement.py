@@ -406,6 +406,155 @@ class PlacementTests(unittest.TestCase):
                 paired["ordersPerSecond"]["ratio"], median(throughput)
             )
 
+    def test_ordered_limit_replay(self):
+        """Recount the changed exchanges and recover equal-size rates from both archives."""
+        pair = order_batching.LIMIT_PAIR
+        result = order_batching.planner_report(PROBE, PROBE, pair)
+        self.assertEqual(result["orders"], 294912)
+        runs = []
+        for study in (pair.before, pair.after):
+            rates = {}
+            counts = Counter()
+            trials = read_trials(PROBE / study.folder / "validated", study.trials)
+            for name, trial in trials.items():
+                for row in trial["samples"]:
+                    if row["arm"] == "sdk" and row["shared"]:
+                        rates[row["width"], name, row["round"]] = 128 / row["elapsed"]
+                for profile in trial["profiles"]:
+                    if profile["arm"] == "sdk":
+                        for sample in profile["samples"]:
+                            counts[profile["width"], len(sample["turns"])] += 1
+            for width in (13, 14, 15, 16):
+                extra = int(study is pair.before and width >= 15)
+                self.assertEqual(counts[width, width + 2 + extra], 128)
+            runs.append(rates)
+        old, new = runs
+        for width in (13, 14, 15, 16):
+            paired = [new[k] / old[k] for k in old if k[0] == width]
+            stats = result["afterOverBefore"][f"shared-{width}"]["sdk"]
+            self.assertAlmostEqual(stats["ordersPerSecond"]["ratio"], median(paired))
+            self.assertEqual(len(paired), 48)
+
+    def test_ordered_limit_rejects_split_writes(self):
+        """The revised writer must put all inserts after the fence in a single exchange."""
+        pair = order_batching.LIMIT_PAIR
+        data = read_trials(PROBE / pair.before.folder / "validated", ("first",))[
+            "first"
+        ]
+        with self.assertRaisesRegex(ValueError, "database exchange"):
+            order_width.profile({"first": data}, pair.after)
+
+    def test_limit_control(self):
+        """Verify adjacent 16/32 timings, identical traces and separate wire contracts."""
+        study = order_batching.LIMIT_CONTROL
+        report = order_batching.replay(PROBE, study)["validated"]
+        self.assertEqual(report["orders"], 73728)
+        trials = read_trials(PROBE / study.folder / "validated", study.trials)
+        ratios = []
+        for data in trials.values():
+            rows = [
+                row for row in data["samples"] if row["shared"] and row["width"] == 15
+            ]
+            self.assertEqual(sum(r["arm"] == "sdk" for r in rows[::2]), 6)
+            for i in range(0, len(rows), 2):
+                clocks = {r["arm"]: r["elapsed"] for r in rows[i : i + 2]}
+                ratios.append(clocks["split"] / clocks["sdk"])
+        result = report["cases"]["shared-15"]["sdkOver"]["split"]["ordersPerSecond"]
+        self.assertAlmostEqual(median(ratios), result["ratio"])
+        for width in (13, 14, 15, 16):
+            profile = report["profile"][str(width)]
+            self.assertEqual(profile["sdk"]["writeTrips"], 1)
+            self.assertEqual(profile["split"]["writeTrips"], 1 if width < 15 else 2)
+        first = trials["first"]
+        other = next(c for c in first["checks"] if c["arm"] == "split" and c["placed"])
+        other["TraceOrder"].reverse()
+        with self.assertRaisesRegex(ValueError, "operation order"):
+            order_width.preflight(first, study)
+
+    def test_write_dispatch_replay(self):
+        """Unrotate the clocks independently and require every paired observation."""
+        study = order_batching.WRITE_DISPATCH
+        result = order_batching.replay(PROBE, study)["validated"]
+        self.assertEqual(result["pairs"], 768)
+        trials = read_trials(PROBE / study.folder / "validated", study.trials)
+        for width in (15, 16):
+            deltas = [
+                (row["a"] - row["b"]) * (1 if row["splitFirst"] else -1)
+                for trial in trials.values()
+                for row in trial["samples"]
+                if row["width"] == width
+            ]
+            case = result["cases"][str(width)]
+            self.assertEqual(median(deltas) / 1000, case["extraUs"])
+            self.assertEqual(
+                sum(d > 0 for d in deltas), case["togetherOverSplit"]["faster"]
+            )
+        row = trials["second"]["samples"][0]
+        row["splitFirst"] = not row["splitFirst"]
+        with self.assertRaisesRegex(ValueError, "submission order"):
+            order_width.dispatch_summary(trials, study)
+
+    def test_batch_limit_replay(self):
+        """Compare raw elapsed clocks across the boundary and count every framed reply."""
+        study = order_batching.BATCH_LIMIT
+        report = order_batching.replay(PROBE, study)["validated"]
+        self.assertEqual(report["orders"], 110592)
+        trials = read_trials(PROBE / study.folder / "validated", study.trials)
+        elapsed = {}
+        trips = Counter()
+        for name, data in trials.items():
+            for row in data["samples"]:
+                if row["shared"] and row["arm"] == "sdk":
+                    elapsed[name, row["round"], row["width"]] = row["elapsed"]
+            for record in data["profiles"]:
+                for sample in record["samples"]:
+                    trips[record["arm"], record["width"], len(sample["turns"])] += 1
+        ratios = [
+            elapsed[name, r, 14] / elapsed[name, r, 15]
+            for name in trials
+            for r in range(12)
+        ]
+        paired = report["versusPrevious"]["shared-15"]["sdk"]["ordersPerSecond"]
+        self.assertAlmostEqual(paired["ratio"], median(ratios))
+        self.assertEqual(paired["wins"], sum(x > 1 for x in ratios))
+        for width, expected in ((13, 15), (14, 16), (15, 18), (16, 19)):
+            self.assertEqual(trips["sdk", width, expected], 96)
+            for arm in ("ef", "csharp"):
+                self.assertEqual(trips[arm, width, width + 2], 96)
+
+    def test_batch_limit_tail(self):
+        """Distinguish a single outbox insert from a second creation batch on the wire."""
+        study = order_batching.BATCH_LIMIT
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        groups = order_width.preflight(data, study)
+        self.assertEqual(groups, {13: [15], 14: [16], 15: [16, 1], 16: [16, 2]})
+        for record in data["profiles"]:
+            width = record["width"]
+            if record["arm"] == "sdk" and width in (15, 16):
+                sample = record["samples"][0]
+                sample["turns"][-2]["tags"] = [
+                    "SELECT 1" if width == 15 else "INSERT 0 1"
+                ]
+                expected = order_width.commands("sdk", width, groups[width])
+                with self.assertRaisesRegex(ValueError, "database exchange"):
+                    order_width.durations(sample, expected, width)
+
+    def test_batch_limit_conflicts(self):
+        """Fail replay on an incomplete SDK operation prefix or a missing control conflict."""
+        study = order_batching.BATCH_LIMIT
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        conflict = next(
+            c for c in data["conflicts"] if c["width"] == 15 and c["arm"] == "sdk"
+        )
+        self.assertEqual(conflict["operations"], 32)
+        conflict["operations"] -= 1
+        with self.assertRaisesRegex(ValueError, "outbox conflict"):
+            order_width.preflight(data, study)
+        conflict["operations"] += 1
+        data["conflicts"].pop()
+        with self.assertRaisesRegex(ValueError, "outbox conflict"):
+            order_width.preflight(data, study)
+
     def test_planner_replay(self):
         """Recount physical exchanges and reconstruct old/new throughput from raw clocks."""
         report = order_batching.planner_report(PROBE, PROBE)

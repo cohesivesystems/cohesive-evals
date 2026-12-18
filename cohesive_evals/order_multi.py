@@ -31,11 +31,7 @@ FAIRNESS = tuple(
     (name, 8, 4) for name in ("fixed-now", "random-now", "fixed-paced", "random-paced")
 )
 WIDTHS = (2, 5, 6, 7, 8, 9, 10)
-WIDE_CASES = tuple(
-    (f"{layout}-{width}", 8, width)
-    for width in WIDTHS
-    for layout in ("disjoint", "shared")
-)
+LIMIT_WIDTHS = (13, 14, 15, 16)
 LENGTHS = (matrix.COUNT, matrix.COUNT * 8)
 RESETS = ("truncate", "delete", "discard")
 DEADLOCK = "40P01"
@@ -73,11 +69,21 @@ class Schedule(Enum):
     QUANTITY_REVERSED = auto()
     WIDTH = auto()
     WIDTH_ORDERED = auto()
+    BATCH_LIMIT = auto()
 
     @property
     def width(self):
         """Identify matched lock-count studies with a separate warmed wire probe."""
-        return self in (Schedule.WIDTH, Schedule.WIDTH_ORDERED)
+        return bool(self.widths)
+
+    @property
+    def widths(self):
+        """Return lock counts in the native driver's rotation order for each width study."""
+        if self == Schedule.BATCH_LIMIT:
+            return LIMIT_WIDTHS
+        if self in (Schedule.WIDTH, Schedule.WIDTH_ORDERED):
+            return WIDTHS
+        return ()
 
     @property
     def quantity(self):
@@ -138,7 +144,11 @@ class Schedule(Enum):
     def scenarios(self):
         """Choose the pinned case rotation and number of distinct baskets per wave."""
         if self.width:
-            return WIDE_CASES
+            return tuple(
+                (f"{layout}-{width}", 8, width)
+                for width in self.widths
+                for layout in ("disjoint", "shared")
+            )
         if self.quantity:
             return QUANTITY
         if self == Schedule.TEMPO:
