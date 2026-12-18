@@ -1,0 +1,80 @@
+{
+  "parentDatabaseSha256": "2f7a4c869a24a43f80dbca0c1cc32f8abc62f873ac064ebfd6c3350e1e2d8738",
+  "openingDatabaseSha256": "215564dc341d9f87a89dfba95191be53400d186dd90f90f48b67e496a3e5d8f9",
+  "inputs": {
+    "Audit.cs": "a634116ab79ad19b8a4d53c393a9ea065bc09d3769a0db1e4e63d78d00762789",
+    "migrate.sql": "fa16d75b7e8c1d4d1b9c7c9d807cdebe09621527b7893bdfe12c78160c67ecd2",
+    "route.patch": "2334f11e6017ea7b853d204721a73b92de514d8b1aad38d59d98ee0210a599a5"
+  },
+  "task": "116cf91170d5754beaa150ca0db77cec63ff536c33c685841134550a4cb0e410",
+  "fixture": "d3f5b2d8fba95c990a8aa3047be0ea0f2f8ff9adb545135e308a782552ba7e3e",
+  "fault": "4385c0571924f32eba8cbbdbabfeb590258c64ffd26ce88f3f397cc2f570a87b",
+  "grader": "81dbcf17d70ffe9c78c4168b9707cc1c9c7bb05db1086b49e16f1ed1f38db859",
+  "runner": "0c2c33f5c4fb9bf82c7bef7b877edde61a562159222a07be97cf2e55da7d6f11",
+  "results": {
+    "reference": {
+      "kind": "passed",
+      "checkpoints": [
+        "opening",
+        "second-order",
+        "rejected",
+        "unchanged",
+        "grant",
+        "shipped",
+        "isolated",
+        "cancelled",
+        "rollback",
+        "restart-rollback",
+        "restart-success",
+        "retried",
+        "upgrade-again",
+        "replayed",
+        "preserved"
+      ],
+      "commitFaultWitnessed": true
+    },
+    "swapped": {
+      "kind": "behavioral",
+      "assertion": "grant/fields",
+      "expected": {
+        "released": {
+          "before": 0,
+          "after": 2
+        }
+      },
+      "observed": {
+        "released": {
+          "before": 2,
+          "after": 0
+        }
+      }
+    },
+    "duplicate": {
+      "kind": "behavioral",
+      "assertion": "grant/count",
+      "expected": 1,
+      "observed": 2
+    },
+    "summary": {
+      "kind": "behavioral",
+      "assertion": "grant/summary",
+      "expected": "Released allowance 0 → 2",
+      "observed": "Released allowance 2 → 2"
+    },
+    "private": {
+      "kind": "behavioral",
+      "assertion": "opening/envelope",
+      "expected": [
+        "changes",
+        "id",
+        "opening"
+      ],
+      "observed": [
+        "changes",
+        "id",
+        "opening",
+        "privateNote"
+      ]
+    }
+  }
+}

@@ -6,7 +6,7 @@ Give authors only the current product request and inherited contracts. Each row 
 
 ## A · Audit history
 
-Start from v1 `remainder` with a partially shipped order. [First qualification PR scope](https://github.com/cohesivesystems/cohesive-evals/issues/401).
+Start from v1 `remainder` with a partially shipped order. [A1 qualification and SDK audit](../tasks/audit-history/README.md) · [#401](https://github.com/cohesivesystems/cohesive-evals/issues/401).
 
 | Step | Product request | Independent check |
 |---|---|---|
