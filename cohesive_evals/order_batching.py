@@ -585,6 +585,19 @@ TAIL_CANDIDATE_REVERSED = replace(
     folder="popular-tail/candidate-reverse",
     revision=TAIL_MATCHED.revision,
 )
+SCARCITY = replace(
+    POPULAR_NATIVE,
+    folder="scarcity/forward",
+    revision="a828e7d4d6d0eb159d88c02bde425d7e755e1ef5",
+    two_line=order_multi.Schedule.SCARCITY,
+    overlays=(*POPULAR_NATIVE.overlays, "scarcity/driver.patch"),
+)
+SCARCITY_REVERSED = replace(
+    SCARCITY,
+    folder="scarcity/reverse",
+    two_line=order_multi.Schedule.SCARCITY_REVERSED,
+    overlays=(*SCARCITY.overlays, "scarcity/reverse.patch"),
+)
 ROTATED_RACES = replace(
     STOCK_RACES,
     folder="races-rotated",
@@ -690,6 +703,8 @@ STUDIES = {
     "multi-writes": MULTI_WRITES,
     "multi-before": MULTI_BEFORE,
     "multi-after": MULTI_AFTER,
+    "scarcity": SCARCITY,
+    "scarcity-reverse": SCARCITY_REVERSED,
     "tail-delete": TAIL_DELETE,
     "tail-length-reverse": TAIL_LENGTH_REVERSED,
     "tail-length": TAIL_LENGTH,
@@ -1010,7 +1025,12 @@ def effect(rows, control, metrics=METRICS, *, candidate_arm="sdk"):
     for metric in metrics:
         candidate = [row[candidate_arm][metric] for row in rows]
         baseline = [row[control][metric] for row in rows]
-        if metric not in METRICS:
+        if metric not in (
+            *METRICS,
+            "attemptsPerSecond",
+            "placedP50Us",
+            "rejectedP50Us",
+        ):
             differences = [x - y for x, y in zip(candidate, baseline, strict=True)]
             result[metric] = {
                 "deltaUs": median(differences),
@@ -1024,7 +1044,7 @@ def effect(rows, control, metrics=METRICS, *, candidate_arm="sdk"):
             continue
         paired = compare(candidate, baseline)
         wins = paired["faster"]
-        if metric == "ordersPerSecond":
+        if metric in ("ordersPerSecond", "attemptsPerSecond"):
             wins = compare(baseline, candidate)["faster"]
         result[metric] = {
             "ratio": paired["pairedRatio"],
@@ -1572,11 +1592,13 @@ def summarize(probe, folder, expanded, study=CREATIONS):
         return variability_report(trials, expanded, study)
     if study.tail == TailProfile.CROSSOVER:
         return tail_report(trials, expanded, study)
-    if study.two_line and study.two_line.by_length:
-        rows = {length: [] for length in order_multi.LENGTHS}
+    if study.two_line and (study.two_line.scarcity or study.two_line.by_length):
+        rows = rotation_groups(study)
         for index, name in enumerate(study.trials):
-            for length, batch in checked(trials[name], index, True, study):
-                rows[length].append(batch)
+            for case, batch in checked(trials[name], index, True, study):
+                rows[case].append(batch)
+        if study.two_line.scarcity:
+            return scarcity_summary(rows, study)
         return length_summary(rows, study.strategies)
     if study.two_line and study.two_line.plans:
         return order_multi.plan_summary(trials, study)
@@ -1669,7 +1691,7 @@ def arm_medians(batches, strategies, metrics):
     }
 
 
-def compare_cases(rows, study, candidate, control):
+def compare_cases(rows, study, candidate, control, metrics=METRICS):
     """Pair the same implementation within a trial and round under two lock orders."""
     return {
         arm: effect(
@@ -1678,10 +1700,60 @@ def compare_cases(rows, study, candidate, control):
                 for a, b in zip(rows[candidate], rows[control], strict=True)
             ],
             control,
+            metrics,
             candidate_arm=candidate,
         )
         for arm in study.strategies
     }
+
+
+def scarcity_summary(rows, study):
+    """Pair outcomes under each stock level. Only successful attempts count as orders."""
+    cases = {}
+    totals = {"placed": 0, "rejected": 0}
+    for name, clients, capacity in study.scenarios:
+        batches = rows[name]
+        metrics = (*METRICS, "attemptsPerSecond", "placedP50Us")
+        if capacity < clients:
+            metrics += ("rejectedP50Us",)
+        counts = {
+            key: sum(arm[key] for batch in batches for arm in batch.values())
+            for key in totals
+        }
+        for key, value in counts.items():
+            totals[key] += value
+        cases[name] = {
+            **counts,
+            "medians": arm_medians(batches, study.strategies, metrics),
+            "sdkOver": {
+                arm: effect(batches, arm, metrics)
+                for arm in study.strategies
+                if arm != "sdk"
+            },
+        }
+    return {
+        "sdk": study.revision,
+        "attempts": sum(totals.values()),
+        **totals,
+        "cases": cases,
+        "lastOverFirst": {
+            level: compare_cases(
+                rows,
+                study,
+                level + "-last",
+                level + "-first",
+                tuple(cases[level + "-first"]["medians"]["sdk"]),
+            )
+            for level in ("full", "limited")
+        },
+    }
+
+
+def scarcity_comparison(probe):
+    """Pool both verified rotations of the same stockout workload."""
+    return scarcity_summary(
+        rotation_rows(probe, (SCARCITY, SCARCITY_REVERSED)), SCARCITY
+    )
 
 
 def length_summary(rows, strategies):
@@ -1718,14 +1790,16 @@ def wave_effect(batches, strategies):
     }
 
 
+def rotation_groups(study):
+    """Allocate one list per expected case or batch length before reading samples."""
+    if study.two_line.by_length:
+        return {length: [] for length in order_multi.LENGTHS}
+    return {name: [] for name, _, _ in study.scenarios}
+
+
 def rotation_rows(probe, studies):
     """Verify each rotation, including repeat provenance, before grouping paired batches."""
-    cases = (
-        order_multi.LENGTHS
-        if studies[0].two_line.by_length
-        else [case for case, _, _ in studies[0].scenarios]
-    )
-    rows = {case: [] for case in cases}
+    rows = rotation_groups(studies[0])
     for study in studies:
         if (
             study.revision != studies[0].revision
@@ -1905,9 +1979,15 @@ def main():
     probe = args.probe.resolve()
     if not (args.sdk or args.reuse or args.work):
         reports = replay(probe, study)
-        print(
-            f"Verified {sum(report['orders'] for report in reports.values()):,} placements"
-        )
+        if study.two_line and study.two_line.scarcity:
+            totals = reports["validated"]
+            print(
+                f"Verified {totals['attempts']:,} attempts ({totals['placed']:,} placed, {totals['rejected']:,} rejected)"
+            )
+        else:
+            print(
+                f"Verified {sum(report['orders'] for report in reports.values()):,} placements"
+            )
     elif (
         (args.sdk or args.reuse)
         and args.work

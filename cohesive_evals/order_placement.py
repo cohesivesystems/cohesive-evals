@@ -76,35 +76,45 @@ def batches(data, trial):
                 yield name, arm, batch_metrics(row, clients, skus, data["frequency"])
 
 
-def batch_metrics(row, clients, skus, frequency, *, count=matrix.COUNT):
-    """Validate one order batch and measure latency, retries, allocation and throughput."""
+def attempt_metrics(row, clients, frequency, count):
+    """Measure request cost across all outcomes, rejecting invalid clocks and allocations."""
     ticks = row["ticks"]
-    retries = row["retries"]
     elapsed = row["elapsed"]
     allocated = row["allocated"]
     if (
         len(ticks) != count
-        or len(retries) != count
         or any(type(t) is not int or t <= 0 for t in ticks)
         or type(elapsed) is not int
         or max(ticks) > elapsed
         or sum(ticks) > clients * elapsed
         or type(allocated) is not int
         or allocated <= 0
+    ):
+        raise ValueError("Invalid placement timing or allocation")
+    return {
+        "p50Us": median(ticks) / 1000,
+        "p99Us": percentile(ticks) / 1000,
+        "bytes": allocated / count,
+        "attemptsPerSecond": count * frequency / elapsed,
+    }
+
+
+def batch_metrics(row, clients, skus, frequency, *, count=matrix.COUNT):
+    """Validate one order batch and measure latency, retries, allocation and throughput."""
+    metrics = attempt_metrics(row, clients, frequency, count)
+    retries = row["retries"]
+    if (
+        len(retries) != count
         or any(type(r) is not int or not 0 <= r < count for r in retries)
         or (clients == skus and any(retries))
     ):
         raise ValueError("Invalid placement timing, allocation or retry count")
     # Retain the retry count of the latency-ranked request, not the p99 retry count.
-    tail = percentile(ticks)
-    return {
-        "p50Us": median(ticks) / 1000,
-        "p99Us": tail / 1000,
-        "p99Retries": retries[ticks.index(tail)],
-        "bytes": allocated / count,
-        "ordersPerSecond": count * frequency / elapsed,
-        "retries": sum(retries),
-    }
+    ticks = row["ticks"]
+    metrics["ordersPerSecond"] = metrics.pop("attemptsPerSecond")
+    metrics["p99Retries"] = retries[ticks.index(percentile(ticks))]
+    metrics["retries"] = sum(retries)
+    return metrics
 
 
 ATTEMPT_PHASES = ("staleRead", "staleCommit", "finalRead", "finalCommit")

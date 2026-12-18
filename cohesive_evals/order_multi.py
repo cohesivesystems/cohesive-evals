@@ -9,6 +9,13 @@ from cohesive_evals.order_details.load import percentile
 
 SCENARIOS = (("disjoint", 8, 8), ("ordered", 8, 4), ("opposed", 8, 4))
 OVERLAP = (("ordered", 8, 4), ("hot-first", 8, 8), ("hot-last", 8, 8))
+# All clients in each wave share one SKU. The third field is its initial stock.
+SCARCITY = (
+    ("full-first", 8, 8),
+    ("limited-first", 8, 4),
+    ("full-last", 8, 8),
+    ("limited-last", 8, 4),
+)
 LENGTHS = (matrix.COUNT, matrix.COUNT * 8)
 RESETS = ("truncate", "delete", "discard")
 DEADLOCK = "40P01"
@@ -34,6 +41,13 @@ class Schedule(Enum):
     COMPACT_PLANS = auto()
     LENGTH = auto()
     LENGTH_REVERSED = auto()
+    SCARCITY = auto()
+    SCARCITY_REVERSED = auto()
+
+    @property
+    def scarcity(self):
+        """Time independent inventory races with either enough or half the required stock."""
+        return self in (Schedule.SCARCITY, Schedule.SCARCITY_REVERSED)
 
     @property
     def by_length(self):
@@ -53,7 +67,7 @@ class Schedule(Enum):
     @property
     def overlapping(self):
         """Identify baskets with a single common SKU and one lane-specific SKU."""
-        return (
+        return self.scarcity or (
             self.plans
             or self.popular
             or self
@@ -68,6 +82,8 @@ class Schedule(Enum):
     @property
     def scenarios(self):
         """Choose the pinned case rotation and number of distinct baskets per wave."""
+        if self.scarcity:
+            return SCARCITY
         return OVERLAP if self.overlapping else SCENARIOS
 
     @property
@@ -118,6 +134,56 @@ def preflight(check):
         or check["insufficientRolledBack"] is not True
     ):
         raise ValueError("Incorrect lock order, rollback or deadlock recovery")
+
+
+def scarcity_metrics(row, scenario, frequency):
+    """Reconstruct both keys and enforce the winner count per wave, independent of lane order."""
+    name, clients, capacity = scenario
+    count = matrix.COUNT
+    if (
+        row["capacity"] != capacity
+        or row["verified"] != count
+        or type(row["cpuNs"]) is not int
+        or row["cpuNs"] <= 0
+        or any(
+            k in row
+            for k in (
+                "retries",
+                "retryErrors",
+                "states",
+                "client",
+                "server",
+                "statements",
+            )
+        )
+    ):
+        raise ValueError("Unexpected stockout batch")
+    metrics = order_placement.attempt_metrics(row, clients, frequency, count)
+    winners = []
+    rejected = []
+    for i, (first, second, placed, elapsed) in enumerate(
+        zip(row["first"], row["second"], row["placed"], row["ticks"], strict=True)
+    ):
+        wave, lane = divmod(i, clients)
+        common = wave * (clients + 1)
+        expected = [f"sku{common}", f"sku{common + 1 + lane}"]
+        if name.endswith("-last"):
+            expected.reverse()
+        if [first, second] != expected or type(placed) is not bool:
+            raise ValueError("Invalid basket or placement outcome")
+        (winners if placed else rejected).append(elapsed)
+        if lane == clients - 1 and len(winners) != (wave + 1) * capacity:
+            raise ValueError("Wrong number of placed orders in a wave")
+    metrics.update(
+        placed=len(winners),
+        rejected=len(rejected),
+        cpuUs=row["cpuNs"] / (1000 * count),
+        ordersPerSecond=len(winners) * frequency / row["elapsed"],
+        placedP50Us=median(winners) / 1000,
+    )
+    if rejected:
+        metrics["rejectedP50Us"] = median(rejected) / 1000
+    return metrics
 
 
 def check_batch(
@@ -583,7 +649,12 @@ def checked(data, index, strategies, schedule, statements=None):
     arms = (
         tuple(reversed(strategies))
         if schedule
-        in (Schedule.REVERSED, Schedule.OVERLAP_REVERSED, Schedule.LENGTH_REVERSED)
+        in (
+            Schedule.REVERSED,
+            Schedule.OVERLAP_REVERSED,
+            Schedule.LENGTH_REVERSED,
+            Schedule.SCARCITY_REVERSED,
+        )
         else tuple(strategies)
     )
     by_length = schedule.by_length
@@ -631,6 +702,9 @@ def checked(data, index, strategies, schedule, statements=None):
                 row = next(samples)
                 if (row["round"], row["scenario"], row["arm"]) != (r, scenario[0], arm):
                     raise ValueError("Unpaired multi-item schedule")
+                if schedule.scarcity:
+                    batch[arm] = scarcity_metrics(row, scenario, data["frequency"])
+                    continue
                 batch[arm] = check_batch(
                     row,
                     scenario,

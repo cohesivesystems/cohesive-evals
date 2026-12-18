@@ -264,6 +264,69 @@ class PlacementTests(unittest.TestCase):
             ):
                 list(order_batching.checked(data, 0, True, study))
 
+    def test_scarcity_per_wave(self):
+        """Check individual baskets and reject shifted winners even with the same total."""
+        study = order_batching.SCARCITY
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        row = next(
+            r
+            for r in data["samples"]
+            if r["scenario"] == "limited-last" and r["arm"] == "sdk"
+        )
+        case = ("limited-last", 8, 4)
+        result = order_multi.scarcity_metrics(row, case, data["frequency"])
+        self.assertEqual(result["placed"], 64)
+        self.assertEqual(result["attemptsPerSecond"], 2 * result["ordersPerSecond"])
+        self.assertEqual(result["bytes"], row["allocated"] / 128)
+        self.assertEqual(
+            result["rejectedP50Us"],
+            median(
+                t for t, won in zip(row["ticks"], row["placed"], strict=True) if not won
+            )
+            / 1000,
+        )
+        self.assertEqual((row["first"][15], row["second"][15]), ("sku17", "sku9"))
+        shifted = list(row["placed"])
+        shifted[shifted.index(True)] = False
+        shifted[shifted.index(False, 8)] = True
+        self.assertEqual(sum(shifted), 64)
+        for change in (
+            {"placed": shifted},
+            {"placed": [1, *row["placed"][1:]]},
+            {"first": row["second"], "second": row["first"]},
+            {"first": row["first"][:8] * 16},
+            {"capacity": 8},
+            {"verified": 64},
+            {"ticks": row["ticks"][:-1]},
+            {"retries": [1] * 128},
+        ):
+            with self.subTest(field=next(iter(change))), self.assertRaises(ValueError):
+                order_multi.scarcity_metrics(row | change, case, data["frequency"])
+
+    def test_scarcity_rotations(self):
+        """Rebuild the paired lock-order effect using only elapsed times and verified stock."""
+        ratios = []
+        for study in (order_batching.SCARCITY, order_batching.SCARCITY_REVERSED):
+            report = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(report["attempts"], 73728)
+            folder = PROBE / study.folder / "validated"
+            for data in read_trials(folder, study.trials).values():
+                times = {
+                    (row["round"], row["scenario"]): row["elapsed"]
+                    for row in data["samples"]
+                    if row["arm"] == "sdk"
+                }
+                ratios.extend(
+                    times[i, "limited-first"] / times[i, "limited-last"]
+                    for i in range(12)
+                )
+        combined = order_batching.scarcity_comparison(PROBE)
+        self.assertEqual(combined, read_json(PROBE / "scarcity/combined.json"))
+        self.assertEqual((combined["placed"], combined["rejected"]), (110592, 36864))
+        effect = combined["lastOverFirst"]["limited"]["sdk"]["ordersPerSecond"]
+        self.assertEqual(effect["pairs"], 72)
+        self.assertAlmostEqual(effect["ratio"], median(ratios))
+
     def test_reset_plan_snapshots(self):
         """Recompute first-wave costs and reject the wrong reset, SQL policy or snapshot."""
         for study, orders in (

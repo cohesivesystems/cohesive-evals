@@ -1,5 +1,47 @@
 # Native order placement
 
+## Two-item orders when stock runs out
+
+[SDK a828e7d4](https://github.com/cohesivesystems/cohesive/commit/a828e7d4d6d0eb159d88c02bde425d7e755e1ef5) runs unchanged. Eight buyers each request one unit of the same popular SKU and one unit of a private SKU. With four units available, exactly four buyers must place orders. With eight units, all eight must succeed. Either SKU can be locked first. This tests rejection before a private debit as well as rollback after a private debit.
+
+**With four units, locking the popular SKU last increased Cohesive's committed throughput by 17.5% but increased allocated bytes per attempt by 30.1%.** The throughput gain appeared in all six trial medians and 68/72 paired rounds. P99 fell 10.3%. Median latency fell 14.8% for successful orders and 17.9% for rejections. With eight units, the same change raised throughput 16.7% with only 0.5% more allocation.
+
+| Stock and popular lock | SDK orders/s | EF Core orders/s | Npgsql orders/s | SDK throughput vs EF | p99 vs EF | Bytes/attempt vs EF |
+|---|---:|---:|---:|---:|---:|---:|
+| Eight units, first | 2,465 | 2,513 | 3,476 | −1.7% | +8.7% | −64.3% |
+| Eight units, last | 2,839 | 2,893 | 4,023 | −2.0% | +9.6% | −64.1% |
+| Four units, first | 1,752 | 1,827 | 2,566 | −5.9% | +7.4% | −56.5% |
+| Four units, last | 2,084 | 2,111 | 2,821 | −2.7% | +8.4% | −50.1% |
+
+Throughput counts committed orders. In the four-unit cases the attempt rate is exactly twice the committed rate. Overall p99, application CPU and allocations include every attempt. The rates above are independent medians. Relative differences are medians of within-round ratios. The two SDK arms are pipelined and batched. EF uses domain validation and raw Npgsql uses conditional updates. Both conventional arms match durable effects and omit the SDK execution history.
+
+### What changed on rejection
+
+With the shared row last, a rejected buyer can have an uncommitted private debit. The SDK can also evaluate candidate creations while the second read is pending. With four units, the pipelined SDK used 27,566 B/attempt compared with 21,200 B with the shared row first. Against the batched SDK with the same last-lock order, it gained 8.5% throughput and used 10.1% more bytes. This comparison changes both pipelining and early evaluation. It cannot assign the extra bytes to either mechanism alone.
+
+| Popular lock, four units | SDK placed p50 | EF placed p50 | SDK rejected p50 | EF rejected p50 |
+|---|---:|---:|---:|---:|
+| First | 1.22 ms | 1.19 ms | 1.94 ms | 1.84 ms |
+| Last | 1.03 ms | 1.02 ms | 1.60 ms | 1.56 ms |
+
+### Checks and replay
+
+Each 128-attempt batch runs sixteen waves against distinct groups of nine inventory rows seeded before timing. There is no restock, reset or synchronization barrier inside a timed transaction. The previous hot-SKU study used the same inventory throughout a batch. Compare lock orders within this study. The first wave after truncation still contributes to p99.
+
+The driver checks each wave's winner count and independently reconstructs stock, revisions, orders, both reservation lines, outbox entries and the untouched tenant from winning request IDs. It fails on any unexpected exception or timed deadlock. The SDK checks six operations on success and the expected rejection prefix on stockout. The existing forced deadlock, ordered retry, trace and rollback preflights remain in place.
+
+The [forward](scarcity/forward/validated/summary.json) and [reverse](scarcity/reverse/validated/summary.json) rotations are separate builds of the same SDK commit with arm order reversed. Each uses three fresh Linux processes and PostgreSQL 17.10 databases, two warmup rounds and twelve measured rounds. The [combined report](scarcity/combined.json) covers 147,456 attempts, 110,592 committed orders and 36,864 rejections.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in scarcity scarcity-reverse; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+python3 -m unittest tests.test_order_placement -k scarcity
+```
+
+To collect fresh trials add `--sdk /path/to/cohesive --work /new/directory` for each rotation with separate work directories.
+
 ## Popular SKU p99 after a fixture reset
 
 [SDK #1112](https://github.com/cohesivesystems/cohesive/pull/1112) stays at [eb5042a3](https://github.com/cohesivesystems/cohesive/commit/eb5042a323823291e0c2a3f5352426b2a95df440). The earlier **13.9% p99 gap** to EF Core was concentrated in the first wave after a four-table `TRUNCATE`. A simpler SQL plan shifted much of its cost into execution and gave no repeatable end-to-end improvement.
