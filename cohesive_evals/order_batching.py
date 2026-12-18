@@ -758,6 +758,21 @@ BATCH_LIMIT = replace(
         "width/limit/Conflict.cs",
     ),
 )
+MIXED_WIDTH = replace(
+    BATCH_LIMIT,
+    folder="width/mixed",
+    revision="87fd9a05d90590ecf0d9577042b2ba11402ce203",
+    two_line=order_multi.Schedule.MIXED_WIDTH,
+    ordered_limit=32,
+    sources=(*BATCH_LIMIT.sources, "width/mixed/BasketMix.cs"),
+    overlays=(*BATCH_LIMIT.overlays, "width/mixed/mix.patch"),
+)
+ARRIVALS = replace(
+    MIXED_WIDTH,
+    folder="width/mixed/arrival",
+    two_line=order_multi.Schedule.ARRIVALS,
+    overlays=(*MIXED_WIDTH.overlays, "width/mixed/arrival/arrival.patch"),
+)
 WRITE_DISPATCH = replace(
     BATCH_LIMIT,
     folder="width/limit/dispatch",
@@ -933,6 +948,8 @@ STUDIES = {
     "write-dispatch": WRITE_DISPATCH,
     "limit-control": LIMIT_CONTROL,
     "batch-limit": BATCH_LIMIT,
+    "mixed-width": MIXED_WIDTH,
+    "arrivals": ARRIVALS,
     "quantity-reverse": QUANTITY_REVERSE,
     "fairness-tempo": TEMPO,
     "flow-reverse": FLOW_REVERSE,
@@ -1273,13 +1290,13 @@ def checked(data, index, expanded, study=CREATIONS):
 def effect(rows, control, metrics=METRICS, *, candidate_arm="sdk"):
     """Compare the batched SDK with one control within rounds and within each trial."""
     result = {}
+    rates = ("ordersPerSecond", "attemptsPerSecond", "unitsPerSecond", "linesPerSecond")
     for metric in metrics:
         candidate = [row[candidate_arm][metric] for row in rows]
         baseline = [row[control][metric] for row in rows]
         if metric not in (
             *METRICS,
-            "attemptsPerSecond",
-            "unitsPerSecond",
+            *rates,
             "placedP50Us",
             "rejectedP50Us",
         ):
@@ -1296,7 +1313,7 @@ def effect(rows, control, metrics=METRICS, *, candidate_arm="sdk"):
             continue
         paired = compare(candidate, baseline)
         wins = paired["faster"]
-        if metric in ("ordersPerSecond", "attemptsPerSecond", "unitsPerSecond"):
+        if metric in rates:
             wins = compare(baseline, candidate)["faster"]
         result[metric] = {
             "ratio": paired["pairedRatio"],
@@ -1844,6 +1861,8 @@ def summarize(probe, folder, expanded, study=CREATIONS):
     trials, inputs = verified_inputs(probe, folder, study)
     if study is WRITE_DISPATCH:
         return order_width.dispatch_summary(trials, study)
+    if study.two_line and study.two_line.mixed_width:
+        return mix_summary(trials, study, width_groups(trials, study))
     if study.two_line and study.two_line.width:
         return width_summary(trials, study, width_groups(trials, study))
     if study.two_line and study.two_line.fairness:
@@ -1992,6 +2011,8 @@ def stockout_cases(rows, study):
         metrics = (*METRICS, "attemptsPerSecond", "placedP50Us")
         if study.two_line.quantity:
             metrics += ("unitsPerSecond",)
+        if study.two_line.mixed_width:
+            metrics += ("linesPerSecond",)
         if capacity < clients or (study.two_line.quantity and capacity < clients * 2):
             metrics += ("rejectedP50Us",)
         counts = {
@@ -2091,6 +2112,62 @@ def quantity_comparison(probe):
     )
 
 
+def size_totals(samples):
+    """Preserve denominators and wins per basket size, including zero-win groups."""
+    return {
+        size: {
+            key: sum(sample["bySize"][size][key] for sample in samples)
+            for key in samples[0]["bySize"][size]
+        }
+        for size in samples[0]["bySize"]
+    }
+
+
+def mix_summary(trials, study, rows):
+    """Compare lock position and basket mix with demand and capacity held constant."""
+    report = stockout_cases(rows, study)
+    report["profile"] = order_width.profile(trials, study)
+    arrivals = study.two_line == order_multi.Schedule.ARRIVALS
+    for name, _, capacity in study.scenarios:
+        outcomes = {}
+        for arm in study.strategies:
+            samples = [batch[arm] for batch in rows[name]]
+            wins = [
+                sum(slot)
+                for slot in zip(*(s["slotWins"] for s in samples), strict=True)
+            ]
+            outcomes[arm] = {
+                "lines": sum(sample["lines"] for sample in samples),
+                "bySize": size_totals(samples),
+            }
+            if arrivals:
+                outcomes[arm].update(
+                    arrivalRankWins=wins,
+                    lateWins=sum(wins[capacity:]),
+                    cutoff=order_width.cutoff_summary(samples),
+                    p99LagUs=median(s["p99LagUs"] for s in samples),
+                    p99ScheduledUs=median(s["p99ScheduledUs"] for s in samples),
+                )
+            else:
+                outcomes[arm]["slotWins"] = wins
+        report["cases"][name]["outcomes"] = outcomes
+    metrics = (*METRICS, "linesPerSecond")
+    report["lastOverFirst"] = {
+        name.removesuffix("-first"): compare_cases(
+            rows, study, name.replace("-first", "-last"), name, metrics
+        )
+        for name in rows
+        if name.endswith("-first")
+    }
+    if arrivals:
+        return report
+    report["mixedOverUniform"] = {
+        key: compare_cases(rows, study, "mixed-" + key, "uniform-" + key, metrics)
+        for key in ("full-first", "full-last", "limited-first", "limited-last")
+    }
+    return report
+
+
 def quantity_summary(rows, study):
     """Compare equal total demand by both successful orders and shared units delivered."""
     report = stockout_cases(rows, study)
@@ -2101,13 +2178,7 @@ def quantity_summary(rows, study):
             totals[arm] = {
                 "units": sum(sample["units"] for sample in samples),
                 "remaining": sum(sample["remaining"] for sample in samples),
-                "bySize": {
-                    size: {
-                        key: sum(sample["bySize"][size][key] for sample in samples)
-                        for key in ("attempts", "placed")
-                    }
-                    for size in samples[0]["bySize"]
-                },
+                "bySize": size_totals(samples),
             }
         report["cases"][name]["outcomes"] = totals
     report["mixedOverUniform"] = {
@@ -2560,7 +2631,10 @@ def main():
             count = reports["validated"]["pairs"]
             print(f"Verified {count:,} paired prepared write timings")
         elif study.two_line and (
-            study.two_line.scarcity or study.two_line.traffic or study.two_line.fairness
+            study.two_line.scarcity
+            or study.two_line.traffic
+            or study.two_line.fairness
+            or study.two_line.mixed_width
         ):
             totals = reports["validated"]
             print(

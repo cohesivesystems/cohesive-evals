@@ -70,6 +70,13 @@ class Schedule(Enum):
     WIDTH = auto()
     WIDTH_ORDERED = auto()
     BATCH_LIMIT = auto()
+    MIXED_WIDTH = auto()
+    ARRIVALS = auto()
+
+    @property
+    def mixed_width(self):
+        """Identify schedules with a different basket size for each buyer."""
+        return self in (Schedule.MIXED_WIDTH, Schedule.ARRIVALS)
 
     @property
     def width(self):
@@ -79,6 +86,8 @@ class Schedule(Enum):
     @property
     def widths(self):
         """Return lock counts in the native driver's rotation order for each width study."""
+        if self.mixed_width:
+            return (2, 5, 8, 10, 15)
         if self == Schedule.BATCH_LIMIT:
             return LIMIT_WIDTHS
         if self in (Schedule.WIDTH, Schedule.WIDTH_ORDERED):
@@ -143,6 +152,20 @@ class Schedule(Enum):
     @property
     def scenarios(self):
         """Choose the pinned case rotation and number of distinct baskets per wave."""
+        if self == Schedule.ARRIVALS:
+            return tuple(
+                (f"{window}ms-{position}", 8, 4)
+                for window in (0, 8, 40, 200)
+                for position in ("first", "last")
+            )
+        if self == Schedule.MIXED_WIDTH:
+            # Capacity is measured in successful orders, each taking two units.
+            return tuple(
+                (f"{mix}-{level}-{position}", 8, capacity)
+                for mix in ("uniform", "mixed")
+                for level, capacity in (("full", 8), ("limited", 4))
+                for position in ("first", "last")
+            )
         if self.width:
             return tuple(
                 (f"{layout}-{width}", 8, width)

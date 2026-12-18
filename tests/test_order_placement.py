@@ -406,6 +406,158 @@ class PlacementTests(unittest.TestCase):
                 paired["ordersPerSecond"]["ratio"], median(throughput)
             )
 
+    def test_arrival_replay(self):
+        """Recover size, scheduled rank and deadline latency directly from archived attempts."""
+        study = order_batching.ARRIVALS
+        report = order_batching.replay(PROBE, study)["validated"]
+        self.assertEqual(
+            (report["attempts"], report["placed"], report["rejected"]),
+            (110592, 55296, 55296),
+        )
+        trials = read_trials(PROBE / study.folder / "validated", study.trials)
+        expected = {}
+        for data in trials.values():
+            plans = {}
+            for row in data["samples"]:
+                name = row["scenario"]
+                window = name.split("-")[0]
+                widths = list(map(len, row["keys"]))
+                plan = (widths, row["targets"])
+                self.assertEqual(plans.setdefault((row["round"], window), plan), plan)
+                wins, early, late, lag, scheduled = expected.setdefault(
+                    (name, row["arm"]), (Counter(), Counter(), Counter(), [], [])
+                )
+                delays = [
+                    s - t for s, t in zip(row["starts"], row["targets"], strict=True)
+                ]
+                # Nearest-rank p99 is the second largest of 128 observations.
+                lag.append(sorted(delays)[-2] / 1000)
+                responses = [d + t for d, t in zip(delays, row["ticks"], strict=True)]
+                scheduled.append(sorted(responses)[-2] / 1000)
+                for start in range(0, 128, 8):
+                    self.assertEqual(
+                        sorted(widths[start : start + 8]), [2, 2, 5, 5, 10, 10, 15, 15]
+                    )
+                    group = range(start, start + 8)
+                    order = sorted(group, key=row["targets"].__getitem__)
+                    first = set(order[:4])
+                    gap = row["starts"][order[4]] - row["starts"][order[3]]
+                    if gap < 1_000_000:
+                        late["close"] += 1
+                        late["closeWins"] += sum(row["placed"][j] for j in order[4:])
+                    early.update(widths[i] for i in first)
+                    for i in group:
+                        if row["placed"][i]:
+                            wins[widths[i]] += 1
+                            if i not in first:
+                                late["wins"] += 1
+        for (name, arm), (wins, early, late, lag, scheduled) in expected.items():
+            actual = report["cases"][name]["outcomes"][arm]
+            self.assertEqual(len(lag), 36)
+            self.assertEqual(actual["p99LagUs"], median(lag))
+            self.assertEqual(actual["p99ScheduledUs"], median(scheduled))
+            self.assertEqual(actual["lateWins"], late["wins"])
+            self.assertEqual(actual["cutoff"]["under1ms"], late["close"])
+            self.assertEqual(actual["cutoff"]["lateWinsUnder1ms"], late["closeWins"])
+            self.assertEqual(sum(actual["arrivalRankWins"]), 2304)
+            for size in (2, 5, 10, 15):
+                self.assertEqual(
+                    actual["bySize"][str(size)],
+                    {"attempts": 1152, "placed": wins[size], "early": early[size]},
+                )
+
+    def test_arrival_rejects_damaged_schedule(self):
+        """Reject altered deadlines, early dispatch, wrong keys and unbalanced stock."""
+        study = order_batching.ARRIVALS
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        row = next(r for r in data["samples"] if r["scenario"] == "40ms-last")
+        row["targets"][0] += 1
+        with self.assertRaisesRegex(ValueError, "arrival schedule"):
+            list(order_width.checked(data, 0, study))
+        row["targets"][0] -= 1
+        i = row["targets"].index(min(row["targets"]))
+        start = row["starts"][i]
+        row["starts"][i] = row["targets"][i] - 1
+        with self.assertRaisesRegex(ValueError, "Early arrival"):
+            list(order_width.checked(data, 0, study))
+        row["starts"][i] = start
+        row["keys"][i].reverse()
+        with self.assertRaisesRegex(ValueError, "lock order"):
+            list(order_width.checked(data, 0, study))
+        row["keys"][i].reverse()
+        row["placed"][row["placed"].index(False)] = True
+        row["placed"][row["placed"].index(True, 8)] = False
+        with self.assertRaisesRegex(ValueError, "Oversold"):
+            list(order_width.checked(data, 0, study))
+
+    def test_mixed_width_replay(self):
+        """Recover line throughput, acceptance by size and launch balance from raw keys."""
+        study = order_batching.MIXED_WIDTH
+        report = order_batching.replay(PROBE, study)["validated"]
+        self.assertEqual(
+            (report["attempts"], report["placed"], report["rejected"]),
+            (110592, 82944, 27648),
+        )
+        trials = read_trials(PROBE / study.folder / "validated", study.trials)
+        for position in ("first", "last"):
+            name = f"mixed-limited-{position}"
+            case = report["cases"][name]
+            rates = {}
+            wins = Counter()
+            slots = Counter()
+            for trial, data in trials.items():
+                for row in data["samples"]:
+                    if row["scenario"] != name:
+                        continue
+                    widths = [len(keys) for keys in row["keys"]]
+                    for slot in range(8):
+                        self.assertEqual(
+                            Counter(widths[slot::8]), {2: 4, 5: 4, 10: 4, 15: 4}
+                        )
+                    lines = 0
+                    for i, placed in enumerate(row["placed"]):
+                        if placed:
+                            wins[row["arm"], widths[i]] += 1
+                            slots[row["arm"], i % 8] += 1
+                            lines += widths[i]
+                    rates.setdefault((trial, row["round"]), {})[row["arm"]] = (
+                        lines / row["elapsed"]
+                    )
+            self.assertEqual(len(rates), 36)
+            for arm in ("sdk", "ef", "csharp"):
+                total = case["outcomes"][arm]
+                self.assertEqual(total["slotWins"], [slots[arm, i] for i in range(8)])
+                self.assertEqual(sum(total["slotWins"]), 2304)
+                for width in (2, 5, 10, 15):
+                    self.assertEqual(
+                        total["bySize"][str(width)],
+                        {"attempts": 1152, "placed": wins[arm, width]},
+                    )
+            for control in ("ef", "csharp"):
+                ratios = [r["sdk"] / r[control] for r in rates.values()]
+                effect = case["sdkOver"][control]["linesPerSecond"]
+                self.assertAlmostEqual(effect["ratio"], median(ratios))
+                self.assertEqual(effect["wins"], sum(r > 1 for r in ratios))
+
+    def test_mixed_width_rejects_wrong_waves(self):
+        """Reject lock permutations, launch skew and overselling despite correct global counts."""
+        study = order_batching.MIXED_WIDTH
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        row = next(r for r in data["samples"] if r["scenario"] == "mixed-limited-last")
+        keys = row["keys"][0]
+        keys.reverse()
+        with self.assertRaisesRegex(ValueError, "lock order"):
+            list(order_width.checked(data, 0, study))
+        keys.reverse()
+        row["starts"][0] = row["starts"][1] + 1
+        with self.assertRaisesRegex(ValueError, "launch order|Overlapping waves"):
+            list(order_width.checked(data, 0, study))
+        row["starts"][0] = 0
+        row["placed"][row["placed"].index(False)] = True
+        row["placed"][row["placed"].index(True, 8)] = False
+        with self.assertRaisesRegex(ValueError, "Oversold"):
+            list(order_width.checked(data, 0, study))
+
     def test_ordered_limit_replay(self):
         """Recount the changed exchanges and recover equal-size rates from both archives."""
         pair = order_batching.LIMIT_PAIR

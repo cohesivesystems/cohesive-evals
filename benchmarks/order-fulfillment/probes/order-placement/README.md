@@ -1,5 +1,111 @@
 # Native order placement
 
+## Mixed baskets with independently scheduled arrivals
+
+**Small baskets kept a substantial advantage during short bursts when the popular item was locked last.** With arrivals spread over 8 ms, Cohesive accepted 62.9% of two-item baskets and 36.0% of fifteen-item baskets. Locking the popular item first brought those rates to 49.6% and 50.4%. At 200 ms the winners closely followed scheduled order either way. EF Core and Npgsql showed the same pattern.
+
+### Which buyers got stock?
+
+Each Cohesive row covers 576 groups with four winners each and 1,152 attempts per size. The last column counts winners scheduled fifth through eighth within their group. For the 0 ms control this is launch position because all deadlines tie.
+
+| Arrival window | Popular lock | 2 items | 5 items | 10 items | 15 items | Lines per accepted order | Later winners out of 2,304 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 0 ms | First | 51.6% | 49.7% | 49.6% | 49.0% | 7.92 | 545 |
+| 0 ms | Last | 97.7% | 60.5% | 35.3% | 6.4% | 4.74 | 1,073 |
+| 8 ms | First | 49.6% | 49.3% | 50.7% | 50.4% | 8.05 | 181 |
+| 8 ms | Last | 62.9% | 55.1% | 45.9% | 36.0% | 7.01 | 290 |
+| 40 ms | First | 48.5% | 49.9% | 51.0% | 50.5% | 8.07 | 20 |
+| 40 ms | Last | 52.1% | 51.0% | 50.0% | 47.0% | 7.82 | 72 |
+| 200 ms | First | 48.6% | 50.3% | 50.6% | 50.4% | 8.06 | 1 |
+| 200 ms | Last | 49.3% | 50.6% | 50.3% | 49.8% | 8.01 | 14 |
+
+### How much does arrival order explain?
+
+The shuffle puts 48.5% of two-item baskets and 50.4% of fifteen-item baskets in the first four at every nonzero window. To account for that imbalance, subtract the two sizes’ difference in first-four rates from their difference in acceptance rates. Positive values favor small baskets. All entries are percentage points computed before rounding, using `bySize.placed` and `bySize.early` divided by `bySize.attempts`.
+
+| Window | Cohesive first | Cohesive last | EF Core first | EF Core last | Npgsql first | Npgsql last |
+|---|---:|---:|---:|---:|---:|---:|
+| 0 ms | −1.4 | +87.3 | −0.3 | +87.6 | −3.0 | +83.6 |
+| 8 ms | +1.0 | +28.8 | +0.1 | +28.8 | +1.6 | +24.4 |
+| 40 ms | −0.1 | +7.0 | +0.2 | +6.2 | −0.3 | +5.1 |
+| 200 ms | +0.1 | +1.4 | +0.2 | +1.0 | 0.0 | +1.0 |
+
+In the three 8 ms trials with the popular lock last, Cohesive's adjusted differences were +23.7, +30.2 and +32.6 points. A small basket has fewer private locks to acquire before reaching the contested item. Moving that item first greatly reduced size bias, though 181 later buyers still won. Applications that promise strict arrival order need an explicit ordering policy.
+
+**Actual starts sometimes bunched together.** At 8 ms with the popular lock last, the median planned gap between buyers four and five was 657 µs. The actual median was 101 µs. Of 290 later winners, 234 came from the 302 groups where those starts were less than 1 ms apart. At 40 ms the actual median gap was 3.29 ms and at 200 ms it was 16.95 ms. These clocks measure entry into the client call. PostgreSQL lock grant times were not observed.
+
+At 8 ms, moving the popular lock from first to last reduced Cohesive's median batch p99 from 5.69 to 3.92 ms measured from actual start, and from 7.02 to 5.60 ms measured from scheduled start. Mean committed lines per order fell from 8.05 to 7.01. The latency samples include stockouts and the winning orders changed.
+
+### What the driver measures
+
+Each of 16 groups has its own popular SKU with eight units for eight buyers. Each buyer needs two units, so exactly four can succeed. Within each group the driver shuffles two baskets each of 2, 5, 10 and 15 items, keeping total demand at 64 lines. All other items are private. Moving the popular lock leaves the order contents unchanged.
+
+Groups start every 12 ms. Within a group, buyers draw independent uniform offsets from the selected window. The same draws are scaled across windows, with a separate random stream for basket sizes. The 0 ms control gives everyone the same target and breaks ties by input position. All three implementations and both lock positions share the same draw for each buyer. The driver launches in target order without waiting for earlier responses. Groups can overlap and requests can queue for the eight pooled connections. The data describe this synthetic schedule. Timer resolution affects actual starts, and a wider window also changes how much groups overlap. Rates include deliberate idle time and cannot estimate peak throughput.
+
+Three fresh Linux/PostgreSQL 17.10 trials used [SDK 87fd9a05](https://github.com/cohesivesystems/cohesive/commit/87fd9a05d90590ecf0d9577042b2ba11402ce203), tracked EF Core and raw Npgsql. Each trial had two warmups and 12 timed rounds per case, covering all six implementation orders twice. Across 110,592 timed attempts, 55,296 committed and 55,296 rolled back. SQL reconciliation checked inventory and versions, tenant isolation, headers, reservations and outbox events. Preflights covered complete SDK success traces, final-lock rejection and 45 outbox conflicts. The 1,440 sequential wire profiles ran separately. Replay independently reconstructs basket sizes, keys, targets and ranks and verifies capacity and actual launch clocks.
+
+[Verified summary](width/mixed/arrival/validated/summary.json) · [Pinned inputs](width/mixed/arrival/validated/inputs.json) · [Arrival driver](width/mixed/arrival/arrival.patch)
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study arrivals
+python3 -m unittest tests.test_order_placement -k test_arrival
+```
+
+To collect new trials, append `--sdk /path/to/cohesive --work /new/scratch` to the first Python command. The scratch directory must be new and outside the probe.
+
+## Mixed basket sizes competing for one popular SKU
+
+**Under limited stock, locking the popular SKU last let Cohesive commit 78.8% more orders per second but 4.9% fewer order lines per second.** The average accepted basket shrank from 8.08 to 4.36 lines. All three trials showed the drop in line throughput (−4.2%, −3.6%, −6.2%). The same eight buyers requested the same goods in both cases. Only four could buy the popular item.
+
+### Which orders succeeded?
+
+Each row covers 1,152 attempts per basket size. Every order requires two units of the popular item. With the popular row last, small baskets have fewer private rows to lock before reaching it. Every implementation showed a large difference in acceptance by size.
+
+| Implementation | Popular lock | 2 items | 5 items | 10 items | 15 items | Lines per accepted order |
+|---|---|---:|---:|---:|---:|---:|
+| Cohesive | First | 49.6% | 49.0% | 49.8% | 51.6% | 8.08 |
+| Cohesive | Last | 98.3% | 71.3% | 27.7% | 2.8% | 4.36 |
+| EF Core | First | 49.1% | 49.5% | 51.1% | 50.3% | 8.05 |
+| EF Core | Last | 97.9% | 49.0% | 46.2% | 6.9% | 5.03 |
+| Npgsql | First | 50.2% | 50.3% | 49.1% | 50.3% | 7.99 |
+| Npgsql | Last | 96.4% | 63.6% | 29.6% | 10.3% | 4.81 |
+
+Locking the popular row first evened out the acceptance rates by size. Launch position still mattered. Cohesive accepted 99.1% of orders launched first in the wave and 18.8% of those launched eighth. With the popular row last those rates were 55.4% and 46.0%. Each size occupied each launch position equally often. These rates describe synchronized bursts with sequential task starts. They do not establish PostgreSQL lock grant order or fairness under independent arrivals.
+
+### Throughput, latency and allocation
+
+With full stock the same move from first to last raised both Cohesive rates by 130.3% for mixed baskets. With limited stock and uniform 8-item baskets, both rose 44.5%. Only the mixed, limited case lets the winning basket sizes change how many lines commit. Here the SDK led EF Core on committed orders/s in 32/36 rounds but on committed lines/s in just 9/36.
+
+| Baskets | Stock | Popular lock | SDK orders/s | SDK lines/s | Orders/s vs EF | Lines/s vs EF | p99 vs EF | Bytes vs EF | Orders/s vs Npgsql | Lines/s vs Npgsql |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Uniform | Full | First | 1,108 | 8,864 | +3.6% | +3.6% | +0.7% | −70.0% | −24.5% | −24.5% |
+| Uniform | Full | Last | 2,239 | 17,909 | +26.5% | +26.5% | −8.4% | −69.9% | −23.8% | −23.8% |
+| Uniform | Limited | First | 975 | 7,802 | +2.1% | +2.1% | +2.4% | −66.3% | −24.6% | −24.6% |
+| Uniform | Limited | Last | 1,426 | 11,412 | +10.1% | +10.1% | −6.6% | −60.0% | −22.5% | −22.5% |
+| Mixed | Full | First | 1,099 | 8,794 | +3.7% | +3.7% | +2.5% | −69.1% | −24.2% | −24.2% |
+| Mixed | Full | Last | 2,473 | 19,781 | +27.5% | +27.5% | −13.1% | −69.0% | −21.3% | −21.3% |
+| Mixed | Limited | First | 964 | 7,811 | +0.6% | +2.2% | −3.1% | −65.0% | −24.4% | −23.3% |
+| Mixed | Limited | Last | 1,768 | 7,316 | +7.5% | −7.5% | −2.8% | −59.3% | −18.6% | −28.9% |
+
+Rates count committed orders and their reserved lines. Latency and allocation cover all attempts, including rolled-back orders. With limited stock in mixed baskets, moving the popular lock to the end reduced Cohesive p99 by 40.9% while increasing allocation per attempt by 35.6%. Rejected orders in this schedule already processed their private rows. Rates are medians, and percentage differences use median within-round ratios, so the two calculations can differ.
+
+### Method and replay
+
+- Each eight-buyer wave has two baskets each of 2, 5, 10 and 15 items, or eight 8-item baskets. Either way the wave requests 64 lines, including 16 units of a single popular SKU. Other keys are private. Full stock supplies all 16 popular units and limited stock supplies eight. A new popular key per wave prevents earlier outcomes from affecting later waves.
+- The driver rotates sizes over eight launch positions, with each mixed size appearing four times per position in each 128-attempt batch. The first and last schedules preserve header contents, reservation IDs and SKU quantities. The measurements cover three fresh Linux/PostgreSQL 17.10 trials on [SDK 87fd9a05](https://github.com/cohesivesystems/cohesive/commit/87fd9a05d90590ecf0d9577042b2ba11402ce203). Each case has two warmups and 12 timed rounds per trial, covering all six implementation permutations twice. The SDK retains execution history. The tracked EF Core and raw Npgsql implementations match the durable effects.
+- The trials checked 110,592 attempts (82,944 commits and 27,648 rejections). Each batch reconciles stock, versions, tenant isolation, order headers, reservations and events against the scheduled winners. Replay reconstructs all requested keys, launch slots and per-wave capacity. Preflights cover successful traces, last-line rejection and 45 outbox conflicts. The 1,440 sequential wire profiles separately check successful writes with private inventory at each size.
+
+[Verified results](width/mixed/validated/summary.json) · [Inputs](width/mixed/validated/inputs.json) · [Basket schedule and checks](width/mixed/BasketMix.cs) · [Driver changes](width/mixed/mix.patch)
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study mixed-width
+python3 -m unittest tests.test_order_placement -k test_mixed_width
+```
+
+To collect fresh trials, add `--sdk /path/to/cohesive --work /new/scratch/directory` to the first command. The SDK checkout must contain the merge commit above.
+
 ## Ordered writes at the same basket size
 
 **With eight buyers sharing the last SKU, the revised SDK processed 6.8% more 15-item orders and 8.4% more 16-item orders per second.** The respective p99 reductions were 10.4% and 10.9%. The database probe confirmed one fewer round trip in every 15- and 16-item placement. The revised SDK sends the last stock update and all 17 or 18 inserts together. At 13 and 14 items both revisions already used one write exchange.
