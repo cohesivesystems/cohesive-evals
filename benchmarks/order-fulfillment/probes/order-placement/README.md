@@ -1,5 +1,134 @@
 # Native order placement
 
+## Popular SKU p99 after a fixture reset
+
+[SDK #1112](https://github.com/cohesivesystems/cohesive/pull/1112) stays at [eb5042a3](https://github.com/cohesivesystems/cohesive/commit/eb5042a323823291e0c2a3f5352426b2a95df440). The earlier **13.9% p99 gap** to EF Core was concentrated in the first wave after a four-table `TRUNCATE`. A simpler SQL plan shifted much of its cost into execution and gave no repeatable end-to-end improvement.
+
+### How often does the reset matter?
+
+Each batch starts with eight buyers locking private inventory before requesting the same popular SKU. At 128 orders, nearest-rank p99 is the second slowest request. In the [original 72 rounds](popular-tail/baseline.json), that request came from the first eight orders 68 times for Cohesive and 66 times for EF. Recomputing on just the remaining 120 requests put Cohesive 2.0% below EF's p99. This sensitivity check leaves the published score intact. A separate [delete-only reset](popular-tail/delete.json) reduced the first-wave count to 7/36 for Cohesive. The p99 difference was +6.9%. Deleting rows also changes the amount of dead data in the tables.
+
+The [paired batch-length study](popular-tail/lengths.json) uses the original reset and counts **every order**. At 1,024 orders p99 is the eleventh slowest, so the first wave alone cannot fill the tail. Both rotations alternate arm and batch order over three fresh processes each. Ratios are medians of 72 within-round comparisons, which can differ from ratios of absolute medians.
+
+| Orders per reset | SDK p99 vs EF | SDK throughput vs EF | CPU/order vs EF | Bytes/order vs EF | SDK p99 from wave one |
+|---|---:|---:|---:|---:|---:|
+| 128 | +9.2% | −0.2% | −8.3% | −63.95% | 61/72 |
+| 1,024 | +0.7% | −0.7% | −7.0% | −63.99% | 7/72 |
+
+At 1,024 orders the SDK allocated 29,765 B/order and EF allocated 82,670. Cohesive won 35/72 p99 rounds. Trial medians ranged from 7.0% lower to 27.4% higher than EF, so the small pooled gap gives no reliable winner. The short-run penalty matters when plans are invalidated frequently. Neither case models a continuously running service.
+
+### PostgreSQL planning under the shared lock
+
+The [plan profile](popular-tail/plans/validated/summary.json) sampled PostgreSQL statement counters after eight and 128 orders. Each arm uses all eight connections. Treatments rotate between truncation, deletion and deletion followed by `DISCARD PLANS` on every connection. The delete-only treatment can inherit invalidations from the preceding arm. Restricting comparisons to the two forced invalidations helps separate planning from the effects of clearing physical storage. Sampling interrupts the batch, so no throughput claims use these runs.
+
+For the first wave after truncation, PostgreSQL planned the SDK's final statement eight times. Planning took **109.0 µs/order** against **30.2 µs** for EF's final save. Planning was slower in all 36 rounds by a paired median of 80.5 µs, while execution was 25.1 µs faster. Together that left a paired +54.0 µs per buyer under the shared lock. With explicit plan discard the combined gap was 58.7 µs. Both arms had median planning cost of zero in later waves. The SDK sends its first update with the second locking read. EF sends both updates at save time. These counters cover the final database write, excluding client scheduling and commit.
+
+### Why the SQL experiment was dropped
+
+[Candidate 22117433](https://github.com/cohesivesystems/cohesive/commit/2211743361cfb29077646ad0a9dc427914d43532) removed an explicit conflict target only for tables already checked to have a single primary key and no competing unique or exclusion indexes. It also used the first possible stopping point as the source of the result query. The ordered dependencies and failed-update fence stayed in place. All 66 focused SDK tests passed with PostgreSQL.
+
+The [matched counters](popular-tail/clocks/validated/summary.json) showed 23.0 µs less first-wave planning after truncation, offset by 19.2 µs more execution. The total paired saving was only 3.8 µs. Under explicit plan discard the total increased 0.9 µs. The delete-only arms had different plan reuse and cannot isolate this change.
+
+The [first six trials](popular-tail/matched.json) put candidate p99 1.6% higher. The [full twelve-trial comparison](popular-tail/pooled.json) repeats both binaries in reverse collection order. Both SDK arms pipeline the locking read and overlap creation decisions. Only the final SQL strategy varies. With the shared SKU last, the candidate won 68/144 p99 rounds, with paired **+0.9% p99, +0.3% throughput and −0.02% bytes/order**. The [candidate without switches](popular-tail/candidate.json) was 6.2% behind EF on p99. Comparing that number directly with the prior 13.9% would overstate the benefit.
+
+The new runs cover 552,960 timed orders and 69,120 diagnostic orders. The same stockout, rollback, deadlock recovery and durable-state checks apply. EF matches stored effects and omits SDK execution history. All original trials and SDK pins are preserved.
+
+### Replay the tail investigation
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in delete plans length length-reverse forward reverse clocks repeat-reverse repeat-forward candidate candidate-reverse; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "tail-$study"
+done
+python3 -m unittest tests.test_order_placement -k popular_tail -k wave_lengths -k reset_plan
+```
+
+For fresh runs supply `--sdk /path/to/cohesive --work /new/directory` for each build. The repeat studies require `--reuse` with the corresponding matched build in place of `--sdk` and verify the original assembly hashes.
+
+## Preparing four creations while the second inventory lock is pending
+
+[SDK #1112](https://github.com/cohesivesystems/cohesive/pull/1112) at [eb5042a3](https://github.com/cohesivesystems/cohesive/commit/eb5042a323823291e0c2a3f5352426b2a95df440) improved throughput **2.6%** over deferring the same work, with the popular SKU locked last. In the separate [unmodified SDK run](popular/plain.json), Cohesive still trailed EF Core by **2.1%** on throughput and had **13.9% higher p99**. The earlier 5.6% deficit came from a different run. The controlled comparison gives the best estimate of the scheduling change.
+
+### Where the time went
+
+Eight buyers each lock a private SKU before competing for one shared row. In the [initial profile](popular/initial/validated/summary.json) on `d3e74a51`, the longest interval was reaching the second lock, including queueing (2.02 ms). After the second authorization callback began, the SDK spent 120.1 µs preparing the final write, 88.2 µs more than EF. The largest movable part was evaluating and validating four creations for the order, two reservations and outbox entry (58.8 µs). The difference in PostgreSQL planning and execution for the final save was 3.3 µs. EF performs part of its preparation inside SaveChanges, so the callback intervals alone cannot identify an end-to-end gap.
+
+In `PipelinedLockedUpdates`, the SDK starts the first debit and second locking read together as before. While the read is pending, it can evaluate an immediately following batch of creations that depend only on the original process input. Candidates belong to one attempt. Authorization, version checks, writes, result publication and trace recording still follow process order. An invalid candidate defers to ordinary evaluation, so an earlier failure retains precedence. A failed attempt can discard speculative work.
+
+The [matched profile](popular/profile/validated/summary.json) observed early evaluation on 4,606 of 4,608 SDK orders. Client preparation after reaching the second lock fell 20.5 µs against deferred evaluation. The PostgreSQL interval from shared lock grant to recorded commit fell only 1.3 µs and the next handoff took 4.7 µs longer. These are paired differences of batch means. PostgreSQL records commit before actual lock release. Handoff includes the remainder of commit and waking the next waiter. Client and server clocks have separate origins. The profiles show where work moved but do not reproduce the original EF throughput gap. Each diagnostic covers 13,824 placements and stays separate from throughput measurements.
+
+### Matched scheduling control
+
+Both SDK arms use the same binary and SQL. An evaluation-only switch defers creation evaluation for the `batched` arm. The [first six trials](popular/combined.json) showed a 5.0% gain in forward rotation and a 0.4% loss in reverse. Repeating with identical binaries in reverse collection order yielded gains of 3.9% and 1.3%, respectively for reverse and forward rotation. The [pooled comparison](popular/pooled.json) covers 221,184 placements. The SDK won 88/144 hot-last rounds and 11/12 trial medians.
+
+| Lock pattern | Throughput vs deferred | p50 | p99 | App CPU/order | Bytes/order |
+|---|---:|---:|---:|---:|---:|
+| Four shared pairs | +1.4% | −2.3% | −2.2% | −0.7% | −0.04% |
+| Popular first | +4.1% | −4.0% | −3.9% | −1.4% | +0.01% |
+| Popular last | +2.6% | −1.9% | −2.6% | +0.2% | +0.01% |
+
+### Published SDK against EF Core and raw Npgsql
+
+The [forward](popular/plain-forward/validated/summary.json) and [reverse](popular/plain-reverse/validated/summary.json) runs restore the original four arms from the previous study, including the non-pipelined SDK control, and apply **no SDK patches**. They cover 110,592 verified placements. EF Core and raw Npgsql match durable effects and omit SDK execution history. Rates are independent medians. Percentages are medians of 72 within-round ratios per case.
+
+| Lock pattern | SDK orders/s | EF orders/s | Raw orders/s | SDK throughput vs EF | p99 vs EF | Bytes vs EF |
+|---|---:|---:|---:|---:|---:|---:|
+| Four shared pairs | 5,915 | 5,898 | 7,968 | +1.9% | +3.1% | −63.8% |
+| Popular first | 2,590 | 2,614 | 3,668 | −2.7% | +12.1% | −64.1% |
+| Popular last | 2,916 | 2,955 | 4,168 | −2.1% | +13.9% | −63.9% |
+
+With the popular SKU last, Cohesive used 5.9% less app CPU and 29,802 B/order versus EF's 82,664. The previous SDK archive measured 29,649 B/order. Both matched arms pay for the new candidate storage. The matched run put the SDK 1.6% ahead of EF, while the unmodified SDK trailed EF in five of six trials. A consistent lead over EF is unproven. Raw Npgsql remains faster.
+
+Each arm checks stockout rollback, a forced deadlock with canonical retry, both lock orders and durable state, as described below. No timed order needed a retry. SDK tests also compare sequential and pipelined evidence after two debits, including duplicate keys, rejected creation input and authorization failures.
+
+### Replay
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in initial profile forward reverse plain-forward plain-reverse repeat-reverse repeat-forward; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "popular-$study"
+done
+python3 -m unittest tests.test_order_placement -k popular
+```
+
+For fresh collection add `--sdk /path/to/cohesive --work /new/directory` per study. The repeat recipes take `--reuse` pointing to the corresponding original matched work directory in place of `--sdk` and require identical archived binary hashes.
+
+## Orders sharing one popular SKU
+
+The [merged SDK](https://github.com/cohesivesystems/cohesive/commit/d3e74a51366840a2c49f66107dc308ada6ae72aa) runs unchanged in this study. Eight clients each purchase two items. The control keeps four pairs of buyers, each pair sharing both SKUs. In the other two cases every buyer needs `sku0` and one private SKU. For example, the eighth basket always contains `sku0` and `sku8`. Only the acquisition order changes between `hot-first` and `hot-last`. The order header, reservation IDs, quantities, tenant, outbox message and requested effects stay identical.
+
+**Locking the common SKU second improved pipelined Cohesive throughput by 17.4% and reduced p99 by 12.5%.** Throughput improved in all six trial medians and 60/72 paired rounds. The improvement was 16.3% in forward rotation and 18.1% in reverse. P99 improved in 55/72 rounds. App CPU/order fell 9.6% and bytes/order rose 0.5%.
+
+| Basket pattern | Cohesive orders/s | EF Core orders/s | Raw Npgsql orders/s | Cohesive throughput vs EF | p99 vs EF | Bytes vs EF |
+|---|---:|---:|---:|---:|---:|---:|
+| Four shared pairs | 5,131 | 5,040 | 6,899 | −1.2% | +4.4% | −64.0% |
+| Common SKU first | 2,240 | 2,417 | 3,280 | −7.6% | +14.9% | −64.3% |
+| Common SKU last | 2,626 | 2,761 | 3,776 | −5.6% | +12.6% | −64.2% |
+
+EF Core gained 13.7% throughput and raw Npgsql gained 13.9% when the common SKU came last. The pipelined SDK still trailed EF throughput in all six trial medians with the common SKU last, despite using 9.3% less application CPU per order. The four-pair control changed direction across rotations. Treat that smaller difference cautiously.
+
+The result is consistent with doing independent work before contending for the common row. The benchmark measures end-to-end effects and cannot separate lock waits from time holding each lock. These baskets have one shared key and a private counterpart. A general lock policy also has to handle several shared keys, conflicting orderings, authorization and transition dependencies. The SDK continues to follow the authored order.
+
+### Safety checks and scope
+
+Each arm first proves both orders through the actual debit callbacks. A separate stockout check makes all eight transactions hold their private row before they compete for four units of `sku0`. Exactly four must succeed. The verifier reconstructs the expected rows from the winning lanes, checks all stock balances and versions, and rejects any extra order, reservation or event. Winners are allowed to vary. The SDK driver checks all six transition results and 20 trace events for each successful stockout preflight order. The existing forced deadlock and ordered retry checks still run before timing.
+
+Each timed batch seeds enough stock for all 128 orders and runs in waves of eight. The verifier checks every durable effect after the batch, including the other tenant's unchanged row. A rejection or deadlock fails the timed batch. This workload isolates contention among successful orders. It does not measure stockout latency.
+
+The [forward](overlap/forward/validated/summary.json) and [reverse](overlap/reverse/validated/summary.json) rotations each use three fresh Linux processes with PostgreSQL 17.10, two warmup rounds and 12 measured rounds. The four arms are the pipelined SDK, the batched SDK without update-and-lock pipelining, EF Core and raw Npgsql. EF and raw Npgsql match durable effects and omit the SDK execution history. The [combined report](overlap/combined.json) pools 72 within-round ratios per case, covering 110,592 verified orders. Absolute rates are separate medians and need not divide to the paired ratios.
+
+### Reproduction
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in overlap-forward overlap-reverse; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+python3 -m unittest tests.test_order_placement.PlacementTests.test_overlap_rotations
+```
+
+Add `--sdk /path/to/cohesive --work /new/scratch/directory` with a separate fresh directory per rotation to collect native trials. Only the evaluation driver is patched. Historical profiles keep their original SDK revisions.
+
 ## Evaluating transition inputs after the final write
 
 [SDK 30290601](https://github.com/cohesivesystems/cohesive/commit/30290601388092e1759814b741e26109ec86f9d8) reads a leaf expression's binding directly from an ordered token. The reducer still checks the entire list, including entries after the requested binding. Duplicate and null entries must still fail. Unordered tokens, local overrides and compound expressions use the existing index. Capability checks, field navigation, typed validation, the six transition results and commit ordering are unchanged.

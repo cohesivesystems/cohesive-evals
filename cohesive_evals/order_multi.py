@@ -8,6 +8,9 @@ from cohesive_evals.order_details import matrix
 from cohesive_evals.order_details.load import percentile
 
 SCENARIOS = (("disjoint", 8, 8), ("ordered", 8, 4), ("opposed", 8, 4))
+OVERLAP = (("ordered", 8, 4), ("hot-first", 8, 8), ("hot-last", 8, 8))
+LENGTHS = (matrix.COUNT, matrix.COUNT * 8)
+RESETS = ("truncate", "delete", "discard")
 DEADLOCK = "40P01"
 
 
@@ -23,6 +26,49 @@ class Schedule(Enum):
     PIPELINE_PROFILE = auto()
     OCCUPANCY = auto()
     FINISH = auto()
+    OVERLAP = auto()
+    OVERLAP_REVERSED = auto()
+    POPULAR_INITIAL = auto()
+    POPULAR = auto()
+    RESET_PLANS = auto()
+    COMPACT_PLANS = auto()
+    LENGTH = auto()
+    LENGTH_REVERSED = auto()
+
+    @property
+    def by_length(self):
+        """Compare a short and extended run with identical SKU contention."""
+        return self in (Schedule.LENGTH, Schedule.LENGTH_REVERSED)
+
+    @property
+    def plans(self):
+        """Identify the SQL counters sampled after the first wave and after all orders."""
+        return self in (Schedule.RESET_PLANS, Schedule.COMPACT_PLANS)
+
+    @property
+    def popular(self):
+        """Select the hot-last clock profiles, with or without the overlap marker."""
+        return self in (Schedule.POPULAR_INITIAL, Schedule.POPULAR)
+
+    @property
+    def overlapping(self):
+        """Identify baskets with a single common SKU and one lane-specific SKU."""
+        return (
+            self.plans
+            or self.popular
+            or self
+            in (
+                Schedule.OVERLAP,
+                Schedule.OVERLAP_REVERSED,
+                Schedule.LENGTH,
+                Schedule.LENGTH_REVERSED,
+            )
+        )
+
+    @property
+    def scenarios(self):
+        """Choose the pinned case rotation and number of distinct baskets per wave."""
+        return OVERLAP if self.overlapping else SCENARIOS
 
     @property
     def comparator(self):
@@ -33,17 +79,26 @@ class Schedule(Enum):
             Schedule.REVERSED: "batched",
             Schedule.OCCUPANCY: "batched",
             Schedule.FINISH: "batched",
+            Schedule.OVERLAP: "batched",
+            Schedule.OVERLAP_REVERSED: "batched",
+            Schedule.POPULAR_INITIAL: "batched",
+            Schedule.POPULAR: "batched",
         }.get(self)
 
     @property
     def profiled(self):
-        """Only instrument the ordered case and keep timings separate from the headline."""
-        return self in (
-            Schedule.BEFORE,
-            Schedule.AFTER,
-            Schedule.PIPELINE_PROFILE,
-            Schedule.OCCUPANCY,
-            Schedule.FINISH,
+        """Keep instrumented timings separate from ordinary throughput."""
+        return (
+            self.plans
+            or self.popular
+            or self
+            in (
+                Schedule.BEFORE,
+                Schedule.AFTER,
+                Schedule.PIPELINE_PROFILE,
+                Schedule.OCCUPANCY,
+                Schedule.FINISH,
+            )
         )
 
 
@@ -65,34 +120,42 @@ def preflight(check):
         raise ValueError("Incorrect lock order, rollback or deadlock recovery")
 
 
-def check_batch(row, scenario, trial, round_index, frequency, *, bounded=False):
+def check_batch(
+    row, scenario, trial, round_index, frequency, *, bounded=False, count=matrix.COUNT
+):
     """Reconstruct both keys per request and admit at most one victim per contending pair."""
     name, clients, pairs = scenario
     if (
         row["pairs"] != pairs
-        or row["verified"] != matrix.COUNT
+        or row["verified"] != count
         or type(row["cpuNs"]) is not int
         or row["cpuNs"] <= 0
     ):
         raise ValueError("Incomplete two-line placement batch")
-    metrics = order_placement.batch_metrics(row, clients, pairs, frequency)
-    metrics["cpuUs"] = row["cpuNs"] / (1000 * matrix.COUNT)
+    metrics = order_placement.batch_metrics(row, clients, pairs, frequency, count=count)
+    metrics["cpuUs"] = row["cpuNs"] / (1000 * count)
     requests = zip(
-        range(matrix.COUNT),
+        range(count),
         row["first"],
         row["second"],
         row["states"],
         row["retries"],
         strict=True,
     )
-    errors = row["retryErrors"] if bounded else [None] * matrix.COUNT
-    if len(errors) != matrix.COUNT or (not bounded and "retryErrors" in row):
+    errors = row["retryErrors"] if bounded else [None] * count
+    if len(errors) != count or (not bounded and "retryErrors" in row):
         raise ValueError("Unexpected retry schedule")
     for i, first, second, state, retries in requests:
-        pair = i % clients if name == "disjoint" else i % clients // 2
-        keys = [f"sku{2 * pair}", f"sku{2 * pair + 1}"]
-        if name == "opposed" and (i + trial + round_index) % 2:
-            keys.reverse()
+        if name in ("hot-first", "hot-last"):
+            # Every lane buys a different private SKU alongside the same sku0.
+            keys = ["sku0", f"sku{i % clients + 1}"]
+            if name == "hot-last":
+                keys.reverse()
+        else:
+            pair = i % clients if name == "disjoint" else i % clients // 2
+            keys = [f"sku{2 * pair}", f"sku{2 * pair + 1}"]
+            if name == "opposed" and (i + trial + round_index) % 2:
+                keys.reverse()
         if [first, second] != keys:
             raise ValueError("Wrong inventory lock sequence")
         if state is not None and (state != DEADLOCK or name != "opposed"):
@@ -105,6 +168,11 @@ def check_batch(row, scenario, trial, round_index, frequency, *, bounded=False):
             raise ValueError("Unmatched deadlock retry")
         if i % 2 and retries and row["retries"][i - 1] and not bounded:
             raise ValueError("Multiple victims under single-retry schedule")
+    if name == "hot-last":
+        ticks = row["ticks"]
+        # Removing a wave is a sensitivity check only. Keep the original p99 above.
+        metrics["firstWaveTail"] = ticks.index(percentile(ticks)) < clients
+        metrics["laterP99Us"] = percentile(ticks[clients:]) / 1000
     if bounded:
         metrics["repeatVictims"] = sum(len(item or []) for item in errors)
     return metrics
@@ -210,9 +278,20 @@ def lock_metrics(row, *, selective):
     )
     result["throughAckUs"] = sum(result[k + "Us"] for k in CLIENT)
     statements = row["statements"]
+    save = checked_writes(statements, row["arm"], count, selective)
+    result["saveUs"] = (
+        sum(s["executionMs"] + s["planningMs"] for s in save) * 1000 / count
+    )
+    for metric in ("execution", "planning"):
+        result[metric + "Us"] = sum(s[metric + "Ms"] for s in statements) * 1000 / count
+    return result
+
+
+def checked_writes(statements, arm, count, selective):
+    """Check statement shapes and affected rows, then isolate the final save commands."""
     if not statements:
         raise ValueError("Missing PostgreSQL write statistics")
-    if row["arm"] == "ef":
+    if arm == "ef":
         expected = (
             ("INSERT INTO orders ", 1),
             ("INSERT INTO outbox ", 1),
@@ -240,14 +319,152 @@ def lock_metrics(row, *, selective):
             or not item["planningMs"] >= 0
         ):
             raise ValueError("Unexpected PostgreSQL write statistics")
-    # EF sends all changes during SaveChanges. Cohesive has already sent
-    # its first UPDATE in the second lock call, outside the final write.
-    save = statements if row["arm"] == "ef" else statements[-1:]
-    result["saveUs"] = (
-        sum(s["executionMs"] + s["planningMs"] for s in save) * 1000 / count
+    # The SDK sends its first UPDATE earlier, in the second lock call.
+    return statements if arm == "ef" else statements[-1:]
+
+
+def plan_metrics(row, compact):
+    """Validate cumulative write counters and separate first-wave from later server work."""
+    arm = row["arm"]
+    early = checked_writes(row["initial"], arm, 8, True)
+    all_writes = checked_writes(row["statements"], arm, matrix.COUNT, True)
+    if arm != "ef":
+        sql = early[-1]["sql"]
+        if ("ON CONFLICT DO NOTHING" in sql) != compact or sql.count("SELECT") != (
+            6 if compact else 7
+        ):
+            raise ValueError("Wrong conflict or prefix plan")
+    for start, end in zip(row["initial"], row["statements"], strict=True):
+        if (
+            start["sql"] != end["sql"]
+            or type(start["plans"]) is not int
+            or type(end["plans"]) is not int
+            or not 0 <= start["plans"] <= end["plans"]
+            or any(end[k] < start[k] for k in ("planningMs", "executionMs"))
+        ):
+            raise ValueError("Inconsistent plan snapshots")
+    metrics = {"firstPlans": sum(x["plans"] for x in early)}
+    for name in ("planning", "execution"):
+        first = sum(x[name + "Ms"] for x in early)
+        total = sum(x[name + "Ms"] for x in all_writes)
+        metrics[name + "Us"] = first * 1000 / 8
+        metrics["later" + name.title() + "Us"] = (
+            (total - first) * 1000 / (matrix.COUNT - 8)
+        )
+    metrics["saveUs"] = metrics["planningUs"] + metrics["executionUs"]
+    return metrics
+
+
+def plan_summary(trials, study):
+    """Pair reset treatments within rounds. Sampling between waves precludes throughput claims."""
+    groups = {reset: [] for reset in RESETS}
+    for index, name in enumerate(study.trials):
+        for reset, batch in checked(
+            trials[name], index, study.strategies, study.two_line
+        ):
+            groups[reset].append(batch)
+    fields = (
+        "planningUs",
+        "executionUs",
+        "saveUs",
+        "laterPlanningUs",
+        "laterExecutionUs",
+        "p99Us",
+        "laterP99Us",
     )
-    for metric in ("execution", "planning"):
-        result[metric + "Us"] = sum(s[metric + "Ms"] for s in statements) * 1000 / count
+    return {
+        "orders": sum(map(len, groups.values())) * matrix.COUNT * len(study.strategies),
+        "resets": {
+            reset: {
+                **paired_phases(rows, study.strategies, fields),
+                "sdkFasterRounds": {
+                    arm: {
+                        key: sum(r["sdk"][key] < r[arm][key] for r in rows)
+                        for key in fields
+                    }
+                    for arm in study.strategies
+                    if arm != "sdk"
+                },
+                "medianFirstWavePlans": {
+                    arm: median(r[arm]["firstPlans"] for r in rows)
+                    for arm in study.strategies
+                },
+                "firstWaveTails": {
+                    arm: sum(r[arm]["firstWaveTail"] for r in rows)
+                    for arm in study.strategies
+                },
+            }
+            for reset, rows in groups.items()
+        },
+    }
+
+
+def popular_metrics(row, *, matched):
+    """Check the chain of eight grants per wave and four creations per SDK order."""
+    result = lock_metrics(row, selective=True)
+    result["popularUs"] = result["toWriteUs"] + result["toCommitUs"]
+    handoffs = []
+    for wave in range(0, matrix.COUNT, 8):
+        # The first grant in a wave has no preceding commit in that wave.
+        gaps = [
+            x["handoffUs"]
+            for x in row["server"][wave : wave + 8]
+            if x["handoffUs"] is not None
+        ]
+        if len(gaps) != 7 or any(type(g) is not int or g <= 0 for g in gaps):
+            raise ValueError("Invalid popular SKU handoff")
+        handoffs.extend(gaps)
+    result["handoffUs"] = sum(handoffs) / len(handoffs)
+
+    sdk = row["arm"] != "ef"
+    stages = ("decide", "project", "prepareBatch")
+    fields = {*stages, "count"}
+    if matched:
+        fields.add("preview")
+    previews = 0
+    for item, client in zip(row["creation"], row["client"], strict=True):
+        if (
+            item.keys() != fields
+            or any(type(v) is not int for v in item.values())
+            or item["count"] != (4 if sdk else 0)
+            or any(item[k] < 1 if sdk else item[k] != 0 for k in stages)
+        ):
+            raise ValueError("Incomplete creation profile")
+        early = item.get("preview", 0)
+        # A synchronous read can finish before the SDK has an opportunity to overlap.
+        if early not in (0, 1) or (early and row["arm"] != "sdk"):
+            raise ValueError("Unexpected early creation")
+        limit = client["betweenLocks"] if early else item["prepareBatch"]
+        if (
+            item["prepareBatch"] > client["prepare"]
+            or item["decide"] + item["project"] > limit
+        ):
+            raise ValueError("Creation outside the measured interval")
+        previews += early
+    for key in stages:
+        result[key + "Us"] = sum(item[key] for item in row["creation"]) / (
+            1000 * matrix.COUNT
+        )
+    result["evaluationUs"] = result["decideUs"] + result["projectUs"]
+    result["previews"] = previews
+    return result
+
+
+def popular_summary(batches, strategies):
+    """Pair hot-last clocks across arms, counting actual overlaps separately from timings."""
+    fields = (
+        *SERVER,
+        "popularUs",
+        "handoffUs",
+        "saveUs",
+        *(key + "Us" for key in CLIENT),
+        "prepareBatchUs",
+        "decideUs",
+        "projectUs",
+        "evaluationUs",
+    )
+    result = paired_phases(batches, strategies, fields)
+    result["previewedSdkOrders"] = sum(batch["sdk"]["previews"] for batch in batches)
     return result
 
 
@@ -365,10 +582,14 @@ def checked(data, index, strategies, schedule, statements=None):
     """Yield paired rounds only after checking all controls and their rotated launch order."""
     arms = (
         tuple(reversed(strategies))
-        if schedule == Schedule.REVERSED
+        if schedule
+        in (Schedule.REVERSED, Schedule.OVERLAP_REVERSED, Schedule.LENGTH_REVERSED)
         else tuple(strategies)
     )
-    cases = 1 if schedule.profiled else len(SCENARIOS)
+    by_length = schedule.by_length
+    scenarios = (OVERLAP[-1],) * len(LENGTHS) if by_length else schedule.scenarios
+    focus = "hot-last" if schedule.popular else "ordered"
+    cases = 1 if schedule.profiled and not schedule.plans else len(scenarios)
     if (
         data["trial"] != index
         or data["strategies"] != strategies
@@ -383,16 +604,30 @@ def checked(data, index, strategies, schedule, statements=None):
         raise ValueError("Unexpected multi-item trial settings")
     for check in data["checks"].values():
         preflight(check)
+        if schedule.overlapping:
+            winners = check.get("winners", [])
+            if (
+                check.get("sharedLocks") != [["sku0", "sku8"], ["sku8", "sku0"]]
+                or sorted(check.get("privateLocks", []))
+                != [f"sku{i}" for i in range(1, 9)]
+                or len(winners) != 4
+                or any(type(lane) is not int or not 0 <= lane < 8 for lane in winners)
+                or winners != sorted(set(winners))
+            ):
+                raise ValueError("Incorrect shared SKU lock preflight")
     samples = iter(data["samples"])
     for r in range(matrix.ROUNDS):
-        for step in range(len(SCENARIOS)):
-            pos = (r + index + step) % len(SCENARIOS)
-            scenario = SCENARIOS[pos]
-            if schedule.profiled and scenario[0] != "ordered":
+        for step in range(len(scenarios)):
+            pos = (r + index + step) % len(scenarios)
+            # Plan studies rotate three reset policies over the same private-then-popular basket.
+            scenario = OVERLAP[-1] if schedule.plans else scenarios[pos]
+            if schedule.profiled and not schedule.plans and scenario[0] != focus:
                 continue
             batch = {}
             for j in range(len(arms)):
-                arm = arms[(r + index + pos + j) % len(arms)]
+                # Alternate arms independently of the selected batch size.
+                offset = 0 if by_length else pos
+                arm = arms[(r + index + offset + j) % len(arms)]
                 row = next(samples)
                 if (row["round"], row["scenario"], row["arm"]) != (r, scenario[0], arm):
                     raise ValueError("Unpaired multi-item schedule")
@@ -402,9 +637,21 @@ def checked(data, index, strategies, schedule, statements=None):
                     index,
                     r,
                     data["frequency"],
-                    bounded=schedule.comparator is not None,
+                    bounded=by_length
+                    or schedule.plans
+                    or schedule.comparator is not None,
+                    count=LENGTHS[pos] if by_length else matrix.COUNT,
                 )
-                if schedule == Schedule.FINISH:
+                if schedule.plans:
+                    if row["reset"] != RESETS[pos]:
+                        raise ValueError("Unexpected fixture reset")
+                    compact = schedule == Schedule.COMPACT_PLANS and arm == "sdk"
+                    batch[arm].update(plan_metrics(row, compact))
+                elif schedule.popular:
+                    batch[arm].update(
+                        popular_metrics(row, matched=schedule == Schedule.POPULAR)
+                    )
+                elif schedule == Schedule.FINISH:
                     batch[arm].update(finish_metrics(row))
                 elif schedule == Schedule.OCCUPANCY:
                     batch[arm].update(
@@ -416,7 +663,19 @@ def checked(data, index, strategies, schedule, statements=None):
                     )
                 elif any(
                     key in row
-                    for key in ("calls", "server", "client", "statements", "stages")
+                    for key in (
+                        "calls",
+                        "server",
+                        "client",
+                        "statements",
+                        "stages",
+                        "creation",
+                    )
                 ):
                     raise ValueError("Instrumented placement in ordinary trial")
-            yield scenario[0], batch
+            if by_length:
+                yield LENGTHS[pos], batch
+            elif schedule.plans:
+                yield RESETS[pos], batch
+            else:
+                yield scenario[0], batch

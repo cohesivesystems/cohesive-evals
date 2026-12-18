@@ -218,6 +218,256 @@ class PlacementTests(unittest.TestCase):
                     row | change, ("opposed", 8, 4), 0, row["round"], data["frequency"]
                 )
 
+    def test_overlap_lock_sequences(self):
+        """Check both lock orders and reject missing lane isolation or partial orders."""
+        study = order_batching.OVERLAP
+        folder = PROBE / study.folder / "validated"
+        data = read_trials(folder, ("first",))["first"]
+        for case, common in (("hot-first", "first"), ("hot-last", "second")):
+            row = next(
+                r
+                for r in data["samples"]
+                if r["scenario"] == case and r["arm"] == "sdk"
+            )
+            private = "second" if common == "first" else "first"
+            self.assertEqual(row[common], ["sku0"] * 128)
+            self.assertEqual(row[private], [f"sku{i + 1}" for i in range(8)] * 16)
+            for change in (
+                {common: row[private], private: row[common]},
+                {private: ["sku1"] * 128},
+                {"verified": 127},
+                {"states": ["40P01"] + [None] * 127},
+            ):
+                with (
+                    self.subTest(case=case, field=next(iter(change))),
+                    self.assertRaises(ValueError),
+                ):
+                    order_multi.check_batch(
+                        row | change,
+                        (case, 8, 8),
+                        0,
+                        row["round"],
+                        data["frequency"],
+                        bounded=True,
+                    )
+        check = data["checks"]["sdk"]
+        for change in (
+            {"sharedLocks": list(reversed(check["sharedLocks"]))},
+            {"winners": [0, 1, 2, 2]},
+            {"winners": [0, 1, 2, 8]},
+            {"privateLocks": ["sku1"] * 8},
+        ):
+            data["checks"]["sdk"] = check | change
+            with (
+                self.subTest(change=change),
+                self.assertRaisesRegex(ValueError, "lock preflight"),
+            ):
+                list(order_batching.checked(data, 0, True, study))
+
+    def test_reset_plan_snapshots(self):
+        """Recompute first-wave costs and reject the wrong reset, SQL policy or snapshot."""
+        for study, orders in (
+            (order_batching.TAIL_PLANS, 27648),
+            (order_batching.TAIL_CLOCKS, 41472),
+        ):
+            report = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(report["orders"], orders)
+        folder = PROBE / study.folder / "validated"
+        data = read_trials(folder, ("first",))["first"]
+        row = next(r for r in data["samples"] if r["arm"] == "sdk")
+        stats = order_multi.plan_metrics(row, True)
+        first = row["initial"][-1]
+        self.assertAlmostEqual(stats["planningUs"], 1000 * first["planningMs"] / 8)
+        self.assertAlmostEqual(
+            stats["laterExecutionUs"],
+            1000 * (row["statements"][-1]["executionMs"] - first["executionMs"]) / 120,
+        )
+        with self.assertRaises(ValueError):
+            order_multi.plan_metrics(row, False)
+        for change in (
+            {"calls": 7},
+            {"executionMs": row["statements"][-1]["executionMs"] + 1},
+            {"plans": -1},
+        ):
+            damaged = [*row["initial"][:-1], first | change]
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                order_multi.plan_metrics(row | {"initial": damaged}, True)
+        row["reset"] = "other"
+        with self.assertRaisesRegex(ValueError, "reset"):
+            list(order_multi.checked(data, 0, study.strategies, study.two_line))
+
+    def test_paired_wave_lengths(self):
+        """Rank every order including wave one and reject a partial final wave."""
+        study = order_batching.TAIL_LENGTH
+        report = order_batching.replay(PROBE, study)["validated"]
+        self.assertEqual(report["orders"], 82944)
+        other = order_batching.TAIL_LENGTH_REVERSED
+        self.assertEqual(
+            order_batching.replay(PROBE, other)["validated"]["orders"], 82944
+        )
+        rows = order_batching.rotation_rows(PROBE, (study, other))
+        combined = order_batching.length_summary(rows, study.strategies)
+        self.assertEqual(combined, read_json(PROBE / "popular-tail/lengths.json"))
+        folder = PROBE / study.folder / "validated"
+        data = read_trials(folder, ("first",))["first"]
+        row = next(r for r in data["samples"] if r["verified"] == 1024)
+        # Nearest rank 1014 of 1024 is the eleventh slowest request.
+        metrics = order_multi.check_batch(
+            row,
+            ("hot-last", 8, 8),
+            0,
+            row["round"],
+            data["frequency"],
+            bounded=True,
+            count=1024,
+        )
+        self.assertEqual(metrics["p99Us"], sorted(row["ticks"])[-11] / 1000)
+        row["ticks"].pop()
+        with self.assertRaises(ValueError):
+            list(order_multi.checked(data, 0, study.strategies, study.two_line))
+
+    def test_popular_tail_rotations(self):
+        """Verify each raw schedule before comparing full and post-reset wave scores."""
+        m = order_batching
+        matched = (m.TAIL_MATCHED, m.TAIL_REVERSED)
+        for name, studies in (
+            ("baseline", (m.POPULAR_NATIVE, m.POPULAR_NATIVE_REVERSED)),
+            ("delete", (m.TAIL_DELETE,)),
+            ("matched", matched),
+            ("pooled", (*matched, m.TAIL_REPEAT_REVERSED, m.TAIL_REPEAT)),
+            ("candidate", (m.TAIL_CANDIDATE, m.TAIL_CANDIDATE_REVERSED)),
+        ):
+            with self.subTest(name=name):
+                for study in studies:
+                    summary = m.replay(PROBE, study)["validated"]
+                    self.assertEqual(summary["orders"], 55296)
+                    self.assertEqual(summary["attempts"], summary["orders"])
+                result = m.wave_report(PROBE, studies)
+                if name not in ("baseline", "delete"):
+                    result["comparison"] = m.pipeline_comparison(
+                        PROBE, studies[:2], repeats=studies[2:]
+                    )
+                self.assertEqual(result, read_json(PROBE / f"popular-tail/{name}.json"))
+        with self.assertRaises(ValueError):
+            m.wave_report(PROBE, (m.POPULAR_NATIVE, m.TAIL_CANDIDATE))
+
+    def test_popular_profile(self):
+        """Require one first grant per wave and charge evaluation to the correct phase."""
+        for study in (order_batching.POPULAR_INITIAL, order_batching.POPULAR_PROFILE):
+            report = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(report["orders"], 13824)
+        folder = PROBE / order_batching.POPULAR_PROFILE.folder / "validated"
+        data = read_trials(folder, ("first",))["first"]
+        row = next(r for r in data["samples"] if r["arm"] == "sdk")
+        metrics = order_multi.popular_metrics(row, matched=True)
+        self.assertAlmostEqual(
+            metrics["popularUs"],
+            sum(x["toWriteUs"] + x["toCommitUs"] for x in row["server"]) / 128,
+        )
+        self.assertGreater(metrics["previews"], 0)
+        for field, change in (
+            ("creation", {"count": 3}),
+            ("creation", {"preview": 1, "project": row["client"][0]["betweenLocks"]}),
+            ("creation", {"preview": 0, "decide": row["client"][0]["prepare"]}),
+            (
+                "server",
+                {"handoffUs": 1 if row["server"][0]["handoffUs"] is None else None},
+            ),
+        ):
+            values = [row[field][0] | change, *row[field][1:]]
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                order_multi.popular_metrics(row | {field: values}, matched=True)
+
+    def test_popular_rotations(self):
+        """Rebuild the same-binary comparison from each measured wave schedule."""
+        studies = (order_batching.POPULAR, order_batching.POPULAR_REVERSED)
+        ratios = []
+        for study in studies:
+            report = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(report["orders"], 55296)
+            self.assertEqual(report["attempts"], report["orders"])
+            for data in read_trials(
+                PROBE / study.folder / "validated", study.trials
+            ).values():
+                elapsed = {
+                    (r["round"], r["arm"]): r["elapsed"]
+                    for r in data["samples"]
+                    if r["scenario"] == "hot-last"
+                }
+                ratios.extend(
+                    elapsed[i, "batched"] / elapsed[i, "sdk"] for i in range(12)
+                )
+        result = order_batching.pipeline_comparison(PROBE, studies)
+        self.assertEqual(result, read_json(PROBE / "popular/combined.json"))
+        effect = result["cases"]["hot-last"]["sdkOver"]["batched"]["ordersPerSecond"]
+        self.assertEqual(effect["pairs"], 72)
+        self.assertAlmostEqual(effect["ratio"], median(ratios))
+
+    def test_popular_repeats(self):
+        """Reject swapped repeat groups and pool only fresh trials from the original builds."""
+        originals = (order_batching.POPULAR, order_batching.POPULAR_REVERSED)
+        repeats = (
+            order_batching.POPULAR_REPEAT_REVERSED,
+            order_batching.POPULAR_REPEAT,
+        )
+        for study in repeats:
+            report = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(report["attempts"], report["orders"])
+        with self.assertRaises(ValueError):
+            order_batching.pipeline_comparison(PROBE, originals, repeats=repeats[::-1])
+        report = order_batching.pipeline_comparison(PROBE, originals, repeats=repeats)
+        self.assertEqual(report, read_json(PROBE / "popular/pooled.json"))
+        self.assertEqual(
+            report["cases"]["hot-last"]["sdkOver"]["batched"]["ordersPerSecond"][
+                "pairs"
+            ],
+            144,
+        )
+
+    def test_popular_native(self):
+        """Replay unmodified SDK binaries with exactly the previous workload and controls."""
+        studies = (
+            order_batching.POPULAR_NATIVE,
+            order_batching.POPULAR_NATIVE_REVERSED,
+        )
+        previous = (order_batching.OVERLAP, order_batching.OVERLAP_REVERSED)
+        for study, before in zip(studies, previous, strict=True):
+            self.assertFalse(study.sdk_patches)
+            self.assertEqual(study.overlays, before.overlays)
+            self.assertEqual(study.strategies, before.strategies)
+            report = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(report["attempts"], 55296)
+            self.assertEqual(report["orders"], 55296)
+        self.assertEqual(
+            order_batching.pipeline_comparison(PROBE, studies),
+            read_json(PROBE / "popular/plain.json"),
+        )
+
+    def test_overlap_rotations(self):
+        """Rebuild both schedules and independently pair the lock orders within each round."""
+        studies = (order_batching.OVERLAP, order_batching.OVERLAP_REVERSED)
+        ratios = []
+        for study in studies:
+            report = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(report["orders"], 55296)
+            self.assertEqual(report["attempts"], report["orders"])
+            folder = PROBE / study.folder / "validated"
+            for data in read_trials(folder, study.trials).values():
+                elapsed = {
+                    (r["round"], r["scenario"]): r["elapsed"]
+                    for r in data["samples"]
+                    if r["arm"] == "sdk"
+                }
+                # With equal completed counts, throughput is inverse elapsed time.
+                for i in range(12):
+                    ratios.append(elapsed[i, "hot-first"] / elapsed[i, "hot-last"])
+        result = order_batching.pipeline_comparison(PROBE, studies)
+        self.assertEqual(result, read_json(PROBE / "overlap/combined.json"))
+        effect = result["hotLastOverFirst"]["sdk"]["ordersPerSecond"]
+        self.assertEqual(effect["pairs"], 72)
+        self.assertAlmostEqual(effect["ratio"], median(ratios))
+        self.assertEqual(effect["wins"], sum(x > 1 for x in ratios))
+
     def test_post_write_clocks(self):
         """Keep the same request for every p99 interval and reject damaged timings."""
         for study in (order_batching.FINISH_INITIAL, order_batching.FINISH_PROFILE):
