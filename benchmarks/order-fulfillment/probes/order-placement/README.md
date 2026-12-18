@@ -1,5 +1,110 @@
 # Native order placement
 
+## Does basket order determine who gets stock?
+
+**Shuffling each buyer’s route had the largest effect.** On the fixed route with immediate resubmission, 119 of 288 Cohesive buyers got nothing and 123 got all 16 orders. With shuffled routes, every buyer won at least once on all three implementations, even without pauses. Pauses alone reduced the number of buyers who got nothing but left a wide spread.
+
+Each cell shows **buyers with no wins out of 288** and the **mean distance from eight wins**. For example, 1.19 means buyers finished 1.19 orders away from an even share on average, counting both surpluses and shortfalls.
+
+| Basket order | Pause after each response | Cohesive | EF Core | Raw Npgsql |
+|---|---|---:|---:|---:|
+| Fixed | None | 119 · 7.24 | 110 · 7.00 | 110 · 7.17 |
+| Fixed | 0.5–2 s | 17 · 4.84 | 24 · 4.86 | 27 · 4.94 |
+| Shuffled | None | 0 · 0.87 | 0 · 0.78 | 0 · 0.78 |
+| Shuffled | 0.5–2 s | 0 · 1.19 | 0 · 1.19 | 0 · 1.19 |
+
+With the same fixed route, a buyer who moves ahead tends to reach the next scarce SKU first too. Shuffling changes which SKU each buyer reaches early. With shuffled routes and uniform random pauses, **all three implementations awarded the same 2,304 orders to the same buyers**. Buyers won 4–12 orders each. The median observed pause was about 1.24 s.
+
+To separate the arrival pattern from database execution, replay ranks buyers for each SKU using only the route and the cumulative planned pauses, assigning zero time to each purchase. It drops SKUs tied at the fourth-place cutoff. This predicted all 2,304 winners in the shuffled, paced case and 2,157 of 2,160 eligible Cohesive wins on the fixed, paced route. The first fixed basket starts with an eight-way tie in every group.
+
+### What if some buyers are consistently slower?
+
+In a separate sensitivity trial, each of the eight buyers kept a different pace throughout the session. We added 0 to 5.25 s in 0.75 s steps to the same 0.5–2 s draws and rotated these offsets across buyers. The median observed pause was 3.87 s.
+
+| Planned pause range | Mean wins out of 16, all three implementations |
+|---|---:|
+| 0.50–2.00 s | 14.50 |
+| 1.25–2.75 s | 13.00 |
+| 2.00–3.50 s | 10.25 |
+| 2.75–4.25 s | 7.00 |
+| 3.50–5.00 s | 5.92 |
+| 4.25–5.75 s | 4.83 |
+| 5.00–6.50 s | 4.67 |
+| 5.75–7.25 s | 3.83 |
+
+Every buyer won at least three orders. **Persistent speed differences still mattered.** All three implementations agreed on all 768 placements, and the planned arrivals predicted every winner. Each row represents 12 buyer runs. This single trial illustrates a possible bias under first-come allocation. Shuffled routes offer no guarantee of an equal share.
+
+### How the comparison works
+
+Each group of eight buyers competes for four units of each of 16 shared SKUs. Each buyer attempts each basket once, always locking its private SKU before the shared one. Shuffling changes the sequence of baskets, keeping the two locks within each basket in the same order. Every group must have exactly 64 successes and 64 rejections.
+
+The native Linux/PostgreSQL driver runs 12 groups per case with disjoint inventory, 200 ms between launches and a shared eight-connection pool. It rotates the starting buyer, keeps one request outstanding per buyer and waits for that buyer’s response before starting the next pause. Faster buyers can move on while others are still deciding. The first request has no pause. The client records actual start and completion times separately from the planned delays.
+
+The main comparison rotates implementation order across three fresh trials, with two immediate warmups per implementation per trial. Each buyer gets an independent Fisher–Yates permutation in the shuffled cases. Separate deterministic draws give the same routes across implementations and the same pauses across both paced cases. The mixed-pace check reuses the first trial’s shuffled routes and draws in one additional fresh trial. These are synthetic scenarios for repeat purchases. They measure how stock is distributed under a specified arrival pattern. They do not estimate customer behavior, database lock grant order or peak throughput.
+
+### Evidence and replay
+
+[Main comparison](flow/fairness/validated/summary.json) · [Mixed pace](flow/tempo/validated/summary.json) · [SDK 9af087cd](https://github.com/cohesivesystems/cohesive/commit/9af087cd2552649f43fffdf0fa8d4f9109017b36)
+
+The two studies check 59,904 attempts, split evenly between placements and rejections. Replay reconstructs the routes, pauses, launch order, basket keys and winners from the archived inputs and clocks. The native driver checks exact stock, revisions, orders, reservations, outbox rows and tenant isolation. It retains the rollback, deadlock recovery and SDK evidence checks. EF Core and raw Npgsql match durable effects and omit SDK execution history.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in fairness fairness-tempo; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+```
+
+## When buyers start their next order immediately
+
+With four units for eight buyers per shared SKU, **Cohesive committed 2.28× as many orders per second** when buyers could move on independently. It won all 72 paired rounds against synchronized waves. Overlapping work on different keys also changed who got the inventory. In 239 of 576 buyer runs, a buyer placed none of its 16 orders, compared with two such runs under the wave barrier.
+
+### Design
+
+[SDK 9af087cd](https://github.com/cohesivesystems/cohesive/commit/9af087cd2552649f43fffdf0fa8d4f9109017b36) runs unchanged. Each buyer visits the same 16 shared SKUs in order, locking a private SKU first on every request. In waves, all eight buyers wait for the slowest response before moving to the next shared SKU. In the closed loop each buyer starts its next request as soon as its own response arrives. The median number of overlapping group boundaries was 15 of 15 for every closed-loop arm and zero for waves.
+
+Each 128-attempt batch commits 64 orders. Even stock supplies four units per shared SKU. Clustered stock alternates four full SKUs and four empty ones, twice. Both fixtures reset the same tables, seed private stock and update the same shared rows before timing. Clustered rejections occur on the second lock and must undo the private debit. The closed loop models eight clients without think time. It allows contention to move between keys and does not impose a fixed external arrival rate.
+
+### Committed throughput and per-attempt costs
+
+| Schedule and stock | SDK orders/s | EF Core orders/s | Npgsql orders/s | SDK throughput vs EF | SDK p99 vs EF | SDK bytes vs EF |
+|---|---:|---:|---:|---:|---:|---:|
+| Waves, even | 1,259 | 1,132 | 1,822 | +6.6% | +3.7% | −53.9% |
+| Waves, clustered | 1,410 | 1,198 | 2,036 | +5.7% | −1.3% | −55.3% |
+| Closed loop, even | 3,023 | 2,768 | 3,868 | +6.0% | −0.7% | −55.1% |
+| Closed loop, clustered | 3,191 | 3,066 | 4,087 | +3.0% | −2.5% | −54.9% |
+
+Rates are independent medians. Changes are medians of ratios within each round. The SDK uses ordered primary-key writes. The second SDK arm retains the single-statement final write. EF Core and Npgsql match database effects and omit the SDK execution history. Closed-loop SDK throughput was 21.0% below raw Npgsql with even stock and 19.5% below with clustered stock. SDK p99 beat EF in only 37/72 and 40/72 rounds respectively.
+
+**Stockout clustering increased closed-loop SDK p99 by 56.8%** against even stock. P99 increased in 69/72 rounds even as throughput rose 6.5%. Median successful latency rose 7.0% and median rejection latency fell 57.5%. In the clustered case every buyer gets eight wins by construction, while requests for full SKUs serialize eight successful writes.
+
+### Who gets the stock?
+
+Each buyer run covers one client in one timed batch. With evenly distributed stock, earlier requests tended to keep winning across successive groups. Client timestamps measure request starts. The study does not observe PostgreSQL lock grant order.
+
+| Implementation | No wins in waves | No wins in closed loop | All 16 wins in closed loop | Closed-loop orders won by the first four starters |
+|---|---:|---:|---:|---:|
+| Ordered Cohesive | 2 | 239 | 246 | 96.7% |
+| Prior Cohesive | 2 | 248 | 252 | 97.0% |
+| EF Core | 6 | 215 | 233 | 96.7% |
+| Npgsql | 1 | 214 | 236 | 95.7% |
+
+Counts use 576 buyer runs per arm and schedule. The last column ranks starts independently for each shared SKU, with lane order breaking timestamp ties. This pattern depends on the fixed key order and immediate resubmission. It cannot establish starvation for customers with random baskets or think time.
+
+### Replay
+
+The [combined report](flow/combined.json) pools the [forward](flow/forward/validated/summary.json) and [reverse](flow/reverse/validated/summary.json) rotations. Six fresh Linux/PostgreSQL 17.10 trials each use two warmup rounds and twelve measured rounds per case, for 147,456 verified attempts. The verifier checks buyer timelines, per-SKU placement counts, stock and revisions, exact successful rows, rollback, tenant isolation, trace and deadlock preflights. Histogram index i counts buyers with i wins.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in flow flow-reverse; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+python3 -m unittest tests.test_order_placement -k traffic
+```
+
+For a fresh collection, add `--sdk /path/to/cohesive --work /new/path` for each rotation using a distinct work directory outside the probe.
+
 ## Ordered writes and the stockout tail
 
 [SDK eae0ad17](https://github.com/cohesivesystems/cohesive/pull/1123) adds an opt-in `PipelinedPrimaryKeyWrites` mode. With four units for eight buyers and the popular SKU locked last, ordered writes reduced p99 by **9.3%** against the previous mode in the same build. They won 96/144 rounds and all 12 trial medians. Committed throughput rose **6.4%** and bytes per attempt fell **0.5%**. Against EF Core p99 was 1.4% lower (76/144 wins), throughput was 2.5% higher and allocation was 53.5% lower. The p99 results against EF are consistent with parity on this workload.

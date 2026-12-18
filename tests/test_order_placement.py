@@ -14,6 +14,7 @@ from cohesive_evals import (
     order_budgets,
     order_completion,
     order_contention,
+    order_fairness,
     order_handoff,
     order_insert_dispatch,
     order_inserts,
@@ -403,6 +404,225 @@ class PlacementTests(unittest.TestCase):
             self.assertAlmostEqual(
                 paired["ordersPerSecond"]["ratio"], median(throughput)
             )
+
+    def test_fairness_replay(self):
+        """Reconstruct buyer counts, actual idle gaps and common winners from raw requests."""
+        study = order_batching.FAIRNESS
+        result = order_batching.replay(PROBE, study)["validated"]
+        trials = read_trials(PROBE / study.folder / "validated", study.trials)
+        total = 0
+        for case, clients, _ in study.scenarios:
+            counts = Counter()
+            gaps = []
+            shared = 0
+            for data in trials.values():
+                samples = [row for row in data["samples"] if row["scenario"] == case]
+                shared += sum(
+                    all(group)
+                    for group in zip(*(r["placed"] for r in samples), strict=True)
+                )
+                total += sum(len(row["ticks"]) for row in samples)
+                row = next(r for r in samples if r["arm"] == "sdk")
+                # Group by buyer using canonical basket ids. Recover visit order from
+                # timestamps without reading either the route or the scheduled delays.
+                for base in range(0, len(row["ticks"]), data["count"]):
+                    for lane in range(clients):
+                        ids = range(base + lane, base + data["count"], clients)
+                        counts[sum(row["placed"][i] for i in ids)] += 1
+                        for i, j in pairwise(
+                            sorted(ids, key=row["starts"].__getitem__)
+                        ):
+                            gaps.append(
+                                row["starts"][j] - row["starts"][i] - row["ticks"][i]
+                            )
+            report = result["cases"][case]
+            self.assertEqual(shared, report["sameWinnerAllArms"])
+            sdk = report["arms"]["sdk"]
+            self.assertEqual([counts[i] for i in range(17)], sdk["winsHistogram"])
+            self.assertEqual(counts.total(), sdk["buyers"])
+            self.assertAlmostEqual(median(gaps) / 1e6, sdk["medianGapMs"])
+            deviation = sum(abs(i - 8) * n for i, n in counts.items()) / counts.total()
+            self.assertAlmostEqual(deviation, sdk["meanAbsoluteDeviation"])
+        self.assertEqual(total, result["attempts"])
+        self.assertEqual(total // 2, result["placed"])
+        self.assertEqual(total // 2, result["rejected"])
+
+    def test_fairness_persistent_pace(self):
+        """Match the same routes and jitter, then rank buyers by their actual planned waits."""
+        study = order_batching.TEMPO
+        case = order_batching.replay(PROBE, study)["validated"]["cases"][
+            "random-tempo-paced"
+        ]
+        matched = read_trials(
+            PROBE / order_batching.FAIRNESS.folder / "validated", ("first",)
+        )["first"]
+        base = next(r for r in matched["samples"] if r["scenario"] == "random-paced")
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        for row in data["samples"]:
+            self.assertEqual(base["routes"], row["routes"])
+            wins = [[] for _ in range(8)]
+            for cohort in range(data["rounds"]):
+                offsets = []
+                for lane in range(8):
+                    i = cohort * 8 + lane
+                    before, after = base["pausesMs"][i], row["pausesMs"][i]
+                    self.assertEqual(after[0], 0)
+                    differences = {
+                        a - b for a, b in zip(after[1:], before[1:], strict=True)
+                    }
+                    self.assertEqual(len(differences), 1)
+                    offsets.append(differences.pop())
+                self.assertEqual(sorted(offsets), list(range(0, 6000, 750)))
+                start = cohort * data["count"]
+                for rank, lane in enumerate(sorted(range(8), key=offsets.__getitem__)):
+                    wins[rank].append(
+                        sum(row["placed"][start + lane : start + data["count"] : 8])
+                    )
+            self.assertEqual(
+                [sum(w) / len(w) for w in wins],
+                case["arms"][row["arm"]]["meanWinsByTempo"],
+            )
+
+    def test_fairness_controls(self):
+        """Reject substituted permutations, skipped waits and winners moved across SKUs."""
+        study = order_batching.FAIRNESS
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        case = next(c for c in study.scenarios if c[0] == "random-paced")
+        row = next(r for r in data["samples"] if r["scenario"] == case[0])
+        routes = row["routes"].copy()
+        routes[0] = routes[0][::-1]
+        pauses = row["pausesMs"].copy()
+        pauses[0] = [0] * len(pauses[0])
+        starts = row["starts"].copy()
+        first, second = (basket * case[1] for basket in row["routes"][0][:2])
+        starts[second] = starts[first] + row["ticks"][first]
+        placed = row["placed"].copy()
+        placed[placed.index(True)] = False
+        placed[placed.index(False, case[1])] = True
+        for change in (
+            {"routes": routes},
+            {"pausesMs": pauses},
+            {"starts": starts},
+            {"placed": placed},
+            {"second": row["first"]},
+        ):
+            with self.subTest(change=tuple(change)), self.assertRaises(ValueError):
+                order_fairness.outcomes(row | change, 0, case, data["frequency"])
+        samples = data["samples"].copy()
+        samples[:2] = samples[1::-1]
+        with self.assertRaisesRegex(ValueError, "Unpaired"):
+            list(order_fairness.checked(data | {"samples": samples}, 0, study))
+
+    def test_fairness_prediction_excludes_ties(self):
+        """Omit a tied fourth place without discarding rankings on unrelated SKUs."""
+        starts = [0, 1, 2, 3, 3, 5, 6, 7, 7, 6, 5, 4, 3, 2, 1, 0]
+        untied = order_multi.first_starters(starts, 8, 4, omit_ties=True)
+        self.assertEqual(untied, {12, 13, 14, 15})
+        self.assertEqual(
+            order_multi.first_starters(starts, 8, 4), untied | {0, 1, 2, 3}
+        )
+
+    def test_traffic_schedule_and_stock(self):
+        """Reject buyer overlap, broken barriers and stock shifted between groups."""
+        study = order_batching.FLOW
+        folder = PROBE / study.folder / "validated"
+        data = read_trials(folder, ("first",))["first"]
+        case = next(c for c in study.scenarios if c[0] == "wave-clustered")
+        row = next(r for r in data["samples"] if r["scenario"] == case[0])
+        result = order_multi.traffic_metrics(row, case, data["frequency"])
+        self.assertEqual(
+            (result["placed"], result["rejected"], result["overlaps"]), (64, 64, 0)
+        )
+        placed = row["placed"].copy()
+        placed[0], placed[32] = placed[32], placed[0]
+        for change in (
+            {"stock": [4] * 16},
+            {"placed": placed},
+            {"starts": row["starts"][:-1]},
+            {"starts": [False] * 128},
+            {"starts": [0] * 128},
+            {"starts": [row["elapsed"]] * 128},
+            {"first": row["second"], "second": row["first"]},
+        ):
+            with self.subTest(change=tuple(change)), self.assertRaises(ValueError):
+                order_multi.traffic_metrics(row | change, case, data["frequency"])
+
+        # Move the next request for the first buyer to finish into the preceding
+        # wave. This preserves per-buyer order but violates the group barrier.
+        ends = [s + t for s, t in zip(row["starts"][:8], row["ticks"][:8], strict=True)]
+        lane = ends.index(min(ends))
+        starts = row["starts"].copy()
+        starts[8 + lane] = ends[lane]
+        with self.assertRaisesRegex(ValueError, "barrier"):
+            order_multi.traffic_metrics(
+                row | {"starts": starts}, case, data["frequency"]
+            )
+
+    def test_traffic_comparison(self):
+        """Recompute paired pacing, tail and clustering ratios from both raw rotations."""
+        studies = (order_batching.FLOW, order_batching.FLOW_REVERSE)
+        throughput, p99, allocations = [], [], []
+        wins = Counter()
+        early = 0
+        for study in studies:
+            order_batching.replay(PROBE, study)
+            for trial in read_trials(
+                PROBE / study.folder / "validated", study.trials
+            ).values():
+                batches = {
+                    (r["round"], r["scenario"], r["arm"]): r for r in trial["samples"]
+                }
+                for index in range(trial["rounds"]):
+                    even = batches[index, "flow-even", "sdk"]
+                    burst = batches[index, "flow-clustered", "sdk"]
+                    ef = batches[index, "flow-clustered", "ef"]
+                    wave = batches[index, "wave-even", "sdk"]
+                    self.assertEqual(sum(burst["placed"]), 64)
+                    wins.update(sum(even["placed"][i::8]) for i in range(8))
+                    for g in range(0, 128, 8):
+                        requests = zip(
+                            even["starts"][g : g + 8],
+                            even["placed"][g : g + 8],
+                            strict=True,
+                        )
+                        early += sum(
+                            placed
+                            for _, placed in sorted(requests, key=lambda x: x[0])[:4]
+                        )
+                    throughput.append(wave["elapsed"] / even["elapsed"])
+                    p99.append(sorted(burst["ticks"])[-2] / sorted(ef["ticks"])[-2])
+                    allocations.append(burst["allocated"] / even["allocated"])
+        report = order_batching.traffic_comparison(PROBE)
+        buyers = report["cases"]["flow-even"]["buyerOutcomes"]["sdk"]
+        self.assertEqual(buyers["winsHistogram"], [wins[n] for n in range(17)])
+        self.assertEqual(buyers["earliestHalfPlaced"], early)
+        self.assertEqual(buyers["placed"], 72 * 64)
+        self.assertEqual(
+            report["cases"]["flow-clustered"]["buyerOutcomes"]["sdk"]["winsHistogram"][
+                8
+            ],
+            72 * 8,
+        )
+        self.assertEqual(report, read_json(PROBE / "flow/combined.json"))
+        self.assertEqual((report["placed"], report["rejected"]), (73728, 73728))
+        self.assertAlmostEqual(
+            report["flowOverWave"]["even"]["sdk"]["ordersPerSecond"]["ratio"],
+            median(throughput),
+        )
+        self.assertAlmostEqual(
+            report["cases"]["flow-clustered"]["sdkOver"]["ef"]["p99Us"]["ratio"],
+            median(p99),
+        )
+        self.assertAlmostEqual(
+            report["clusteredOverEven"]["flow"]["sdk"]["bytes"]["ratio"],
+            median(allocations),
+        )
+        for name, case in report["cases"].items():
+            for overlap in case["medianOverlappingGroups"].values():
+                if name.startswith("wave-"):
+                    self.assertEqual(overlap, 0)
+                else:
+                    self.assertGreater(overlap, 0)
 
     def test_stockout_write_plans(self):
         """Count committed saves separately from the first private updates that roll back."""
