@@ -2,7 +2,7 @@
 
 [Stage one](Stage1.lean) rebuilds a PostgreSQL index in pages of Loads.
 [Stage two](Search.lean) adds a MongoDB Facility lookup to every Stop.
-Both use the same [pinned SDK](https://github.com/cohesivesystems/cohesive/commit/c67ae589446e15f055ed3092d4ddfc5795947ef7).
+Both use the same [pinned SDK](https://github.com/cohesivesystems/cohesive/commit/713c8fec724ab70c52419a3ba98144c2e4c9e4dc).
 The [record](report.json) covers MV-01 through MV-05, two negative controls,
 source hashes, page sizes and observed key sets. This measures correctness.
 It supplies no latency or agent-cost estimate.
@@ -13,7 +13,7 @@ It supplies no latency or agent-cost estimate.
 def Item := shape { Id : text, Sequence : integer, FacilityName : .nullable .text }
 def Document := shape { Id : text, Reference : text, Stops : .collection Item }
 
-def visits : Rooted.Branch Inputs Item := nestedRelation Inputs {
+def visits : Rooted.Relation Inputs Item := relation Inputs {
   from s in stops key s.id
   select {
     Id := s.id,
@@ -36,8 +36,11 @@ def search : Rooted.Relation Inputs Document := relation Inputs {
 }
 ```
 
-The [relational compiler](https://github.com/cohesivesystems/cohesive/blob/c67ae589446e15f055ed3092d4ddfc5795947ef7/lean/design/Relational.md)
-checks both shapes. The collection orders Stops by sequence, then ID.
+The [relational compiler](https://github.com/cohesivesystems/cohesive/blob/713c8fec724ab70c52419a3ba98144c2e4c9e4dc/lean/design/Relational.md)
+checks both shapes. The same `visits` relation can drive a standalone
+Stop query or supply the nested Items. Here `from s of visits` binds the
+original Stop so the caller can filter by `loadId` without publishing it.
+The collection orders Stops by sequence, then ID within each Load.
 An absent Facility leaves the Stop in place and supplies JSON null.
 The deployment binds the two owner tables to PostgreSQL and the directory
 to MongoDB. The generic Rust host handles acquisition, projection, page

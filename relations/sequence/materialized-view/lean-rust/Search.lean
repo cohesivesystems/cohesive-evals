@@ -13,7 +13,7 @@ def Inputs := shape {
 def Item := shape { Id : text, Sequence : integer, FacilityName : .nullable .text }
 def Document := shape { Id : text, Reference : text, Stops : .collection Item }
 
-def visits : Rooted.Branch Inputs Item := nestedRelation Inputs {
+def visits : Rooted.Relation Inputs Item := relation Inputs {
   from s in stops key s.id
   select {
     Id := s.id,
