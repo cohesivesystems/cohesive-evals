@@ -53,7 +53,8 @@ public sealed class Search : ISearch
     public Task ApplyAsync<T>(T? before, T? after) where T : class
     {
         string input = typeof(T) == typeof(Load) ? "loads" :
-            typeof(T) == typeof(Stop) ? "stops" : throw new NotSupportedException(typeof(T).Name);
+            typeof(T) == typeof(Stop) ? "stops" :
+            typeof(T) == typeof(Facility) ? "facilities" : throw new NotSupportedException(typeof(T).Name);
         var message = JsonSerializer.Serialize(new { input, before, after }, Images);
         return Run("apply", name, size.ToString(), message);
     }
@@ -115,6 +116,7 @@ public sealed class Search : ISearch
             await ServerTrace.Facilities(directory, session, trace);
 #endif
             await ServerTrace.Observe(fixture, session, trace, operation == "apply");
+            Observer.ReverseLimits.AddRange(trace.ReverseLimits);
             Observer.Scans.AddRange(trace.Scans);
             Observer.Roots.AddRange(trace.Roots);
             Observer.Stops.AddRange(trace.Stops);
@@ -201,6 +203,7 @@ static class ServerTrace
     public static async Task Observe(NpgsqlConnection db, string session, Probe probe, bool change)
     {
         int commits = 0, begins = 0;
+        string[]? reverse = null;
         string? cursor = null;
         bool scanning = false, written = false;
         foreach (var (sql, detail) in await Statements(db, session))
@@ -209,6 +212,24 @@ static class ServerTrace
             {
                 if (sql == "BEGIN") begins++;
                 if (sql == "COMMIT") commits++;
+                if (sql.StartsWith("SELECT DISTINCT d.root FROM unnest("))
+                {
+                    if (begins != 1 || commits != 0 || !sql.EndsWith(
+                        "WHERE scope=$1 AND input_id=$5 AND lookup=keys.lookup AND root>$2 ORDER BY root LIMIT $3 ) AS d ORDER BY d.root LIMIT $3")
+                        || Parameter(detail, 5) != "facilities")
+                        throw new NotSupportedException(sql);
+                    var requested = Keys(detail, 4);
+                    if (reverse != null && !reverse.SequenceEqual(requested))
+                        throw new Mismatch("reverse keys changed across pages");
+                    reverse = requested;
+                    string after = detail.Contains("$2 = ''") ? "" : Parameter(detail, 2);
+                    if (after != (probe.Roots.LastOrDefault()?[^1] ?? "") ||
+                        probe.ReverseLimits.Count != probe.Roots.Count)
+                        throw new Mismatch("wrong reverse cursor");
+                    probe.ReverseLimits.Add(int.Parse(Parameter(detail, 3)));
+                    probe.ScanCursors.Add(after);
+                    continue;
+                }
                 if (sql.Contains("public.cohesive_paged_documents") &&
                     (begins != 1 || commits != 0 || !scanning))
                     throw new Mismatch("document access outside refresh transaction");
@@ -266,8 +287,21 @@ static class ServerTrace
         }
         if (change)
         {
-            if (begins != 1 || commits != 1 || probe.Roots.Count == 0)
+            if (begins != 1 || commits != 1)
                 throw new Mismatch("expected one transaction for all refresh pages");
+            if (reverse != null)
+            {
+                if (probe.ReverseLimits.Count != probe.Roots.Count + 1)
+                    throw new Mismatch("incomplete reverse scan");
+                File.AppendAllText("pages.jsonl", JsonSerializer.Serialize(new
+                {
+                    reverse, limits = probe.ReverseLimits, cursors = probe.ScanCursors,
+                    refresh = probe.Roots, owners = probe.Stops, facilities = probe.Facilities, commits
+                }) + "\n");
+                return;
+            }
+            if (probe.Roots.Count == 0)
+                throw new Mismatch("expected a direct refresh or reverse scan");
             File.AppendAllText("pages.jsonl", JsonSerializer.Serialize(new
             {
                 refresh = probe.Roots, owners = probe.Stops, facilities = probe.Facilities, commits

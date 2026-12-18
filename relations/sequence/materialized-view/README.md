@@ -10,7 +10,7 @@
 
 ## Lean/Rust qualification
 
-The [Lean/Rust reference](lean-rust/README.md) passes stages 1 through 3 on PostgreSQL and MongoDB. The scorer detects the truncated Stop binding at MV-02, the dropped Stop with no matching Facility at MV-04 and a missing previous owner on a Stop move at MV-07. This is separate from the six-stage C# comparison below.
+The [Lean/Rust reference](lean-rust/README.md) passes stages 1 through 4 on PostgreSQL and MongoDB. The scorer detects the truncated Stop binding at MV-02, the dropped Stop with no matching Facility at MV-04, a missing previous owner on a Stop move at MV-07 and truncated Facility dependencies at MV-09 and MV-11. This is separate from the six-stage C# comparison below.
 
 ## Reference qualification
 

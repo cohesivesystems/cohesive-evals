@@ -1,4 +1,4 @@
-"""Replay Load Search stages one through three and require matched failures on private copies."""
+"""Replay Load Search stages one through four and require matched failures on private copies."""
 import argparse
 import json
 import os
@@ -59,6 +59,13 @@ def stage(folder, sdk, number, defect):
         # Mirror the scorer's Stop mutation at the delivery boundary.
         bridge = replace(bridge, "new { input, before, after }",
                          "new { input, before = after is Stop ? null : before, after }")
+    if defect and number == 4:
+        # Corrupt durable dependencies only in the mutant database, before delivery.
+        bridge = replace(bridge, "public Task ApplyAsync<T>", "public async Task ApplyAsync<T>")
+        bridge = replace(bridge, 'return Run("apply",', """if ((after ?? before) is Facility target)
+            await TruncateOwners.Inject(fixture, name, target.Id, size);
+        await Run("apply",""")
+        bridge += "\n" + (HERE / "TruncateOwners.cs").read_text()
     entrypoint = folder / "references/LeanRust.cs"
     entrypoint.write_text(bridge)
     build_locked(folder, "LeanRust", f"-p:Stage={number}")
@@ -81,7 +88,8 @@ def probe(sdk, output):
         with mongo(session) as (port, image), patch.dict(os.environ, MV_HOST=str(sdk / HOST)):
             for number, defect, label in ((1, False, "reference"), (1, True, "truncated"),
                                           (2, False, "enriched"), (2, True, "dropped"),
-                                          (3, False, "incremental"), (3, True, "oneowner")):
+                                          (3, False, "incremental"), (3, True, "oneowner"),
+                                          (4, False, "fanout"), (4, True, "shortpage")):
                 session.condition = label
                 folder = output / session.condition
                 hashes = stage(folder, sdk, number, defect)
@@ -96,7 +104,11 @@ def probe(sdk, output):
                 if not defect and {"overflowCursor": "B9"} not in pages:
                     raise VerdictError("MV-03", "Unexpected progress after overflowing the second page")
                 expected = {1: "persisted document A", 2: "document Q differs from source projection",
-                            3: "unexpected root refresh"}[number]
+                            3: "unexpected root refresh", 4: "unexpected root refresh"}[number]
+                if defect and number == 4:
+                    removed = [page["truncated"] for page in pages if "truncated" in page]
+                    if removed != [["D", "F", "K"], ["F"]]:
+                        raise AdapterError("infrastructure", "Unexpected owners removed by storage fault")
                 if defect and checks[target] != expected:
                     raise VerdictError(target, str(checks))
         if checked(sdk) != build:
@@ -104,10 +116,10 @@ def probe(sdk, output):
         files = [*sorted((ROOT / "scorer").glob("*.cs")), ROOT / "scorer/obligations.json",
                  ROOT / "scorer/defects.py", ROOT / "qualify.py", ROOT / "Contract.cs",
                  ROOT / "LoadSearch.csproj", ROOT / "locks/Conventional.json",
-                 HERE / "Bridge.cs", HERE / "prepare.py", HERE / "probe.py", HERE / "Search.lean", HERE / "Stage1.lean"]
+                 HERE / "Bridge.cs", HERE / "TruncateOwners.cs", HERE / "prepare.py", HERE / "probe.py", HERE / "Search.lean", HERE / "Stage1.lean"]
         session.report(dict(build=build, mongoImage=MONGO, mongoImageId=image,
                             builder=sha(ROOT.parents[2] / "cohesive_evals/lean_rust.py"),
-                            dotnet=capture("dotnet", "--version"), targets=[TARGET[i]["id"] for i in (1, 2, 3)], cases=cases,
+                            dotnet=capture("dotnet", "--version"), targets=[TARGET[i]["id"] for i in (1, 2, 3, 4)], cases=cases,
                             inputs={str(f.relative_to(ROOT)): sha(f) for f in files}))
 
 

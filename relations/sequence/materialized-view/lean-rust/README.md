@@ -3,8 +3,9 @@
 [Stage one](Stage1.lean) rebuilds a PostgreSQL index in pages of Loads.
 [Stage two](Search.lean) adds a MongoDB Facility lookup to every Stop.
 Stage three refreshes just the Loads affected by a Load or Stop change.
-All three use the same [pinned SDK](https://github.com/cohesivesystems/cohesive/commit/74a1ed644d4e22adc62d0d370679e864473c700a).
-The [record](report.json) covers MV-01 through MV-08, three negative controls,
+Stage four propagates Facility changes to every current Load owner.
+All four use the same [pinned SDK](https://github.com/cohesivesystems/cohesive/commit/4746eff72727e6ecb66c95e2451971914c177df6).
+The [record](report.json) covers MV-01 through MV-11, four negative controls,
 source hashes, page sizes and observed key sets. This measures correctness.
 It supplies no latency or agent-cost estimate.
 
@@ -37,7 +38,7 @@ def search : Rooted.Relation Inputs Document := relation Inputs {
 }
 ```
 
-The [relational compiler](https://github.com/cohesivesystems/cohesive/blob/74a1ed644d4e22adc62d0d370679e864473c700a/lean/design/Relational.md)
+The [relational compiler](https://github.com/cohesivesystems/cohesive/blob/4746eff72727e6ecb66c95e2451971914c177df6/lean/design/Relational.md)
 checks both shapes. The same `visits` relation can drive a standalone
 Stop query or supply the nested Items. Here `from s of visits` binds the
 original Stop so the caller can filter by `loadId` without publishing it.
@@ -49,10 +50,10 @@ commits, promotion and point reads. The application has no Rust or SQL.
 
 ## Incremental maintenance
 
-Stages two and three compile the same [relation](Search.lean) to identical
+Stages two through four compile the same [relation](Search.lean) to identical
 artifacts. The scorer commits source edits and the bridge forwards the
 logical input name and complete before and/or after images to
-[`mapping-backfill apply`](https://github.com/cohesivesystems/cohesive/blob/74a1ed644d4e22adc62d0d370679e864473c700a/lean/design/Storage.md#refresh-a-published-rooted-projection).
+[`mapping-backfill apply`](https://github.com/cohesivesystems/cohesive/blob/4746eff72727e6ecb66c95e2451971914c177df6/lean/design/Storage.md#refresh-a-published-rooted-projection).
 The host derives owners from `l.id` and `s.loadId` and rereads current rows.
 The bridge supplies no affected IDs.
 
@@ -66,12 +67,30 @@ The bridge supplies no affected IDs.
   edit. The published sequence stays current. Each case ends with comparison
   against a fresh rebuild.
 
+## Facility changes
+
+The host records each distinct Facility request per Load in the PostgreSQL
+generation, including requests that return no document. On a Facility
+change, the [runtime](https://github.com/cohesivesystems/cohesive/blob/4746eff72727e6ecb66c95e2451971914c177df6/lean/design/Storage.md#reverse-lookup-changes)
+pages through this index, then uses the usual bounded Load, Stop and
+Facility readers. One transaction covers all pages of a delivery.
+
+* MV-09 renames `shared`. Despite repeated visits in A, the point reads
+  cover each owner once in batches `[A, B9]`, `[D, F]` and `[K]`. The
+  terminal index probe after K finds no more owners.
+* MV-10 inserts, deletes and recreates `late`. Each change targets Q,
+  including after the Facility disappears.
+* MV-11 reassigns a Stop, moves it to Z and deletes K. The remaining
+  owners of `shared` are A, D and F. Both before and after a process
+  restart, `east` refreshes A and Z, and `unused` reads no Loads or Stops
+  and issues no Facility find.
+
 ## How the observations work
 
 The [bridge](Bridge.cs) implements the scorer contract and starts a fresh
 host per request. [probe.py](probe.py) stages the stock cases, fixture,
 contract and write trigger. It adjusts the two storage names and binds
-the observer in a disposable copy of the scorer entry point. All six
+the observer in a disposable copy of the scorer entry point. All eight
 conditions run against separate databases with the conventional package lock.
 
 The Rust drivers run outside the C# listeners. The disposable PostgreSQL
@@ -108,9 +127,18 @@ limit and transaction boundary. The scorer also checks unrelated writes
 via a trigger. The [offline tests](test_evidence.py) reconstruct the 14
 successful deliveries from the recorded traces.
 
+Stage four compiles a [storage fault](TruncateOwners.cs) only into the
+private control. As in the C# SDK fixture, it deletes dependencies beyond
+the first owner page before delivering a Facility change. The probe
+requires the removed IDs to be D, F and K for MV-09 and F for MV-11.
+Both checks report an unexpected root refresh. An injection error cannot
+count as a behavioral failure. The offline checks also verify the actual
+cursor, limit, point keys, directory reads and commit count for each
+of the nine Facility deliveries, including the two cold-process changes.
+
 The fixture keeps inputs stable during each run of the host. Automatic
-change capture, reverse Facility invalidation, recovery qualification and
-Carrier maintenance remain outside these three stages.
+change capture, recovery qualification and Carrier maintenance remain
+outside these four stages.
 
 ## Reproduce
 
@@ -129,6 +157,6 @@ python3.13 "$task/probe.py" /tmp/load-search-sdk /tmp/load-search-result
 python3.13 -m unittest discover -s "$task" -p test_evidence.py
 ```
 
-The probe writes `report.json` only after all six conditions qualify. Failure
+The probe writes `report.json` only after all eight conditions qualify. Failure
 diagnostics and build logs stay in the chosen output directory. The last
 command checks the committed report offline.

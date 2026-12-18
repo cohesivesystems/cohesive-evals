@@ -16,7 +16,7 @@ class Evidence(unittest.TestCase):
         cls.report = read_json(HERE / "report.json")
         cls.data = cls.report["conditions"]
         (cls.reference, cls.defect, cls.enriched, cls.dropped,
-         cls.incremental, cls.oneowner) = cls.data["cases"]
+         cls.incremental, cls.oneowner, cls.fanout, cls.shortpage) = cls.data["cases"]
 
     def test_inputs(self):
         """Bind the archive revision, harness, grader and application to this record."""
@@ -34,6 +34,10 @@ class Evidence(unittest.TestCase):
             self.assertEqual(self.enriched[field], self.dropped[field])
             self.assertEqual(self.enriched[field], self.incremental[field])
             self.assertEqual(self.incremental[field], self.oneowner[field])
+            self.assertEqual(self.incremental[field], self.fanout[field])
+            self.assertEqual(self.fanout[field], self.shortpage[field])
+        self.assertEqual(self.incremental["bridge"], self.fanout["bridge"])
+        self.assertNotEqual(self.fanout["bridge"], self.shortpage["bridge"])
         self.assertEqual(self.enriched["bridge"], self.incremental["bridge"])
         self.assertNotEqual(self.incremental["bridge"], self.oneowner["bridge"])
         self.assertEqual(self.reference["program"], self.defect["program"])
@@ -52,7 +56,14 @@ class Evidence(unittest.TestCase):
         passed = {f"MV-0{i}": "passed" for i in range(1, 9)}
         self.assertEqual(self.incremental["checks"], passed)
         self.assertEqual(self.oneowner["checks"], {**passed, TARGET[3]["id"]: "unexpected root refresh"})
-        self.assertEqual(self.data["targets"], [TARGET[i]["id"] for i in (1, 2, 3)])
+        self.assertEqual(self.fanout["condition"], "fanout")
+        self.assertEqual(self.shortpage["condition"], "shortpage")
+        passed = {f"MV-{i:02}": "passed" for i in range(1, 12)}
+        self.assertEqual(self.fanout["checks"], passed)
+        self.assertEqual(self.shortpage["checks"], {
+            **passed, TARGET[4]["id"]: "unexpected root refresh", "MV-11": "unexpected root refresh"
+        })
+        self.assertEqual(self.data["targets"], [TARGET[i]["id"] for i in (1, 2, 3, 4)])
         self.assertEqual(self.defect["checks"][TARGET[1]["id"]], "persisted document A")
         self.assertEqual(self.dropped["checks"][TARGET[2]["id"]], "document Q differs from source projection")
 
@@ -105,3 +116,33 @@ class Evidence(unittest.TestCase):
         self.assertEqual(mutant[7]["refresh"], [["Q"]])
         self.assertEqual(mutant[:7], changes[:7])
         self.assertEqual(mutant[8:], changes[10:])
+
+    def test_reverse_pages(self):
+        """Reconstruct owner batches, cursors and directory requests including cold restart."""
+        pages = self.fanout["pages"]
+        self.assertEqual(pages[:33], self.incremental["pages"])
+        self.assertEqual(len(pages), 51)
+        reverse = [page for page in pages if "reverse" in page]
+        shared = ["east", "shared"]
+        # Repeated references to shared within A should still select A once.
+        expected = [
+            ("shared", ["A", "B9", "D", "F", "K"], [shared, ["shared"], ["shared"]]),
+            *[("late", ["Q"], [["late"]])] * 3,
+            ("shared", ["A", "D", "F"], [shared, ["shared"]]),
+            ("east", ["A", "Z"], [shared]),
+            ("unused", [], []),
+        ]
+        # The last two changes run in new scorer processes after the cold read.
+        expected.extend(expected[-2:])
+        for page, (key, owners, requests) in zip(reverse, expected, strict=True):
+            batches = [owners[i:i + 2] for i in range(0, len(owners), 2)]
+            cursors = [""] + [batch[-1] for batch in batches]
+            self.assertEqual(page, dict(reverse=[key], limits=[2] * len(cursors), cursors=cursors,
+                                        refresh=batches, owners=batches, facilities=requests, commits=1))
+
+    def test_storage_control(self):
+        """Check exactly which dependencies the private storage fault removed."""
+        pages = self.shortpage["pages"]
+        self.assertEqual([p["truncated"] for p in pages if "truncated" in p], [["D", "F", "K"], ["F"]])
+        shared = [p for p in pages if p.get("reverse") == ["shared"]]
+        self.assertEqual([p["refresh"] for p in shared], [[["A", "B9"]], [["A", "D"]]])
