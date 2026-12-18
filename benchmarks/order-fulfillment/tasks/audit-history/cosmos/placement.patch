@@ -1,11 +1,11 @@
 --- a/src/Fulfillment.Application/Fulfillment.Application.csproj
 +++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
 @@ -2,4 +2,6 @@
- <PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.f8a4f958]" />
- <PackageReference Include="Cohesive.Adapters.AspNet" Version="[0.1.0-eval.f8a4f958]" />
-+<PackageReference Include="Cohesive.Adapters.Cosmos" Version="[0.1.0-eval.f8a4f958]" />
+ <PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.dda905bd]" />
+ <PackageReference Include="Cohesive.Adapters.AspNet" Version="[0.1.0-eval.dda905bd]" />
++<PackageReference Include="Cohesive.Adapters.Cosmos" Version="[0.1.0-eval.dda905bd]" />
 +<PackageReference Include="Newtonsoft.Json" Version="[13.0.3]" />
- <PackageReference Include="Cohesive.Analyzers" Version="[0.1.0-eval.f8a4f958]" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+ <PackageReference Include="Cohesive.Analyzers" Version="[0.1.0-eval.dda905bd]" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
  </ItemGroup></Project>
 --- a/src/Fulfillment.Application/Program.cs
 +++ b/src/Fulfillment.Application/Program.cs
@@ -57,7 +57,7 @@
 +public sealed class FulfillmentBackend(Container container) : IFulfillmentBackend
  {
      readonly FulfillmentDomain domain = new();
-@@ -22,36 +23,17 @@
+@@ -22,13 +23,14 @@
      IEntityRepository<InventoryItem> inventory = null!;
      IEntityRepository<Reservation> reservations = null!;
 -    PostgresQueryReader<string, OrderDetails?> details = null!;
@@ -74,7 +74,12 @@
      static OperationContext Context() => OperationContext.Create().WithIdentityContext(FulfillmentDemoIdentity.Context);
 
 -    public async Task Initialize()
--    {
++    public Task Initialize()
+     {
+         var orderRuntime = EntityRuntime.For(domain.Orders).Audit(a => a
+@@ -38,34 +40,13 @@
+             .Field(x => x.Released, "Released allowance")
+             .Field(x => x.CancelledUnits, "Cancelled units", name: "cancelled"));
 -        var mappings = new FulfillmentPostgresMappings(domain);
 -        var bindings = PostgresPersistenceBindings.Define(new("orders"), storage =>
 -        {
@@ -87,7 +92,7 @@
 -                    .Check(domain.Inventory, item => item.Available, SqlBinaryOperator.GreaterThanOrEqual, 0)
 -                    .Check(domain.Inventory, item => item.MaxPerOrder, SqlBinaryOperator.GreaterThan, 0);
 -            });
--            storage.Entity(domain.Orders, mappings.Orders);
+-            storage.Entity(orderRuntime, mappings.Orders);
 -            storage.Entity(domain.Inventory, mappings.Inventory);
 -            storage.Entity(domain.Reservations, mappings.Reservations);
 -        });
@@ -95,17 +100,8 @@
 -        var receipts = new PostgresTransitionReceiptOptions("public", "cohesive_process_receipts", FulfillmentStoragePolicy.LocalPartition);
 -        await using (var command = database.CreateCommand(receipts.SchemaSql)) await command.ExecuteNonQueryAsync();
 -        var receiptStorage = await receipts.BindAsync(database);
--        persistence = bindings.Bind(database, authority: "fulfillment");
--        audit = await persistence.InstallAuditAsync(EntityAudit.For(domain.Orders)
-+    public Task Initialize()
-+    {
-+        var stores = new CosmosStores(domain, container);
-+        orderStore = stores.Orders.WithAudit(EntityAudit.For(domain.Orders)
-             .Field(x => x.Status, "Status")
-             .Field(x => x.ShippingHold, "Held", name: "held")
-@@ -59,12 +41,11 @@
-             .Field(x => x.Released, "Released allowance")
-             .Field(x => x.CancelledUnits, "Cancelled units", name: "cancelled"));
+-        persistence = await bindings.BindAsync(database, authority: "fulfillment");
+-        audit = persistence.Audit(domain.Orders);
 -        orders = persistence.Repository(domain.Orders, transitionReceipts: receiptStorage);
 -        inventory = persistence.Repository(domain.Inventory, transitionReceipts: receiptStorage);
 -        reservations = persistence.Repository(domain.Reservations, transitionReceipts: receiptStorage);
@@ -114,6 +110,8 @@
 -        details = persistence.Query(new FulfillmentQueries(domain).OrderDetails, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
 -        cancelRemainder = persistence.PrepareTransition(domain.Orders, domain.OrderTransitions.CancelRemainder);
 -        creditStock = persistence.PrepareTransition(domain.Inventory, domain.InventoryTransitions.Release);
++        var stores = new CosmosStores(domain, container, orderRuntime);
++        orderStore = stores.Orders;
 +        audit = orderStore.Audit;
 +        stockStore = stores.Inventory;
 +        orders = new TypedEntityRepository<Order>(orderStore);
@@ -123,20 +121,20 @@
 +        creditStock = OfflineTransition.Prepare(domain.InventoryTransitions.Release);
          var process = new FulfillmentProcess(domain);
          hosted = Service.Define(new("fulfillment"), new("1"), process.Provenance)
-@@ -73,4 +54,5 @@
+@@ -74,4 +55,5 @@
              .Bind(process.Definition, RepositoryBindings.Resolve(orders, inventory, reservations))
              .Build("fulfillment", new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)));
 +        return Task.CompletedTask;
      }
      public async Task Seed(SeedData data)
-@@ -104,5 +86,5 @@
+@@ -105,5 +87,5 @@
      public async Task<OrderDetailsView?> GetDetails(string id)
      {
 -        var result = await details.ReadAsync(id);
 +        var result = await ReadDetails(id);
          return result is null ? null : new(result.Id, result.Status.ToString(), result.Reservations
              .OrderBy(r => r.Id, StringComparer.Ordinal).Select(r => new ReservationView(r.Id, r.Sku, r.Quantity, r.AvailableStock)).ToArray());
-@@ -118,24 +100,68 @@
+@@ -119,24 +101,68 @@
      }
 
 -    Task<IResult> CancelRemainder(string id, CancellationToken ct) => persistence.InTransactionAsync<IResult>(async tx =>
@@ -222,7 +220,7 @@
 +    }
 
      public void MapLifecycle(WebApplication app)
-@@ -144,5 +170,5 @@
+@@ -145,5 +171,5 @@
              await audit.ReadAsync(FulfillmentStoragePolicy.LocalPartition, id, cancellationToken: ct)
                  is { } history ? Results.Ok(history) : Results.NotFound());
 -        app.MapGet("/orders/{id}/reservation-balance", async (string id) => Balance(await details.ReadAsync(id)));

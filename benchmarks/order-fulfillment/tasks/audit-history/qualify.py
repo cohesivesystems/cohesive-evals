@@ -12,7 +12,7 @@ REFERENCE = HERE / "reference"
 COHESIVE = HERE / "cohesive"
 COSMOS = HERE / "cosmos"
 EMULATOR = "mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator@sha256:a8b93e25520e999d867ed3949e7de7f4ff3ddab23ca95fa6f90230de5dd9729b"
-MANIFEST = "05c530ccc1e2739fa32cd93e2a67c12f646b82a68aa2c46f80950f8255c93e44"
+MANIFEST = "35fbaee191d2f6e5da483db7c45c354dcfdbc142a04baa62fa70fff98ba38330"
 COMPATIBILITY = TASKS / "dual-approval/adoption/explain/commitment-pause/authoring/registration-trial/partition/starter.patch"
 sys.path.insert(0, str(TASKS / "remainder"))
 from grade import WrongObservation, carried_database, compiled_host, get, grade, scenario, serve
@@ -36,7 +36,7 @@ CONTROLS = {
                 'new { id, opening, changes, privateNote = "private-opening-marker" }', "opening/envelope"),
 }
 SDK_CONTROLS = {
-    "private": ("EntityAudit.For(domain.Orders)", "EntityAudit.For(domain.Orders).Field(x => x.PrivateNote)",
+    "private": (".Audit(a => a", ".Audit(a => a.Field(x => x.PrivateNote)",
                 "opening/opening"),
     "summary": ('"Released allowance"', '"Remaining"', "grant/summary"),
 }

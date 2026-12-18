@@ -16,17 +16,17 @@ Source audit at `d3e74a51`. The archived [Cohesive repair](../remainder/repairs/
 
 ## PostgreSQL references
 
-| Responsibility | Conventional | Cohesive [f8a4f958](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-f8a4f958) |
+| Responsibility | Conventional | Cohesive [dda905bd](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-dda905bd) |
 |---|---|---|
-| Rollout and capture | [Migration](reference/migrate.sql) creates a history table, copies opening rows and installs an order trigger. | [Host](cohesive/history.patch) installs one policy on the order mapping before serving. The SDK generates the PostgreSQL table, opening copy and trigger. |
+| Rollout and capture | [Migration](reference/migrate.sql) creates a history table, copies opening rows and installs an order trigger. | [Host](cohesive/history.patch) passes the configured order runtime to `storage.Entity(orderRuntime, mappings.Orders)`. `BindAsync` installs the table, opening copy and trigger before serving. |
 | Public changes | [Endpoint](reference/Audit.cs) compares consecutive snapshots and formats each field. | Five typed selectors set the public names, order and labels. The SDK computes deltas and renders summaries. The host chooses the partition and maps missing orders to 404. |
 | Transaction boundary | One order write per command in this workload. | Multiple writes to the same subject in one transaction collapse to the final visible state. SDK tests cover this additional case. |
 
-Both capture updates inside the writer's transaction. Neither changes the release, shipping or cancellation handlers. The [SDK installation](https://github.com/cohesivesystems/cohesive/blob/f8a4f9587c56000a4751d7f11223ff442065abf9/src/adapters/Cohesive.Adapters.Postgres/README.md#transactional-entity-audit) takes a table write lock and requires DDL privileges. Repeat startup validates the installation. Use stable keys and logical deletion. Changing the visible layout requires an explicit migration. The reference uses the default 1,000-snapshot read bound for this small workload.
+Both capture updates inside the writer's transaction. Neither changes the release, shipping or cancellation handlers. The [SDK installation](https://github.com/cohesivesystems/cohesive/blob/dda905bd4454a56c25b5cfebc9e2b4affa1c8e0e/src/adapters/Cohesive.Adapters.Postgres/README.md#transactional-entity-audit) takes a table write lock and requires DDL privileges. Repeat startup validates the installation. Use stable keys and logical deletion. Changing the visible layout requires an explicit migration. The reference uses the default 1,000-snapshot read bound for this small workload.
 
 ## Moving the Cohesive reference to Cosmos
 
-The [Cosmos overlay](cosmos/placement.patch) keeps the same five field selectors, labels, order transitions, `IEntityAuditReader` and history endpoint. The binding changes from `await persistence.InstallAuditAsync(policy)` to `stores.Orders.WithAudit(policy)`. The application uses the returned repository for writes and its `Audit` reader for history.
+The [Cosmos overlay](cosmos/placement.patch) keeps the same five field selectors, labels, order transitions, `IEntityAuditReader` and history endpoint. The [entity runtime](cohesive/history.patch) declares `EntityRuntime.For(domain.Orders).Audit(...)` once. Passing that runtime to the [Cosmos repository](cosmos/CosmosStores.cs) enables capture at construction. Only the pre-upgrade fixture uses a runtime without audit. The host obtains the reader from `orderStore.Audit` on Cosmos and `persistence.Audit(domain.Orders)` on PostgreSQL.
 
 | Concern | Cosmos reference |
 |---|---|
@@ -35,7 +35,7 @@ The [Cosmos overlay](cosmos/placement.patch) keeps the same five field selectors
 | Failure witness | The [test overlay](cosmos/rollback.patch) appends a duplicate create after the staged writes. The grader requires a conflict on that final operation, then checks history, stock and balances before and after restart. |
 | Coverage | Only enrolled Cosmos writers participate. The SDK rejects a demand for direct-writer capture. The PostgreSQL trigger also captures direct table updates. |
 
-The [Cosmos adapter](https://github.com/cohesivesystems/cohesive/blob/f8a4f9587c56000a4751d7f11223ff442065abf9/src/adapters/Cohesive.Adapters.Cosmos/README.md#transactional-entity-audit) requires stable subjects and retained snapshots. This reference assumes immutable reservation links during cancellation and uses one emulator client per host. It covers application restarts on the same emulator. It does not establish multi-region consistency, cross-partition cancellation, or migration of already recorded history. The placement changes to reservation queries and cancellation are separate from the cost of enabling audit.
+The [Cosmos adapter](https://github.com/cohesivesystems/cohesive/blob/dda905bd4454a56c25b5cfebc9e2b4affa1c8e0e/src/adapters/Cohesive.Adapters.Cosmos/README.md#transactional-entity-audit) requires stable subjects and retained snapshots. This reference assumes immutable reservation links during cancellation and uses one emulator client per host. It covers application restarts on the same emulator. It does not establish multi-region consistency, cross-partition cancellation, or migration of already recorded history. The placement changes to reservation queries and cancellation are separate from the cost of enabling audit.
 
 ## Qualification
 
@@ -71,7 +71,7 @@ export PYTHONPATH="$PWD"
 tasks=benchmarks/order-fulfillment/tasks
 scratch=$(mktemp -d)
 python3.11 "$tasks/build.py" "$scratch/pair"
-gh release download eval-sdk-f8a4f958 --repo cohesivesystems/cohesive --dir "$scratch/feed"
+gh release download eval-sdk-dda905bd --repo cohesivesystems/cohesive --dir "$scratch/feed"
 python3.11 "$tasks/audit-history/qualify.py" "$scratch/pair" "$scratch/conventional"
 python3.11 "$tasks/audit-history/qualify.py" "$scratch/pair" "$scratch/cohesive" --sdk "$scratch/feed"
 python3.11 "$tasks/audit-history/qualify.py" "$scratch/pair" "$scratch/cosmos" --sdk "$scratch/feed" --cosmos

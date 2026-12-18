@@ -1,6 +1,6 @@
 --- a/src/Fulfillment.Application/FulfillmentBackend.cs
 +++ b/src/Fulfillment.Application/FulfillmentBackend.cs
-@@ -156,5 +156,13 @@
+@@ -157,5 +157,13 @@
              }
              catch (ObservationConcurrencyConflictException) { continue; }
 +            var fault = File.Exists("/tmp/interrupt-cancel");

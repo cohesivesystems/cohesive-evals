@@ -34,7 +34,8 @@ static class CosmosFixture
         var database = (await client.CreateDatabaseIfNotExistsAsync(Database)).Database;
         var name = "orders-" + Guid.NewGuid().ToString("N");
         var container = (await database.CreateContainerAsync(name, "/partitionKey")).Container;
-        var stores = new CosmosStores(new FulfillmentDomain(), container);
+        var domain = new FulfillmentDomain();
+        var stores = new CosmosStores(domain, container, EntityRuntime.For(domain.Orders));
         var context = OperationContext.Create();
         await using var pg = NpgsqlDataSource.Create(source);
         await using var command = pg.CreateCommand("""
