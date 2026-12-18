@@ -7,6 +7,11 @@ from cohesive_evals import order_placement
 from cohesive_evals.order_details import matrix
 from cohesive_evals.order_details.load import percentile
 
+READ_LOADS = {
+    f"8ms-{reads}r-{position}": reads
+    for reads in (0, 1, 4, 9)
+    for position in ("first", "last")
+}
 SCENARIOS = (("disjoint", 8, 8), ("ordered", 8, 4), ("opposed", 8, 4))
 OVERLAP = (("ordered", 8, 4), ("hot-first", 8, 8), ("hot-last", 8, 8))
 # All clients in each wave share one SKU. The third field is its initial stock.
@@ -73,11 +78,17 @@ class Schedule(Enum):
     MIXED_WIDTH = auto()
     ARRIVALS = auto()
     SHARED_STOCK = auto()
+    READ_WRITE = auto()
+
+    @property
+    def shared_stock(self):
+        """Identify schedules where buyers need one or both scarce items."""
+        return self in (Schedule.SHARED_STOCK, Schedule.READ_WRITE)
 
     @property
     def scheduled_arrivals(self):
         """Identify open-loop runs with absolute per-buyer deadlines."""
-        return self in (Schedule.ARRIVALS, Schedule.SHARED_STOCK)
+        return self == Schedule.ARRIVALS or self.shared_stock
 
     @property
     def mixed_width(self):
@@ -158,6 +169,8 @@ class Schedule(Enum):
     @property
     def scenarios(self):
         """Choose the pinned case rotation and number of distinct baskets per wave."""
+        if self == Schedule.READ_WRITE:
+            return tuple((name, 8, 4) for name in READ_LOADS)
         if self.scheduled_arrivals:
             return tuple(
                 (f"{window}ms-{position}", 8, 4)
