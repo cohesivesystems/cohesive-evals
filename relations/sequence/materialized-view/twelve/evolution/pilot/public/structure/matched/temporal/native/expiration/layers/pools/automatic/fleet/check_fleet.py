@@ -57,6 +57,18 @@ class FleetChecks(unittest.TestCase):
               patch.object(check_expiry, "starter", starter)):
             check_expiry.ExpirationChecks.test_results(self)
 
+        from fleet_results import summarize
+
+        rows = read_json(HERE / "results/results.json")["runs"]
+        expected = [(row["name"], phase, row[phase]["source"]) for row in rows
+                    for phase in ("draft", "final") if row[phase]["kind"] == "passed"]
+        observations = read_json(HERE / "measurements.json")
+        for item, key in zip(observations, expected, strict=True):
+            self.assertEqual((item["name"], item["phase"], item["source"]), key)
+            self.assertTrue(0 <= item["allocatedBytes"] <= 16 * 1024 * 1024)
+            self.assertGreater(item["elapsedTicks"], 0)
+        self.assertEqual(read_json(HERE / "summary.json"), summarize())
+
 
 if __name__ == "__main__":
     unittest.main()
