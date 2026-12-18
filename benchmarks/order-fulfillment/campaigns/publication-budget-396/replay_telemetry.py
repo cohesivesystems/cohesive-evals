@@ -3,7 +3,8 @@ from pathlib import Path
 import subprocess
 import sys
 
-from matched import ARMS, CS, HERE, read_json, schedule, sha
+import matched
+from matched import CS, HERE, read_json, sha
 from checkpoint import NODE, POSTGRES_ENV, carried_database, command, compiled_host, record, sql
 
 sys.path.insert(0, str(HERE.parent / "publication-context-375"))
@@ -33,10 +34,10 @@ def node_tests(folder, arm, work, tests):
             return command(host, "node", "--test", *tests, check=False, timeout=100)
 
 
-def check(root, slot, pass_dll=False, integration=False):
+def check(root, slot, pass_dll=False, integration=False, *, campaign=matched):
     """Record one unmodified replay or a distinct missing/build outcome. Propagate setup errors."""
-    entry = list(schedule())[slot]
-    subdir, arm = ARMS[entry["condition"]]
+    entry = list(campaign.schedule())[slot]
+    subdir, arm = campaign.ARMS[entry["condition"]]
     folder = root / subdir
     saved = folder / "frozen" / entry["id"]
     metrics = read_json(saved / "metrics.json")
@@ -66,9 +67,9 @@ def check(root, slot, pass_dll=False, integration=False):
     return "passed" if result.returncode == 0 else "failed"
 
 
-if __name__ == "__main__":
-    root = Path(sys.argv[1])
-    for value in sys.argv[2:]:
+def run_replays(root, slots, campaign=matched):
+    """Replay named slots against the campaign's frozen workspaces without replacing earlier outcomes."""
+    for value in slots:
         slot = int(value.split(":")[0])
         path = root / f"tests-{slot}.json"
         if path.exists():
@@ -76,8 +77,12 @@ if __name__ == "__main__":
         dll = value.endswith(":dll")
         integration = value.endswith(":integration")
         try:
-            outcome = check(root, slot, dll, integration)
+            outcome = check(root, slot, dll, integration, campaign=campaign)
         except subprocess.TimeoutExpired:
             outcome = "timeout"
         record(path, dict(slot=slot, outcome=outcome, dll=dll, integration=integration))
         print(slot, outcome, flush=True)
+
+
+if __name__ == "__main__":
+    run_replays(Path(sys.argv[1]), sys.argv[2:])
