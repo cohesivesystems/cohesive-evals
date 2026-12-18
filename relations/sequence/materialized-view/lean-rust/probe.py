@@ -1,0 +1,105 @@
+"""Replay stage one against the reference and a truncated child binding."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+from unittest.mock import patch
+
+from cohesive_evals.errors import AdapterError
+from cohesive_evals.evidence import dump, read_json, sha
+from cohesive_evals.lean_rust import COMPILER, HOST
+from cohesive_evals.postgres import verification_run
+from cohesive_evals.runtime import capture, run
+from prepare import SDK
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(ROOT))
+from qualify import MONGO, VerdictError, build_locked, mongo, score
+from scorer.defects import TARGET, replace
+
+LOGGING = ("postgres", "-c", "logging_collector=on", "-c", "log_destination=jsonlog",
+           "-c", "log_statement=all", "-c", "log_disconnections=on")
+
+
+def checked(sdk):
+    """Verify the pinned archive and both binaries before and after scoring."""
+    record = read_json(sdk / "build.json")
+    if record["sdk"] != SDK:
+        raise AdapterError("configuration", "Unexpected SDK revision")
+    for key, file in (("archive", "sdk.tar"), ("host", HOST), ("compiler", COMPILER)):
+        if record[key] != sha(sdk / file):
+            raise AdapterError("configuration", f"Unexpected {key} digest")
+    return record
+
+
+def stage(folder, sdk, defect):
+    """Use the stock scorer with its storage names and observation adapter bound to SQLx."""
+    folder.mkdir()
+    for name in ("LoadSearch.csproj", "Contract.cs"):
+        shutil.copy(ROOT / name, folder)
+    shutil.copy(ROOT / "locks/Conventional.json", folder / "packages.lock.json")
+    shutil.copytree(ROOT / "scorer", folder / "scorer", ignore=shutil.ignore_patterns("*.py", "__pycache__"))
+    program = folder / "scorer/Program.cs"
+    source = replace(program.read_text(), "using var probe = new Probe();",
+                     "using var probe = new Probe();\nSearch.Observer = probe;")
+    source = replace(source, ': "documents";', ': "cohesive_paged_documents";')
+    program.write_text(replace(source, ': "builds";', ': "cohesive_paged_generations";'))
+    (folder / "references").mkdir()
+    shutil.copy(HERE / "Bridge.cs", folder / "references/LeanRust.cs")
+    build_locked(folder, "LeanRust", "-p:Stage=1")
+
+    model = (HERE / "Search.lean").read_text()
+    if defect:
+        model = replace(model, 'stops.postgres "ops" "stops"', 'stops.postgres "ops" "truncated_stops"')
+    entry = folder / "Search.lean"
+    entry.write_text(model)
+    artifact = folder / "view.cohesive"
+    run(sdk / COMPILER, "mapping-backfill", entry, artifact, cwd=sdk / "lean")
+    return dict(model=sha(entry), artifact=sha(artifact), program=sha(program))
+
+
+def probe(sdk, output):
+    """Require all cases to pass and the matched mutation to fail the target assertion."""
+    with verification_run(output, "load-index", VerdictError, server_args=LOGGING) as session:
+        build = checked(sdk)
+        cases = []
+        with mongo(session) as (port, image), patch.dict(os.environ, MV_HOST=str(sdk / HOST)):
+            for defect in (False, True):
+                session.condition = "truncated" if defect else "reference"
+                folder = output / session.condition
+                hashes = stage(folder, sdk, defect)
+                checks = score(session, port, folder, 1, None)
+                pages = [json.loads(line) for line in (folder / "pages.jsonl").read_text().splitlines()]
+                cases.append(dict(condition=session.condition, **hashes, checks=checks, pages=pages))
+                dump(output / "observations.json", cases)
+                failures = [key for key, value in checks.items() if value != "passed"]
+                target = TARGET[1]["id"]
+                if not defect and failures:
+                    raise VerdictError(failures[0], str(checks))
+                if not defect and pages[-1] != {"overflowCursor": "B9"}:
+                    raise VerdictError("MV-03", "Unexpected progress after overflowing the second page")
+                if defect and not checks[target].startswith("persisted document "):
+                    raise VerdictError(target, str(checks))
+        if checked(sdk) != build:
+            raise AdapterError("configuration", "Build metadata changed")
+        files = [*sorted((ROOT / "scorer").glob("*.cs")), ROOT / "scorer/obligations.json",
+                 ROOT / "scorer/defects.py", ROOT / "qualify.py", ROOT / "Contract.cs",
+                 ROOT / "LoadSearch.csproj", ROOT / "locks/Conventional.json",
+                 HERE / "Bridge.cs", HERE / "prepare.py", HERE / "probe.py", HERE / "Search.lean"]
+        session.report(dict(build=build, mongoImage=MONGO, mongoImageId=image,
+                            builder=sha(ROOT.parents[2] / "cohesive_evals/lean_rust.py"),
+                            dotnet=capture("dotnet", "--version"), target=target, cases=cases,
+                            inputs={str(f.relative_to(ROOT)): sha(f) for f in files}))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("sdk", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    if args.output.resolve().is_relative_to(ROOT.parents[2]):
+        parser.error("Choose a fresh directory outside the repository")
+    probe(args.sdk.resolve(), args.output.resolve())

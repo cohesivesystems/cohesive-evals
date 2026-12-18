@@ -1,0 +1,248 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "build": {
+      "sdk": "aceda688b765f39e394b2e8e31f28ebd6af3bf92",
+      "archive": "edfd434112ff7e3227cd0aa07047f309093106b8251b4f89169cc3d0891f2c65",
+      "host": "3c70dcf3abf5c7e718ad21e5cabc0bf519996b0683c012db164c29358dc834b8",
+      "lean": "Lean (version 4.36.0, arm64-apple-darwin24.6.0, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+      "rust": "rustc 1.98.1 (48a229cea 2026-09-01)",
+      "compiler": "f571ac17f33938bb82340d5900c9b3d848dc78741692e9e3c8ce81fdb74264e0"
+    },
+    "mongoImage": "mongo:8.0",
+    "mongoImageId": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+    "builder": "f309c83d5ee564c7838224b3e5f8fc0d783edb07dd5784191d6f10be499e63b2",
+    "dotnet": "10.0.402",
+    "target": "MV-02",
+    "cases": [
+      {
+        "condition": "reference",
+        "model": "2f5f3a7688e9ba4a72835cee8dde27d51a0b87f6e5277c623e700e830c82a3e6",
+        "artifact": "bfc20b6e2b8ed90aa621a1dfac19b04ba72d93a838193653225c2a8213e48f54",
+        "program": "de69c37f87eb69f66d97cb7255834dc49e2b3284e2f7feef19e2f5b678790423",
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed"
+        },
+        "pages": [
+          {
+            "limits": [
+              2
+            ],
+            "batches": [],
+            "stopReads": 0
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4
+          },
+          {
+            "limits": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "batches": [
+              1,
+              1,
+              1
+            ],
+            "stopReads": 3
+          },
+          {
+            "limits": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "batches": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "stopReads": 7
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2
+            ],
+            "stopReads": 3
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4
+          },
+          {
+            "limits": [
+              5,
+              5
+            ],
+            "batches": [
+              5
+            ],
+            "stopReads": 1
+          },
+          {
+            "limits": [
+              5,
+              5,
+              5
+            ],
+            "batches": [
+              5,
+              2
+            ],
+            "stopReads": 2
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4
+          },
+          {
+            "overflowCursor": "B9"
+          }
+        ]
+      },
+      {
+        "condition": "truncated",
+        "model": "cbcbaf42ce4c1867ae4bb35dd7fa21fc41bfacb1c9b2168cf6f785b79521c53a",
+        "artifact": "c57c8ae0ae9f2c71e0ca050d5c6c903d871d766d101d02861ab7c1b5e501de8a",
+        "program": "de69c37f87eb69f66d97cb7255834dc49e2b3284e2f7feef19e2f5b678790423",
+        "checks": {
+          "MV-01": "persisted document A",
+          "MV-02": "persisted document A",
+          "MV-03": "persisted document A"
+        },
+        "pages": [
+          {
+            "limits": [
+              2
+            ],
+            "batches": [],
+            "stopReads": 0
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4
+          },
+          {
+            "limits": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "batches": [
+              1,
+              1,
+              1
+            ],
+            "stopReads": 3
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4
+          }
+        ]
+      }
+    ],
+    "inputs": {
+      "scorer/Cases.cs": "d25e79c326a9c0a8f30d7c0a74e31c59b8650408e3c1c6951c8fd98e416bdb59",
+      "scorer/Fixture.cs": "e5295fb019efab5edd712afec2ddc1fdc19e8f23768e66ebba542fceb6d59545",
+      "scorer/Probe.cs": "ff3c2013e0651293e87d2fbab19218d3811561f8bdd8be0b700a51ce601f3416",
+      "scorer/Program.cs": "de34e3a4f896cf6a0f5d0bc5d41e796ae5b14ca81d7b3b59adfe76c98352f6db",
+      "scorer/StorageFaults.cs": "b7b66f1ceed4b2afdf9cc3836954cd1c08671628696801297a552350c9266daa",
+      "scorer/obligations.json": "0a771c1fa1560a2dcde3ae6575e06bea71343df65cf860daf6b2ddbd59912cf8",
+      "scorer/defects.py": "d6fac98d9c2e1d51a9f167acda013220245802aa09167ed73fc151bbda2bb5e9",
+      "qualify.py": "543a604688bcb1e95dacb7722308efd41df18f517bbdcfdd2d251c56c3b73468",
+      "Contract.cs": "25de6af7fd276b89cf7fc86351c108534a8a36298e74928399e06ee4bc8c05ee",
+      "LoadSearch.csproj": "9da5430dbd63663aed617e63976cf3823e9cb1f8ffaccd479359dab70a01a38c",
+      "locks/Conventional.json": "803c4db7e2fc79dac44aa9a9c4c39ceeb61451dc9708c6cc743189c3dede4dd1",
+      "lean-rust/Bridge.cs": "ddf7f400a60ca08c4fc5ef3e6f4a5d7a2ccd52fea5432c50d6f0c51f408f5da9",
+      "lean-rust/prepare.py": "e1e442e900034c98108a2970dfb12ad94efa04a9f46e296a605fc63ba9392fe2",
+      "lean-rust/probe.py": "9862d594197095fa04ee2b7938fce25a83ce2a9a763dc443510f26b9dbefc857",
+      "lean-rust/Search.lean": "2f5f3a7688e9ba4a72835cee8dde27d51a0b87f6e5277c623e700e830c82a3e6"
+    }
+  }
+}
