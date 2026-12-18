@@ -1,12 +1,27 @@
 # Published shippable quantity with Lean and Rust
 
-[Declaration](Dispatch.lean) · [Shared schedule](../verify_view.py) · [Evidence](report.json) · [SDK #1109](https://github.com/cohesivesystems/cohesive/pull/1109)
+[Declaration](Dispatch.lean) · [Shared schedule](../verify_view.py) · [Evidence](report.json) · [SDK #1113](https://github.com/cohesivesystems/cohesive/pull/1113)
 
 This maintainer qualification forks from the partial-release checkpoint.
 The archived legacy order has two units remaining and one released. The
 evaluator adds the same independent four-unit control as the other arms.
 The original host returns 404 for the new route. No cancellation migration
 runs. Installation preserves the entity, receipt and invocation rows.
+
+## Query and storage
+
+The point query selects the order ID and a conditional quantity. Packed
+orders under hold expose the released allowance. Other packed orders
+expose the remainder. All other states yield zero. A missing order has no
+row. The deployment binds the query to `order_shippable` with the stored
+key `order_id`, a GET route and transactional maintenance. The condition
+appears only in Lean. The generic PostgreSQL adapter uses the checked
+projection for both initial installation and subsequent changes.
+
+This SDK uses deployment profile `postgres-serial/10`. Both deployments
+are rebuilt from source. The restored database contains the original
+partial-release service without a published view. This exercise does
+not migrate a database that already contains an older view definition.
 
 ## Reproduce
 

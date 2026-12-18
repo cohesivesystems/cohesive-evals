@@ -10,7 +10,7 @@ from cohesive_evals.runtime import run
 
 HERE = Path(__file__).resolve().parent
 PREVIOUS = HERE.parents[1] / "remainder/lean-rust"
-SDK = "ada70879030a09b963060bb78912fa6420842497"
+SDK = "7fb62a76bc86e2d8fec2a65064176dda7cc939db"
 sys.path[:0] = [str(PREVIOUS), str(HERE.parents[1] / "ranked/lean-rust")]
 from prepare import build_from
 from probe import export_model
