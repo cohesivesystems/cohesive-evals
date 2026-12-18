@@ -1,5 +1,50 @@
 # Native order placement
 
+## Popular SKU p99 after a fixture reset
+
+[SDK #1112](https://github.com/cohesivesystems/cohesive/pull/1112) stays at [eb5042a3](https://github.com/cohesivesystems/cohesive/commit/eb5042a323823291e0c2a3f5352426b2a95df440). The earlier **13.9% p99 gap** to EF Core was concentrated in the first wave after a four-table `TRUNCATE`. A simpler SQL plan shifted much of its cost into execution and gave no repeatable end-to-end improvement.
+
+### How often does the reset matter?
+
+Each batch starts with eight buyers locking private inventory before requesting the same popular SKU. At 128 orders, nearest-rank p99 is the second slowest request. In the [original 72 rounds](popular-tail/baseline.json), that request came from the first eight orders 68 times for Cohesive and 66 times for EF. Recomputing on just the remaining 120 requests put Cohesive 2.0% below EF's p99. This sensitivity check leaves the published score intact. A separate [delete-only reset](popular-tail/delete.json) reduced the first-wave count to 7/36 for Cohesive. The p99 difference was +6.9%. Deleting rows also changes the amount of dead data in the tables.
+
+The [paired batch-length study](popular-tail/lengths.json) uses the original reset and counts **every order**. At 1,024 orders p99 is the eleventh slowest, so the first wave alone cannot fill the tail. Both rotations alternate arm and batch order over three fresh processes each. Ratios are medians of 72 within-round comparisons, which can differ from ratios of absolute medians.
+
+| Orders per reset | SDK p99 vs EF | SDK throughput vs EF | CPU/order vs EF | Bytes/order vs EF | SDK p99 from wave one |
+|---|---:|---:|---:|---:|---:|
+| 128 | +9.2% | −0.2% | −8.3% | −63.95% | 61/72 |
+| 1,024 | +0.7% | −0.7% | −7.0% | −63.99% | 7/72 |
+
+At 1,024 orders the SDK allocated 29,765 B/order and EF allocated 82,670. Cohesive won 35/72 p99 rounds. Trial medians ranged from 7.0% lower to 27.4% higher than EF, so the small pooled gap gives no reliable winner. The short-run penalty matters when plans are invalidated frequently. Neither case models a continuously running service.
+
+### PostgreSQL planning under the shared lock
+
+The [plan profile](popular-tail/plans/validated/summary.json) sampled PostgreSQL statement counters after eight and 128 orders. Each arm uses all eight connections. Treatments rotate between truncation, deletion and deletion followed by `DISCARD PLANS` on every connection. The delete-only treatment can inherit invalidations from the preceding arm. Restricting comparisons to the two forced invalidations helps separate planning from the effects of clearing physical storage. Sampling interrupts the batch, so no throughput claims use these runs.
+
+For the first wave after truncation, PostgreSQL planned the SDK's final statement eight times. Planning took **109.0 µs/order** against **30.2 µs** for EF's final save. Planning was slower in all 36 rounds by a paired median of 80.5 µs, while execution was 25.1 µs faster. Together that left a paired +54.0 µs per buyer under the shared lock. With explicit plan discard the combined gap was 58.7 µs. Both arms had median planning cost of zero in later waves. The SDK sends its first update with the second locking read. EF sends both updates at save time. These counters cover the final database write, excluding client scheduling and commit.
+
+### Why the SQL experiment was dropped
+
+[Candidate 22117433](https://github.com/cohesivesystems/cohesive/commit/2211743361cfb29077646ad0a9dc427914d43532) removed an explicit conflict target only for tables already checked to have a single primary key and no competing unique or exclusion indexes. It also used the first possible stopping point as the source of the result query. The ordered dependencies and failed-update fence stayed in place. All 66 focused SDK tests passed with PostgreSQL.
+
+The [matched counters](popular-tail/clocks/validated/summary.json) showed 23.0 µs less first-wave planning after truncation, offset by 19.2 µs more execution. The total paired saving was only 3.8 µs. Under explicit plan discard the total increased 0.9 µs. The delete-only arms had different plan reuse and cannot isolate this change.
+
+The [first six trials](popular-tail/matched.json) put candidate p99 1.6% higher. The [full twelve-trial comparison](popular-tail/pooled.json) repeats both binaries in reverse collection order. Both SDK arms pipeline the locking read and overlap creation decisions. Only the final SQL strategy varies. With the shared SKU last, the candidate won 68/144 p99 rounds, with paired **+0.9% p99, +0.3% throughput and −0.02% bytes/order**. The [candidate without switches](popular-tail/candidate.json) was 6.2% behind EF on p99. Comparing that number directly with the prior 13.9% would overstate the benefit.
+
+The new runs cover 552,960 timed orders and 69,120 diagnostic orders. The same stockout, rollback, deadlock recovery and durable-state checks apply. EF matches stored effects and omits SDK execution history. All original trials and SDK pins are preserved.
+
+### Replay the tail investigation
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in delete plans length length-reverse forward reverse clocks repeat-reverse repeat-forward candidate candidate-reverse; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "tail-$study"
+done
+python3 -m unittest tests.test_order_placement -k popular_tail -k wave_lengths -k reset_plan
+```
+
+For fresh runs supply `--sdk /path/to/cohesive --work /new/directory` for each build. The repeat studies require `--reuse` with the corresponding matched build in place of `--sdk` and verify the original assembly hashes.
+
 ## Preparing four creations while the second inventory lock is pending
 
 [SDK #1112](https://github.com/cohesivesystems/cohesive/pull/1112) at [eb5042a3](https://github.com/cohesivesystems/cohesive/commit/eb5042a323823291e0c2a3f5352426b2a95df440) improved throughput **2.6%** over deferring the same work, with the popular SKU locked last. In the separate [unmodified SDK run](popular/plain.json), Cohesive still trailed EF Core by **2.1%** on throughput and had **13.9% higher p99**. The earlier 5.6% deficit came from a different run. The controlled comparison gives the best estimate of the scheduling change.

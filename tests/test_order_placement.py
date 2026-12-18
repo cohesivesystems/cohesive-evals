@@ -264,6 +264,93 @@ class PlacementTests(unittest.TestCase):
             ):
                 list(order_batching.checked(data, 0, True, study))
 
+    def test_reset_plan_snapshots(self):
+        """Recompute first-wave costs and reject the wrong reset, SQL policy or snapshot."""
+        for study, orders in (
+            (order_batching.TAIL_PLANS, 27648),
+            (order_batching.TAIL_CLOCKS, 41472),
+        ):
+            report = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(report["orders"], orders)
+        folder = PROBE / study.folder / "validated"
+        data = read_trials(folder, ("first",))["first"]
+        row = next(r for r in data["samples"] if r["arm"] == "sdk")
+        stats = order_multi.plan_metrics(row, True)
+        first = row["initial"][-1]
+        self.assertAlmostEqual(stats["planningUs"], 1000 * first["planningMs"] / 8)
+        self.assertAlmostEqual(
+            stats["laterExecutionUs"],
+            1000 * (row["statements"][-1]["executionMs"] - first["executionMs"]) / 120,
+        )
+        with self.assertRaises(ValueError):
+            order_multi.plan_metrics(row, False)
+        for change in (
+            {"calls": 7},
+            {"executionMs": row["statements"][-1]["executionMs"] + 1},
+            {"plans": -1},
+        ):
+            damaged = [*row["initial"][:-1], first | change]
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                order_multi.plan_metrics(row | {"initial": damaged}, True)
+        row["reset"] = "other"
+        with self.assertRaisesRegex(ValueError, "reset"):
+            list(order_multi.checked(data, 0, study.strategies, study.two_line))
+
+    def test_paired_wave_lengths(self):
+        """Rank every order including wave one and reject a partial final wave."""
+        study = order_batching.TAIL_LENGTH
+        report = order_batching.replay(PROBE, study)["validated"]
+        self.assertEqual(report["orders"], 82944)
+        other = order_batching.TAIL_LENGTH_REVERSED
+        self.assertEqual(
+            order_batching.replay(PROBE, other)["validated"]["orders"], 82944
+        )
+        rows = order_batching.rotation_rows(PROBE, (study, other))
+        combined = order_batching.length_summary(rows, study.strategies)
+        self.assertEqual(combined, read_json(PROBE / "popular-tail/lengths.json"))
+        folder = PROBE / study.folder / "validated"
+        data = read_trials(folder, ("first",))["first"]
+        row = next(r for r in data["samples"] if r["verified"] == 1024)
+        # Nearest rank 1014 of 1024 is the eleventh slowest request.
+        metrics = order_multi.check_batch(
+            row,
+            ("hot-last", 8, 8),
+            0,
+            row["round"],
+            data["frequency"],
+            bounded=True,
+            count=1024,
+        )
+        self.assertEqual(metrics["p99Us"], sorted(row["ticks"])[-11] / 1000)
+        row["ticks"].pop()
+        with self.assertRaises(ValueError):
+            list(order_multi.checked(data, 0, study.strategies, study.two_line))
+
+    def test_popular_tail_rotations(self):
+        """Verify each raw schedule before comparing full and post-reset wave scores."""
+        m = order_batching
+        matched = (m.TAIL_MATCHED, m.TAIL_REVERSED)
+        for name, studies in (
+            ("baseline", (m.POPULAR_NATIVE, m.POPULAR_NATIVE_REVERSED)),
+            ("delete", (m.TAIL_DELETE,)),
+            ("matched", matched),
+            ("pooled", (*matched, m.TAIL_REPEAT_REVERSED, m.TAIL_REPEAT)),
+            ("candidate", (m.TAIL_CANDIDATE, m.TAIL_CANDIDATE_REVERSED)),
+        ):
+            with self.subTest(name=name):
+                for study in studies:
+                    summary = m.replay(PROBE, study)["validated"]
+                    self.assertEqual(summary["orders"], 55296)
+                    self.assertEqual(summary["attempts"], summary["orders"])
+                result = m.wave_report(PROBE, studies)
+                if name not in ("baseline", "delete"):
+                    result["comparison"] = m.pipeline_comparison(
+                        PROBE, studies[:2], repeats=studies[2:]
+                    )
+                self.assertEqual(result, read_json(PROBE / f"popular-tail/{name}.json"))
+        with self.assertRaises(ValueError):
+            m.wave_report(PROBE, (m.POPULAR_NATIVE, m.TAIL_CANDIDATE))
+
     def test_popular_profile(self):
         """Require one first grant per wave and charge evaluation to the correct phase."""
         for study in (order_batching.POPULAR_INITIAL, order_batching.POPULAR_PROFILE):
