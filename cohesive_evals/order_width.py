@@ -4,7 +4,12 @@ from collections import Counter
 from itertools import product
 from statistics import median
 
-from cohesive_evals import order_fairness, order_multi, order_placement
+from cohesive_evals import (
+    order_fairness,
+    order_multi,
+    order_placement,
+    order_read_write,
+)
 from cohesive_evals.order_details import matrix
 from cohesive_evals.order_details.load import percentile
 from cohesive_evals.paired import compare
@@ -71,10 +76,12 @@ def checked(data, trial, study):
                 if not arrivals and order_multi.wave_overlaps(row, clients):
                     raise ValueError("Overlapping waves")
                 stats["cpuUs"] = row["cpuNs"] / (1000 * matrix.COUNT)
-                if study.two_line == order_multi.Schedule.SHARED_STOCK:
+                if study.two_line.shared_stock:
                     stats.update(
                         shared_metrics(row, cases[index], trial, r, data["frequency"])
                     )
+                    if study.two_line == order_multi.Schedule.READ_WRITE:
+                        stats.update(order_read_write.checked_reads(row, trial, r))
                 elif study.two_line.mixed_width:
                     stats.update(
                         mix_metrics(
@@ -433,6 +440,7 @@ def preflight(data, study):
         order_multi.Schedule.MIXED_WIDTH,
         order_multi.Schedule.ARRIVALS,
         order_multi.Schedule.SHARED_STOCK,
+        order_multi.Schedule.READ_WRITE,
     ):
         conflicts = [
             {

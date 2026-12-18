@@ -21,6 +21,7 @@ from cohesive_evals import (
     order_multi,
     order_placement,
     order_races,
+    order_read_write,
     order_reduction,
     order_width,
     order_write_plans,
@@ -405,6 +406,105 @@ class PlacementTests(unittest.TestCase):
             self.assertAlmostEqual(
                 paired["ordersPerSecond"]["ratio"], median(throughput)
             )
+
+    def test_read_write_replay(self):
+        """Recover versions, read tails and paired write slowdown from the raw clocks."""
+        study = order_batching.READ_WRITE
+        report = order_batching.replay(PROBE, study)["validated"]
+        self.assertEqual((report["reads"], report["attempts"]), (387072, 110592))
+        versions = {}
+        tails = {}
+        writes = {}
+        trials = read_trials(PROBE / study.folder / "validated", study.trials)
+        for trial, data in trials.items():
+            plans = {}
+            for row in data["samples"]:
+                name, arm = row["scenario"], row["arm"]
+                _, load, position = name.split("-")
+                reads = row["reads"]
+                self.assertEqual(len(reads["rows"]), 128 * int(load[:-1]))
+                plan = (row["targets"], row["keys"])
+                self.assertEqual(plans.setdefault((row["round"], position), plan), plan)
+                response = [
+                    s + t - d
+                    for s, t, d in zip(
+                        row["starts"], row["ticks"], row["targets"], strict=True
+                    )
+                ]
+                writes.setdefault((position, arm, trial, row["round"]), {})[name] = (
+                    sorted(response)[-2]
+                )
+                if not reads["rows"]:
+                    continue
+                versions.setdefault((name, arm), Counter()).update(
+                    r["Revision"] for r in reads["rows"]
+                )
+                # Nearest-rank p99 leaves floor(n/100) larger observations.
+                ticks = sorted(reads["ticks"])
+                tails.setdefault((name, arm), []).append(
+                    ticks[-1 - len(ticks) // 100] / 1000
+                )
+        for (name, arm), counts in versions.items():
+            case = report["cases"][name]
+            stats = case["outcomes"][arm]
+            self.assertEqual(stats["versions"], [counts[i] for i in range(3)])
+            self.assertEqual(stats["reads"], sum(counts.values()))
+            self.assertEqual(
+                case["medians"][arm]["readP99Us"], median(tails[name, arm])
+            )
+            position = name.split("-")[-1]
+            ratios = [
+                group[name] / group[f"8ms-0r-{position}"]
+                for (pos, label, _, _), group in writes.items()
+                if (pos, label) == (position, arm)
+            ]
+            self.assertEqual(len(ratios), 36)
+            paired = report["overWriteOnly"][name][arm]["p99ScheduledUs"]
+            self.assertAlmostEqual(paired["ratio"], median(ratios))
+            self.assertEqual(paired["wins"], sum(r < 1 for r in ratios))
+
+    def test_read_write_atomic_visibility(self):
+        """A dual debit cannot become visible on A before a later unchanged B read."""
+        bounds = {"A": [[0, 100], [0, 100]], "B": [[0, 100], [0, 100]]}
+        changed = {"Id": "A", "Tenant": "local", "Revision": 1, "Available": 1}
+        prior = {"Id": "B", "Tenant": "local", "Revision": 0, "Available": 2}
+        order = [(1, 80, ("A", "B")), (81, 90, ("A", "B"))]
+        order_read_write.constrain(changed, "A", 10, 30, bounds)
+        order_read_write.constrain(prior, "B", 20, 50, bounds)
+        self.assertTrue(order_read_write.possible(order, bounds))
+        order_read_write.constrain(prior, "B", 40, 50, bounds)
+        self.assertFalse(order_read_write.possible(order, bounds))
+        self.assertTrue(
+            order_read_write.possible(
+                [(1, 25, ("A",)), (45, 80, ("B",)), (81, 90, ("A", "B"))], bounds
+            )
+        )
+
+    def test_read_write_corrupt_samples(self):
+        """Reject substituted tenants, balances, missing lookups and changed deadlines."""
+        study = order_batching.READ_WRITE
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        row = next(r for r in data["samples"] if r["reads"]["rows"])
+        reads = row["reads"]
+        stock = reads["rows"][0]
+        for key, value in [
+            ("Tenant", "other"),
+            ("Id", "other"),
+            ("Available", 99),
+            ("Revision", True),
+        ]:
+            saved = stock[key]
+            stock[key] = value
+            with self.assertRaisesRegex(ValueError, "tenant or balance"):
+                order_read_write.checked_reads(row, 0, row["round"])
+            stock[key] = saved
+        reads["targets"][0] += 1
+        with self.assertRaisesRegex(ValueError, "deadline|launch order"):
+            order_read_write.checked_reads(row, 0, row["round"])
+        reads["targets"][0] -= 1
+        reads["ticks"].pop()
+        with self.assertRaisesRegex(ValueError, "Incomplete stock"):
+            order_read_write.checked_reads(row, 0, row["round"])
 
     def test_shared_stock_replay(self):
         """Rebuild a serial fill from the recorded keys and compare winners and inventory."""

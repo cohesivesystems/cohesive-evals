@@ -1,5 +1,63 @@
 # Native order placement
 
+## Inventory reads during order placement
+
+**At nine reads per order attempt, Cohesive was close to raw Npgsql on stock reads and still slower on order placement.** With shared locks first, paired read p99 was 1.3% higher than Npgsql and 26.3% lower than EF Core. Order p99 was 34.2% higher than Npgsql and 11.3% lower than EF Core. These comparisons use actual call duration.
+
+All 387,072 point reads were consistent with the successful orders. Of those reads, 123,651 overlapped a successful call updating the same SKU. Across 110,592 order attempts, 47,900 committed and 62,692 rolled back.
+
+### 90% reads on a shared pool
+
+Each row covers 41,472 stock reads and 4,608 order attempts. The first three timing columns start at actual launch. Scheduled order p99 starts at the planned arrival time. The allocation column includes the whole mix per order attempt.
+
+| Shared locks | Implementation | Read p50 (µs) | Read p99 (µs) | Order p99 (ms) | Scheduled order p99 (ms) | Bytes per attempt including reads | Orders filled |
+|---|---|---:|---:|---:|---:|---:|---:|
+| First | Cohesive | 145 | 422 | 5.06 | 5.82 | 65,480 | 2,016 |
+| First | EF Core | 141 | 673 | 5.77 | 6.60 | 178,434 | 2,004 |
+| First | Npgsql | 140 | 394 | 3.34 | 3.97 | 34,167 | 2,000 |
+| Last | Cohesive | 140 | 445 | 3.54 | 4.41 | 89,113 | 1,962 |
+| Last | EF Core | 141 | 577 | 4.08 | 4.93 | 217,037 | 1,972 |
+| Last | Npgsql | 137 | 411 | 2.40 | 3.38 | 39,868 | 1,967 |
+
+With shared locks first, Cohesive beat EF Core on read p99 in 27/36 rounds and on order p99 in 25/36. Against Npgsql the counts were 16/36 and 2/36. Cohesive allocated 62.6% less than EF Core and 92.0% more than Npgsql in paired rounds. Percentages use paired ratios and can differ from ratios of the table medians.
+
+### What changed as reads increased?
+
+These Cohesive results hold the offered order schedule fixed. The rightmost column pairs scheduled order p99 with the write-only control at the same lock position.
+
+| Shared locks | Read share | Reads per attempt | Order launch lag p99 (ms) | Order call p99 (ms) | Scheduled order p99 (ms) | Paired change vs write-only |
+|---|---:|---:|---:|---:|---:|---:|
+| First | 0% | 0 | 2.11 | 5.54 | 6.19 | — |
+| First | 50% | 1 | 1.47 | 5.15 | 5.70 | −8.9% |
+| First | 80% | 4 | 1.35 | 4.77 | 5.30 | −11.1% |
+| First | 90% | 9 | 1.36 | 5.06 | 5.82 | −13.4% |
+| Last | 0% | 0 | 2.05 | 3.50 | 4.68 | — |
+| Last | 50% | 1 | 1.45 | 3.70 | 4.51 | −5.7% |
+| Last | 80% | 4 | 1.34 | 3.62 | 4.34 | −7.2% |
+| Last | 90% | 9 | 1.58 | 3.54 | 4.41 | −6.4% |
+
+The driver launched orders closer to their deadlines under mixed traffic. At 90% reads with shared locks last, paired scheduled order p99 fell 6.4%, while paired order call p99 rose 5.3% (+17.7%, +6.1%, −13.7% by trial). The results show no consistent increase in scheduled p99 at this offered load. They do not establish that reads speed up writes or estimate saturation throughput.
+
+### Traffic and consistency checks
+
+The 8 ms overlapping-basket workload below is unchanged across the four read loads. Each group of eight buyers competes for two units each of A and B. The shared locks move together before or after the private items. An order needing both locks A before B. Groups start every 12 ms. Adding a block of eight reads per group schedules four point reads of A and four of B uniformly across that 12 ms interval. Extra blocks preserve every earlier deadline. The driver runs all calls against the same eight-connection pool. It uses the Cohesive repository's `TryGetEntity`, a compiled EF Core no-tracking projection and a parameterized Npgsql query.
+
+An attempt counts once even if it rolls back. Read shares are fractions of client calls. Each placement can execute many SQL statements. Reads and orders have separate latency samples. Call latency begins at actual launch, while scheduled latency includes driver delay. Each p99 is the median of 36 batch p99s. Paired effects use the median within-round ratio against the same trial, round and lock policy without reads. The summary's `bytes` and `cpuUs` divide **whole-batch** application costs, including all stock reads, by the number of order attempts. The paced rates include deliberate waits.
+
+Replay reconstructs the combined launch sequence, keys and targets. It checks the tenant, available quantity and revision of each response. Within each group, at most four orders commit. Replay tries their possible orders and requires a commit time within each successful call that fits all observed revisions. A purchase of both items must change both at the same instant. This tests whether the sampled point reads are consistent with atomic commits. It cannot establish isolation for unobserved states or other workloads. The driver also reconciles inventory, revisions, order headers, reservations and outbox events after each batch.
+
+Three fresh native Linux/PostgreSQL 17.10 trials used [SDK 3ced3a2d](https://github.com/cohesivesystems/cohesive/commit/3ced3a2d315b1a983ea982c93a2184d130a8cbee). Each trial included two warmups and 12 timed rounds per case. All six implementation orders ran twice per case. The private-stock wire profiles and success, rejection and conflict preflights ran outside the timed batches.
+
+[Verified summary](width/mixed/traffic/validated/summary.json) · [Trial inputs](width/mixed/traffic/validated/inputs.json) · [Driver changes](width/mixed/traffic/traffic.patch)
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study read-write
+python3 -m unittest tests.test_order_placement -k test_read_write
+```
+
+For a fresh collection, append `--sdk /path/to/cohesive --work /new/scratch` to the first Python command using a new work directory outside the probe.
+
 ## Overlapping baskets competing for two scarce items
 
 **Locking the shared items first filled more orders during bursts, but fewer buyers got both items.** With arrivals spread over 8 ms, Cohesive committed 2,075 orders with shared locks first and 1,982 with them last. Those 93 additional orders came from accepting 93 fewer baskets that needed both scarce items. All three trials showed the tradeoff, with differences of 24, 21 and 48 orders.

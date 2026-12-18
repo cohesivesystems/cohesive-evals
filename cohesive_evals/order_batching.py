@@ -15,6 +15,7 @@ from cohesive_evals import (
     order_mixed,
     order_multi,
     order_races,
+    order_read_write,
     order_width,
 )
 from cohesive_evals import order_handoff as gate
@@ -779,6 +780,13 @@ SHARED_STOCK = replace(
     two_line=order_multi.Schedule.SHARED_STOCK,
     overlays=(*ARRIVALS.overlays, "width/mixed/shared/shared.patch"),
 )
+READ_WRITE = replace(
+    SHARED_STOCK,
+    folder="width/mixed/traffic",
+    revision="3ced3a2d315b1a983ea982c93a2184d130a8cbee",
+    two_line=order_multi.Schedule.READ_WRITE,
+    overlays=(*SHARED_STOCK.overlays, "width/mixed/traffic/traffic.patch"),
+)
 WRITE_DISPATCH = replace(
     BATCH_LIMIT,
     folder="width/limit/dispatch",
@@ -957,6 +965,7 @@ STUDIES = {
     "mixed-width": MIXED_WIDTH,
     "arrivals": ARRIVALS,
     "shared-stock": SHARED_STOCK,
+    "read-write": READ_WRITE,
     "quantity-reverse": QUANTITY_REVERSE,
     "fairness-tempo": TEMPO,
     "flow-reverse": FLOW_REVERSE,
@@ -1304,6 +1313,8 @@ def effect(rows, control, metrics=METRICS, *, candidate_arm="sdk"):
         if metric not in (
             *METRICS,
             *rates,
+            *order_read_write.READ_METRICS,
+            "p99ScheduledUs",
             "placedP50Us",
             "rejectedP50Us",
         ):
@@ -2020,6 +2031,10 @@ def stockout_cases(rows, study):
             metrics += ("unitsPerSecond",)
         if study.two_line.mixed_width:
             metrics += ("linesPerSecond",)
+        if study.two_line == order_multi.Schedule.READ_WRITE:
+            metrics += ("p99ScheduledUs",)
+            if order_multi.READ_LOADS[name]:
+                metrics += order_read_write.READ_METRICS
         if capacity < clients or (study.two_line.quantity and capacity < clients * 2):
             metrics += ("rejectedP50Us",)
         counts = {
@@ -2153,8 +2168,10 @@ def mix_summary(trials, study, rows):
                     p99LagUs=median(s["p99LagUs"] for s in samples),
                     p99ScheduledUs=median(s["p99ScheduledUs"] for s in samples),
                 )
-                if study.two_line == order_multi.Schedule.SHARED_STOCK:
+                if study.two_line.shared_stock:
                     outcomes[arm].update(order_width.shared_totals(samples))
+                    if study.two_line == order_multi.Schedule.READ_WRITE:
+                        outcomes[arm].update(order_read_write.totals(samples))
                 else:
                     outcomes[arm].update(
                         lateWins=sum(wins[capacity:]),
@@ -2171,6 +2188,24 @@ def mix_summary(trials, study, rows):
         for name in rows
         if name.endswith("-first")
     }
+    if study.two_line == order_multi.Schedule.READ_WRITE:
+        report["reads"] = sum(
+            arm["reads"]
+            for case in report["cases"].values()
+            for arm in case["outcomes"].values()
+        )
+        # Pair each load against the same order schedule and lock policy.
+        report["overWriteOnly"] = {
+            name: compare_cases(
+                rows,
+                study,
+                name,
+                f"8ms-0r-{name.rsplit('-', 1)[1]}",
+                (*metrics, "p99ScheduledUs"),
+            )
+            for name, count in order_multi.READ_LOADS.items()
+            if count
+        }
     if arrivals:
         return report
     report["mixedOverUniform"] = {
@@ -2649,6 +2684,8 @@ def main():
             or study.two_line.mixed_width
         ):
             totals = reports["validated"]
+            if "reads" in totals:
+                print(f"Verified {totals['reads']:,} inventory reads")
             print(
                 f"Verified {totals['attempts']:,} attempts ({totals['placed']:,} placed, {totals['rejected']:,} rejected)"
             )
