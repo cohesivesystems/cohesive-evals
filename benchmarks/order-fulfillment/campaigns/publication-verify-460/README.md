@@ -30,3 +30,5 @@ python3.13 "$RUNNER/evidence.py" "$ROOT" report
 ```
 
 The batch starts ten paid sessions. If independent replay is interrupted, use the runner's evidence.py replay mode with the affected slot numbers. Existing digest-matched outcomes are reused. Keep source, transcripts, staging copies, test logs and fixture data private.
+
+See [the ten-session findings](results.md).
