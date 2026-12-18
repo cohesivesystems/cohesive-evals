@@ -8,7 +8,13 @@ from enum import Enum, auto
 from pathlib import Path
 from statistics import median
 
-from cohesive_evals import order_budgets, order_mixed, order_multi, order_races
+from cohesive_evals import (
+    order_budgets,
+    order_fairness,
+    order_mixed,
+    order_multi,
+    order_races,
+)
 from cohesive_evals import order_handoff as gate
 from cohesive_evals import order_placement as placement
 from cohesive_evals.evidence import dump, read_json
@@ -701,6 +707,20 @@ FLOW = replace(
     two_line=order_multi.Schedule.TRAFFIC,
     overlays=(*ORDERED.overlays, "flow/traffic.patch"),
 )
+FAIRNESS = replace(
+    FLOW,
+    folder="flow/fairness",
+    two_line=order_multi.Schedule.FAIRNESS,
+    strategies={arm: FLOW.strategies[arm] for arm in ("sdk", "ef", "csharp")},
+    overlays=(*FLOW.overlays, "flow/fairness.patch"),
+)
+TEMPO = replace(
+    FAIRNESS,
+    folder="flow/tempo",
+    two_line=order_multi.Schedule.TEMPO,
+    trials=TRIALS[:1],
+    overlays=(*FAIRNESS.overlays, "flow/tempo.patch"),
+)
 FLOW_REVERSE = replace(
     FLOW,
     folder="flow/reverse",
@@ -813,6 +833,8 @@ STUDIES = {
     "multi-before": MULTI_BEFORE,
     "multi-after": MULTI_AFTER,
     "flow": FLOW,
+    "fairness": FAIRNESS,
+    "fairness-tempo": TEMPO,
     "flow-reverse": FLOW_REVERSE,
     "stock-counters": STOCK_COUNTERS,
     "stock-prototype": STOCK_PROTOTYPE,
@@ -1710,6 +1732,8 @@ def summarize(probe, folder, expanded, study=CREATIONS):
     inputs = read_json(folder / "inputs.json")
     if inputs["sdk"] != study.revision or "environment" in inputs:
         raise ValueError("Unexpected SDK or runtime override")
+    if study.two_line and study.two_line.fairness:
+        return order_fairness.summary(trials, study)
     if study.reader in (EvidenceProfile.TRACE_STAGES, EvidenceProfile.TRACE_PAIR):
         return traversal_report(trials, study)
     if study.reader:
@@ -2189,7 +2213,9 @@ def main():
     probe = args.probe.resolve()
     if not (args.sdk or args.reuse or args.work):
         reports = replay(probe, study)
-        if study.two_line and (study.two_line.scarcity or study.two_line.traffic):
+        if study.two_line and (
+            study.two_line.scarcity or study.two_line.traffic or study.two_line.fairness
+        ):
             totals = reports["validated"]
             print(
                 f"Verified {totals['attempts']:,} attempts ({totals['placed']:,} placed, {totals['rejected']:,} rejected)"

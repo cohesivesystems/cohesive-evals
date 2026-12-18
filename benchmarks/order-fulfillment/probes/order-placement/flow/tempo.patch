@@ -1,0 +1,22 @@
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -231,3 +231,8 @@
+                 }
+-                if (paced) pauses[k] = 500 + Draw(trial, cohort, lane, "pause", k, 1501);
++                if (paced)
++                {
++                    // Rotate persistent speed independently of the launch rotation.
++                    int rank = (3 * lane + 2 * cohort) % Clients;
++                    pauses[k] = 750 * rank + 500 + Draw(trial, cohort, lane, "pause", k, 1501);
++                }
+             }
+@@ -296,3 +301,3 @@
+             var samples = new List<object>();
+-            string[] scenarios = ["fixed-now", "random-now", "fixed-paced", "random-paced"];
++            string[] scenarios = ["random-tempo-paced"];
+             var arms = stores.Keys.ToArray();
+@@ -301,3 +306,3 @@
+                 foreach (var arm in arms)
+-                    await Batch(db, stores[arm], arm, scenarios[i], trial, 1, count, true);
++                    await Batch(db, stores[arm], arm, i == 0 ? "fixed-now" : "random-now", trial, 1, count, true);
+             for (int step = 0; step < scenarios.Length; ++step)
