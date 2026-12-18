@@ -53,5 +53,51 @@ class TimeChecks(unittest.TestCase):
             self.assertEqual((name, arm, check), (outcome["name"], outcome["arm"], outcome["failed"]))
 
 
+    @unittest.skipUnless((HERE/"results/results.json").exists(), "Author archive not present")
+    def test_results(self):
+        """Reconcile grades, edits, budget stops and the separate observer replay by content."""
+        from evidence import scope
+
+        manifest = read_json(HERE/"manifest.json")
+        archive = read_json(HERE/"results/results.json")
+        replay = read_json(HERE/"replay.json")
+        self.assertEqual(archive["manifest"], sha(HERE/"manifest.json"))
+        self.assertEqual(replay["manifest"], archive["manifest"])
+        self.assertEqual(replay["script"], sha(HERE/"replay_time.py"))
+        blocked = {}
+        for slot, row in zip(schedule(), archive["runs"], strict=True):
+            self.assertTrue(all(row[k] == v for k,v in slot.items()))
+            self.assertEqual(row["seal"]["source"], row["draft"]["source"])
+            self.assertEqual(row["charged"], row["writing"]["charged"] + row["review"]["charged"])
+            self.assertEqual(row["stop"], "token-budget" if row["charged"] >= manifest["tokens"] else "completed")
+            self.assertLessEqual(row["seconds"], manifest["seconds"])
+            for phase in ("draft","final"):
+                name = row["name"]+"-"+phase
+                path = HERE/"results"/(name+".cs")
+                outcome = row[phase]
+                self.assertEqual(sha(path), outcome["source"])
+                self.assertEqual(scope(starter(HERE.parent,slot),path), outcome["scope"])
+                if outcome["kind"] == "unsupported":
+                    self.assertIsNone(outcome["passed"])
+                    blocked[name] = outcome["source"]
+                else:
+                    self.assert_grade(outcome)
+        for group in replay["rows"]:
+            self.assert_grade(group["outcome"])
+            for checkpoint in group["checkpoints"]:
+                self.assertEqual(blocked.pop(checkpoint), group["source"])
+        self.assertFalse(blocked)
+
+    def assert_grade(self, grade):
+        """Check cold readback on passes and the exact first named failure otherwise."""
+        if grade["kind"] == "passed":
+            self.assertTrue(grade["reopened"])
+            self.assertEqual(grade["passed"], len(IDS))
+            self.assertIsNone(grade["failed"])
+        else:
+            self.assertEqual(grade["kind"], "behavior")
+            self.assertEqual(grade["failed"], IDS[grade["passed"]])
+
+
 if __name__ == "__main__":
     unittest.main()
