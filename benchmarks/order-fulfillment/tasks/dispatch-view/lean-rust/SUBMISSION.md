@@ -1,0 +1,54 @@
+# Published shippable quantity with Lean and Rust
+
+[Declaration](Dispatch.lean) · [Shared schedule](../verify_view.py) · [Evidence](report.json) · [SDK #1109](https://github.com/cohesivesystems/cohesive/pull/1109)
+
+This maintainer qualification forks from the partial-release checkpoint.
+The archived legacy order has two units remaining and one released. The
+evaluator adds the same independent four-unit control as the other arms.
+The original host returns 404 for the new route. No cancellation migration
+runs. Installation preserves the entity, receipt and invocation rows.
+
+## Reproduce
+
+Use Python 3.13, the SDK's Lean toolchain, Rust, Z3 and a local Docker engine
+with `postgres:17.10-alpine3.24`. Set `COHESIVE_REPO` to a checkout containing
+the exact SDK commit in [build_dispatch.py](build_dispatch.py). From the
+cohesive-evals repository root run
+
+```sh
+export PYTHONPATH="$PWD"
+pilot=benchmarks/order-fulfillment/tasks/dispatch-view/lean-rust
+out=$(mktemp -d)
+python3.13 -B "$pilot/build_dispatch.py" "$COHESIVE_REPO" "$out/sdk"
+python3.13 -B "$pilot/run.py" "$out/sdk" "$out/qualification"
+python3.13 -B "$pilot/test_dispatch.py"
+```
+
+The new run writes `$out/qualification/report.json`. Executable hashes can
+vary by build. The offline tests check the retained evidence.
+
+## Installation and recovery
+
+The application contribution is the [Lean projection and binding](Dispatch.lean).
+The evaluator compiles the inherited shipping service against the original
+order schema. The generic Rust host's operator command is
+`COHESIVE_SETUP=1 cohesive-runtime resync Dispatch.cohesive` with the
+same primary resource configured as the host. Use it once with the old host
+stopped to install and backfill the publication. Repeat it for operator
+repair. The runtime checks the source pin before migration. It reads the
+persisted table directly and updates it in the writer's transaction. Source
+writers must fire ordinary triggers. Repair blocks writers during a full scan.
+
+The [runner](run.py) supplies the generic HTTP client, the operator command
+in place of the .NET switch, and an independent SQL writer for the scoped
+JSONB ledger. The existing grader supplies all states, expected quantities,
+visibility bounds, control-row version checks, target deletion and restart
+schedule. The same PostgreSQL relation is visible to the grader. No Rust or
+application SQL was authored for this submission.
+
+The first read returned one unit for the held order and four for the control.
+Release, shipment, hold, rollback, a write during downtime and 24 live SQL
+changes passed. Losing the published control row left its source intact.
+Two repairs restored the result and a cold restart retained both quantities.
+This run measures functional behavior on one PostgreSQL authority.
+Asynchronous replication, production throughput and agent effort remain unmeasured.
