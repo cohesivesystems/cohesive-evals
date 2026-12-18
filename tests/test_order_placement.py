@@ -218,6 +218,55 @@ class PlacementTests(unittest.TestCase):
                     row | change, ("opposed", 8, 4), 0, row["round"], data["frequency"]
                 )
 
+    def test_post_write_clocks(self):
+        """Keep the same request for every p99 interval and reject damaged timings."""
+        for study in (order_batching.FINISH_INITIAL, order_batching.FINISH_PROFILE):
+            report = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(report["orders"], 9216)
+        data = read_trials(PROBE / "finish/profile/validated", ("first",))["first"]
+        row = next(r for r in data["samples"] if r["arm"] == "sdk")
+        metrics = order_multi.finish_metrics(row)
+        # Nearest-rank p99 for 128 requests is the second-slowest request.
+        tail = row["ticks"].index(sorted(row["ticks"])[-2])
+        phases = row["stages"][tail]["ns"]
+        actual = metrics["p99RequestUs"]
+        self.assertEqual(actual["request"], row["ticks"][tail] / 1000)
+        self.assertEqual(
+            actual["finish"],
+            (sum(phases.values()) - phases["write"] - phases["commit"]) / 1000,
+        )
+        self.assertEqual(
+            actual["arguments"], (phases["subject"] + phases["input"]) / 1000
+        )
+        for change in (
+            {"operations": 3},
+            {"ns": phases | {"input": -1}},
+            {"ns": phases | {"commit": row["ticks"][tail]}},
+            {"ns": {k: v for k, v in phases.items() if k != "trace"}},
+        ):
+            stages = row["stages"].copy()
+            stages[tail] = stages[tail] | change
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                order_multi.finish_metrics(row | {"stages": stages})
+
+    def test_leaf_rotations(self):
+        """Replay the two directions and reject cross-revision comparisons."""
+        studies = (order_batching.LEAF, order_batching.LEAF_REVERSED)
+        for study in studies:
+            report = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(report["orders"], 55296)
+            self.assertEqual(
+                report["attempts"],
+                55296 + sum(report["cases"]["opposed"]["deadlocks"].values()),
+            )
+        result = order_batching.pipeline_comparison(PROBE, studies)
+        self.assertEqual(result, read_json(PROBE / "finish/ordered.json"))
+        self.assertEqual(result["sdkOver"]["batched"]["ordersPerSecond"]["pairs"], 72)
+        with self.assertRaisesRegex(ValueError, "Mismatched pipeline"):
+            order_batching.pipeline_comparison(
+                PROBE, (studies[0], order_batching.SELECTIVE_REVERSED)
+            )
+
     def test_lock_diagnostics(self):
         """Check both profiles and reject missing, misordered or misattributed samples."""
         for study in (order_batching.LOCK_PROFILE, order_batching.SELECTIVE_PROFILE):
@@ -260,7 +309,9 @@ class PlacementTests(unittest.TestCase):
                 report["attempts"],
                 55296 + sum(report["cases"]["opposed"]["deadlocks"].values()),
             )
-        combined = order_batching.pipeline_comparison(PROBE, selective=True)
+        combined = order_batching.pipeline_comparison(
+            PROBE, (order_batching.SELECTIVE, order_batching.SELECTIVE_REVERSED)
+        )
         self.assertEqual(combined, read_json(PROBE / "lock-time/ordered.json"))
         self.assertEqual(combined["orders"], 36864)
         self.assertEqual(combined["sdkOver"]["batched"]["ordersPerSecond"]["pairs"], 72)

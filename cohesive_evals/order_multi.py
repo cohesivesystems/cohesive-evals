@@ -5,6 +5,7 @@ from statistics import median
 
 from cohesive_evals import order_placement
 from cohesive_evals.order_details import matrix
+from cohesive_evals.order_details.load import percentile
 
 SCENARIOS = (("disjoint", 8, 8), ("ordered", 8, 4), ("opposed", 8, 4))
 DEADLOCK = "40P01"
@@ -21,6 +22,7 @@ class Schedule(Enum):
     REVERSED = auto()
     PIPELINE_PROFILE = auto()
     OCCUPANCY = auto()
+    FINISH = auto()
 
     @property
     def comparator(self):
@@ -30,6 +32,7 @@ class Schedule(Enum):
             Schedule.PIPELINED: "batched",
             Schedule.REVERSED: "batched",
             Schedule.OCCUPANCY: "batched",
+            Schedule.FINISH: "batched",
         }.get(self)
 
     @property
@@ -40,6 +43,7 @@ class Schedule(Enum):
             Schedule.AFTER,
             Schedule.PIPELINE_PROFILE,
             Schedule.OCCUPANCY,
+            Schedule.FINISH,
         )
 
 
@@ -306,6 +310,57 @@ def profile_summary(batches, strategies):
     return result
 
 
+FINISH_PHASES = (
+    "return",
+    "observe",
+    "validate",
+    "trace",
+    "advance",
+    "dispatch",
+    "subject",
+    "input",
+    "pending",
+    "terminalValue",
+    "terminalState",
+    "decision",
+    "snapshot",
+)
+CLOCKS = (*FINISH_PHASES, "write", "commit")
+FINISH_FIELDS = (*CLOCKS, "finish", "arguments", "outside", "request")
+
+
+def finish_metrics(row):
+    """Attribute elapsed time to measured stages for a batch and its p99 request."""
+    ticks = row["ticks"]
+    tail = ticks.index(percentile(ticks))
+    points = []
+    for elapsed, item in zip(ticks, row["stages"], strict=True):
+        ns = item["ns"]
+        if (
+            item["operations"] != 4
+            or ns.keys() != set(CLOCKS)
+            or any(type(x) is not int or x <= 0 for x in ns.values())
+            or sum(ns.values()) > elapsed
+        ):
+            raise ValueError("Invalid post-write reducer timings")
+        # Outside includes work before the last write AND after commit acknowledgement.
+        points.append(
+            ns
+            | {
+                "request": elapsed,
+                "finish": sum(ns[k] for k in FINISH_PHASES),
+                "arguments": ns["subject"] + ns["input"],
+                "outside": elapsed - sum(ns.values()),
+            }
+        )
+    return {
+        "meanUs": {
+            k: sum(p[k] for p in points) / (1000 * len(points)) for k in FINISH_FIELDS
+        },
+        "p99RequestUs": {k: points[tail][k] / 1000 for k in FINISH_FIELDS},
+    }
+
+
 def checked(data, index, strategies, schedule, statements=None):
     """Yield paired rounds only after checking all controls and their rotated launch order."""
     arms = (
@@ -349,7 +404,9 @@ def checked(data, index, strategies, schedule, statements=None):
                     data["frequency"],
                     bounded=schedule.comparator is not None,
                 )
-                if schedule == Schedule.OCCUPANCY:
+                if schedule == Schedule.FINISH:
+                    batch[arm].update(finish_metrics(row))
+                elif schedule == Schedule.OCCUPANCY:
                     batch[arm].update(
                         lock_metrics(row, selective=strategies[arm] == "Selective")
                     )
@@ -358,7 +415,8 @@ def checked(data, index, strategies, schedule, statements=None):
                         phases(row, data["commands"], statements, schedule)
                     )
                 elif any(
-                    key in row for key in ("calls", "server", "client", "statements")
+                    key in row
+                    for key in ("calls", "server", "client", "statements", "stages")
                 ):
                     raise ValueError("Instrumented placement in ordinary trial")
             yield scenario[0], batch

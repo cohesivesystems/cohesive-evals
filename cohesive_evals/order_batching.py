@@ -423,6 +423,37 @@ SELECTIVE_PROFILE = replace(
         *LOCK_PROFILE.sdk_patches,
     ),
 )
+FINISH_INITIAL = replace(
+    PIPELINED,
+    revision=SELECTIVE.revision,
+    folder="finish/initial",
+    strategies={"sdk": "Pipelined", "batched": "Batched"},
+    two_line=order_multi.Schedule.FINISH,
+    overlays=(*PIPELINED.overlays, "finish/stages.patch"),
+    sdk_patches=("finish/stages-sdk.patch",),
+)
+LEAF = replace(
+    PIPELINED,
+    revision="30290601388092e1759814b741e26109ec86f9d8",
+    folder="finish/matched",
+    strategies=PIPELINED.strategies | {"sdk": "Selected", "batched": "Indexed"},
+    overlays=(*PIPELINED.overlays, "finish/index.patch"),
+    sdk_patches=("finish/index-sdk.patch",),
+)
+LEAF_REVERSED = replace(
+    LEAF,
+    folder="finish/reverse",
+    two_line=order_multi.Schedule.REVERSED,
+    overlays=(*PIPELINE_REVERSED.overlays, "finish/index.patch"),
+)
+FINISH_PROFILE = replace(
+    FINISH_INITIAL,
+    revision=LEAF.revision,
+    folder="finish/profile",
+    strategies={arm: LEAF.strategies[arm] for arm in FINISH_INITIAL.strategies},
+    overlays=(*FINISH_INITIAL.overlays, "finish/stage-index.patch"),
+    sdk_patches=(*FINISH_INITIAL.sdk_patches, *LEAF.sdk_patches),
+)
 ROTATED_RACES = replace(
     STOCK_RACES,
     folder="races-rotated",
@@ -528,6 +559,10 @@ STUDIES = {
     "multi-writes": MULTI_WRITES,
     "multi-before": MULTI_BEFORE,
     "multi-after": MULTI_AFTER,
+    "finish-initial": FINISH_INITIAL,
+    "finish-profile": FINISH_PROFILE,
+    "finish-matched": LEAF,
+    "finish-reverse": LEAF_REVERSED,
     "lock-initial": LOCK_PROFILE,
     "lock-matched": SELECTIVE,
     "lock-reverse": SELECTIVE_REVERSED,
@@ -1335,6 +1370,24 @@ def workload_details(batches, study):
     return details
 
 
+def finish_summary(batches, strategies):
+    """Compare batch means and actual latency-ranked requests across SDK arms."""
+    result = {}
+    for group in ("meanUs", "p99RequestUs"):
+        rows = [{arm: batch[arm][group] for arm in strategies} for batch in batches]
+        result[group] = {
+            "medians": {
+                arm: {
+                    k: median(row[arm][k] for row in rows)
+                    for k in order_multi.FINISH_FIELDS
+                }
+                for arm in strategies
+            },
+            "sdkMinusBatched": effect(rows, "batched", order_multi.FINISH_FIELDS),
+        }
+    return result
+
+
 def summarize(probe, folder, expanded, study=CREATIONS):
     """Verify the SDK, driver, assemblies and raw files before pairing any workloads."""
     trials = matrix.verified_trials(
@@ -1356,11 +1409,15 @@ def summarize(probe, folder, expanded, study=CREATIONS):
     if study.tail == TailProfile.CROSSOVER:
         return tail_report(trials, expanded, study)
     if study.two_line and study.two_line.profiled:
-        lock_time = study.two_line == order_multi.Schedule.OCCUPANCY
+        report = {
+            order_multi.Schedule.OCCUPANCY: order_multi.lock_summary,
+            order_multi.Schedule.FINISH: finish_summary,
+        }.get(study.two_line, order_multi.profile_summary)
         statements = (
-            None if lock_time else read_json(probe / "multi-writes/statements.json")
+            read_json(probe / "multi-writes/statements.json")
+            if report is order_multi.profile_summary
+            else None
         )
-        report = order_multi.lock_summary if lock_time else order_multi.profile_summary
         batches = [
             batch
             for index, name in enumerate(study.trials)
@@ -1438,12 +1495,17 @@ def summarize(probe, folder, expanded, study=CREATIONS):
     return result
 
 
-def pipeline_comparison(probe, *, selective=False):
+def pipeline_comparison(probe, studies=(PIPELINED, PIPELINE_REVERSED)):
     """Pool ordered rounds from both launch directions without pairing unrelated requests."""
     rows = []
-    forward, reverse = (
-        (SELECTIVE, SELECTIVE_REVERSED) if selective else (PIPELINED, PIPELINE_REVERSED)
-    )
+    forward, reverse = studies
+    if (
+        forward.two_line != order_multi.Schedule.PIPELINED
+        or reverse.two_line != order_multi.Schedule.REVERSED
+        or forward.strategies != reverse.strategies
+        or forward.revision != reverse.revision
+    ):
+        raise ValueError("Mismatched pipeline rotations")
     for study in (forward, reverse):
         folder = probe / study.folder / "validated"
         inputs = read_json(folder / "inputs.json")

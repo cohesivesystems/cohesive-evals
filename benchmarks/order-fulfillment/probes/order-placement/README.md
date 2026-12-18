@@ -1,5 +1,58 @@
 # Native order placement
 
+## Evaluating transition inputs after the final write
+
+[SDK 30290601](https://github.com/cohesivesystems/cohesive/commit/30290601388092e1759814b741e26109ec86f9d8) reads a leaf expression's binding directly from an ordered token. The reducer still checks the entire list, including entries after the requested binding. Duplicate and null entries must still fail. Unordered tokens, local overrides and compound expressions use the existing index. Capability checks, field navigation, typed validation, the six transition results and commit ordering are unchanged.
+
+### Where the time went
+
+The [initial diagnostic](finish/initial/validated/summary.json) used SDK `96027259` with its pipelined and batched policies. In the pipelined arm, the interval from receiving the final SQL result to requesting commit took **52.9 µs/order**. The largest individual stage was evaluating and validating the three remaining transition inputs at 10.4 µs. Evaluating their subjects took another 6.3 µs. The four result observations, trace recording and final evidence snapshot took 4.2, 3.2 and 0.8 µs respectively.
+
+The reducer was rebuilding a dictionary even to select a single input field. The [matched diagnostic](finish/profile/validated/summary.json) forces dictionary lookup for one arm while both use the same pipelined writes. These are medians of within-round differences across 36 rounds. Each diagnostic covers 9,216 ordered placements with eight clients.
+
+| Stage | Direct selection minus index | Rounds shorter |
+|---|---:|---:|
+| Typed input evaluation | −0.88 µs | 30/36 |
+| Subject evaluation | −1.48 µs | 31/36 |
+| Combined subject and input evaluation | −2.48 µs | 30/36 |
+| Full post-write interval | −3.23 µs | 24/36 |
+| Combined subject and input at request p99 | −2.33 µs | 29/36 |
+| Full post-write interval at request p99 | −2.06 µs | 21/36 |
+
+For each batch, the replay selects the request at the nearest-rank p99 of total latency and follows that same request through each stage. The initial profile's median p99 request took **2.61 ms**. Just **54.7 µs** was post-write reducer work, close to the 52.9 µs batch mean. The largest interval, 2.11 ms, was outside final write, reducer and commit. That residual includes earlier lock acquisition and work after commit acknowledgement. It cannot identify a specific wait. The profile provides little evidence that finishing the execution history drives p99.
+
+The diagnostic accumulates elapsed time between named marks in each request. It checks four observed results, all stage durations and the total against request time. The four observations include the operation that sent the final command. Only the three subsequent operations require another subject and input. Timings include instrumentation costs. Medians of paired differences need not equal differences of medians.
+
+### Native results without stage clocks
+
+The [forward](finish/matched/validated/summary.json) and [reverse](finish/reverse/validated/summary.json) rotations compare direct selection (`sdk`) with forced indexing (`batched`), EF Core and raw Npgsql. A [benchmark-only switch](finish/index-sdk.patch) selects the dictionary path on the same SDK build before a batch starts. It changes only once all requests and retries from the preceding batch have completed. Both SDK arms use `PipelinedLockedUpdates` and the same selective SQL. EF and raw Npgsql match the durable effects and omit the SDK execution history.
+
+The [ordered comparison](finish/ordered.json) uses the median of 72 within-round ratios over 36,864 checked orders. It pairs the same batch size, client count, database and workload within each round. Absolute medians calculated separately across arms can give a different impression, particularly for p99.
+
+| Ordered pairs | Direct vs indexed | Direct vs EF Core | Direct vs raw Npgsql |
+|---|---:|---:|---:|
+| Orders/s | +1.4% | +3.0% | −24.2% |
+| p50 | −0.1% | +0.9% | +30.7% |
+| p99 | −0.9% | +0.8% | +33.2% |
+| Application CPU/order | −2.3% | −12.9% | +33.8% |
+| Allocated bytes/order | −1.5% | −64.4% | 4.11× |
+
+Direct selection saved about **455 bytes per order** in paired medians, allocating less in all 72 rounds. Application CPU fell in 48 rounds. Throughput improved in 39 rounds against the index and 41 against EF. The modest throughput differences do not establish a durable lead. The indexed control itself was within 0.3% of EF throughput.
+
+**The p99 effect is inconclusive.** Against indexing, p99 rose 3.8% in forward rotation and fell 5.1% in reverse. Direct selection won 39/72 rounds. Against EF, p99 rose 3.1% in forward rotation and fell 2.5% in reverse. This run cannot establish that the previous 7.5% gap was fixed.
+
+Across the three workloads, 110,592 timed orders completed in 127,777 attempts. Only opposed pairs deadlocked. All 17,185 confirmed deadlock aborts recovered, including three repeat victims. Disjoint throughput changed by +0.2% and +2.8% against indexing, and opposed throughput was within 0.4% in both rotations. The preflight checks run on the default path before the measured arm switch. The SDK tests independently exercise duplicate and null bindings, unordered tokens, missing fields and local overrides.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in finish-initial finish-profile finish-matched finish-reverse; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+python3 -m unittest tests.test_order_placement.PlacementTests.test_leaf_rotations
+```
+
+Add `--sdk /path/to/cohesive --work /new/scratch/directory` with a separate fresh directory per study for native recollection.
+
 ## First inventory lock through commit
 
 [SDK #1099 at 96027259](https://github.com/cohesivesystems/cohesive/commit/96027259ce2fdbfb81977ad7610cfcd7f1bdfd06) changed the final write for projected creations. On shared, canonically ordered SKU pairs it delivered **3.0% more orders/s** than the previous SQL, winning 48/72 rounds and all six trial medians. Throughput was **0.7% below EF Core** with **63.9% fewer allocated bytes/order**. Cohesive won 35/72 rounds against EF. These data do not establish a throughput lead for either implementation.
