@@ -114,6 +114,13 @@ def variant(parent, out, name, controls):
     return work
 
 
+def cosmos_interrupt(host):
+    """Require a new batch conflict on every invocation, including retained checks on this host."""
+    # The logical container changes between schedules but the application's /tmp survives.
+    command(host, "truncate", "-s", "0", "/tmp/batch-aborted")
+    return history.cosmos_abort(host)
+
+
 @contextmanager
 def database(host, snapshot, digest, store, *, prior=False):
     """Yield fault and migration hooks for an isolated fresh or previously edited database."""
@@ -121,7 +128,7 @@ def database(host, snapshot, digest, store, *, prior=False):
         history.import_orders(host, snapshot, digest)
         if prior:
             grant(host, dll="oldbin/" + Path(history.DLL).name)
-        yield lambda: history.cosmos_abort(host), lambda: None
+        yield lambda: cosmos_interrupt(host), lambda: None
         return
 
     with carried_database(host, snapshot, digest) as db:

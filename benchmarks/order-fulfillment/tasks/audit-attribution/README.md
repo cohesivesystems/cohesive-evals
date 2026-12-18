@@ -17,7 +17,7 @@ The [fixture](fixture/ActivityFixture.cs) resolves random opaque credentials int
 - Reject missing and invalid credentials. Send misleading headers and JSON fields on valid requests.
 - Preserve a pre-upgrade release. Reapplying a hold clears its allowance, so the first hold is an edit. Only the repeated hold is a no-op.
 - Check exact summaries and attribution for the hold, release, automated shipment and cancellation. Compare the complete stock entry to the cancellation's original ID. Require distinct IDs across actions.
-- Abort a second cancellation at commit. PostgreSQL uses a deferred fault witnessed by a sequence. Cosmos requires a conflict on the last operation. Read both histories and balances, restart, retry under a different actor, then replay as the automated client.
+- Abort a second cancellation at commit. PostgreSQL uses a deferred fault witnessed by a sequence. Cosmos requires a conflict on the last operation. Clear the prior witness before each attempt because the test host persists across container changes. Read both histories and balances, restart, retry under a different actor, then replay as the automated client.
 - Restore fresh fixtures for the earlier history checks and five cancellation schedules. The races exercise the inherited balance contract. Attribution checks use a controlled serial schedule.
 
 ## Results
