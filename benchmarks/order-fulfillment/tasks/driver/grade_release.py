@@ -73,7 +73,7 @@ def http(name, operation="shipping", quantity=None, key="legacy"):
     return int(status), json.loads(body) if body else None
 
 
-def exercise(name, migrate, *, runtime=DOTNET, oracle=None):
+def exercise(name, migrate, *, runtime=DOTNET, oracle=None, serve=serve, http=http):
     """Compare each command response and persisted read, and restart midway through the release example."""
     actual = Order()
     checks = []

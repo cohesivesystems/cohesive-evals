@@ -1,5 +1,9 @@
 # Ranked picking on the cumulative order lifecycle
 
+The [Lean/Rust reference qualification](lean-rust/SUBMISSION.md) replays
+the page, exclusion and inherited lifecycle checks independently of the
+historical authoring sessions.
+
 [Task #104](https://github.com/cohesivesystems/cohesive-evals/issues/104) · [Participant request](task.md) · [Page oracle](page_oracle.py) · [HTTP and SQL checks](qualify.py)
 
 Each of the three participants starts with its own upgraded database from step 2. The same legacy order is cancelled with one unit shipped, two credited and nine available. The participants inherit the public warehouse writer tables. Their implementation strategy remains open.

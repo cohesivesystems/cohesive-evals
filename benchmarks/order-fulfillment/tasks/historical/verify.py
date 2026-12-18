@@ -7,11 +7,24 @@ import subprocess
 import time
 
 from fixture import BATCH, COUNT, expected_history, sql
-from qualify import WrongObservation, carried_database, command, compiled_host, get, serve
+from ranked.qualify import WrongObservation, carried_database, command, compiled_host, get as clr_get, serve as clr_serve
+from cohesive_evals.http_client import HttpClient
+
+
+def serve(host):
+    """Use the standalone listener lifecycle or the frozen CLR launcher."""
+    return host.serve() if isinstance(host, HttpClient) else clr_serve(host)
+
+
+def get(host, path):
+    """Read the same public URL from either transport."""
+    return host.request("GET", path) if isinstance(host, HttpClient) else clr_get(host, path)
 
 
 def control(host, method, suffix="", payload=None, key=BATCH):
     """Return the status and decoded job-control response, preserving unexpected HTTP replies for grading."""
+    if isinstance(host, HttpClient):
+        return host.request(method, f"/picking-imports/{key}{suffix}", payload)
     args = ["curl","-sS","--max-time","5","-X",method,"-w","\n%{http_code}"]
     if payload is not None:
         args.extend(["-H","Content-Type: application/json","-d",json.dumps(payload)])
@@ -106,7 +119,8 @@ def exercise(host,db):
         require("resume","Running",job(host,"POST","/resume")["state"])
         job(host,"PUT",rate=128)
         job(host,"PUT",rate=128)
-        deadline = time.monotonic()+60
+        catchup = time.monotonic()
+        deadline = catchup+60
         while True:
             require("drain-live",(200,page),get(host,"/locations/B/pick-list"))
             state = job(host)
@@ -115,6 +129,7 @@ def exercise(host,db):
             if state["state"] == "Completed":
                 break
             time.sleep(.2)
+        catchup_seconds = time.monotonic() - catchup
         require("complete-count",COUNT,state["imported"])
         require("completed-ledger",[COUNT]*3,ledger(db))
         final = expected_history()
@@ -124,7 +139,7 @@ def exercise(host,db):
         require("cold-status",state,job(host))
         require("legacy-credit",9,get(host,"/inventory/widget")[1]["available"])
     return dict(kind="passed",windows=[first,second],pausedAt=paused["imported"],imported=COUNT,
-                liveVisibilitySeconds=[hidden,restored],historyPage=final)
+                catchupSeconds=round(catchup_seconds, 3), liveVisibilitySeconds=[hidden,restored],historyPage=final)
 
 
 if __name__ == "__main__":
