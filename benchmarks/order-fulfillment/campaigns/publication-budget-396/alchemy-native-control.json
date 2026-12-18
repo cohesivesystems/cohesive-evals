@@ -1,0 +1,233 @@
+{
+  "arm": "alchemy-native",
+  "wireControl": true,
+  "waves": [
+    {
+      "writer": "api",
+      "starts": {
+        "W51": 1797554390979,
+        "W88": 1797554390981
+      },
+      "rows": [
+        {
+          "event": "index",
+          "site": "W51",
+          "status": 503,
+          "at": 1797554391409
+        },
+        {
+          "event": "index",
+          "site": "W51",
+          "status": 200,
+          "at": 1797554391640
+        },
+        {
+          "event": "index",
+          "site": "W88",
+          "status": 200,
+          "at": 1797554391651
+        },
+        {
+          "event": "export",
+          "data": {
+            "labels": {
+              "writer": "api",
+              "kind": "line"
+            },
+            "retries": 1,
+            "lagMs": 661,
+            "trace": {
+              "traceparent": "00-c871f2938a3770bd354da055467cd568-2cb09f785e799747-01",
+              "location": "W51",
+              "version": "f8945202e47807b1d4"
+            }
+          },
+          "status": 204,
+          "at": 1797554391953
+        },
+        {
+          "event": "export",
+          "data": {
+            "labels": {
+              "writer": "api",
+              "kind": "stock"
+            },
+            "retries": 0,
+            "lagMs": 670,
+            "trace": {
+              "traceparent": "00-329bdd333876cb19c6fbaec020368af0-07f5d377077a6629-01",
+              "location": "W88",
+              "version": "50647ca4f12c984e06"
+            }
+          },
+          "status": 204,
+          "at": 1797554391988
+        }
+      ]
+    },
+    {
+      "writer": "scanner",
+      "starts": {
+        "W51": 1797554392229,
+        "W88": 1797554392231
+      },
+      "rows": [
+        {
+          "event": "index",
+          "site": "W51",
+          "status": 200,
+          "at": 1797554392314
+        },
+        {
+          "event": "index",
+          "site": "W88",
+          "status": 503,
+          "at": 1797554392670
+        },
+        {
+          "event": "index",
+          "site": "W88",
+          "status": 200,
+          "at": 1797554392884
+        },
+        {
+          "event": "export",
+          "data": {
+            "labels": {
+              "writer": "scanner",
+              "kind": "line"
+            },
+            "retries": 0,
+            "lagMs": 85,
+            "trace": {
+              "traceparent": "00-ff556993f983ffaa47237d0268ede53a-d3d37bb66be636d5-01",
+              "location": "W51",
+              "version": "b36d85b62f3f5eeaa6"
+            }
+          },
+          "status": 204,
+          "at": 1797554393100
+        },
+        {
+          "event": "export",
+          "data": {
+            "labels": {
+              "writer": "scanner",
+              "kind": "stock"
+            },
+            "retries": 1,
+            "lagMs": 653,
+            "trace": {
+              "traceparent": "00-e79eb2db8e367fed0471ea60f58ca635-61b12f803215b7c2-01",
+              "location": "W88",
+              "version": "7e49eec607aac7a1fd"
+            }
+          },
+          "status": 204,
+          "at": 1797554393145
+        }
+      ]
+    },
+    {
+      "writer": "unsampled",
+      "starts": {
+        "W150": 1797554393397
+      },
+      "rows": [
+        {
+          "event": "index",
+          "site": "W150",
+          "status": 200,
+          "at": 1797554393467
+        },
+        {
+          "event": "export",
+          "data": {
+            "labels": {
+              "writer": "api",
+              "kind": "stock"
+            },
+            "retries": 0,
+            "lagMs": 70
+          },
+          "status": 503,
+          "at": 1797554393739
+        },
+        {
+          "event": "export",
+          "data": {
+            "labels": {
+              "writer": "api",
+              "kind": "stock"
+            },
+            "retries": 0,
+            "lagMs": 70
+          },
+          "status": 204,
+          "at": 1797554393770
+        }
+      ]
+    }
+  ],
+  "kind": "passed",
+  "reads": 9431,
+  "limit": 48000,
+  "relations": {
+    "public.picking_line": {
+      "sequential": 0,
+      "index": 1813
+    },
+    "public.alchemy_domain_objects": {
+      "sequential": 506,
+      "index": 8
+    },
+    "public.cluster_runners": {
+      "sequential": 3,
+      "index": 1
+    },
+    "public.pick_dirty": {
+      "sequential": 10,
+      "index": 10
+    },
+    "public.native_members": {
+      "sequential": 2,
+      "index": 3
+    },
+    "public.pick_publication": {
+      "sequential": 46,
+      "index": 0
+    },
+    "public.picking_stock": {
+      "sequential": 2610,
+      "index": 0
+    },
+    "public.cluster_replies": {
+      "sequential": 0,
+      "index": 8
+    },
+    "public.picking_assignment": {
+      "sequential": 0,
+      "index": 1809
+    },
+    "public.cluster_runner_migrations": {
+      "sequential": 2,
+      "index": 0
+    },
+    "public.cluster_migrations": {
+      "sequential": 12,
+      "index": 0
+    },
+    "public.cluster_messages": {
+      "sequential": 8,
+      "index": 14
+    },
+    "public.orders": {
+      "sequential": 0,
+      "index": 1812
+    },
+    "public.import_progress": {
+      "sequential": 754,
+      "index": 0
+    }
+  }
+}

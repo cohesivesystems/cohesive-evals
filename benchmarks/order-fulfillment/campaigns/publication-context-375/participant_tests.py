@@ -7,11 +7,11 @@ from checkpoint import DOTNET, carried_database, command, compiled_host, read_js
 from grade_release import DLL
 
 
-def replay(root, trial, *, pass_dll=None):
+def replay(root, trial, *, pass_dll=None, work=None):
     """Build the untouched submission and run its sole test executable with refreshed database statistics."""
     parent = root / "stages/cohesive-mcp/evidence/cohesive-mcp"
     prior = read_json(parent / "checkpoint.json")
-    work = root / "runs" / f"gpt-6.2-sol-publication-telemetry-{trial}-cohesive-mcp" / "work"
+    work = work or root / "runs" / f"gpt-6.2-sol-publication-telemetry-{trial}-cohesive-mcp" / "work"
     if trial == "control":
         work = root / "control"
     project, = (work / "tests").rglob("*.csproj")

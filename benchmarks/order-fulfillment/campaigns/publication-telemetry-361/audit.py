@@ -21,7 +21,7 @@ def audit(root, slot, entry):
     dispatch = read_json(saved / "dispatch.json")
     summary = read_json(saved / "session.json")
     manifest = read_json(root / "stages" / arm / "evidence" / arm / "checkpoint.json")
-    if (grade["wireControl"] or grade != read_json(session / "grade.json") or
+    if (grade.get("wireControl", False) or grade != read_json(session / "grade.json") or
             dispatch["source"] != manifest["source"] or dispatch["databaseSha256"] != manifest["databaseSha256"]):
         raise ValueError(f"Invalid grade or dispatch for {label}")
     baseline = sizes(root / "trees" / arm / "work")
@@ -34,7 +34,7 @@ def audit(root, slot, entry):
                   production=actual["production"] - baseline["production"], tests=actual["tests"] - baseline["tests"])
     if metrics != checks:
         raise ValueError(f"Measurement drift for {label}")
-    observations = [row for wave in grade["waves"] for row in wave["rows"]]
+    observations = [row for wave in grade.get("waves", []) for row in wave["rows"]]
     deliveries = sum(row["status"] == 204 for row in observations)
     retries = sum(row["event"] == "index" and row["status"] == 503 for row in observations)
     if grade["kind"] == "passed" and (deliveries != 5 or retries != 2 or not 0 < grade["reads"] <= 48000):

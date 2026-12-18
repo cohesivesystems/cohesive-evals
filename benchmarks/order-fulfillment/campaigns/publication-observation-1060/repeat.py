@@ -136,17 +136,27 @@ def run(root, binary, slot):
     if pins(root, binary) != fixed:
         raise ValueError("Frozen campaign drift")
     entry = read_json(root / "order.json")[slot]
+    run_trial(root, binary, slot, entry, fixed, CALIBRATION, runtime=RUNTIME, performance=PERFORMANCE)
+
+
+def run_trial(root, binary, slot, entry, fixed, policy, *, runtime=False, performance=False):
+    """Run a validated slot on isolated inputs, retaining any existing submission on resume."""
+    arm = entry["arm"]
+    stage = root / "stages" / arm
+    image = None
+    if arm != CS:
+        image = read_json(stage / "evidence" / arm / "checkpoint.json")["image"]
     session = root / "runs" / entry["id"]
     saved = root / "frozen" / entry["id"]
-    source = root / "trees" / CS / "work"
+    source = root / "trees" / arm / "work"
 
     def discovery(work):
         """Return the published catalog under the same tool allowlist as the prior campaign."""
         config, mounts = catalog(root, work)
-        if RUNTIME:
+        if runtime:
             from runtime_tools import ENV, live_server
             extra = []
-            if PERFORMANCE:
+            if performance:
                 import performance_tools
                 extra = performance_tools.ENV
             config = dict(config, server=live_server(config["server"], "__participant__", extra))
@@ -154,20 +164,21 @@ def run(root, binary, slot):
         return dict(config, tools=fixed["tools"]), mounts
 
     if not session.exists():
-        asyncio.run(author(CS, root / "trees", binary, session, None, None, stage=root / "stages" / CS,
-                           search=True, policy=CALIBRATION, catalog=discovery))
+        asyncio.run(author(arm, root / "trees", binary, session, None, None, stage=stage,
+                           search=True, policy=policy, node_image=image,
+                           catalog=discovery if arm == CS else None))
     summary = read_json(session / "session.json")
     if summary["stop"] not in ("completed", "token-budget", "wall-budget") or not summary["usage"]:
         raise ValueError("Incomplete controller turn")
     work = session / "work"
     if not (session / "grade.json").exists():
-        record(session / "grade.json", grade(root, CS, work))
+        record(session / "grade.json", grade(root, arm, work))
     result = read_json(session / "grade.json")
     if not saved.exists():
         freeze(source, session, saved, source_only=not (session / "checkpoint.json").exists())
         record(saved / "grade.json", result)
     actual, before = sizes(work), sizes(source)
-    metrics = dict(slot=slot, arm=CS, trial=entry["repeat"], patch=sha(saved / "submission.patch"),
+    metrics = dict(slot=slot, arm=arm, trial=entry["repeat"], patch=sha(saved / "submission.patch"),
                    kind=result["kind"], assertion=result.get("assertion"), reads=result.get("reads"),
                    charged=summary["budget"]["charged"], gross=summary["usage"]["totalTokens"],
                    seconds=summary["elapsedSeconds"], stop=summary["stop"],

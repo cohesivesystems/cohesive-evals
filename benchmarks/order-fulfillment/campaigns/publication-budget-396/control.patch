@@ -1,0 +1,200 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -1,3 +1,4 @@
++using Cohesive.Adapters.Postgres;
+ using Cohesive.Adapters.Postgres.Services;
+ using Fulfillment.Application;
+ using Npgsql;
+@@ -18,11 +19,13 @@
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ HostSetup.Configure(builder.Services);
+ builder.Services.AddStagedImport(new TicketCommands().Bind);
++builder.Services.AddSingleton(sp => new PublicationOutbox(sp.GetRequiredService<NpgsqlDataSource>(),
++    "warehouse", builder.Configuration["WAREHOUSE_TELEMETRY_URL"], sp.GetRequiredService<ILogger<PublicationOutbox>>()));
++builder.Services.AddHostedService(sp => sp.GetRequiredService<PublicationOutbox>());
+ builder.Services.AddSingleton<PickList.Publication>();
+ builder.Services.AddHostedService(p => p.GetRequiredService<PickList.Publication>().Index);
+-builder.Services.AddHostedService<CorrectionTelemetry.Exporter>();
+ var app = builder.Build();
+-await CorrectionTelemetry.Migrate(app.Services.GetRequiredService<NpgsqlDataSource>());
++if (migrate) await app.Services.GetRequiredService<PublicationOutbox>().InitializeAsync();
+ if (migrate)
+ {
+     await app.DisposeAsync();
+--- a/src/Fulfillment.Application/CorrectionTelemetry.cs
++++ b/src/Fulfillment.Application/CorrectionTelemetry.cs
+@@ -1,126 +1,20 @@
+-using System.Net;
+-using System.Text;
+-using System.Text.Json;
+ using System.Text.Json.Serialization;
+ using Cohesive.Adapters.Postgres;
+-using Npgsql;
+
+ namespace Fulfillment.Application;
+
+ internal static class CorrectionTelemetry
+ {
+-    public static Uri? Endpoint { get; } = Environment.GetEnvironmentVariable("WAREHOUSE_TELEMETRY_URL") is { Length: > 0 } url
+-        ? new Uri(url) : null;
+-
+     internal sealed record Labels(string Writer, string Kind);
+     internal sealed record Trace(string Traceparent, string Location, string Version);
+     internal sealed record Metric(Labels Labels, double LagMs, int Retries,
+         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Trace? Trace);
+
+-    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+-
+-    public static async Task Migrate(NpgsqlDataSource db)
++    public static Metric Project(PublicationReceipt<PublicationContext> receipt)
+     {
+-        await using var cmd = db.CreateCommand("""
+-            SELECT pg_advisory_xact_lock(641203817);
+-            CREATE SCHEMA IF NOT EXISTS warehouse_telemetry;
+-            CREATE TABLE IF NOT EXISTS warehouse_telemetry.outbox (
+-                id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+-                payload text NOT NULL,
+-                deliver_at timestamptz NOT NULL DEFAULT clock_timestamp()
+-            );
+-            CREATE INDEX IF NOT EXISTS outbox_due ON warehouse_telemetry.outbox (deliver_at, id);
+-            """);
+-        await cmd.ExecuteNonQueryAsync();
+-    }
+-
+-    public static async Task Stage(NpgsqlTransaction tx, PublicationReceipt<PublicationContext> receipt, CancellationToken ct)
+-    {
+-        if (Endpoint is null) return;
+         var source = receipt.Source.Context;
+-        var metric = new Metric(new(source.Writer, source.Kind), Math.Max(0, receipt.Lag.TotalMilliseconds),
++        return new Metric(new(source.Writer, source.Kind), Math.Max(0, receipt.Lag.TotalMilliseconds),
+             receipt.Retries, source.IsSampled()
+                 ? new(source.Traceparent, receipt.Input, source.Version) : null);
+-        await using var cmd = new NpgsqlCommand(
+-            "INSERT INTO warehouse_telemetry.outbox(payload) VALUES ($1)", tx.Connection, tx);
+-        cmd.Parameters.AddWithValue(JsonSerializer.Serialize(metric, Json));
+-        await cmd.ExecuteNonQueryAsync(ct);
+-    }
+-
+-    internal sealed class Exporter(NpgsqlDataSource db, ILogger<Exporter> log) : BackgroundService
+-    {
+-        readonly HttpClient client = new() { Timeout = TimeSpan.FromSeconds(2) };
+-
+-        protected override async Task ExecuteAsync(CancellationToken ct)
+-        {
+-            if (Endpoint is null) return;
+-            while (!ct.IsCancellationRequested)
+-            {
+-                try
+-                {
+-                    if (await SendNext(Endpoint, ct)) continue;
+-                }
+-                catch (NpgsqlException e) when (e.IsTransient && !ct.IsCancellationRequested)
+-                {
+-                    log.LogWarning(e, "Warehouse telemetry outbox is temporarily unavailable");
+-                }
+-                await Task.Delay(100, ct);
+-            }
+-        }
+-
+-        async Task<bool> SendNext(Uri endpoint, CancellationToken ct)
+-        {
+-            await using var connection = await db.OpenConnectionAsync(ct);
+-            await using var tx = await connection.BeginTransactionAsync(ct);
+-            await using var next = new NpgsqlCommand("""
+-                SELECT id, payload FROM warehouse_telemetry.outbox
+-                WHERE deliver_at <= statement_timestamp()
+-                ORDER BY deliver_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+-                """, connection, tx);
+-            long id;
+-            string payload;
+-            await using (var row = await next.ExecuteReaderAsync(ct))
+-            {
+-                if (!await row.ReadAsync(ct)) return false;
+-                id = row.GetInt64(0);
+-                payload = row.GetString(1);
+-            }
+-
+-            var delivered = await Post(endpoint, payload, ct);
+-            var sql = delivered
+-                ? "DELETE FROM warehouse_telemetry.outbox WHERE id=$1"
+-                : "UPDATE warehouse_telemetry.outbox SET deliver_at=clock_timestamp()+interval '150 milliseconds' WHERE id=$1";
+-            await using var update = new NpgsqlCommand(sql, connection, tx);
+-            update.Parameters.AddWithValue(id);
+-            await update.ExecuteNonQueryAsync(ct);
+-            await tx.CommitAsync(ct);
+-            return true;
+-        }
+-
+-        async Task<bool> Post(Uri endpoint, string payload, CancellationToken ct)
+-        {
+-            using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+-            try
+-            {
+-                using var response = await client.PostAsync(endpoint, content, ct);
+-                if (response.StatusCode == HttpStatusCode.NoContent) return true;
+-                log.LogWarning("Warehouse telemetry collector returned HTTP {Status}", (int)response.StatusCode);
+-            }
+-            catch (HttpRequestException e)
+-            {
+-                log.LogWarning(e, "Warehouse telemetry request failed");
+-            }
+-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+-            {
+-                log.LogWarning("Warehouse telemetry request timed out");
+-            }
+-            return false;
+-        }
+-
+-        public override void Dispose()
+-        {
+-            base.Dispose();
+-            client.Dispose();
+-        }
+     }
+ }
+--- a/src/Fulfillment.Application/Publication.cs
++++ b/src/Fulfillment.Application/Publication.cs
+@@ -23,7 +23,7 @@
+         public PostgresPerInputIndex<Entry[]> Index { get; }
+         volatile bool active;
+
+-        public Publication(NpgsqlDataSource db)
++        public Publication(NpgsqlDataSource db, PublicationOutbox outbox)
+         {
+             this.db = db;
+             current = Warehouse.Bind(db, authority: "orders").Query(Eligible, maximumRows: 1144,
+@@ -42,7 +42,8 @@
+                     or NpgsqlException { IsTransient: true }, TimeSpan.FromMilliseconds(100))
+                 .CaptureContext<Line>("line")
+                 .CaptureContext<Stock>("stock")
+-                .ObservePublication("warehouse", "scanner", CorrectionTelemetry.Stage);
++                .ObservePublication("warehouse", "scanner", (tx, receipt, ct) =>
++                    outbox.StageAsync(tx, CorrectionTelemetry.Project(receipt), ct));
+         }
+
+         async IAsyncEnumerable<string> Locations([EnumeratorCancellation] CancellationToken ct)
+--- a/tests/Warehouse.Publication.Tests/Program.cs
++++ b/tests/Warehouse.Publication.Tests/Program.cs
+@@ -111,7 +111,9 @@
+         await doubles.WaitForDeliveryAsync(4);
+         doubles.AssertDelivered(4);
+         await Task.Delay(1200); // Allow PostgreSQL stats to flush while the host is still running.
+-        var entries = await meter.ReadAsync();
++        var costs = await meter.ReadByTableAsync();
++        foreach (var row in costs) Console.WriteLine($"{row.Schema}.{row.Table} {row.Total}");
++        var entries = costs.Sum(row => row.Total);
+         Check(entries <= 48_000, $"cold startup and five sparse edits use {entries:N0} scan entries");
+         Check(unexpected.IsEmpty, $"unexpected search requests: {string.Join(", ", unexpected)}");
+         var attempts = writes.ToArray();
+--- a/tests/Warehouse.Publication.Tests/Warehouse.Publication.Tests.csproj
++++ b/tests/Warehouse.Publication.Tests/Warehouse.Publication.Tests.csproj
+@@ -1,7 +1,7 @@
+ <Project Sdk="Microsoft.NET.Sdk.Web">
+   <ItemGroup>
+     <PackageReference Include="Npgsql" Version="[10.0.3]" />
+-    <PackageReference Include="Cohesive.Adapters.Elastic" Version="[0.1.0-eval.49689cb4]" />
+-    <PackageReference Include="Cohesive.Adapters.Postgres" Version="[0.1.0-eval.49689cb4]" />
++    <PackageReference Include="Cohesive.Adapters.Elastic" Version="[0.1.0-eval.d5eaab20]" />
++    <PackageReference Include="Cohesive.Adapters.Postgres" Version="[0.1.0-eval.d5eaab20]" />
+   </ItemGroup>
+ </Project>

@@ -1,0 +1,152 @@
+{
+  "snapshot": "3b82aed2977f0510ca6891c51788559076f8e31ad5623fe733bb68b242c50392",
+  "examples": {
+    "CaptureContext": {
+      "content": "typed-capture (Cohesive.Adapters.Postgres) \u2014 Publish per-input query results with PostgresPerInputIndex, WatchMapped and WatchMappedThrough.\nCapture transaction settings for direct and indirect changes without custom triggers.\n```csharp\n        // After watches, before initialization. Stage an outbox row keyed by (Input, Source.Id)\n        // in the supplied claim transaction. Source.Context has Writer, Kind, Traceparent, Version.\n        index.CaptureContext<Capacity>(\"capacity\").CaptureContext<Booking>(\"booking\")\n            .ObservePublication(\"venue\", \"terminal\", stage);\n        // See snippet PublicationOutbox for durable JSON delivery. Use receipt.Source.Context.IsSampled() to decide whether to include trace fields.\n        // See snippet ExecuteTaggedAsync for PublicationTag.FromHeaders and transactional writes.\n        // External writers can SET LOCAL venue.traceparent and venue.source_version (writer defaults to terminal).\n```",
+      "method": "PostgresPerInputIndex<TResult> PostgresPerInputIndex<TResult>.CaptureContext<TSource>(string kind)"
+    },
+    "ElasticPublicationFixture": {
+      "content": "typed-capture (Cohesive.Adapters.Postgres) \u2014 Publish per-input query results with PostgresPerInputIndex, WatchMapped and WatchMappedThrough.\nWait for readiness and delivery, assert retries and measure scan entries with PublicationScanMeter.\n```csharp\n        // using Cohesive.Adapters.Elastic.Testing; reference Cohesive.Adapters.Elastic\n        await using var fixture = new ElasticPublicationFixture(\"venues\", \"venues-g1\");\n        fixture.FailWrites(\"A\", 2);\n        fixture.FailExports(1);\n        // using Cohesive.Adapters.Postgres.Testing; isolate the database and finish setup first.\n        var meter = await PublicationScanMeter.StartAsync(db);\n        await start(fixture.Url, fixture.CollectorUrl);\n        try\n        {\n            await fixture.WaitUntilReadyAsync(ready); // poll application state, up to 30s\n            await edit();\n            await fixture.WaitForDeliveryAsync(expected: 1);\n        }\n        finally { await stop(); } // close app connections to flush statistics\n        var reads = await meter.ReadByTableAsync(); // Schema, Table, Sequential, Index, Total\n        var entries = reads.Sum(row => row.Total); // or await meter.ReadAsync() for total only\n        fixture.AssertReplacement(\"A\");\n        fixture.AssertRetries(\"A\", expected: 2);\n        fixture.AssertDelivered(expected: 1);\n        // Inspect fixture.Writes (Location, Status, At), Exports (Body, Status, At),\n        // Documents[id] and Unexpected. At uses Stopwatch.GetTimestamp().\n```",
+      "method": "ElasticPublicationFixture"
+    },
+    "ExecuteTaggedAsync": {
+      "content": "typed-capture (Cohesive.Adapters.Postgres) \u2014 Publish per-input query results with PostgresPerInputIndex, WatchMapped and WatchMappedThrough.\nValidate traceparent with PublicationTag.FromHeaders and run a tagged command in an owned transaction.\n```csharp\n        // Pass null instead of a tag for ordinary writes. The helper owns commit and rollback.\n        // Bind the supplied command. A command from db.CreateCommand cannot be rebound.\n        // Missing or malformed headers yield null. Both 00 and 01 flags preserve the edit.\n        var tag = PublicationTag.FromHeaders(\"venue\", traceparent, version, \"api\", DateTimeOffset.UtcNow);\n        var seats = await PublicationContext.ExecuteTaggedAsync<object?>(db,\n            \"UPDATE capacity SET seats=$1 WHERE venue=$2 RETURNING seats\", tag, (cmd, token) =>\n            {\n                cmd.Parameters.AddWithValue(100);\n                cmd.Parameters.AddWithValue(\"A\");\n                return cmd.ExecuteScalarAsync(token);\n            }, ct);\n```",
+      "method": "static Task<T> PublicationContext.ExecuteTaggedAsync<T>(NpgsqlDataSource db, string sql, PublicationTag? tag, Func<NpgsqlCommand, CancellationToken, Task<T>> execute, CancellationToken ct = default(CancellationToken))"
+    },
+    "PublicationOutbox": {
+      "content": "typed-capture (Cohesive.Adapters.Postgres) \u2014 Publish per-input query results with PostgresPerInputIndex, WatchMapped and WatchMappedThrough.\nStage JSON in the claim transaction. Host the same queue to retry delivery until HTTP 204.\n```csharp\n        // Register one singleton new PublicationOutbox(db, \"venues\", collectorUrl) and host that\n        // same instance before the index. StartAsync installs storage. For migrations await outbox.InitializeAsync().\n        // After CaptureContext, stage the JSON payload inside the claim. The worker retries until HTTP 204.\n        index.ObservePublication(\"venue\", \"terminal\", (tx, receipt, ct) =>\n            outbox.StageAsync(tx, new { receipt.Source.Id, receipt.Input, receipt.Retries }, ct));\n```",
+      "method": "PublicationOutbox"
+    }
+  },
+  "database": "e4e0ed3f5fb8b3d25fd7ac8ed78f39919c45bb7d895e3ee05900a2ad64d0a9f4",
+  "checked": [
+    {},
+    {
+      "relation": "public.picking_line"
+    },
+    {
+      "relation": "public.picking_lines"
+    },
+    {
+      "fixture": "picking"
+    }
+  ],
+  "live": {
+    "before": {
+      "publication": "warehouse/picks",
+      "target": "warehouse-pick-pages-milli",
+      "state": "Active",
+      "activeGeneration": "g1",
+      "buildingGeneration": null,
+      "completed": 259,
+      "pagesPerSecond": 0,
+      "pendingInputs": 0,
+      "pendingChanges": 0,
+      "inputsTruncated": false,
+      "changesTruncated": false,
+      "directSources": [
+        "\"public\".\"picking_assignment\"",
+        "\"public\".\"picking_stock\""
+      ],
+      "indirectSources": [
+        "\"public\".\"cohesive_orders\"",
+        "\"public\".\"picking_line\""
+      ],
+      "captureColumns": {
+        "\"public\".\"picking_line\"": "order_id",
+        "\"public\".\"cohesive_orders\"": "order_id",
+        "\"public\".\"picking_stock\"": "location",
+        "\"public\".\"picking_assignment\"": "location"
+      }
+    },
+    "after": {
+      "publication": "warehouse/picks",
+      "target": "warehouse-pick-pages-milli",
+      "state": "Active",
+      "activeGeneration": "g1",
+      "buildingGeneration": null,
+      "completed": 259,
+      "pagesPerSecond": 0,
+      "pendingInputs": 1,
+      "pendingChanges": 1,
+      "inputsTruncated": false,
+      "changesTruncated": false,
+      "directSources": [
+        "\"public\".\"picking_assignment\"",
+        "\"public\".\"picking_stock\""
+      ],
+      "indirectSources": [
+        "\"public\".\"cohesive_orders\"",
+        "\"public\".\"picking_line\""
+      ],
+      "captureColumns": {
+        "\"public\".\"picking_line\"": "order_id",
+        "\"public\".\"cohesive_orders\"": "order_id",
+        "\"public\".\"picking_stock\"": "location",
+        "\"public\".\"picking_assignment\"": "location"
+      }
+    },
+    "relation": "public.picking_line",
+    "performance": {
+      "relation": "public.picking_stock",
+      "scope": "Cumulative PostgreSQL counters across sessions. Updates can lag or reset. Plan estimates SELECT * by text equality, without execution.",
+      "sequentialScans": 3,
+      "sequentialRowsRead": 783,
+      "indexEntriesRead": 0,
+      "indexes": [
+        {
+          "name": "picking_milli_stock",
+          "scans": 0,
+          "entriesRead": 0
+        },
+        {
+          "name": "picking_stock_ordinal",
+          "scans": 0,
+          "entriesRead": 0
+        },
+        {
+          "name": "picking_stock_pkey",
+          "scans": 0,
+          "entriesRead": 0
+        }
+      ],
+      "indexesTruncated": false,
+      "equalityColumn": "location",
+      "genericPlan": [
+        {
+          "operation": "Seq Scan",
+          "index": null,
+          "estimatedRows": 1
+        }
+      ]
+    },
+    "routes": {
+      "line": {
+        "source": "\"public\".\"picking_line\"",
+        "captureColumn": "order_id",
+        "key": "H0000",
+        "route": "Mutable",
+        "parent": "\"public\".\"picking_assignment\"",
+        "parentKey": "order_id",
+        "pageColumn": "location",
+        "page": "H",
+        "pendingChange": true,
+        "pagePending": false,
+        "expectedOperation": "Replace"
+      },
+      "stock": {
+        "source": "\"public\".\"picking_stock\"",
+        "captureColumn": "location",
+        "key": "A",
+        "route": "Direct",
+        "parent": null,
+        "parentKey": null,
+        "pageColumn": null,
+        "page": "A",
+        "pendingChange": null,
+        "pagePending": true,
+        "expectedOperation": "Replace"
+      }
+    }
+  }
+}

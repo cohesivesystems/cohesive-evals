@@ -74,12 +74,14 @@ async def verify(root, work, host, db, performance=None):
         await codex.terminate(proc)
 
 
-def qualify(root, previous, performance=None, *, trace=False):
+def qualify(root, previous, performance=None, *, trace=False, outbox=False):
     """Check packaged discovery, restoring pristine stores separately for the application grade."""
     work = root / "trees/cohesive-mcp/work"
     examples = ["CaptureContext", "ElasticPublicationFixture"]
     if trace:
         examples.append("ExecuteTaggedAsync")
+        if outbox:
+            examples.append("PublicationOutbox")
         if not (root / "control").is_dir():
             raise ValueError("Apply the #395 control patch and relock the tests first")
     asyncio.run(check(root, work=work, examples=examples, database=True))
@@ -108,9 +110,10 @@ def qualify(root, previous, performance=None, *, trace=False):
 
 if __name__ == "__main__":
     extension = None
-    if sys.argv[3:] in (["--performance"], ["--trace"]):
+    if sys.argv[3:] in (["--performance"], ["--trace"], ["--outbox"]):
         sys.path.insert(0, str(HERE.parent / "publication-performance-393"))
         import performance_tools as extension
     elif sys.argv[3:]:
         raise ValueError("Unknown qualification option")
-    qualify(Path(sys.argv[1]), Path(sys.argv[2]), extension, trace=sys.argv[3:] == ["--trace"])
+    qualify(Path(sys.argv[1]), Path(sys.argv[2]), extension, trace=sys.argv[3:] in (["--trace"], ["--outbox"]),
+            outbox=sys.argv[3:] == ["--outbox"])
