@@ -28,7 +28,8 @@ def quantity(status,held,remaining,released):
     return query("dispatch-view", "quantity", dict(status=status, held=held, remaining=remaining, released=released))
 
 
-def exercise(host,db,arm, *, runtime=DOTNET):
+def exercise(host, db, arm, *, runtime=DOTNET, serve=serve, get=get, http=http,
+             write_order=None, resync=None):
     """Check cold admission, rolled-back and committed writers, keyed maintenance, repair and restart."""
     table,id_column=("orders","id") if arm=="conventional" else ("cohesive_orders","order_id")
     prefix="UPDATE "+table+" SET "
@@ -36,6 +37,8 @@ def exercise(host,db,arm, *, runtime=DOTNET):
     where=f" WHERE {id_column}='legacy'"+("" if arm=="conventional" else " AND partition_key='local'")
     def write(state,rollback=False):
         """Apply the authorized writer contract atomically to only the legacy order."""
+        if write_order is not None:
+            return write_order(host, state, rollback)
         status,held,remaining,released=state
         sql(db,f"BEGIN; {prefix} status='{status}',shipping_hold={held},remaining={remaining},released={released}{fence}{where};"
                +("ROLLBACK" if rollback else "COMMIT"))
@@ -90,8 +93,9 @@ def exercise(host,db,arm, *, runtime=DOTNET):
         equal("reads-published-data",False,status==200 and body==dict(orderId="control",quantity=4))
         equal("source-intact",4,http(host,key="control")[1]["remaining"])
         for _ in range(2):
-            repair=command(host,*runtime.program,"--resync-shippable",check=False)
-            equal("operator-resync",0,repair.returncode)
+            code = (resync(host) if resync is not None else
+                    command(host, *runtime.program, "--resync-shippable", check=False).returncode)
+            equal("operator-resync", 0, code)
             visible("control",4)
             visible("legacy",quantity(*state))
     with serve(host, runtime=runtime):
