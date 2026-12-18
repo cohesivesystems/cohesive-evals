@@ -3,7 +3,7 @@
 @@ -24,3 +24,4 @@
      PostgresQueryReader<string, OrderDetails?> details = null!;
      PostgresPersistenceRegistration persistence = null!;
-+    PostgresEntityAudit audit = null!;
++    IEntityAuditReader audit = null!;
      PostgresLocalTransition<Order, Unit, bool> cancelRemainder = null!;
 @@ -52,3 +53,9 @@
          var receiptStorage = await receipts.BindAsync(database);

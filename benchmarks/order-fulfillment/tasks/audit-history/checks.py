@@ -3,7 +3,6 @@ import json
 
 from grade import WrongObservation, get, http, serve
 from grade_release import command
-from rollback import scalar, sql
 
 # Values are deliberately fixed independently of any application, provider or history response.
 LEGACY = dict(status="Packed", held=True, remaining=2, released=1, cancelled=0)
@@ -59,7 +58,7 @@ def observe(host, label, key, opening, edits):
     require(label + "/stock", stock.get("available") if isinstance(stock, dict) else None, 7 + cancelled)
 
 
-def exercise(host, db, migration, fault):
+def exercise(host, interrupt, migrate):
     """Run the fixed HTTP schedule, force a real commit failure and recheck after two restarts."""
     checks = []
     sample = []
@@ -100,14 +99,10 @@ def exercise(host, db, migration, fault):
         sample.append((CANCELLED, CANCEL))
         inspect("cancelled")
 
-        sql(db, fault)
-        failed, _ = http(host, "cancel-remainder")
-        if scalar(db, "SELECT is_called FROM audit_fault_witness") != "t":
-            raise RuntimeError("The deferred commit fault was never reached")
+        with interrupt():
+            failed, _ = http(host, "cancel-remainder")
         require("rollback-response", 500 <= failed < 600, True)
         inspect("rollback", "legacy")
-        # Remove the injected function and its dependent trigger from this isolated fixture.
-        sql(db, "DROP FUNCTION interrupt_cancel() CASCADE")
 
     with serve(host):
         inspect("restart-rollback", "legacy")
@@ -116,8 +111,7 @@ def exercise(host, db, migration, fault):
         legacy.append((CANCELLED, CANCEL))
         inspect("retried", "legacy")
 
-    if migration:
-        sql(db, migration)
+    migrate()
     with serve(host):
         check_history("created-restart", get(host, f"/orders/{new_id}/history"), new_id, draft, [])
         inspect("upgrade-again", "legacy")

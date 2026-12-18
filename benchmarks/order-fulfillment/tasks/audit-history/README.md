@@ -1,8 +1,8 @@
 # A1 · Committed order history
 
-[Request](task.md) · [Checks](checks.py) · [Conventional results](results.json) · [Cohesive results](cohesive-results.json) · [Issue #401](https://github.com/cohesivesystems/cohesive-evals/issues/401)
+[Request](task.md) · [Checks](checks.py) · [Conventional results](results.json) · [Cohesive PostgreSQL](cohesive-results.json) · [Cohesive Cosmos](cosmos-results.json) · [Issue #401](https://github.com/cohesivesystems/cohesive-evals/issues/401)
 
-This development qualification starts from the [repaired cancellation application](../remainder/README.md). Both .NET references use PostgreSQL and the same independent grader. These are reference implementations, with no author sessions. The v1 graph and scores stay frozen. A2 adds actor and source attribution later.
+This development qualification starts from the [repaired cancellation application](../remainder/README.md). The conventional PostgreSQL, Cohesive PostgreSQL and Cohesive Cosmos references use the same independent HTTP checks. These are reference implementations, with no author sessions. The v1 graph and scores stay frozen. A2 adds actor and source attribution later.
 
 ## SDK audit before the change
 
@@ -14,15 +14,28 @@ Source audit at `d3e74a51`. The archived [Cohesive repair](../remainder/repairs/
 | [Entity history](https://github.com/cohesivesystems/cohesive/blob/d3e74a51366840a2c49f66107dc308ada6ae72aa/src/Cohesive.Storage/EntityReconstitution.cs#L5-L32) retains complete replacement actions. [Marten](https://github.com/cohesivesystems/cohesive/blob/d3e74a51366840a2c49f66107dc308ada6ae72aa/src/adapters/Cohesive.Adapters.Marten/README.md#one-commit-boundary) can enlist the append in a repository transaction, with either row or stream authority. | State authority suffices for an audit use case. Replaying a stream can rebuild state, but its actions can include unchanged decisions. The public timeline needs an opening boundary, explicit field selection and summaries. |
 | [Prepared PostgreSQL transitions](https://github.com/cohesivesystems/cohesive/blob/d3e74a51366840a2c49f66107dc308ada6ae72aa/src/adapters/Cohesive.Adapters.Postgres/PostgresLocalTransaction.cs#L61-L80) reject a history attachment. [Atomic Process binding](https://github.com/cohesivesystems/cohesive/blob/d3e74a51366840a2c49f66107dc308ada6ae72aa/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs#L219-L228) calls the same preparation method. | The cancellation repair applies order and stock transitions under one local transaction. Adding a history binding to that registration fails at setup. Logging on a successful inner transition would be premature if the later credit or commit fails. |
 
-## What the application declares
+## PostgreSQL references
 
-| Responsibility | Conventional | Cohesive [5dbfd0fb](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-5dbfd0fb) |
+| Responsibility | Conventional | Cohesive [f8a4f958](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-f8a4f958) |
 |---|---|---|
 | Rollout and capture | [Migration](reference/migrate.sql) creates a history table, copies opening rows and installs an order trigger. | [Host](cohesive/history.patch) installs one policy on the order mapping before serving. The SDK generates the PostgreSQL table, opening copy and trigger. |
 | Public changes | [Endpoint](reference/Audit.cs) compares consecutive snapshots and formats each field. | Five typed selectors set the public names, order and labels. The SDK computes deltas and renders summaries. The host chooses the partition and maps missing orders to 404. |
 | Transaction boundary | One order write per command in this workload. | Multiple writes to the same subject in one transaction collapse to the final visible state. SDK tests cover this additional case. |
 
-Both capture updates inside the writer's transaction. Neither changes the release, shipping or cancellation handlers. The [SDK installation](https://github.com/cohesivesystems/cohesive/blob/5dbfd0fb630759ce37aa005c643861845896d222/src/adapters/Cohesive.Adapters.Postgres/README.md#transactional-entity-audit) takes a table write lock and requires DDL privileges. Repeat startup validates the installation. Use stable keys and logical deletion. Changing the visible layout requires an explicit migration. The reference uses the default 1,000-snapshot read bound for this small workload.
+Both capture updates inside the writer's transaction. Neither changes the release, shipping or cancellation handlers. The [SDK installation](https://github.com/cohesivesystems/cohesive/blob/f8a4f9587c56000a4751d7f11223ff442065abf9/src/adapters/Cohesive.Adapters.Postgres/README.md#transactional-entity-audit) takes a table write lock and requires DDL privileges. Repeat startup validates the installation. Use stable keys and logical deletion. Changing the visible layout requires an explicit migration. The reference uses the default 1,000-snapshot read bound for this small workload.
+
+## Moving the Cohesive reference to Cosmos
+
+The [Cosmos overlay](cosmos/placement.patch) keeps the same five field selectors, labels, order transitions, `IEntityAuditReader` and history endpoint. The binding changes from `await persistence.InstallAuditAsync(policy)` to `stores.Orders.WithAudit(policy)`. The application uses the returned repository for writes and its `Audit` reader for history.
+
+| Concern | Cosmos reference |
+|---|---|
+| Opening | The [fixture](cosmos/CosmosFixture.cs) copies the pre-audit orders, inventory and reservations from a verified restore through unenrolled repositories. PostgreSQL stops before the HTTP host starts. Existing orders supply the opening snapshot until the first enrolled write persists it. |
+| Atomicity | [Repositories](cosmos/CosmosStores.cs) share a single container and logical partition. Cancellation executes the original transitions, stages both replacements with concurrency tokens and commits the resulting audit documents and stock credit together. Concurrent conflicts retry up to eight times. |
+| Failure witness | The [test overlay](cosmos/rollback.patch) appends a duplicate create after the staged writes. The grader requires a conflict on that final operation, then checks history, stock and balances before and after restart. |
+| Coverage | Only enrolled Cosmos writers participate. The SDK rejects a demand for direct-writer capture. The PostgreSQL trigger also captures direct table updates. |
+
+The [Cosmos adapter](https://github.com/cohesivesystems/cohesive/blob/f8a4f9587c56000a4751d7f11223ff442065abf9/src/adapters/Cohesive.Adapters.Cosmos/README.md#transactional-entity-audit) requires stable subjects and retained snapshots. This reference assumes immutable reservation links during cancellation and uses one emulator client per host. It covers application restarts on the same emulator. It does not establish multi-region consistency, cross-partition cancellation, or migration of already recorded history. The placement changes to reservation queries and cancellation are separate from the cost of enabling audit.
 
 ## Qualification
 
@@ -38,7 +51,7 @@ For Cohesive the runner verifies the release manifest and packages, relocks offl
 
 The grader uses fixed expected balances and literal summaries. At each checkpoint it compares the full history, shipping state, reservation balance and available stock. Two successful cancellations leave nine units available on each SKU. The [Cohesive fault](cohesive/rollback.sql) uses the same witness and failure point as the conventional fault.
 
-The runner compiles four conventional and two Cohesive defective servers. Each must fail its designated assertion. A build error, a missing fault witness or a fixture failure cannot count as detection.
+The runner compiles four defective conventional servers and two defective servers per Cohesive placement. Each must fail its designated assertion. A build error, a missing fault witness or a fixture failure cannot count as detection.
 
 | Defect | Required assertion |
 |---|---|
@@ -51,18 +64,19 @@ The runner compiles four conventional and two Cohesive defective servers. Each m
 
 ## Reproduce
 
-Run from the repository root with Python 3.11, the pinned .NET SDK, cached NuGet packages and the existing Docker fixtures. Use a fresh temporary directory outside the checkout.
+Run from the repository root with Python 3.11, the pinned .NET SDK, cached NuGet packages and the existing Docker fixtures. Cosmos also needs the pinned vNext emulator image in [qualify.py](qualify.py) and the [client dependencies](cosmos/packages.lock.json) in the local NuGet cache. Use a fresh temporary directory outside the checkout.
 
 ```sh
 export PYTHONPATH="$PWD"
 tasks=benchmarks/order-fulfillment/tasks
 scratch=$(mktemp -d)
 python3.11 "$tasks/build.py" "$scratch/pair"
-gh release download eval-sdk-5dbfd0fb --repo cohesivesystems/cohesive --dir "$scratch/feed"
+gh release download eval-sdk-f8a4f958 --repo cohesivesystems/cohesive --dir "$scratch/feed"
 python3.11 "$tasks/audit-history/qualify.py" "$scratch/pair" "$scratch/conventional"
 python3.11 "$tasks/audit-history/qualify.py" "$scratch/pair" "$scratch/cohesive" --sdk "$scratch/feed"
+python3.11 "$tasks/audit-history/qualify.py" "$scratch/pair" "$scratch/cosmos" --sdk "$scratch/feed" --cosmos
 ```
 
 Each output directory contains `results.json` and the full inherited cancellation log in `retained.json`. Each variant restores a private copy of its opening archive. New dumps can have different binary hashes. Compare the parent inputs, observations and control names.
 
-Both references passed 15 history checkpoints and 310 inherited observations across two serial schedules and three races. The inherited races check cancellation behavior. The history schedule checks serial edits, rollback, restart and retry. All six controls failed at their designated assertions.
+All three references passed 15 history checkpoints and 310 inherited observations across two serial schedules and three races. The inherited races check cancellation behavior. The history schedule checks serial edits, rollback, restart and retry. All eight control runs failed at their designated assertions. The same two policy defects run on both Cohesive placements.

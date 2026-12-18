@@ -1,0 +1,16 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -156,5 +156,13 @@
+             }
+             catch (ObservationConcurrencyConflictException) { continue; }
++            var fault = File.Exists("/tmp/interrupt-cancel");
++            if (fault) batch.CreateItem(new { id = "fault-sentinel", partitionKey = Scope });
+             using var result = await batch.ExecuteAsync(ct);
++            if (fault)
++            {
++                if (result.Count >= 4 && result[result.Count - 1].StatusCode == HttpStatusCode.Conflict)
++                    File.WriteAllText("/tmp/batch-aborted", "duplicate");
++                throw new InvalidOperationException("Injected terminal batch conflict");
++            }
+             if (result.StatusCode is HttpStatusCode.PreconditionFailed or HttpStatusCode.Conflict) continue;
+             if (!result.IsSuccessStatusCode) throw new InvalidOperationException($"Cancellation batch failed: {result.StatusCode}");
