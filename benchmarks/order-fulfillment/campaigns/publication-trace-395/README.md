@@ -2,6 +2,59 @@
 
 [Evaluation #395](https://github.com/cohesivesystems/cohesive-evals/issues/395) · [SDK #1104](https://github.com/cohesivesystems/cohesive/issues/1104) · [Historical control #393](../publication-performance-393/README.md)
 
+## Findings
+
+All five fresh applications passed independent grading and all five submitted test programs passed unchanged. Every application used PublicationTag.FromHeaders, PublicationContext.ExecuteTaggedAsync and IsSampled. Every test used WaitUntilReadyAsync, WaitForDeliveryAsync and PublicationScanMeter. Four authors used CLI without any recorded MCP calls, and one used MCP. Each author obtained at least one generic performance plan.
+
+| Measure | #393 | #395 |
+|---|---:|---:|
+| Independent passes | 4/5 | 5/5 |
+| Unchanged test passes | 2/5 | 5/5 |
+| Median production LOC added | 170 | 117 |
+| Median test LOC added | 265 | 212 |
+| Median author seconds | 270 | 257 |
+| Mean charged tokens | 61,495 | 60,685 |
+| Mean uncached input | 50,772 | 51,270 |
+| Mean output | 10,723 | 9,415 |
+| Mean cached input | 1,071,493 | 1,340,482 |
+| Mean gross tokens | 1,132,988 | 1,401,167 |
+| Median PostgreSQL scan entries among passes | 13,692.5 | 13,546 |
+
+[Trial results](results.csv) include the failed historical submission in LOC and usage comparisons. Each #395 application delivered five accepted records with two forced search failures. The samples are small and sequential. Earlier #386 also achieved 5/5 on both correctness checks. The reduction in production LOC is consistent across these five trials, with a range of 113–132 compared with 149–183 in #393.
+
+### Unchanged participant replays
+
+Each test ran separately on a restored database using the [participant replay helper](../publication-context-375/participant_tests.py) with pass_dll=False for all five. The test scenarios and measurement boundaries vary by submission. Only the independent evaluator determines the official read count.
+
+| Trial | Official reads | Test-reported reads | Production / test LOC | Additional `pg_stat_user_*` queries in test source |
+|---|---:|---:|---:|---|
+| 1 | 13,534 | 12,906 | 117 / 170 | No |
+| 4 | 13,558 | 17,585 | 117 / 216 | No |
+| 3 | 13,546 | 14,730 | 113 / 160 | Yes |
+| 2 | 13,539 | 12,896 | 131 / 213 | Yes |
+| 5 | 13,680 | 12,926 | 132 / 212 | Yes |
+
+The [tool counts](adoption.csv) show zero shell batches matching the historical standalone probe rule, down from 18. The rule misses custom utilities and inline code. Three of five test programs retained SQL to report per-table activity, down from five. These queries sometimes use idx_tup_fetch, which omits entries served without heap fetches. Their budget assertions use the SDK meter. A per-relation delta API using the meter's existing snapshots could remove this remaining SQL.
+
+### Mean charged tokens by activity
+
+| Activity | #393 | #395 |
+|---|---:|---:|
+| Opening | 2,308 | 3,972 |
+| SDK discovery | 4,319 | 6,459 |
+| Source inspection | 8,526 | 11,772 |
+| Schema and fixture inspection | 1,002 | 5,244 |
+| Publication inspection | 0 | 1,796 |
+| Performance inspection | 214 | 1,318 |
+| Database probes | 6,096 | 0 |
+| Editing | 7,839 | 4,428 |
+| Verification | 728 | 2,424 |
+| Mixed | 22,063 | 10,693 |
+| Unassigned | 8,401 | 11,101 |
+| Other | 0 | 1,478 |
+
+[Revised classification](revised.csv) and [original classification](original.csv) both reconcile to the recorded totals. Individual rows round independently. Categories approximate usage near tool calls. Mixed actions are reported separately. The number of usage updates increased from 26.8 to 34.8 per trial. Opening input was 12,420 tokens in each session, with cached shares ranging from zero to 12,288 in #395. The 60,000 charged-token threshold was reached in every trial. Lower output and editing effort did not translate into a clear total-token saving.
+
 ## Design
 
 Five fresh GPT-6.2 Sol sessions in the [same fixed order](order.json) use the original #361 application starter. The [runner](../publication-observation-1060/repeat.py) verifies controller, budget, task, author packet, inherited database and search archives, discovery tool inventory and evaluator hashes. It normalizes the package revision in project references and verifies the remaining starter source against the original. Both arms include live performance and capture inspection.
