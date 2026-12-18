@@ -66,6 +66,17 @@ def navigation_pages(actions):
                 firstPageHits=sizes[0] if sizes else None)
 
 
+def build_feedback(actions):
+    """Count visible compiler feedback separately from the authoritative suite replays."""
+    states = []
+    for action in actions:
+        if action["type"] == "commandExecution":
+            states.extend(re.findall(r"^LATE_BUILD (passed|failed|timeout|missing-project)\b",
+                                     action.get("aggregatedOutput") or "", re.MULTILINE))
+    return dict(lateBuilds=len(states), latePassed=states.count("passed"), lateFailed=states.count("failed"),
+                lateMissing=states.count("missing-project"), lateTimeout=states.count("timeout"))
+
+
 def inspect_slot(root, slot, replay=False):
     """Verify frozen evidence before joining receipt timing, source reads and navigation use."""
     item = list(campaign.schedule())[slot]
@@ -97,6 +108,12 @@ def inspect_slot(root, slot, replay=False):
         after = {key: value for key, value in files(work).items()
                  if not set(Path(key).parts).intersection({"bin", "obj", ".git", "__pycache__"})}
         changed = sum(before.get(key) != after.get(key) for key in before.keys() | after.keys())
+    if (root / "verification.json").exists():
+        result.update(build_feedback(actions))
+        result["lateTestFiles"] = None
+        if last:
+            result["lateTestFiles"] = sum(before.get(key) != after.get(key)
+                                          for key in before.keys() | after.keys() if key.startswith("tests/"))
     cli = sum(bool(re.search(r"\bcohesive\s+navigate\b", action["command"]))
               for action in actions if action["type"] == "commandExecution")
     mcp = sum(action.get("tool") == "navigate" for action in actions if action["type"] == "mcpToolCall")
@@ -115,6 +132,8 @@ def report(root):
     directory = HERE
     if "archive" in read_json(root / "pins.json"):
         directory = HERE.parent / "publication-ranked-451"
+    if "verification" in read_json(root / "pins.json"):
+        directory = HERE.parent / "publication-verify-460"
     write_tables(directory, rows, activities)
 
 

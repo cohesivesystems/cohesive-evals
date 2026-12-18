@@ -188,6 +188,8 @@ def publication_mounts(directory, pins):
     """Bind verified author-only tools outside the writable starter in warehouse sessions."""
     targets = {"publication-test": "/usr/local/bin/publication-test",
                "rg": "/usr/local/bin/rg", "bash": "/usr/bin/dash"}
+    if "verify-tests.sh" in pins:
+        targets["verify-tests.sh"] = "/etc/profile.d/verify-tests.sh"
     if set(pins) not in ({"publication-test"}, set(targets)):
         raise ValueError("Unexpected publication tools")
     mounts = []

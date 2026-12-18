@@ -25,6 +25,15 @@ def inventory(name):
     return sorted(prior.tools("improved") + (["navigate"] if name == "indexed" else []))
 
 
+def assets(root):
+    """Verify the original pinned shell and derive optional late-build assets from reviewed files."""
+    baseline = read_json(BASE / "pins.json")["conditions"]["guided"]["tools"]
+    if not (root / "verification.json").exists():
+        return baseline
+    from late_build import verified_assets
+    return verified_assets(root, baseline)
+
+
 def pins(root, binary):
     """Reject differences beyond the cue and the reviewed source view before dispatch."""
     old = read_json(BASE / "pins.json")
@@ -47,6 +56,9 @@ def pins(root, binary):
                     runtime=sha(prior.LIVE / "runtime_tools.py"), performance=sha(prior.PERF / "performance_tools.py"))
     if any(old[k] != v for k, v in protocol.items()) or read_json(root / "order.json") != list(schedule()):
         raise ValueError("Protocol drift")
+    if (root / "verification.json").exists():
+        gate["verification"] = read_json(root / "verification.json")
+        gate["verificationReport"] = sha(HERE / "evidence.py")
     settings = {}
     standard = None
     for name in ARMS:
@@ -55,7 +67,7 @@ def pins(root, binary):
         if (fixed["tree"], fixed["database"], fixed["search"]) != (old["application"], old["database"], old["search"]):
             raise ValueError("Wrong starter")
         stage = folder / "stages" / prior.CS
-        asset = old["conditions"]["guided"]["tools"]
+        asset = assets(root)
         checkpoint = read_json(stage / "evidence" / prior.CS / "checkpoint.json")
         if (checkpoint["publicationTools"] != asset or checkpoint["databasePreparation"] != "vacuum-analyze"
                 or checkpoint["retainPublicationPasses"] is not True):
@@ -100,7 +112,7 @@ def rows(root, order):
         dispatch = read_json(saved / "dispatch.json")
         if dispatch["packet"] != (folder / "prompt.txt").read_text():
             raise ValueError("Unexpected packet")
-        if (dispatch["publicationTools"] != read_json(BASE / "pins.json")["conditions"]["guided"]["tools"]
+        if (dispatch["publicationTools"] != assets(root)
                 or dispatch["databasePreparation"] != "vacuum-analyze" or not dispatch["retainPublicationPasses"]):
             raise ValueError("Incorrect test setup")
         if (dispatch["model"], dispatch["tokens"], dispatch["tokenPolicy"], dispatch["seconds"]) != (
@@ -109,6 +121,12 @@ def rows(root, order):
         if sorted(read_json(saved / "session.json")["tools"]["cohesive"]) != inventory(name):
             raise ValueError("Incorrect tools")
         yield dict(condition=name, **prior.audit(folder, slot, item))
+
+
+def verify_pair(start):
+    """Replay sealed submissions serially, including edits after the last visible shell command."""
+    subprocess.run([sys.executable, HERE / "evidence.py", root, "replay", str(start), str(start + 1)],
+                   check=True)
 
 
 def launch(slot):
@@ -137,10 +155,15 @@ if __name__ == "__main__":
         if pins(root, binary) != fixed:
             raise ValueError("Campaign drift")
         if mode == "batch":
-            with ThreadPoolExecutor(max_workers=2) as pool:
+            checks = []
+            with ThreadPoolExecutor(max_workers=2) as pool, ThreadPoolExecutor(max_workers=1) as verifier:
                 for start in range(0, len(order), 2):
                     list(pool.map(launch, [start, start + 1]))
                     record(root / "partial.json", list(rows(root, order)))
+                    if "verification" in fixed:
+                        checks.append(verifier.submit(verify_pair, start))
+                for check in checks:
+                    check.result()
         elif mode == "run":
             slot = int(sys.argv[4])
             item = order[slot]
