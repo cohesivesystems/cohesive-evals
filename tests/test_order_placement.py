@@ -405,6 +405,82 @@ class PlacementTests(unittest.TestCase):
                 paired["ordersPerSecond"]["ratio"], median(throughput)
             )
 
+    def test_quantity_replay(self):
+        """Recount successful lines and recompute paired delivery rates from both rotations."""
+        studies = (order_batching.QUANTITY, order_batching.QUANTITY_REVERSE)
+        totals = Counter()
+        ratios = []
+        for study in studies:
+            order_batching.replay(PROBE, study)
+            raw = read_trials(PROBE / study.folder / "validated", study.trials)
+            for trial in raw.values():
+                rates = {}
+                for row in trial["samples"]:
+                    if row["scenario"] != "mixed-limited":
+                        continue
+                    arm = row["arm"]
+                    delivered = 0
+                    for size, accepted in zip(
+                        row["quantities"], row["placed"], strict=True
+                    ):
+                        totals[arm, size, "attempts"] += 1
+                        if accepted:
+                            delivered += size
+                            totals[arm, size, "placed"] += 1
+                    totals[arm, "units"] += delivered
+                    rates[row["round"], arm] = delivered / row["elapsed"]
+                for r in range(trial["rounds"]):
+                    ratios.append(rates[r, "sdk"] / rates[r, "ef"])
+        report = order_batching.quantity_comparison(PROBE)
+        self.assertEqual(report, read_json(PROBE / "quantity/combined.json"))
+        case = report["cases"]["mixed-limited"]
+        self.assertAlmostEqual(
+            median(ratios), case["sdkOver"]["ef"]["unitsPerSecond"]["ratio"]
+        )
+        for arm, result in case["outcomes"].items():
+            self.assertEqual(result["units"], totals[arm, "units"])
+            self.assertEqual(
+                result["units"] + result["remaining"], 8 * 16 * len(ratios)
+            )
+            for size in (1, 3):
+                for label in ("placed", "attempts"):
+                    self.assertEqual(
+                        totals[arm, size, label], result["bySize"][str(size)][label]
+                    )
+
+    def test_quantity_checks(self):
+        """Distinguish legal leftover stock from an oversell or an avoidable rejection."""
+        study = order_batching.QUANTITY
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        case = next(c for c in study.scenarios if c[0] == "mixed-limited")
+        row = next(
+            r for r in data["samples"] if r["scenario"] == case[0] and r["round"] == 0
+        )
+        # Four small baskets and a large one use seven units. All remaining requests
+        # need three. With just three small winners the fourth one should still fit.
+        placed = row["placed"].copy()
+        placed[:8] = [True, True, True, False, True, False, True, False]
+        result = order_multi.quantity_metrics(
+            row | {"placed": placed}, case, data["frequency"], 0, 0
+        )
+        self.assertGreaterEqual(result["remaining"], 1)
+        for index in (3, 6):
+            invalid = placed.copy()
+            invalid[index] = not invalid[index]
+            with self.assertRaisesRegex(ValueError, "Oversold"):
+                order_multi.quantity_metrics(
+                    row | {"placed": invalid}, case, data["frequency"], 0, 0
+                )
+        sizes = row["quantities"].copy()
+        sizes[0], sizes[1] = sizes[1], sizes[0]
+        with self.assertRaisesRegex(ValueError, "quantities"):
+            order_multi.quantity_metrics(
+                row | {"quantities": sizes}, case, data["frequency"], 0, 0
+            )
+        data["checks"]["sdk"]["partial"] = [True, False, False]
+        with self.assertRaisesRegex(ValueError, "partial-stock"):
+            list(order_multi.checked(data, 0, study.strategies, study.two_line))
+
     def test_fairness_replay(self):
         """Reconstruct buyer counts, actual idle gaps and common winners from raw requests."""
         study = order_batching.FAIRNESS

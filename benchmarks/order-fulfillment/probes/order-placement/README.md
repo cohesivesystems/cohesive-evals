@@ -1,5 +1,50 @@
 # Native order placement
 
+## Mixed quantities under inventory contention
+
+**More completed orders can still mean fewer units delivered.** With eight shared units in stock, switching from uniform to mixed quantities increased Cohesive’s median paired orders/s by 2.1% and reduced shared units/s by 4.5%. EF Core and raw Npgsql showed the same direction. All three implementations accepted smaller orders more often.
+
+### Demand and fulfillment
+
+Eight buyers each request one private item and some units of the same popular SKU. In the uniform case, all eight request two shared units. In the mixed case, four request one and four request three. Both cases demand 16 shared units. Each wave starts with a fresh SKU and either 16 or eight available units. Buyers lock private inventory first, so a failed second debit must roll back the private debit too. Buyers wait for the whole wave to finish before starting the next one.
+
+All full-stock orders succeeded. Uniform requests with limited stock filled exactly four orders per wave, using all eight units. The following counts cover **1,152 mixed waves with limited stock per implementation**.
+
+| Implementation | One-unit orders filled | Three-unit orders filled | Shared units delivered | Units left |
+|---|---:|---:|---:|---:|
+| Cohesive | 2,772/4,608 (60.2%) | 2,070/4,608 (44.9%) | 8,982/9,216 | 234 |
+| EF Core | 2,776/4,608 (60.2%) | 2,068/4,608 (44.9%) | 8,980/9,216 | 236 |
+| Raw Npgsql | 2,794/4,608 (60.6%) | 2,059/4,608 (44.7%) | 8,971/9,216 | 245 |
+
+When four one-unit orders and one three-unit order win, the remaining unit cannot satisfy any of the outstanding three-unit requests. A separate preflight starts with four units and requests three, three and one in sequence. Every implementation accepted the first order, rejected the second and committed the last. The verifier checks that each rejected request exceeds the final balance for its SKU. Concurrent lock acquisition can change which orders commit.
+
+### Paired performance
+
+Each entry is the median within-round percentage difference for Cohesive relative to the indicated implementation. Units/s counts the popular SKU only. Orders/s counts committed baskets. Allocation and p99 cover all attempts.
+
+| Quantity and stock | Orders/s vs EF | Units/s vs EF | Bytes vs EF | p99 vs EF | Units/s vs Npgsql |
+|---|---:|---:|---:|---:|---:|
+| Uniform, full | +3.3% | +3.3% | −63.8% | +2.6% | −23.4% |
+| Mixed, full | +6.1% | +6.1% | −63.8% | −1.5% | −23.8% |
+| Uniform, limited | +3.2% | +3.2% | −52.6% | +1.8% | −24.4% |
+| Mixed, limited | +4.3% | +2.5% | −53.2% | −0.6% | −23.3% |
+
+With mixed quantities and limited stock, Cohesive beat EF Core in 42/72 rounds on units/s, 37/72 on p99 and 72/72 on allocation. Trial medians for units/s ranged from −5.3% to +19.6% relative to EF. The allocation advantage was consistent. The timing differences were less conclusive. Raw Npgsql won 64/72 rounds on units/s and used about a quarter of Cohesive’s bytes per attempt.
+
+### Evidence and replay
+
+[Combined report](quantity/combined.json) · [Forward](quantity/validated/summary.json) · [Reverse](quantity/reverse/validated/summary.json) · [SDK 9af087cd](https://github.com/cohesivesystems/cohesive/commit/9af087cd2552649f43fffdf0fa8d4f9109017b36)
+
+Six fresh Linux/PostgreSQL trials ran two warmups and twelve measured rounds per case. They rotated buyer starts, quantity assignments, cases and implementations. The second three trials reversed implementation order. Across 110,592 attempts, 83,659 committed and 26,933 were rejected. The native checks cover exact inventory quantities, versions per successful debit, headers, reservations, outbox, tenant isolation, rollback and deadlock recovery. Conventional implementations match durable effects and omit SDK execution history. The SDK uses ordered primary-key writes. The existing SDK supports the workload without changes.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in quantity quantity-reverse; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+python3 -m unittest tests.test_order_placement -k quantity
+```
+
 ## Does basket order determine who gets stock?
 
 **Shuffling each buyer’s route had the largest effect.** On the fixed route with immediate resubmission, 119 of 288 Cohesive buyers got nothing and 123 got all 16 orders. With shuffled routes, every buyer won at least once on all three implementations, even without pauses. Pauses alone reduced the number of buyers who got nothing but left a wide spread.

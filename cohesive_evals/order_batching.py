@@ -714,6 +714,19 @@ FAIRNESS = replace(
     strategies={arm: FLOW.strategies[arm] for arm in ("sdk", "ef", "csharp")},
     overlays=(*FLOW.overlays, "flow/fairness.patch"),
 )
+QUANTITY = replace(
+    FLOW,
+    folder="quantity",
+    two_line=order_multi.Schedule.QUANTITY,
+    strategies=FAIRNESS.strategies,
+    overlays=(*FLOW.overlays, "quantity/units.patch"),
+)
+QUANTITY_REVERSE = replace(
+    QUANTITY,
+    folder="quantity/reverse",
+    two_line=order_multi.Schedule.QUANTITY_REVERSED,
+    overlays=(*QUANTITY.overlays, "quantity/reverse.patch"),
+)
 TEMPO = replace(
     FAIRNESS,
     folder="flow/tempo",
@@ -834,6 +847,8 @@ STUDIES = {
     "multi-after": MULTI_AFTER,
     "flow": FLOW,
     "fairness": FAIRNESS,
+    "quantity": QUANTITY,
+    "quantity-reverse": QUANTITY_REVERSE,
     "fairness-tempo": TEMPO,
     "flow-reverse": FLOW_REVERSE,
     "stock-counters": STOCK_COUNTERS,
@@ -1176,6 +1191,7 @@ def effect(rows, control, metrics=METRICS, *, candidate_arm="sdk"):
         if metric not in (
             *METRICS,
             "attemptsPerSecond",
+            "unitsPerSecond",
             "placedP50Us",
             "rejectedP50Us",
         ):
@@ -1192,7 +1208,7 @@ def effect(rows, control, metrics=METRICS, *, candidate_arm="sdk"):
             continue
         paired = compare(candidate, baseline)
         wins = paired["faster"]
-        if metric in ("ordersPerSecond", "attemptsPerSecond"):
+        if metric in ("ordersPerSecond", "attemptsPerSecond", "unitsPerSecond"):
             wins = compare(baseline, candidate)["faster"]
         result[metric] = {
             "ratio": paired["pairedRatio"],
@@ -1751,6 +1767,8 @@ def summarize(probe, folder, expanded, study=CREATIONS):
                 rows[case].append(batch)
         if study.repeat_of:
             verify_repeat(probe, inputs, trials, expanded, STUDIES[study.repeat_of])
+        if study.two_line.quantity:
+            return quantity_summary(rows, study)
         if study.two_line.traffic:
             return traffic_summary(rows, study)
         if study.two_line == order_multi.Schedule.STOCK_PLANS:
@@ -1874,7 +1892,9 @@ def stockout_cases(rows, study):
     for name, clients, capacity in study.scenarios:
         batches = rows[name]
         metrics = (*METRICS, "attemptsPerSecond", "placedP50Us")
-        if capacity < clients:
+        if study.two_line.quantity:
+            metrics += ("unitsPerSecond",)
+        if capacity < clients or (study.two_line.quantity and capacity < clients * 2):
             metrics += ("rejectedP50Us",)
         counts = {
             key: sum(arm[key] for batch in batches for arm in batch.values())
@@ -1916,6 +1936,45 @@ def scarcity_summary(rows, study):
             for level in ("full", "limited")
         },
     }
+
+
+def quantity_comparison(probe):
+    """Pool the two verified launch rotations without averaging their ratios."""
+    return quantity_summary(
+        rotation_rows(probe, (QUANTITY, QUANTITY_REVERSE)), QUANTITY
+    )
+
+
+def quantity_summary(rows, study):
+    """Compare equal total demand by both successful orders and shared units delivered."""
+    report = stockout_cases(rows, study)
+    for name, batches in rows.items():
+        totals = {}
+        for arm in study.strategies:
+            samples = [batch[arm] for batch in batches]
+            totals[arm] = {
+                "units": sum(sample["units"] for sample in samples),
+                "remaining": sum(sample["remaining"] for sample in samples),
+                "bySize": {
+                    size: {
+                        key: sum(sample["bySize"][size][key] for sample in samples)
+                        for key in ("attempts", "placed")
+                    }
+                    for size in samples[0]["bySize"]
+                },
+            }
+        report["cases"][name]["outcomes"] = totals
+    report["mixedOverUniform"] = {
+        level: compare_cases(
+            rows,
+            study,
+            f"mixed-{level}",
+            f"uniform-{level}",
+            (*METRICS, "attemptsPerSecond", "unitsPerSecond"),
+        )
+        for level in ("limited", "full")
+    }
+    return report
 
 
 def traffic_summary(rows, study):
