@@ -27,7 +27,7 @@ Start from [A2](../tasks/audit-attribution/README.md). [H1 qualification](../tas
 | H4 | Add a reason to future holds while keeping old history readable. | Mix revisions from before and after the upgrade. Preserve an unknown reason for old holds and recover the same report. |
 | H5 | Preview an alternative release and shipment from a past revision. | Compare against a disposable fork. Assert zero live writes, audit entries or outgoing calls from the preview. |
 
-At H2, first allow any design that meets recovery requirements. For a separate practice comparison, restore the same H1 checkpoint and require an ordered event stream to be authoritative. Test reconstruction from that stream with current rows absent. Record whether entries carry state replacements, patches or business events. Keep workload and product checks fixed. A redacted timeline alone cannot establish recoverability.
+At [H2](../tasks/order-recovery/README.md) ([#446](https://github.com/cohesivesystems/cohesive-evals/issues/446)), first allow any design that meets recovery requirements. For a separate practice comparison, restore the same H1 checkpoint and require an ordered event stream to be authoritative. Test reconstruction from that stream with current rows absent. Record whether entries carry state replacements, patches or business events. Keep workload and product checks fixed. A redacted timeline alone cannot establish recoverability.
 
 ## I · Partner ingestion
 
