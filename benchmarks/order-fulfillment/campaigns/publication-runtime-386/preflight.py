@@ -17,7 +17,7 @@ from telemetry import grade
 from transfer import catalog
 
 
-async def verify(root, work, host, db, performance=None):
+async def verify(root, work, host, db, performance=None, *, compact=False):
     """Exercise identical selectors before and after committed direct and indirect writes."""
     config, mounts = catalog(root, work)
     extra = performance.ENV if performance else []
@@ -46,6 +46,8 @@ async def verify(root, work, host, db, performance=None):
         expected = [*TOOLS, "database", "publication"]
         if performance:
             expected.append("performance")
+        if compact:
+            expected.append("lookup_many")
         if sorted(tool["name"] for tool in listing["tools"]) != sorted(expected):
             raise ValueError("Unexpected live tool inventory")
         relation = await compare(3, "database", relation="picking_line")
@@ -74,7 +76,7 @@ async def verify(root, work, host, db, performance=None):
         await codex.terminate(proc)
 
 
-def qualify(root, previous, performance=None, *, trace=False, outbox=False):
+def qualify(root, previous, performance=None, *, trace=False, outbox=False, compact=False):
     """Check packaged discovery, restoring pristine stores separately for the application grade."""
     work = root / "trees/cohesive-mcp/work"
     examples = ["CaptureContext", "ElasticPublicationFixture"]
@@ -84,12 +86,12 @@ def qualify(root, previous, performance=None, *, trace=False, outbox=False):
             examples.append("PublicationOutbox")
         if not (root / "control").is_dir():
             raise ValueError("Apply the #395 control patch and relock the tests first")
-    asyncio.run(check(root, work=work, examples=examples, database=True))
+    asyncio.run(check(root, work=work, examples=examples, database=True, compact=compact))
     parent = root / "stages/cohesive-mcp/evidence/cohesive-mcp"
     with compiled_host(work, runtime=DOTNET) as (host, build):
         build.check_returncode()
         with carried_database(host, parent / "database.dump", read_json(parent / "checkpoint.json")["databaseSha256"]) as db:
-            live = asyncio.run(asyncio.wait_for(verify(root, work, host, db, performance), timeout=120))
+            live = asyncio.run(asyncio.wait_for(verify(root, work, host, db, performance, compact=compact), timeout=120))
     evidence = read_json(root / "parity.json")
     record(root / "parity.json", dict(evidence, live=live))
     print(live, flush=True)
@@ -110,10 +112,10 @@ def qualify(root, previous, performance=None, *, trace=False, outbox=False):
 
 if __name__ == "__main__":
     extension = None
-    if sys.argv[3:] in (["--performance"], ["--trace"], ["--outbox"]):
+    if sys.argv[3:] in (["--performance"], ["--trace"], ["--outbox"], ["--compact"]):
         sys.path.insert(0, str(HERE.parent / "publication-performance-393"))
         import performance_tools as extension
     elif sys.argv[3:]:
         raise ValueError("Unknown qualification option")
-    qualify(Path(sys.argv[1]), Path(sys.argv[2]), extension, trace=sys.argv[3:] in (["--trace"], ["--outbox"]),
-            outbox=sys.argv[3:] == ["--outbox"])
+    qualify(Path(sys.argv[1]), Path(sys.argv[2]), extension, trace=sys.argv[3:] in (["--trace"], ["--outbox"], ["--compact"]),
+            outbox=sys.argv[3:] in (["--outbox"], ["--compact"]), compact=sys.argv[3:] == ["--compact"])

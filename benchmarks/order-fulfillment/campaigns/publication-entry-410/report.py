@@ -10,7 +10,7 @@ from evidence399 import inspection
 from replay_telemetry import run_replays
 from summarize import measure, revised, summarize, trace_events, write_tables
 
-COMMANDS = re.compile(r"\bcohesive\s+(find|learn|snippet|lookup|example|database|publication|performance)\b")
+COMMANDS = re.compile(r"\bcohesive\s+(find|learn|snippet|lookup-many|lookup|example|database|publication|performance)\b")
 
 
 def sdk_action(item):
@@ -68,18 +68,20 @@ def usage(events):
     return {name: counts[name] for name in ("fixtureLookups", "oversizedFixtureLimits", "mcpLookup", "find", "learn", "snippet", "lookup", "example", "publication", "performance")}
 
 
-def report(root, output):
+def report(root, output, *, campaign=entry, adoption=None):
     """Combine audited outcomes with separately reviewed probe indicators and sensitivity estimates."""
-    grades, activities = summarize(root, entry)
+    grades, activities = summarize(root, campaign)
     probes = entry.read_json(output / "probe-review.json")
     if set(probes) != {str(row["slot"]) for row in grades} or not set(probes.values()) <= {"none", "probe", "probe-only"}:
         raise ValueError("Review the full archived author actions for every slot")
-    for grade, item in zip(grades, entry.schedule(), strict=True):
+    for grade, item in zip(grades, campaign.schedule(), strict=True):
         folder = root / item["condition"]
         events = folder / "frozen" / item["id"] / "events.jsonl.gz"
         grade.update(inspection(trace_events(events)), **usage(trace_events(events)))
+        if adoption:
+            grade.update(adoption(folder, item, events))
         # Overlaps the historical activity attribution. Never add to primary usage.
-        batch = measure(trace_events(events), sdk_action, policy=entry.BUDGET)["sdkBatch"]
+        batch = measure(trace_events(events), sdk_action, policy=campaign.BUDGET)["sdkBatch"]
         grade["duplicateGuideChars"] = duplicate_guidance(trace_events(events))
         review = probes[str(grade["slot"])]
         # A zero exit from a standalone permission query verifies no publication behavior.

@@ -369,6 +369,12 @@ touch /semantic-refresh/request and wait for that request file to disappear. The
                           image=image, **options) as (app, container, thread, env, exposed):
             paused = False
             try:
+                if catalog and discovery.get("publicationTemplate"):
+                    # Install before the turn, in the disposable CLI home shared with the author.
+                    subprocess.run(["docker", "exec", container, "dotnet", "new", "install",
+                                    "/sdk-cli/templates/publication-test"], check=True, timeout=60)
+                    subprocess.run(["docker", "exec", container, "dotnet", "new", "cohesive-publication-test",
+                                    "--help"], check=True, timeout=30, stdout=subprocess.DEVNULL)
                 with session_services(
                     container, archive, digest, output, checkpoint, search=search, partner=partner,
                     expiry=expiry, payment=payment, forecast=forecast, cosmos_tool=cosmos_tool,

@@ -124,6 +124,9 @@ def workspace_base(root, output, plan):
 def catalog(inputs, work):
     """Mount the exact CLI and read-only MCP catalog used for the isolated discovery study."""
     discovery = dict(server=sidecar(inputs, work), tools=TOOLS)
+    # Only the pinned, read-only tool distribution can supply this template.
+    if (inputs / "tools/Cohesive.Sdk.Cli/templates/publication-test/.template.config/template.json").is_file():
+        discovery["publicationTemplate"] = True
     return discovery, ["-v", f"{inputs}/tools/Cohesive.Sdk.Cli:/sdk-cli:ro",
                        "-v", f"{ROOT}/cohesive:/usr/local/bin/cohesive:ro"]
 
