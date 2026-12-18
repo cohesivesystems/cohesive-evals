@@ -406,6 +406,67 @@ class PlacementTests(unittest.TestCase):
                 paired["ordersPerSecond"]["ratio"], median(throughput)
             )
 
+    def test_batch_limit_replay(self):
+        """Compare raw elapsed clocks across the boundary and count every framed reply."""
+        study = order_batching.BATCH_LIMIT
+        report = order_batching.replay(PROBE, study)["validated"]
+        self.assertEqual(report["orders"], 110592)
+        trials = read_trials(PROBE / study.folder / "validated", study.trials)
+        elapsed = {}
+        trips = Counter()
+        for name, data in trials.items():
+            for row in data["samples"]:
+                if row["shared"] and row["arm"] == "sdk":
+                    elapsed[name, row["round"], row["width"]] = row["elapsed"]
+            for record in data["profiles"]:
+                for sample in record["samples"]:
+                    trips[record["arm"], record["width"], len(sample["turns"])] += 1
+        ratios = [
+            elapsed[name, r, 14] / elapsed[name, r, 15]
+            for name in trials
+            for r in range(12)
+        ]
+        paired = report["versusPrevious"]["shared-15"]["sdk"]["ordersPerSecond"]
+        self.assertAlmostEqual(paired["ratio"], median(ratios))
+        self.assertEqual(paired["wins"], sum(x > 1 for x in ratios))
+        for width, expected in ((13, 15), (14, 16), (15, 18), (16, 19)):
+            self.assertEqual(trips["sdk", width, expected], 96)
+            for arm in ("ef", "csharp"):
+                self.assertEqual(trips[arm, width, width + 2], 96)
+
+    def test_batch_limit_tail(self):
+        """Distinguish a single outbox insert from a second creation batch on the wire."""
+        study = order_batching.BATCH_LIMIT
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        groups = order_width.preflight(data, study)
+        self.assertEqual(groups, {13: [15], 14: [16], 15: [16, 1], 16: [16, 2]})
+        for record in data["profiles"]:
+            width = record["width"]
+            if record["arm"] == "sdk" and width in (15, 16):
+                sample = record["samples"][0]
+                sample["turns"][-2]["tags"] = [
+                    "SELECT 1" if width == 15 else "INSERT 0 1"
+                ]
+                expected = order_width.commands("sdk", width, groups[width])
+                with self.assertRaisesRegex(ValueError, "database exchange"):
+                    order_width.durations(sample, expected, width)
+
+    def test_batch_limit_conflicts(self):
+        """Fail replay on an incomplete SDK operation prefix or a missing control conflict."""
+        study = order_batching.BATCH_LIMIT
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        conflict = next(
+            c for c in data["conflicts"] if c["width"] == 15 and c["arm"] == "sdk"
+        )
+        self.assertEqual(conflict["operations"], 32)
+        conflict["operations"] -= 1
+        with self.assertRaisesRegex(ValueError, "outbox conflict"):
+            order_width.preflight(data, study)
+        conflict["operations"] += 1
+        data["conflicts"].pop()
+        with self.assertRaisesRegex(ValueError, "outbox conflict"):
+            order_width.preflight(data, study)
+
     def test_planner_replay(self):
         """Recount physical exchanges and reconstruct old/new throughput from raw clocks."""
         report = order_batching.planner_report(PROBE, PROBE)

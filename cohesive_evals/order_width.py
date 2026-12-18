@@ -5,6 +5,8 @@ from statistics import median
 from cohesive_evals import order_multi, order_placement
 from cohesive_evals.order_details import matrix
 
+CREATION_LIMIT = 16
+
 # The pinned provider prepends its pool reset and BEGIN to the first lock.
 RESET = [
     "SET",
@@ -65,7 +67,7 @@ def checked(data, trial, study):
 
 
 def creation_groups(check, *, ordered=False):
-    """Find the creation runs claimed in definition order along this linear execution trace."""
+    """Predict creation groups from the checked trace and the pinned planning policy."""
     width = check["width"]
     trace = check["TraceOrder"]
     definition = check["DefinitionOrder"]
@@ -75,11 +77,10 @@ def creation_groups(check, *, ordered=False):
         or definition != sorted(trace)
     ):
         raise ValueError("Incomplete or unordered SDK transition evidence")
-    # All creations in these fixtures are independent and fit in a single batch.
-    # Enforce that contract on the new pin. The old planner's partitioning below
-    # remains necessary to replay its archived, split command sequences.
+    # Header and event count toward the same bound as the reservations.
     if ordered:
-        return [width + 2]
+        full, tail = divmod(width + 2, CREATION_LIMIT)
+        return [CREATION_LIMIT] * full + ([tail] if tail else [])
     # These graphs have only independent creations after the inventory prefix.
     # Each eligible start claims unassigned successors, up to the SDK limit of 16.
     # A single remaining step is written separately.
@@ -91,7 +92,7 @@ def creation_groups(check, *, ordered=False):
             continue
         start = creates.index(node)
         run = []
-        for successor in creates[start : start + 16]:
+        for successor in creates[start : start + CREATION_LIMIT]:
             if successor in claimed:
                 break
             run.append(successor)
@@ -109,10 +110,25 @@ def preflight(data, study):
     """Check rollback at the final lock and success for every size and implementation."""
     expected = [
         (width, arm, reject)
-        for width in order_multi.WIDTHS
+        for width in study.two_line.widths
         for arm in study.strategies
         for reject in (True, False)
     ]
+    if study.two_line == order_multi.Schedule.BATCH_LIMIT:
+        conflicts = [
+            {
+                "width": width,
+                "arm": arm,
+                "failure": "processes.atomic.conflict" if arm == "sdk" else "23505",
+                "operations": 2 * width + 2 if arm == "sdk" else None,
+            }
+            for width in study.two_line.widths
+            for arm in study.strategies
+        ]
+        if data.get("conflicts") != conflicts:
+            raise ValueError(
+                "Missing final outbox conflict or incomplete operation prefix"
+            )
     groups = {}
     for check, (width, arm, reject) in zip(data["checks"], expected, strict=True):
         if (check["width"], check["arm"]) != (width, arm) or (
@@ -121,7 +137,7 @@ def preflight(data, study):
             raise ValueError("Unexpected final-lock preflight")
         if arm == "sdk" and not reject:
             groups[width] = creation_groups(
-                check, ordered=study.two_line == order_multi.Schedule.WIDTH_ORDERED
+                check, ordered=study.two_line != order_multi.Schedule.WIDTH
             )
         elif check["TraceOrder"] is not None or check["DefinitionOrder"] is not None:
             raise ValueError("Unexpected success trace")
@@ -140,7 +156,8 @@ def commands(arm, width, groups):
             turns.extend([["UPDATE 1"], ["INSERT 0 1"]])
         else:
             turns.append(["SELECT 1"] + ["INSERT 0 1"] * groups[0])
-        turns.extend([["SELECT 1"]] * (len(groups) - 1))
+        # A lone remaining event uses an ordinary insert, not a creation CTE.
+        turns.extend(["INSERT 0 1" if size == 1 else "SELECT 1"] for size in groups[1:])
     elif arm == "ef":
         turns.extend([["SELECT 1"]] * (width - 1))
         turns.append(["INSERT 0 1"] * (width + 2) + ["UPDATE 1"] * width)
@@ -175,7 +192,7 @@ def durations(sample, expected, width):
 def profile(trials, study):
     """Compare actual warmed request/reply turns to the preflight graph for every trial."""
     expected = [
-        (width, arm) for width in order_multi.WIDTHS for arm in study.strategies
+        (width, arm) for width in study.two_line.widths for arm in study.strategies
     ]
     buckets = {pair: [] for pair in expected}
     groups = None

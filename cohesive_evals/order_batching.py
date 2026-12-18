@@ -5,6 +5,7 @@ import json
 import shutil
 from dataclasses import dataclass, replace
 from enum import Enum, auto
+from itertools import pairwise
 from pathlib import Path
 from statistics import median
 
@@ -744,6 +745,18 @@ PLANNER = replace(
     revision="d5690cfb6b07e415eb9827c2c8f4079b54572dda",
     two_line=order_multi.Schedule.WIDTH_ORDERED,
 )
+BATCH_LIMIT = replace(
+    WIDTH,
+    folder="width/limit",
+    revision="5d1d6f7886df1d9411f4fe9639bbb8e6ecc7d1ba",
+    two_line=order_multi.Schedule.BATCH_LIMIT,
+    overlays=(*WIDTH.overlays, "width/limit/limit.patch"),
+    sources=(
+        *WIDTH.sources,
+        "width/limit/LimitProcesses.cs",
+        "width/limit/Conflict.cs",
+    ),
+)
 QUANTITY_REVERSE = replace(
     QUANTITY,
     folder="quantity/reverse",
@@ -873,6 +886,7 @@ STUDIES = {
     "quantity": QUANTITY,
     "width": WIDTH,
     "width-planner": PLANNER,
+    "batch-limit": BATCH_LIMIT,
     "quantity-reverse": QUANTITY_REVERSE,
     "fairness-tempo": TEMPO,
     "flow-reverse": FLOW_REVERSE,
@@ -1985,7 +1999,7 @@ def width_groups(trials, study):
 
 def width_summary(trials, study, groups):
     """Keep the post-run wire profiles separate from the paired direct measurements."""
-    return {
+    result = {
         "sdk": study.revision,
         "orders": sum(map(len, groups.values())) * matrix.COUNT * len(study.strategies),
         "cases": {
@@ -1997,17 +2011,29 @@ def width_summary(trials, study, groups):
             }
             for case, rows in groups.items()
         },
-        "versusTwo": {
+        "profile": order_width.profile(trials, study),
+    }
+    if study.two_line == order_multi.Schedule.BATCH_LIMIT:
+        # Adjacent sizes show the cost of the first spill alongside two one-line controls.
+        widths = study.two_line.widths
+        result["versusPrevious"] = {
+            f"{layout}-{width}": compare_cases(
+                groups, study, f"{layout}-{width}", f"{layout}-{previous}"
+            )
+            for previous, width in pairwise(widths)
+            for layout in ("shared", "disjoint")
+        }
+    else:
+        result["versusTwo"] = {
             case: compare_cases(groups, study, case, case.rsplit("-", 1)[0] + "-2")
             for case, _, width in study.scenarios
             if width != 2
-        },
-        "nineOverTen": {
+        }
+        result["nineOverTen"] = {
             layout: compare_cases(groups, study, f"{layout}-9", f"{layout}-10")
             for layout in ("shared", "disjoint")
-        },
-        "profile": order_width.profile(trials, study),
-    }
+        }
+    return result
 
 
 def quantity_comparison(probe):

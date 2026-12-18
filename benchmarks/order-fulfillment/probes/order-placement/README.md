@@ -1,5 +1,53 @@
 # Native order placement
 
+## Orders across the 16-creation batch limit
+
+**The first extra write exchange matters most when buyers share the last SKU.** Going from 14 to 15 items lowered Cohesive throughput by 14.0% and raised p99 by 16.2% with a shared final SKU. The throughput drop appeared in 31 of 36 rounds and in all three trials (16.6%, 16.7% and 11.5%). EF Core and Npgsql throughput fell by 2.7% and 2.8%. With disjoint stock the same step cost 3.9%, 3.5% and 3.8% respectively.
+
+The [PostgreSQL planner](https://github.com/cohesivesystems/cohesive/blob/5d1d6f7886df1d9411f4fe9639bbb8e6ecc7d1ba/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs) allows 16 creations per batch. A 14-item basket fills it with one header, 14 reservations and one outbox event. With 15 items the event travels alone after the first batch. With 16 items the final reservation and event travel together in the second exchange. In both cases the last inventory row stays locked for an extra exchange before COMMIT.
+
+| Items | SDK creation groups | SDK trips | EF Core / Npgsql trips | SDK median post-lock writes |
+|---:|---|---:|---:|---:|
+| 13 | 15 | 15 | 15 | 170 µs |
+| 14 | 16 | 16 | 16 | 165 µs |
+| 15 | 16 + 1 | 18 | 17 | 282 µs |
+| 16 | 16 + 2 | 19 | 18 | 210 µs |
+
+The separate PostgreSQL probe confirms the extra exchange. Its write interval excludes COMMIT. A larger basket also adds a lock, a debit and a reservation, so these timings cannot isolate the exact cost of the batch limit. For context, the adjacent 13→14 and 15→16 steps lowered Cohesive throughput with shared stock by 2.4% and 2.3%.
+
+### Eight buyers, full stock
+
+Orders/s are medians per implementation. Differences are medians of ratios paired within a round, which can differ from ratios of the displayed medians. Lower p99 and bytes per order are better.
+
+| Final SKU | Items | SDK orders/s | EF orders/s | Npgsql orders/s | Rate vs EF | p99 vs EF | Bytes vs EF | Rate vs Npgsql |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Shared | 13 | 1,587 | 1,267 | 2,192 | +27.0% | −13.4% | −69.7% | −27.3% |
+| Shared | 14 | 1,508 | 1,186 | 2,051 | +29.5% | −19.1% | −69.6% | −26.9% |
+| Shared | 15 | 1,291 | 1,142 | 1,979 | +16.7% | −10.8% | −69.4% | −35.2% |
+| Shared | 16 | 1,323 | 1,100 | 2,026 | +16.3% | −7.0% | −69.9% | −34.6% |
+| Disjoint | 13 | 2,753 | 2,335 | 3,705 | +14.6% | −18.0% | −69.6% | −23.9% |
+| Disjoint | 14 | 2,554 | 2,336 | 3,402 | +10.1% | −12.7% | −69.5% | −25.6% |
+| Disjoint | 15 | 2,422 | 2,199 | 3,272 | +9.5% | −13.1% | −69.3% | −27.8% |
+| Disjoint | 16 | 2,215 | 1,961 | 3,018 | +12.6% | −16.1% | −69.8% | −29.0% |
+
+### Method and replay
+
+Three fresh native Linux trials used the [merged SDK](https://github.com/cohesivesystems/cohesive/commit/5d1d6f7886df1d9411f4fe9639bbb8e6ecc7d1ba) with PostgreSQL 17.10. Each trial ran two warmups and twelve measured rounds per case, covering all six implementation permutations twice. Eight buyers placed 128 orders per implementation and round in waves of eight. They locked in line order with either disjoint stock or one shared final SKU per wave. Every timed order had sufficient stock.
+
+- All 110,592 timed placements reconciled exact inventory balances, revisions, tenant separation, headers, reservations and events. Inputs were prepared outside the timers. The SDK retained its execution evidence. The tracked EF Core domain model and raw Npgsql matched the durable effects and omitted the SDK execution history.
+- Each size and implementation had separate checks for success, insufficient stock on the last line and a duplicate outbox key. All 36 outbox conflicts preserved the prior event and rolled back the other changes, including writes sent in an earlier exchange. The SDK check requires one failure on the event transition and the full operation count. The success check verifies operation values, sequence and terminal output.
+- A separate single-connection relay ran after direct timing. It checked 1,152 warmed orders using PostgreSQL command completions through COMMIT. A connection reset and BEGIN share the first lock exchange. Relay timings include forwarding overhead and exclude concurrent lock waits.
+
+[Typed processes](width/limit/LimitProcesses.cs) · [Conflict checks](width/limit/Conflict.cs) · [Trial manifest](width/limit/validated/inputs.json) · [Verified summary](width/limit/validated/summary.json)
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study batch-limit
+python3 -m unittest tests.test_order_placement -k test_batch_limit
+```
+
+For a new collection, add `--sdk /path/to/cohesive --work /new/scratch/directory` to the first command. The checkout must contain the SDK merge commit.
+
 ## Planning creation batches in execution order
 
 **With nine inventory locks and a shared final SKU, the revised planner raised throughput 53.4%, reduced p99 latency 36.0% and allocated 1.9% fewer bytes per order.** Throughput improved in 47 of 48 matched rounds and p99 improved in 45. Across the four pairs the throughput gains ranged from 43.6% to 54.4%. The unchanged EF Core and Npgsql arms moved −0.9% and −0.7% overall on throughput.
