@@ -1,0 +1,33 @@
+using System.Text.Json;
+
+public sealed record Sample(EquipmentAssignment[] Assignments, Equipment[] Equipment, EquipmentType[] Types,
+    EquipmentName[] Pairs, UnitName[] Units, MarketName[] Markets)
+{
+    public Load[] Roots => Assignments.Select(a => a.LoadId).Distinct()
+        .Select(id => new Load(id, id, null, null, null)).ToArray();
+
+    public async Task RunAsync(params (object? Before, object? After)[] events)
+    {
+        await using var page = await Snapshot.Open(this);
+        var names = page.Rows.SelectMany(d => d.AdditionalEquipment).ToDictionary(a => a.AssignmentId);
+        Console.WriteLine(JsonSerializer.Serialize(Assignments.Select(a => names[a.Id].TypeName)));
+        var owners = new List<string[]>();
+        foreach (var (before, after) in events)
+        {
+            var ids = (before ?? after) switch
+            {
+                EquipmentName => await page.Owners((EquipmentName?)before, (EquipmentName?)after),
+                EquipmentType => await page.Owners((EquipmentType?)before, (EquipmentType?)after),
+#if STAGE22
+                UnitName => await page.Owners((UnitName?)before, (UnitName?)after),
+                MarketName => await page.Owners((MarketName?)before, (MarketName?)after),
+#else
+                UnitName or MarketName => Array.Empty<string>(),
+#endif
+                _ => throw new ArgumentException("Supply one supported change with at least one image.")
+            };
+            owners.Add(ids);
+        }
+        Console.WriteLine(JsonSerializer.Serialize(owners));
+    }
+}
