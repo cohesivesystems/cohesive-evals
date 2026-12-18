@@ -406,6 +406,92 @@ class PlacementTests(unittest.TestCase):
                 paired["ordersPerSecond"]["ratio"], median(throughput)
             )
 
+    def test_shared_stock_replay(self):
+        """Rebuild a serial fill from the recorded keys and compare winners and inventory."""
+        study = order_batching.SHARED_STOCK
+        report = order_batching.replay(PROBE, study)["validated"]
+        self.assertEqual(report["attempts"], 110592)
+        trials = read_trials(PROBE / study.folder / "validated", study.trials)
+        totals = {}
+        for data in trials.values():
+            plans = {}
+            for row in data["samples"]:
+                name = row["scenario"]
+                demand = [frozenset(keys) for keys in row["keys"]]
+                plan = (demand, row["targets"])
+                self.assertEqual(
+                    plans.setdefault((row["round"], name.split("-")[0]), plan), plan
+                )
+                counts = totals.setdefault((name, row["arm"]), Counter())
+                for start in range(0, 128, 8):
+                    group = range(start, start + 8)
+                    # Infer shared keys by frequency, independent of the driver's SKU numbering.
+                    frequency = Counter(key for i in group for key in demand[i])
+                    scarce = {key for key, n in frequency.items() if n > 1}
+                    self.assertEqual(sorted(frequency[k] for k in scarce), [5, 5])
+                    left = Counter(dict.fromkeys(scarce, 2))
+                    consumed = Counter()
+                    for i in sorted(group, key=row["targets"].__getitem__):
+                        needs = demand[i] & scarce
+                        self.assertIn(len(needs), (1, 2))
+                        fits = all(left[k] > 0 for k in needs)
+                        if fits:
+                            left.subtract(needs)
+                            counts["serialOrders"] += 1
+                            counts["serialLines"] += len(demand[i])
+                            counts["serialBoth"] += int(len(needs) == 2)
+                        if row["placed"][i]:
+                            consumed.update(needs)
+                            counts["placed"] += 1
+                            counts["lines"] += len(demand[i])
+                            counts["both"] += int(len(needs) == 2)
+                        elif fits:
+                            counts["displaced"] += 1
+                            counts["displacedBoth"] += int(len(needs) == 2)
+                    self.assertEqual(sorted(consumed.values()), [2, 2])
+        self.assertEqual(sum(c["placed"] for c in totals.values()), report["placed"])
+        for (name, arm), counts in totals.items():
+            actual = report["cases"][name]["outcomes"][arm]
+            for key in ("placed", "serialOrders", "lines", "serialLines", "displaced"):
+                self.assertEqual(actual[key], counts[key])
+            self.assertEqual(len(actual["trials"]), 3)
+            for key in ("placed", "lines", "both"):
+                self.assertEqual(sum(t[key] for t in actual["trials"]), counts[key])
+            both = actual["byNeed"]["AB"]
+            self.assertEqual(both["placed"], counts["both"])
+            self.assertEqual(both["serial"], counts["serialBoth"])
+            self.assertEqual(both["displaced"], counts["displacedBoth"])
+            self.assertEqual(counts["placed"] + counts["both"], 2304)
+
+    def test_shared_stock_invalid_outcomes(self):
+        """Reject altered shared identities, unbalanced stock and premature stockouts."""
+        study = order_batching.SHARED_STOCK
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        row = data["samples"][0]
+        keys = row["keys"][0]
+        original = keys[0]
+        keys[0] = "other"
+        with self.assertRaisesRegex(ValueError, "overlapping basket"):
+            list(order_width.checked(data, 0, study))
+        keys[0] = original
+        row["placed"][row["placed"].index(True)] = False
+        with self.assertRaisesRegex(ValueError, "shared stock"):
+            list(order_width.checked(data, 0, study))
+
+        # Both A and B sell out, but buyer 0 saw a rejection before either could.
+        needs = dict(enumerate(("AB", "A", "A", "B", "B", "A", "B", "AB")))
+        batch = {
+            "starts": list(range(8)),
+            "ticks": [1] * 8,
+            "placed": [False, True, True, True, True, False, False, False],
+        }
+        with self.assertRaisesRegex(ValueError, "before competing"):
+            order_width.shared_group(batch, list(needs), needs, 2)
+        batch["ticks"][0] = 5
+        self.assertEqual(
+            order_width.shared_group(batch, list(needs), needs, 2), {0, 1, 3}
+        )
+
     def test_arrival_replay(self):
         """Recover size, scheduled rank and deadline latency directly from archived attempts."""
         study = order_batching.ARRIVALS

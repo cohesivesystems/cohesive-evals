@@ -773,6 +773,12 @@ ARRIVALS = replace(
     two_line=order_multi.Schedule.ARRIVALS,
     overlays=(*MIXED_WIDTH.overlays, "width/mixed/arrival/arrival.patch"),
 )
+SHARED_STOCK = replace(
+    ARRIVALS,
+    folder="width/mixed/shared",
+    two_line=order_multi.Schedule.SHARED_STOCK,
+    overlays=(*ARRIVALS.overlays, "width/mixed/shared/shared.patch"),
+)
 WRITE_DISPATCH = replace(
     BATCH_LIMIT,
     folder="width/limit/dispatch",
@@ -950,6 +956,7 @@ STUDIES = {
     "batch-limit": BATCH_LIMIT,
     "mixed-width": MIXED_WIDTH,
     "arrivals": ARRIVALS,
+    "shared-stock": SHARED_STOCK,
     "quantity-reverse": QUANTITY_REVERSE,
     "fairness-tempo": TEMPO,
     "flow-reverse": FLOW_REVERSE,
@@ -2127,7 +2134,7 @@ def mix_summary(trials, study, rows):
     """Compare lock position and basket mix with demand and capacity held constant."""
     report = stockout_cases(rows, study)
     report["profile"] = order_width.profile(trials, study)
-    arrivals = study.two_line == order_multi.Schedule.ARRIVALS
+    arrivals = study.two_line.scheduled_arrivals
     for name, _, capacity in study.scenarios:
         outcomes = {}
         for arm in study.strategies:
@@ -2143,11 +2150,16 @@ def mix_summary(trials, study, rows):
             if arrivals:
                 outcomes[arm].update(
                     arrivalRankWins=wins,
-                    lateWins=sum(wins[capacity:]),
-                    cutoff=order_width.cutoff_summary(samples),
                     p99LagUs=median(s["p99LagUs"] for s in samples),
                     p99ScheduledUs=median(s["p99ScheduledUs"] for s in samples),
                 )
+                if study.two_line == order_multi.Schedule.SHARED_STOCK:
+                    outcomes[arm].update(order_width.shared_totals(samples))
+                else:
+                    outcomes[arm].update(
+                        lateWins=sum(wins[capacity:]),
+                        cutoff=order_width.cutoff_summary(samples),
+                    )
             else:
                 outcomes[arm]["slotWins"] = wins
         report["cases"][name]["outcomes"] = outcomes
