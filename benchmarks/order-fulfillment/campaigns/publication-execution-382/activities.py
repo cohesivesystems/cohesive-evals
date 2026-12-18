@@ -41,9 +41,9 @@ def kind(item):
     return label
 
 
-def measure(events, classify=kind):
+def measure(events, classify=kind, *, policy=CALIBRATION):
     """Assign input to the preceding action and output to the current action. Retain mixed batches."""
-    meter = Meter(CALIBRATION, require_last=True)
+    meter = Meter(policy, require_last=True)
     previous = "opening"
     actions = set()
     totals = defaultdict(Counter)

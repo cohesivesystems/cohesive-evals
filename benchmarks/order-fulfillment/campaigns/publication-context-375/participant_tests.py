@@ -7,14 +7,15 @@ from checkpoint import DOTNET, carried_database, command, compiled_host, read_js
 from grade_release import DLL
 
 
-def replay(root, trial, *, pass_dll=None, work=None):
-    """Build the untouched submission and run its sole test executable with refreshed database statistics."""
+def replay(root, trial, *, pass_dll=None, work=None, project=None, extra_args=()):
+    """Build the untouched submission and run the selected or sole test executable with refreshed database statistics."""
     parent = root / "stages/cohesive-mcp/evidence/cohesive-mcp"
     prior = read_json(parent / "checkpoint.json")
     work = work or root / "runs" / f"gpt-6.2-sol-publication-telemetry-{trial}-cohesive-mcp" / "work"
     if trial == "control":
         work = root / "control"
-    project, = (work / "tests").rglob("*.csproj")
+    if project is None:
+        project, = (work / "tests").rglob("*.csproj")
     with compiled_host(work, runtime=DOTNET) as (host, build):
         build.check_returncode()
         with carried_database(host, parent / "database.dump", prior["databaseSha256"]) as db:
@@ -27,7 +28,7 @@ def replay(root, trial, *, pass_dll=None, work=None):
             if pass_dll is None:
                 pass_dll = trial in ("3", "4")
             args = ["/tmp/work/" + DLL] if pass_dll else []
-            return command(host, "dotnet", str(executable), *args, check=False, timeout=100)
+            return command(host, "dotnet", str(executable), *args, *extra_args, check=False, timeout=100)
 
 
 if __name__ == "__main__":

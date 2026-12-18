@@ -33,7 +33,7 @@ def node_tests(folder, arm, work, tests):
             return command(host, "node", "--test", *tests, check=False, timeout=100)
 
 
-def check(root, slot, pass_dll=False):
+def check(root, slot, pass_dll=False, integration=False):
     """Record one unmodified replay or a distinct missing/build outcome. Propagate setup errors."""
     entry = list(schedule())[slot]
     subdir, arm = ARMS[entry["condition"]]
@@ -44,15 +44,23 @@ def check(root, slot, pass_dll=False):
         return "build"
     work = folder / "runs" / entry["id"] / "work"
     if arm == CS:
-        if not list((work / "tests").rglob("*.csproj")):
+        # A standalone role inspection executable is not a test project.
+        projects = [path for path in (work / "tests").rglob("*.csproj")
+                    if path.name != "DbProbe.csproj"]
+        if not projects:
             return "missing"
-        result = replay(folder, str(entry["repeat"]), work=work, pass_dll=pass_dll)
+        project, = projects
+        args = ("--integration",) if integration else ()
+        result = replay(folder, str(entry["repeat"]), work=work, pass_dll=pass_dll,
+                        project=project, extra_args=args)
     else:
         tests = list(changed_tests(work, folder / "trees" / arm / "work"))
         if not tests:
             return "missing"
         result = node_tests(folder, arm, work, tests)
     (root / f"tests-{slot}.log").write_text(result.stdout + result.stderr)
+    if "error NU" in result.stdout + result.stderr:
+        return "test-restore"
     if "error CS" in result.stdout + result.stderr:
         return "test-build"
     return "passed" if result.returncode == 0 else "failed"
@@ -66,9 +74,10 @@ if __name__ == "__main__":
         if path.exists():
             continue
         dll = value.endswith(":dll")
+        integration = value.endswith(":integration")
         try:
-            outcome = check(root, slot, dll)
+            outcome = check(root, slot, dll, integration)
         except subprocess.TimeoutExpired:
             outcome = "timeout"
-        record(path, dict(slot=slot, outcome=outcome, dll=dll))
+        record(path, dict(slot=slot, outcome=outcome, dll=dll, integration=integration))
         print(slot, outcome, flush=True)
