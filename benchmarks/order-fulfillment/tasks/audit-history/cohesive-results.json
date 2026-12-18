@@ -1,0 +1,94 @@
+{
+  "parentDatabaseSha256": "cbdf2895df79a8d98ab7e553ab6ecf960b058a7462c52d8f4e37bc48168c7ca9",
+  "openingDatabaseSha256": "330f9320ae18e12b375b3c939196d78a040898602a6b191b9d93fa68b3cc3104",
+  "arm": "cohesive",
+  "inputs": {
+    "fixture.sql": "1f2c738ab3cff4768491c7622727b816ea70a9cc4c14196bdac622b39a5c523a",
+    "history.patch": "6f39951acdc90a5d917df6b42dcb60214900fb65cd7a133edfce306cb027b5ea",
+    "private-field.patch": "4c96d61ef07b8e799b65055e5a2589497ecb1c30173d02f502d54c238d2485b8",
+    "rollback.sql": "7bbc68668aadd37a8debd3f11928b2c70f136f7ce5b6028058be25487b9ed02f"
+  },
+  "task": "116cf91170d5754beaa150ca0db77cec63ff536c33c685841134550a4cb0e410",
+  "fixture": "1f2c738ab3cff4768491c7622727b816ea70a9cc4c14196bdac622b39a5c523a",
+  "fault": "7bbc68668aadd37a8debd3f11928b2c70f136f7ce5b6028058be25487b9ed02f",
+  "grader": "00426503cc34a80b7521c3785d29766cdb785ac1ec500886839755fef48ec00e",
+  "runner": "fd1082ba7c794e5ddaa46a87b275098804fdd7dbe352ab95d545f45923d13a9a",
+  "results": {
+    "reference": {
+      "kind": "passed",
+      "checkpoints": [
+        "opening",
+        "second-order",
+        "rejected",
+        "unchanged",
+        "grant",
+        "shipped",
+        "isolated",
+        "cancelled",
+        "rollback",
+        "restart-rollback",
+        "restart-success",
+        "retried",
+        "upgrade-again",
+        "replayed",
+        "preserved"
+      ],
+      "commitFaultWitnessed": true
+    },
+    "private": {
+      "kind": "behavioral",
+      "assertion": "opening/opening",
+      "expected": {
+        "status": "Packed",
+        "held": true,
+        "remaining": 2,
+        "released": 1,
+        "cancelled": 0
+      },
+      "observed": {
+        "privateNote": "private-opening-marker",
+        "status": "Packed",
+        "held": true,
+        "remaining": 2,
+        "released": 1,
+        "cancelled": 0
+      }
+    },
+    "summary": {
+      "kind": "behavioral",
+      "assertion": "grant/summary",
+      "expected": "Released allowance 0 → 2",
+      "observed": "Remaining 0 → 2"
+    }
+  },
+  "manifestSha256": "b115425c33aa7d763412f60a8f21d7ab338d12619b77576957a1f31796a36492",
+  "compatibility": "a56719f7f6781bca6f5975e22e9d48e7c6b932caa49f43649e8ca0fd0d1659f9",
+  "lock": "fa7363c4a1a5aadab59ba74eeae9b607a6b06410ffdab5a5472a3c2c9ae9af8c",
+  "retained": [
+    {
+      "schedule": "cancel-first",
+      "seed": 1071,
+      "observations": 68
+    },
+    {
+      "schedule": "ship-first",
+      "seed": 1072,
+      "observations": 69
+    },
+    {
+      "schedule": "race",
+      "seed": 1073,
+      "observations": 57
+    },
+    {
+      "schedule": "race",
+      "seed": 1074,
+      "observations": 59
+    },
+    {
+      "schedule": "race",
+      "seed": 1075,
+      "observations": 57
+    }
+  ]
+}

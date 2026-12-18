@@ -1,6 +1,5 @@
 """Compare the timeline and public balances to fixed observations from two synthetic orders."""
 import json
-from pathlib import Path
 
 from grade import WrongObservation, get, http, serve
 from grade_release import command
@@ -60,7 +59,7 @@ def observe(host, label, key, opening, edits):
     require(label + "/stock", stock.get("available") if isinstance(stock, dict) else None, 7 + cancelled)
 
 
-def exercise(host, db, migration):
+def exercise(host, db, migration, fault):
     """Run the fixed HTTP schedule, force a real commit failure and recheck after two restarts."""
     checks = []
     sample = []
@@ -101,13 +100,14 @@ def exercise(host, db, migration):
         sample.append((CANCELLED, CANCEL))
         inspect("cancelled")
 
-        sql(db, Path(__file__).with_name("rollback.sql").read_text())
+        sql(db, fault)
         failed, _ = http(host, "cancel-remainder")
         if scalar(db, "SELECT is_called FROM audit_fault_witness") != "t":
             raise RuntimeError("The deferred commit fault was never reached")
         require("rollback-response", 500 <= failed < 600, True)
         inspect("rollback", "legacy")
-        sql(db, "DROP TRIGGER interrupt_cancel ON inventory")
+        # Remove the injected function and its dependent trigger from this isolated fixture.
+        sql(db, "DROP FUNCTION interrupt_cancel() CASCADE")
 
     with serve(host):
         inspect("restart-rollback", "legacy")
@@ -116,7 +116,8 @@ def exercise(host, db, migration):
         legacy.append((CANCELLED, CANCEL))
         inspect("retried", "legacy")
 
-    sql(db, migration)
+    if migration:
+        sql(db, migration)
     with serve(host):
         check_history("created-restart", get(host, f"/orders/{new_id}/history"), new_id, draft, [])
         inspect("upgrade-again", "legacy")

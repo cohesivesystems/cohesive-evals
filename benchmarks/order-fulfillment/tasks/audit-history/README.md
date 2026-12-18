@@ -1,12 +1,12 @@
 # A1 · Committed order history
 
-[Request](task.md) · [Checks](checks.py) · [Recorded run](results.json) · [Issue #401](https://github.com/cohesivesystems/cohesive-evals/issues/401)
+[Request](task.md) · [Checks](checks.py) · [Conventional results](results.json) · [Cohesive results](cohesive-results.json) · [Issue #401](https://github.com/cohesivesystems/cohesive-evals/issues/401)
 
-This development qualification starts from the [repaired cancellation application](../remainder/README.md). The reference uses its conventional .NET host and PostgreSQL. It tests the grader before any matched author sessions. The v1 graph and scores stay frozen. A2 adds actor and source attribution later.
+This development qualification starts from the [repaired cancellation application](../remainder/README.md). Both .NET references use PostgreSQL and the same independent grader. These are reference implementations, with no author sessions. The v1 graph and scores stay frozen. A2 adds actor and source attribution later.
 
-## What Cohesive already supports
+## SDK audit before the change
 
-Source audit at `d3e74a51`. The archived [Cohesive repair](../remainder/repairs/cohesive.patch) predates this revision. No SDK or participant pins changed.
+Source audit at `d3e74a51`. The archived [Cohesive repair](../remainder/repairs/cohesive.patch) predates this revision. The original participant pins remain frozen.
 
 | Capability | Implication for A1 |
 |---|---|
@@ -14,11 +14,21 @@ Source audit at `d3e74a51`. The archived [Cohesive repair](../remainder/repairs/
 | [Entity history](https://github.com/cohesivesystems/cohesive/blob/d3e74a51366840a2c49f66107dc308ada6ae72aa/src/Cohesive.Storage/EntityReconstitution.cs#L5-L32) retains complete replacement actions. [Marten](https://github.com/cohesivesystems/cohesive/blob/d3e74a51366840a2c49f66107dc308ada6ae72aa/src/adapters/Cohesive.Adapters.Marten/README.md#one-commit-boundary) can enlist the append in a repository transaction, with either row or stream authority. | State authority suffices for an audit use case. Replaying a stream can rebuild state, but its actions can include unchanged decisions. The public timeline needs an opening boundary, explicit field selection and summaries. |
 | [Prepared PostgreSQL transitions](https://github.com/cohesivesystems/cohesive/blob/d3e74a51366840a2c49f66107dc308ada6ae72aa/src/adapters/Cohesive.Adapters.Postgres/PostgresLocalTransaction.cs#L61-L80) reject a history attachment. [Atomic Process binding](https://github.com/cohesivesystems/cohesive/blob/d3e74a51366840a2c49f66107dc308ada6ae72aa/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs#L219-L228) calls the same preparation method. | The cancellation repair applies order and stock transitions under one local transaction. Adding a history binding to that registration fails at setup. Logging on a successful inner transition would be premature if the later credit or commit fails. |
 
-A useful SDK follow-up would let one entity policy select public fields, attach labels and capture the net change for both repository and local transaction writes. Persist the selected facts in the same transaction and render the summary from those facts. Treat opening snapshots for existing orders as an explicit migration. Keep application-specific storage controls out of the participant request.
+## What the application declares
+
+| Responsibility | Conventional | Cohesive [5dbfd0fb](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-5dbfd0fb) |
+|---|---|---|
+| Rollout and capture | [Migration](reference/migrate.sql) creates a history table, copies opening rows and installs an order trigger. | [Host](cohesive/history.patch) installs one policy on the order mapping before serving. The SDK generates the PostgreSQL table, opening copy and trigger. |
+| Public changes | [Endpoint](reference/Audit.cs) compares consecutive snapshots and formats each field. | Five typed selectors set the public names, order and labels. The SDK computes deltas and renders summaries. The host chooses the partition and maps missing orders to 404. |
+| Transaction boundary | One order write per command in this workload. | Multiple writes to the same subject in one transaction collapse to the final visible state. SDK tests cover this additional case. |
+
+Both capture updates inside the writer's transaction. Neither changes the release, shipping or cancellation handlers. The [SDK installation](https://github.com/cohesivesystems/cohesive/blob/5dbfd0fb630759ce37aa005c643861845896d222/src/adapters/Cohesive.Adapters.Postgres/README.md#transactional-entity-audit) takes a table write lock and requires DDL privileges. Repeat startup validates the installation. Use stable keys and logical deletion. Changing the visible layout requires an explicit migration. The reference uses the default 1,000-snapshot read bound for this small workload.
 
 ## Qualification
 
-The runner verifies the repaired **source** against the [next stage's seal](../ranked/evidence/conventional/checkpoint.json) and restores the earlier [pre-cancellation database](../remainder/evidence/conventional/checkpoint.json) by digest. The next stage’s database has already cancelled the order. The parent runs its own upgrade before the [second order and synthetic private markers](fixture.sql) are added. Both orders have a three-unit reservation and seven units available on separate SKUs.
+The runner checks the repaired [conventional source](../ranked/evidence/conventional/checkpoint.json) and [Cohesive C# files](../ranked/evidence/cohesive/checkpoint.json) against the next stage's seals. Each starts with its own earlier database verified by digest, because the next stage has already cancelled the order. Both fixtures add a second order and private markers before installing history. Each order has a three-unit reservation and seven units available on its own SKU.
+
+For Cohesive the runner verifies the release manifest and packages, relocks offline and applies the [existing generator compatibility change](../dual-approval/adoption/explain/commitment-pause/authoring/registration-trial/partition/starter.patch). The first fixture failed schema validation because `private_note` was undeclared. The [pre-upgrade mapping](cohesive/private-field.patch) now includes that [fixture field](cohesive/fixture.sql), which the audit policy omits. Both parent balances must pass before rollout.
 
 | Order | Opening | Later checks |
 |---|---|---|
@@ -26,9 +36,9 @@ The runner verifies the repaired **source** against the [next stage's seal](../r
 | `sample` | Three remaining, none released | Reject shipment, repeat the existing hold, grant two, ship one and cancel two. After shipment both orders have identical state but distinct histories. |
 | New order | Created through HTTP after rollout | Empty history with the initial draft snapshot, retained across restart and migration. |
 
-The grader uses fixed expected balances and literal summaries. At each checkpoint it compares the full history, shipping state, reservation balance and available stock. Two successful cancellations leave nine units available on each SKU. The [reference trigger](reference/migrate.sql) records allowlisted snapshots in the same transaction as each order update. The [endpoint](reference/Audit.cs) compares consecutive snapshots. This works for the inherited one-order-write commands. A future command with several writes to the same order could require coalescing.
+The grader uses fixed expected balances and literal summaries. At each checkpoint it compares the full history, shipping state, reservation balance and available stock. Two successful cancellations leave nine units available on each SKU. The [Cohesive fault](cohesive/rollback.sql) uses the same witness and failure point as the conventional fault.
 
-The runner compiles four separate defective servers. Each must fail its designated assertion. A build error, a missing fault witness or a fixture failure cannot count as detection.
+The runner compiles four conventional and two Cohesive defective servers. Each must fail its designated assertion. A build error, a missing fault witness or a fixture failure cannot count as detection.
 
 | Defect | Required assertion |
 |---|---|
@@ -36,6 +46,8 @@ The runner compiles four separate defective servers. Each must fail its designat
 | Repeat an entry | `grant/count` |
 | Describe the new value twice | `grant/summary` |
 | Expose a private note | `opening/envelope` |
+| Cohesive policy includes private note | `opening/opening` |
+| Cohesive policy labels allowance as remaining | `grant/summary` |
 
 ## Reproduce
 
@@ -46,27 +58,11 @@ export PYTHONPATH="$PWD"
 tasks=benchmarks/order-fulfillment/tasks
 scratch=$(mktemp -d)
 python3.11 "$tasks/build.py" "$scratch/pair"
-python3.11 "$tasks/audit-history/qualify.py" "$scratch/pair" "$scratch/run"
+gh release download eval-sdk-5dbfd0fb --repo cohesivesystems/cohesive --dir "$scratch/feed"
+python3.11 "$tasks/audit-history/qualify.py" "$scratch/pair" "$scratch/conventional"
+python3.11 "$tasks/audit-history/qualify.py" "$scratch/pair" "$scratch/cohesive" --sdk "$scratch/feed"
 ```
 
-Inspect `$scratch/run/results.json`. Each variant starts from the same private copy of the opening archive. A fresh PostgreSQL dump can have a different binary hash across runs. Compare the sealed parent inputs, independent observations and control names.
+Each output directory contains `results.json` and the full inherited cancellation log in `retained.json`. Each variant restores a private copy of its opening archive. New dumps can have different binary hashes. Compare the parent inputs, observations and control names.
 
-The reference passed 15 history checkpoints. All four controls failed at the expected assertions. The inherited [cancellation grader](../remainder/grade.py) also passed 310 observations across both serial orders and three races. That suite checks retained behavior. The separate history checks above exercise serial edits and rollback.
-
-To repeat the retained suite on the same opening fixture, supply its digest in the format the existing grader reads.
-
-```sh
-run="$scratch/run"
-mkdir "$run/retained"
-ln -s ../opening.dump "$run/retained/database.dump"
-python3.11 - "$run" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-root = Path(sys.argv[1])
-digest = json.loads((root / "results.json").read_text())["openingDatabaseSha256"]
-(root / "retained/checkpoint.json").write_text(json.dumps({"databaseSha256": digest}))
-PY
-python3.11 "$tasks/remainder/grade.py" "$run/reference" "$run/retained" "$run/retained.json" --sql "$tasks/audit-history/reference/migrate.sql"
-```
+Both references passed 15 history checkpoints and 310 inherited observations across two serial schedules and three races. The inherited races check cancellation behavior. The history schedule checks serial edits, rollback, restart and retry. All six controls failed at their designated assertions.
