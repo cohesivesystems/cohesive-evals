@@ -1,0 +1,17 @@
+--- a/src/Fulfillment.Application/FulfillmentStorage.cs
++++ b/src/Fulfillment.Application/FulfillmentStorage.cs
+@@ -73,5 +73,5 @@
+             );
+             INSERT INTO public.cohesive_partner_commitment_controls (partition_key, id, paused)
+-                VALUES ($1, $2, false)
++                VALUES (@site, @policy, false)
+                 ON CONFLICT (partition_key, id) DO NOTHING;
+
+@@ -143,5 +143,5 @@
+                 ON public.cohesive_payment_authorizations (next_attempt, order_id) WHERE state = 'Pending';
+             """);
+-        command.Parameters.AddWithValue(site);
+-        command.Parameters.AddWithValue(PartnerCommitmentControl.Subject);
++        command.Parameters.AddWithValue("site", site);
++        command.Parameters.AddWithValue("policy", PartnerCommitmentControl.Subject);
+         await command.ExecuteNonQueryAsync();

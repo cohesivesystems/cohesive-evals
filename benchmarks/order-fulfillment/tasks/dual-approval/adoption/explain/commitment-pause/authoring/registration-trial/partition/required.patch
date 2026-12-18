@@ -1,0 +1,50 @@
+--- a/src/Fulfillment.Application/PartnerCommitments.cs
++++ b/src/Fulfillment.Application/PartnerCommitments.cs
+@@ -36,7 +36,6 @@
+     {
+         var setting = await process.PointRead(domain.PartnerCommitments, PartnerCommitments.WarehouseSetting);
+-        if (setting.Entity == null)
+-            return process.Unreachable<PartnerCommitmentsOutcome>();
+-        if (setting.Entity.Paused != input.Paused)
++        var policy = process.RequireValue(setting.Entity);
++        if (policy.Paused != input.Paused)
+             await process.Transition(domain.SetPartnerCommitments, PartnerCommitments.WarehouseSetting, input);
+         return PartnerCommitmentsOutcome.Effective;
+--- a/src/Fulfillment.Application/PartnerRecovery.cs
++++ b/src/Fulfillment.Application/PartnerRecovery.cs
+@@ -91,11 +91,10 @@
+
+         var setting = await process.PointRead(domain.PartnerCommitments, PartnerCommitments.WarehouseSetting);
+-        if (setting.Entity == null)
+-            return process.Unreachable<PartnerAdmission>();
++        var policy = process.RequireValue(setting.Entity);
+
+         // Enter the guarded transition even while paused so that the proposer's current grant
+         // is checked before a refusal. A paused transition rejects without recording approval.
+         var approval = await process.TryTransition(domain.ApprovePartnerRecovery, input.IncidentId,
+-            new PartnerRecoveryApproval(input.Actor, setting.Entity.Paused == true));
++            new PartnerRecoveryApproval(input.Actor, policy.Paused == true));
+         if (!approval)
+             return PartnerAdmission.Conflict;
+--- a/src/Fulfillment.Application/PartnerReservationEndpoints.cs
++++ b/src/Fulfillment.Application/PartnerReservationEndpoints.cs
+@@ -32,7 +32,6 @@
+         }
+         var setting = await process.PointRead(domain.PartnerCommitments, PartnerCommitments.WarehouseSetting);
+-        if (setting.Entity == null)
+-            return process.Unreachable<PartnerAdmission>();
+-        if (setting.Entity.Paused == true)
++        var policy = process.RequireValue(setting.Entity);
++        if (policy.Paused == true)
+             return PartnerAdmission.Conflict;
+         await process.Transition(domain.AdmitPartnerReservation, input.OrderId, input);
+@@ -55,7 +54,6 @@
+         {
+             var setting = await process.PointRead(domain.PartnerCommitments, PartnerCommitments.WarehouseSetting);
+-            if (setting.Entity == null)
+-                return process.Unreachable<PartnerAdmission>();
+-            if (setting.Entity.Paused == true)
++            var policy = process.RequireValue(setting.Entity);
++            if (policy.Paused == true)
+                 return PartnerAdmission.Conflict;
+             await process.Transition(domain.ExpirePartnerReservation, input.OrderId, input);

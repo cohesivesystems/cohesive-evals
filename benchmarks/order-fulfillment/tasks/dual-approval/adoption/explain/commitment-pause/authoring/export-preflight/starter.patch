@@ -1,0 +1,59 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -7,7 +7,10 @@
+ using System.Text.Json.Serialization;
+
+ var builder = WebApplication.CreateBuilder(args);
+-var connection = builder.Configuration.GetConnectionString("Orders")
++// Service preflight compiles the actual bindings offline. It never targets a configured database.
++var connection = args is [Cohesive.Cli.ApplicationPreflight.Argument]
++    ? "Host=127.0.0.1;Port=1;Database=offline;Username=offline"
++    : builder.Configuration.GetConnectionString("Orders")
+     ?? throw new InvalidOperationException("Set ConnectionStrings__Orders to a dedicated PostgreSQL database.");
+ builder.Services.ConfigureHttpJsonOptions(options =>
+ {
+@@ -61,6 +64,11 @@
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<WarehousePublication>());
+ HostSetup.Configure(builder.Services, site);
+ var app = builder.Build();
++if (await app.RunPreflightAsync(args, checks => checks
++        .Service<PartnerApi>("partner")
++        .Service<PaymentApi>("payment")))
++    return;
++
+ var migrate = args.Contains("--migrate-only", StringComparer.Ordinal);
+ var seedFile = builder.Configuration["seed"];
+ var publication = app.Services.GetRequiredService<WarehousePublication>();
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -1,4 +1,4 @@
+-<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><AssemblyName>Fulfillment.Application</AssemblyName><RootNamespace>Fulfillment.Application</RootNamespace></PropertyGroup><ItemGroup><PackageReference Include="Npgsql" Version="[10.0.3]" /></ItemGroup><ItemGroup>
++<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><CohesiveCheck>true</CohesiveCheck><AssemblyName>Fulfillment.Application</AssemblyName><RootNamespace>Fulfillment.Application</RootNamespace></PropertyGroup><ItemGroup><PackageReference Include="Npgsql" Version="[10.0.3]" /></ItemGroup><ItemGroup>
+ <PackageReference Include="Elastic.Clients.Elasticsearch" Version="[8.19.13]" />
+ <PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.6004aac1]" />
+ <PackageReference Include="Cohesive.Adapters.Postgres.Integrations" Version="[0.1.0-eval.6004aac1]" />
+--- a/Development/Program.cs
++++ b/Development/Program.cs
+@@ -10,6 +10,22 @@
+
+ if (args.Length != 1) throw new ArgumentException("Usage: Fulfillment.Development <workspace-root>");
+ var root = Path.GetFullPath(args[0]);
++
++// Run the same opt-in checks as the CLI on the application just built by ProjectReference.
++// Keep host registration isolated from document discovery. Publish only after successful checks.
++var check = new System.Diagnostics.ProcessStartInfo("dotnet")
++{
++    ArgumentList = { typeof(FulfillmentDomain).Assembly.Location, Cohesive.Cli.ApplicationPreflight.Argument },
++    UseShellExecute = false
++};
++using var host = System.Diagnostics.Process.Start(check) ?? throw new InvalidOperationException("Could not start service preflight.");
++await host.WaitForExitAsync();
++if (host.ExitCode != 0)
++{
++    Environment.ExitCode = host.ExitCode;
++    return;
++}
++
+ var inputs = SemanticWorkspaceExport.DiscoverInputs(root, ["src", "Development"],
+     ["Directory.Build.props", "global.json", "NuGet.config", "dependency-manifest.json", "DEVELOPMENT.md",
+      ..Directory.EnumerateFiles(Path.Combine(root, "packages"), "Cohesive*.nupkg").Select(path => Path.GetRelativePath(root, path))]);

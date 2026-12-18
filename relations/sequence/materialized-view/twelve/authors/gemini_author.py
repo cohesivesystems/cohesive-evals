@@ -9,7 +9,6 @@ import subprocess
 import sys
 import time
 
-from agent_calibration import participant_command
 from author_session import SECONDS
 from budget import CALIBRATION, Meter, USAGE_EVENT
 from cohesive_evals.evidence import dump
@@ -33,6 +32,7 @@ def api_key():
 @asynccontextmanager
 async def workspace(work, image, mounts):
     """Start the same disconnected participant and bounded MCP shell used by Claude."""
+    from agent_calibration import participant_command
     import claude_shell
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
@@ -79,7 +79,7 @@ async def execute(shell, call, log):
     return types.Part(function_response=result)
 
 
-async def run(client, shell, prompt, folder):
+async def run(client, shell, prompt, folder, *, policy=CALIBRATION):
     """Replay signed model parts verbatim and stop before executing any over-budget calls."""
     from google.genai import errors, types
 
@@ -91,7 +91,7 @@ async def run(client, shell, prompt, folder):
     config = types.GenerateContentConfig(tools=[types.Tool(function_declarations=[declaration])],
                                          automatic_function_calling=dict(disable=True))
     history = [types.Content(role="user", parts=[types.Part(text=prompt)])]
-    meter = Meter(CALIBRATION)
+    meter = Meter(policy)
     thinking = 0
     version = None
     start = time.monotonic()

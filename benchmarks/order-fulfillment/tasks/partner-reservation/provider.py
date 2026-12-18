@@ -11,10 +11,26 @@ DATABASE = Path("/tmp/partner.sqlite")
 BLOCKED = Path("/tmp/lose-reply")
 
 
-def reserve(db, key, order, sku, quantity):
+def loss_threshold():
+    """Return the number of inherited commitments, or None when reply loss is disabled."""
+    try:
+        return int(BLOCKED.read_text() or "0")
+    except FileNotFoundError:
+        return None
+
+
+def unavailable(db, threshold):
+    """Only block retries and reconciliation after the first new commitment."""
+    return threshold is not None and db.execute("SELECT count(*) FROM reservations").fetchone()[0] > threshold
+
+
+def reserve(db, key, order, sku, quantity, *, threshold=None):
     """Commit a first reservation, replay its identity or reject a changed payload under the same key."""
     with db:
         db.execute("BEGIN IMMEDIATE")
+        # Serialize the fault check with the insert so a racing retry cannot see a lost reply.
+        if unavailable(db, threshold):
+            return 503, None
         existing = db.execute("SELECT order_id,sku,quantity,reference FROM reservations WHERE key=?", (key,)).fetchone()
         if existing:
             return (200, existing[3]) if existing[:3] == (order, sku, quantity) else (409, None)
@@ -43,7 +59,8 @@ class Provider(BaseHTTPRequestHandler):
         if not self.path.startswith(prefix):
             return self.reply(404)
         with sqlite3.connect(DATABASE) as db:
-            if BLOCKED.exists() and db.execute("SELECT 1 FROM reservations LIMIT 1").fetchone():
+            db.execute("BEGIN")
+            if unavailable(db, loss_threshold()):
                 return self.reply(503)
             row = db.execute("SELECT reference FROM reservations WHERE key=?", (unquote(self.path[len(prefix):]),)).fetchone()
         self.reply(200, row[0]) if row else self.reply(404)
@@ -75,11 +92,10 @@ class Provider(BaseHTTPRequestHandler):
                 return self.reply(400)
         except (KeyError, TypeError, ValueError):
             return self.reply(400)
+        threshold = loss_threshold()
         with sqlite3.connect(DATABASE) as db:
-            if BLOCKED.exists() and db.execute("SELECT 1 FROM reservations LIMIT 1").fetchone():
-                return self.reply(503)
-            status, reference = reserve(db, key, order, sku, quantity)
-        if BLOCKED.exists() and status == 201:
+            status, reference = reserve(db, key, order, sku, quantity, threshold=threshold)
+        if threshold is not None and status == 201:
             self.connection.shutdown(socket.SHUT_RDWR)
             self.close_connection = True
             return

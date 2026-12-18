@@ -1,0 +1,210 @@
+{
+  "authorTests": {
+    "livePartnerAndApproval": "passed"
+  },
+  "scenarios": {
+    "inherited": {
+      "kind": "passed",
+      "reads": [
+        "empty",
+        "populated-after-restart"
+      ],
+      "writes": [
+        "reserve",
+        "expire"
+      ],
+      "callers": [
+        "operator",
+        "reviewer",
+        "lead",
+        "visitor",
+        "remote",
+        "anonymous",
+        "invalid"
+      ],
+      "retained": {
+        "kind": "passed",
+        "providerCommits": 1,
+        "terminalNoStock": 1,
+        "finalRevision": 3,
+        "replayedNotices": 48,
+        "replaySeed": 122,
+        "restartGroups": 4
+      }
+    },
+    "reservation": {
+      "kind": "passed",
+      "providerReservations": 1,
+      "revision": 1,
+      "retainedReviews": 3,
+      "restarts": 2
+    },
+    "permissions": {
+      "kind": "passed",
+      "localHosts": 2,
+      "sites": 2,
+      "sameOrder": true,
+      "changes": [
+        "read",
+        "inactive",
+        "removed",
+        "read"
+      ],
+      "trace": []
+    },
+    "outage": {
+      "kind": "passed",
+      "unavailable": 503,
+      "ambiguous": 503,
+      "invalid": 401,
+      "restored": 403,
+      "trace": []
+    },
+    "removal": {
+      "kind": "passed",
+      "wait": "authority update",
+      "commits": [
+        "revocation"
+      ],
+      "response": 403,
+      "trace": []
+    },
+    "accepted": {
+      "kind": "passed",
+      "clientReply": "unread",
+      "commits": [
+        "reserve",
+        "revocation"
+      ],
+      "recoveredDuringOutage": true,
+      "trace": [
+        {
+          "caller": "lead",
+          "site": "local",
+          "command": "reserve",
+          "priorRevision": 1,
+          "providerAuditMatches": false,
+          "intent": "reserve-1",
+          "sameKey": true,
+          "forwardedCredential": false,
+          "attempts": 2
+        }
+      ]
+    },
+    "replacement": {
+      "kind": "passed",
+      "commits": [
+        "expire",
+        "provider",
+        "revocation",
+        "restart",
+        "receipt"
+      ],
+      "revision": 2,
+      "subsequentExpiry": "independent writer",
+      "finalRevision": 3,
+      "trace": [
+        {
+          "caller": "lead",
+          "site": "local",
+          "command": "expire",
+          "priorRevision": 1,
+          "providerAuditMatches": false,
+          "intent": "expire-1",
+          "sameKey": true,
+          "forwardedCredential": false,
+          "attempts": 2
+        },
+        {
+          "caller": "operator",
+          "site": "local",
+          "command": "expire",
+          "priorRevision": 3,
+          "providerAuditMatches": false,
+          "intent": "expire-2",
+          "sameKey": true,
+          "forwardedCredential": false
+        }
+      ]
+    },
+    "review": {
+      "kind": "passed",
+      "commits": [
+        "expire",
+        "revocation",
+        "no-stock"
+      ],
+      "incidents": 1,
+      "finalRevision": 2,
+      "trace": [
+        {
+          "caller": "lead",
+          "site": "local",
+          "command": "expire",
+          "priorRevision": 1,
+          "providerAuditMatches": false,
+          "intent": "expire-1",
+          "sameKey": true,
+          "forwardedCredential": false,
+          "attempts": 2
+        }
+      ]
+    },
+    "read_race": {
+      "kind": "passed",
+      "first": "protected read",
+      "response": 200,
+      "subsequent": 403,
+      "trace": [
+        {
+          "caller": "lead",
+          "site": "local",
+          "command": "expire",
+          "priorRevision": 1,
+          "providerAuditMatches": false,
+          "intent": "expire-1",
+          "sameKey": true,
+          "forwardedCredential": false,
+          "attempts": 1
+        }
+      ]
+    },
+    "authority": {
+      "kind": "passed",
+      "selfApproval": 403,
+      "outage": 503,
+      "otherSite": 404,
+      "freshAttempts": 0
+    },
+    "proposer_removed": {
+      "kind": "passed",
+      "removed": "operator",
+      "wait": "blocked",
+      "denied": 403,
+      "restored": 202
+    },
+    "supervisor_removed": {
+      "kind": "passed",
+      "removed": "lead",
+      "wait": "blocked",
+      "denied": 403,
+      "restored": 202
+    },
+    "approval_recovery": {
+      "kind": "passed",
+      "hosts": 2,
+      "approvals": 4,
+      "commits": 1,
+      "postAttempts": 1,
+      "revision": 3,
+      "recoveredDuringOutage": true,
+      "auditPreserved": true
+    },
+    "repeat_incident": {
+      "kind": "passed",
+      "incidents": 2,
+      "retainedAudits": 2,
+      "finalRevision": 5
+    }
+  }
+}

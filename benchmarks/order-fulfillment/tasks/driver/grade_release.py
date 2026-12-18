@@ -23,14 +23,14 @@ DOTNET = dotnet(PROJECT, DLL, "http://127.0.0.1:5088")
 
 
 @contextmanager
-def serve(name, *, runtime=DOTNET, port=5088, site=None):
+def serve(name, *, runtime=DOTNET, port=5088, site=None, dll=DLL):
     """Start the frozen binary and wait for HTTP readiness, preserving setup errors separately."""
     prefix = "/tmp/web" if port == 5088 else f"/tmp/web-{int(port)}"
     args = [*runtime.program, *runtime.listen]
-    if port != 5088 or site is not None:
+    if port != 5088 or site is not None or dll != DLL:
         if runtime != DOTNET:
-            raise ValueError("Partner sites and custom ports require the .NET host")
-        args = [*runtime.program, "--urls", f"http://127.0.0.1:{int(port)}"]
+            raise ValueError("Partner sites, replacement assemblies and custom ports require the .NET host")
+        args = ["dotnet", dll, "--urls", f"http://127.0.0.1:{int(port)}"]
     if site is not None:
         args.extend(["--PartnerSite", site])
     command(name, "sh", "-ec", 'prefix=$1; shift; "$@" >"$prefix.log" 2>&1 & echo $! >"$prefix.pid"',
