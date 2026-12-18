@@ -4,8 +4,9 @@ from collections import Counter
 from itertools import product
 from statistics import median
 
-from cohesive_evals import order_multi, order_placement
+from cohesive_evals import order_fairness, order_multi, order_placement
 from cohesive_evals.order_details import matrix
+from cohesive_evals.order_details.load import percentile
 from cohesive_evals.paired import compare
 
 CREATION_LIMIT = 16
@@ -24,9 +25,10 @@ RESET = [
 
 
 def checked(data, trial, study):
-    """Reconstruct each balanced launch permutation and require complete eight-buyer waves."""
+    """Reconstruct the arm rotation and verify synchronized or scheduled buyer groups."""
     arms = tuple(study.strategies)
     cases = study.scenarios
+    arrivals = study.two_line == order_multi.Schedule.ARRIVALS
     if (
         data["trial"] != trial
         or data["strategies"] != study.strategies
@@ -35,6 +37,7 @@ def checked(data, trial, study):
         or data["warmups"] != 2
         or data["frequency"] != 1_000_000_000
         or data["clients"] != 8
+        or (arrivals and data.get("pool") != 8)
         or len(data["samples"]) != len(cases) * matrix.ROUNDS * len(arms)
     ):
         raise ValueError("Unexpected basket trial settings")
@@ -57,15 +60,27 @@ def checked(data, trial, study):
                     raise ValueError(
                         "Wrong basket size, placement count or arm rotation"
                     )
+                # Open-loop launches may overlap across SKUs. The pool limits
+                # connections, not in-flight attempts waiting to borrow one.
                 stats = order_placement.attempt_metrics(
-                    row, clients, data["frequency"], matrix.COUNT
+                    row,
+                    matrix.COUNT if arrivals else clients,
+                    data["frequency"],
+                    matrix.COUNT,
                 )
-                if order_multi.wave_overlaps(row, clients):
+                if not arrivals and order_multi.wave_overlaps(row, clients):
                     raise ValueError("Overlapping waves")
                 stats["cpuUs"] = row["cpuNs"] / (1000 * matrix.COUNT)
-                if study.two_line == order_multi.Schedule.MIXED_WIDTH:
+                if study.two_line.mixed_width:
                     stats.update(
-                        mix_metrics(row, cases[index], trial, r, data["frequency"])
+                        mix_metrics(
+                            row,
+                            cases[index],
+                            trial,
+                            r,
+                            data["frequency"],
+                            arrivals=arrivals,
+                        )
                     )
                 elif row["width"] != size or row["shared"] is not name.startswith(
                     "shared-"
@@ -77,7 +92,50 @@ def checked(data, trial, study):
             yield name, batch
 
 
-def mix_metrics(row, scenario, trial, round_index, frequency):
+def arrival_plan(trial, round_index, window, count):
+    """Rebuild independent arrival offsets and balanced size draws for each SKU."""
+    sizes = []
+    targets = []
+    for group in range(count // 8):
+        widths = [2, 2, 5, 5, 10, 10, 15, 15]
+        for j in reversed(range(1, len(widths))):
+            k = order_fairness.draw(trial, round_index, group, "width", j, j + 1)
+            widths[j], widths[k] = widths[k], widths[j]
+        sizes.extend(widths)
+        for lane in range(8):
+            offset = order_fairness.draw(
+                trial, round_index, group, "arrival", lane, 1_000_000
+            )
+            targets.append(group * 12_000_000 + window * offset)
+    return sizes, targets
+
+
+def arrival_metrics(row, targets):
+    """Check absolute launches and include scheduler delay in scheduled response time."""
+    starts = row.get("starts")
+    if (
+        row.get("targets") != targets
+        or any(type(t) is not int for t in row["targets"])
+        or not isinstance(starts, list)
+        or len(starts) != len(targets)
+        or any(type(s) is not int for s in starts)
+        or [starts[i] for i in sorted(range(len(targets)), key=targets.__getitem__)]
+        != sorted(starts)
+    ):
+        raise ValueError("Incorrect arrival schedule or launch order")
+    lag = [s - t for s, t in zip(starts, targets, strict=True)]
+    scheduled = [delay + ticks for delay, ticks in zip(lag, row["ticks"], strict=True)]
+    if min(lag) < 0 or any(
+        t + s > row["elapsed"] for t, s in zip(targets, scheduled, strict=True)
+    ):
+        raise ValueError("Early arrival or completion outside batch")
+    return {
+        "p99LagUs": percentile(lag) / 1000,
+        "p99ScheduledUs": percentile(scheduled) / 1000,
+    }
+
+
+def mix_metrics(row, scenario, trial, round_index, frequency, *, arrivals=False):
     """Reconstruct every line key, balanced launch position and per-wave winner count."""
     name, clients, capacity = scenario
     count = matrix.COUNT
@@ -89,9 +147,25 @@ def mix_metrics(row, scenario, trial, round_index, frequency):
         or any(type(value) is not bool for value in row["placed"])
     ):
         raise ValueError("Wrong mixed basket or inventory budget")
-    sizes = (
-        (2, 10, 15, 5, 10, 2, 5, 15) if name.startswith("mixed-") else (8,) * clients
-    )
+    if arrivals:
+        window = int(name.split("ms-")[0])
+        sizes, targets = arrival_plan(trial, round_index, window, count)
+        timing = arrival_metrics(row, targets)
+        timing["cutoffGaps"] = []
+    else:
+        rotation = (
+            (2, 10, 15, 5, 10, 2, 5, 15)
+            if name.startswith("mixed-")
+            else (8,) * clients
+        )
+        sizes = [
+            rotation[(i + i // clients + trial + round_index) % clients]
+            for i in range(count)
+        ]
+        targets = list(range(count))
+        timing = {}
+    wins = [0] * clients
+    early = Counter()
     attempts = Counter()
     accepted = Counter()
     placed = []
@@ -102,11 +176,25 @@ def mix_metrics(row, scenario, trial, round_index, frequency):
         if sum(row["placed"][start:end]) != capacity:
             raise ValueError("Oversold stock or rejected an order that fits")
         starts = row["starts"][start:end]
-        if starts != sorted(starts):
+        if not arrivals and starts != sorted(starts):
             raise ValueError("Unexpected launch order")
-        for lane in range(clients):
-            i = start + lane
-            width = sizes[(lane + wave + trial + round_index) % clients]
+        # The driver breaks ties by input index, including the simultaneous control.
+        order = sorted(range(start, end), key=targets.__getitem__)
+        if arrivals:
+            # Timer coalescing can compress the scheduled gap across the last
+            # available basket. Keep actual and intended separation distinct.
+            before, after = order[capacity - 1 : capacity + 1]
+            timing["cutoffGaps"].append(
+                {
+                    "scheduled": targets[after] - targets[before],
+                    "actual": row["starts"][after] - row["starts"][before],
+                    "lateWins": sum(row["placed"][i] for i in order[capacity:]),
+                }
+            )
+        for rank, i in enumerate(order):
+            width = sizes[i]
+            if rank < capacity:
+                early[width] += 1
             expected = [f"sku{j * count + i}" for j in range(width - 1)]
             expected.insert(
                 0 if name.endswith("-first") else width - 1, f"sku{14 * count + wave}"
@@ -117,6 +205,7 @@ def mix_metrics(row, scenario, trial, round_index, frequency):
             if row["placed"][i]:
                 placed.append(row["ticks"][i])
                 accepted[width] += 1
+                wins[rank] += 1
             else:
                 rejected.append(row["ticks"][i])
     lines = sum(size * n for size, n in accepted.items())
@@ -124,7 +213,8 @@ def mix_metrics(row, scenario, trial, round_index, frequency):
         "placed": len(placed),
         "rejected": len(rejected),
         "lines": lines,
-        "slotWins": [sum(row["placed"][slot::clients]) for slot in range(clients)],
+        "slotWins": wins,
+        **timing,
         "ordersPerSecond": len(placed) * frequency / row["elapsed"],
         "linesPerSecond": lines * frequency / row["elapsed"],
         "placedP50Us": median(placed) / 1000,
@@ -133,9 +223,25 @@ def mix_metrics(row, scenario, trial, round_index, frequency):
             for size, n in sorted(attempts.items())
         },
     }
+    if arrivals:
+        for size, counts in stats["bySize"].items():
+            counts["early"] = early[int(size)]
     if rejected:
         stats["rejectedP50Us"] = median(rejected) / 1000
     return stats
+
+
+def cutoff_summary(samples):
+    """Measure bunching at the stock boundary using the driver's millisecond timer unit."""
+    gaps = [gap for sample in samples for gap in sample["cutoffGaps"]]
+    close = [gap for gap in gaps if gap["actual"] < 1_000_000]
+    return {
+        "groups": len(gaps),
+        "medianTargetUs": median(gap["scheduled"] for gap in gaps) / 1000,
+        "medianActualUs": median(gap["actual"] for gap in gaps) / 1000,
+        "under1ms": len(close),
+        "lateWinsUnder1ms": sum(gap["lateWins"] for gap in close),
+    }
 
 
 def ordered_groups(width, limit):
@@ -194,6 +300,7 @@ def preflight(data, study):
     if study.two_line in (
         order_multi.Schedule.BATCH_LIMIT,
         order_multi.Schedule.MIXED_WIDTH,
+        order_multi.Schedule.ARRIVALS,
     ):
         conflicts = [
             {

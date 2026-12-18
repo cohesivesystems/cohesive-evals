@@ -767,6 +767,12 @@ MIXED_WIDTH = replace(
     sources=(*BATCH_LIMIT.sources, "width/mixed/BasketMix.cs"),
     overlays=(*BATCH_LIMIT.overlays, "width/mixed/mix.patch"),
 )
+ARRIVALS = replace(
+    MIXED_WIDTH,
+    folder="width/mixed/arrival",
+    two_line=order_multi.Schedule.ARRIVALS,
+    overlays=(*MIXED_WIDTH.overlays, "width/mixed/arrival/arrival.patch"),
+)
 WRITE_DISPATCH = replace(
     BATCH_LIMIT,
     folder="width/limit/dispatch",
@@ -943,6 +949,7 @@ STUDIES = {
     "limit-control": LIMIT_CONTROL,
     "batch-limit": BATCH_LIMIT,
     "mixed-width": MIXED_WIDTH,
+    "arrivals": ARRIVALS,
     "quantity-reverse": QUANTITY_REVERSE,
     "fairness-tempo": TEMPO,
     "flow-reverse": FLOW_REVERSE,
@@ -1854,7 +1861,7 @@ def summarize(probe, folder, expanded, study=CREATIONS):
     trials, inputs = verified_inputs(probe, folder, study)
     if study is WRITE_DISPATCH:
         return order_width.dispatch_summary(trials, study)
-    if study.two_line == order_multi.Schedule.MIXED_WIDTH:
+    if study.two_line and study.two_line.mixed_width:
         return mix_summary(trials, study, width_groups(trials, study))
     if study.two_line and study.two_line.width:
         return width_summary(trials, study, width_groups(trials, study))
@@ -2004,7 +2011,7 @@ def stockout_cases(rows, study):
         metrics = (*METRICS, "attemptsPerSecond", "placedP50Us")
         if study.two_line.quantity:
             metrics += ("unitsPerSecond",)
-        if study.two_line == order_multi.Schedule.MIXED_WIDTH:
+        if study.two_line.mixed_width:
             metrics += ("linesPerSecond",)
         if capacity < clients or (study.two_line.quantity and capacity < clients * 2):
             metrics += ("rejectedP50Us",)
@@ -2110,7 +2117,7 @@ def size_totals(samples):
     return {
         size: {
             key: sum(sample["bySize"][size][key] for sample in samples)
-            for key in ("attempts", "placed")
+            for key in samples[0]["bySize"][size]
         }
         for size in samples[0]["bySize"]
     }
@@ -2120,24 +2127,40 @@ def mix_summary(trials, study, rows):
     """Compare lock position and basket mix with demand and capacity held constant."""
     report = stockout_cases(rows, study)
     report["profile"] = order_width.profile(trials, study)
-    for name, batches in rows.items():
+    arrivals = study.two_line == order_multi.Schedule.ARRIVALS
+    for name, _, capacity in study.scenarios:
         outcomes = {}
         for arm in study.strategies:
-            samples = [batch[arm] for batch in batches]
+            samples = [batch[arm] for batch in rows[name]]
+            wins = [
+                sum(slot)
+                for slot in zip(*(s["slotWins"] for s in samples), strict=True)
+            ]
             outcomes[arm] = {
                 "lines": sum(sample["lines"] for sample in samples),
-                "slotWins": [
-                    sum(slot)
-                    for slot in zip(*(s["slotWins"] for s in samples), strict=True)
-                ],
                 "bySize": size_totals(samples),
             }
+            if arrivals:
+                outcomes[arm].update(
+                    arrivalRankWins=wins,
+                    lateWins=sum(wins[capacity:]),
+                    cutoff=order_width.cutoff_summary(samples),
+                    p99LagUs=median(s["p99LagUs"] for s in samples),
+                    p99ScheduledUs=median(s["p99ScheduledUs"] for s in samples),
+                )
+            else:
+                outcomes[arm]["slotWins"] = wins
         report["cases"][name]["outcomes"] = outcomes
     metrics = (*METRICS, "linesPerSecond")
     report["lastOverFirst"] = {
-        key: compare_cases(rows, study, key + "-last", key + "-first", metrics)
-        for key in ("uniform-full", "uniform-limited", "mixed-full", "mixed-limited")
+        name.removesuffix("-first"): compare_cases(
+            rows, study, name.replace("-first", "-last"), name, metrics
+        )
+        for name in rows
+        if name.endswith("-first")
     }
+    if arrivals:
+        return report
     report["mixedOverUniform"] = {
         key: compare_cases(rows, study, "mixed-" + key, "uniform-" + key, metrics)
         for key in ("full-first", "full-last", "limited-first", "limited-last")
@@ -2611,7 +2634,7 @@ def main():
             study.two_line.scarcity
             or study.two_line.traffic
             or study.two_line.fairness
-            or study.two_line == order_multi.Schedule.MIXED_WIDTH
+            or study.two_line.mixed_width
         ):
             totals = reports["validated"]
             print(
