@@ -10,7 +10,7 @@
 
 ## Lean/Rust qualification
 
-The [Lean/Rust reference](lean-rust/README.md) passes stage 1 on PostgreSQL. The same scorer detects the truncated Stop binding at MV-02. This is separate from the six-stage C# comparison below.
+The [Lean/Rust reference](lean-rust/README.md) passes stages 1 and 2 on PostgreSQL and MongoDB. The scorer detects the truncated Stop binding at MV-02 and the dropped Stop with no matching Facility at MV-04. This is separate from the six-stage C# comparison below.
 
 ## Reference qualification
 

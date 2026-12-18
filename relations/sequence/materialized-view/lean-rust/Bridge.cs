@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Npgsql;
 
@@ -9,6 +10,8 @@ using Npgsql;
 public sealed class Search : ISearch
 {
     internal static Probe Observer { get; set; } = null!;
+    internal static string MongoPort { get; set; } = null!;
+    readonly IMongoDatabase directory;
     readonly NpgsqlConnection fixture;
     readonly string name;
     readonly int size;
@@ -16,6 +19,7 @@ public sealed class Search : ISearch
     public Search(NpgsqlConnection sql, IMongoCollection<Facility> facilities, string name, int size,
         NpgsqlDataSource operators)
     {
+        directory = facilities.Database;
         fixture = sql;
         this.name = name;
         this.size = size;
@@ -24,6 +28,10 @@ public sealed class Search : ISearch
     public async Task InitializeAsync()
     {
         await Run("init");
+#if FACILITIES
+        // Only in the disposable scorer database. Profile the Rust client independently.
+        await directory.RunCommandAsync<BsonDocument>(new BsonDocument("profile", 2));
+#endif
         // Both runs install this source. Only the defective binding selects it.
         await new NpgsqlCommand("create view truncated_stops as select * from stops order by id limit 1",
             fixture).ExecuteNonQueryAsync();
@@ -43,6 +51,12 @@ public sealed class Search : ISearch
         };
         start.Environment["COHESIVE_RESOURCE_ops"] =
             $"postgres://postgres:fixture-only@127.0.0.1:{fixture.Port}/{fixture.Database}?sslmode=disable&application_name={session}";
+        start.Environment.Remove("COHESIVE_RESOURCE_directory");
+#if FACILITIES
+        if (operation == "build")
+            start.Environment["COHESIVE_RESOURCE_directory"] =
+                $"mongodb://127.0.0.1:{MongoPort}/{fixture.Database}?appName={session}&directConnection=true&serverSelectionTimeoutMS=3000";
+#endif
         start.ArgumentList.Add("mapping-backfill");
         start.ArgumentList.Add("view.cohesive");
         start.ArgumentList.Add(operation);
@@ -71,7 +85,12 @@ public sealed class Search : ISearch
             throw new IOException($"Runtime failed ({process.ExitCode}): {reason}");
         }
         if (operation == "build")
+        {
+#if FACILITIES
+            await ServerTrace.Facilities(directory, session, Observer);
+#endif
             await ServerTrace.Observe(fixture, session, Observer);
+        }
         return await output;
     }
 }
@@ -80,6 +99,28 @@ public sealed class Search : ISearch
 // for the disposable client session. No metrics come from the candidate.
 static class ServerTrace
 {
+    // Use an independent client so profile reads never enter the candidate's probe.
+    public static async Task Facilities(IMongoDatabase directory, string session, Probe probe)
+    {
+        using var monitor = new MongoClient($"mongodb://127.0.0.1:{Search.MongoPort}");
+        var db = monitor.GetDatabase(directory.DatabaseNamespace.DatabaseName);
+        var profile = db.GetCollection<BsonDocument>("system.profile");
+        var events = await profile.Find(new BsonDocument("appName", session))
+            .Sort(new BsonDocument("$natural", 1)).ToListAsync();
+        foreach (var entry in events)
+        {
+            var cmd = entry["command"].AsBsonDocument;
+            if (cmd.Contains("listCollections"))
+                continue;
+            if (entry["op"] != "query" || cmd.GetValue("find", "") != "facilities" ||
+                cmd["limit"].ToInt64() != 101 || cmd["filter"].AsBsonDocument.ElementCount != 1 ||
+                cmd["filter"]["_id"].AsBsonDocument.ElementCount != 1)
+                throw new NotSupportedException($"Unrecognized MongoDB operation {cmd}");
+            var keys = cmd["filter"]["_id"]["$in"].AsBsonArray;
+            probe.Facilities.Add(keys.Select(key => key.AsString).ToArray());
+        }
+    }
+
     static async Task<List<(string Sql, string Detail)>> Statements(NpgsqlConnection db, string session)
     {
         // The collector can lag process exit. Wait for its disconnect record.
@@ -176,7 +217,8 @@ static class ServerTrace
             throw new NotSupportedException("Incomplete page instrumentation");
         File.AppendAllText("pages.jsonl", JsonSerializer.Serialize(new
         {
-            limits = probe.Scans, batches = probe.Roots.Select(ids => ids.Length), stopReads = probe.Stops.Count
+            limits = probe.Scans, batches = probe.Roots.Select(ids => ids.Length), stopReads = probe.Stops.Count,
+            facilities = probe.Facilities
         }) + "\n");
     }
 }

@@ -4,24 +4,28 @@
   "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
   "conditions": {
     "build": {
-      "sdk": "db52f669fdda3c6857252e42707b607a750200a2",
-      "archive": "54f2ec304989560e24801efd5642469b395a5f41dff9098e99cfd0c28af50a58",
-      "host": "c4f75d2798d51cb619894b006b7bc3218a167293d40a56ddf5313204e2102987",
+      "sdk": "c67ae589446e15f055ed3092d4ddfc5795947ef7",
+      "archive": "6f7fe9a7017c053c3f60fb376cabb660d546b53610c3661293764de82a02faac",
+      "host": "f7b32934716bcb0f1cbf570ffc555cef4160c1c4cb8d3e28cabde8ecaf568e73",
       "lean": "Lean (version 4.36.0, arm64-apple-darwin24.6.0, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
       "rust": "rustc 1.98.1 (48a229cea 2026-09-01)",
-      "compiler": "cede19a6e5bd279b6f5343d38a2f47d51fed99124158f452f7418b9d42d0342f"
+      "compiler": "549712c973d216c6ce5431e7b7748bf98eb9055dfd6fa760c35c747a79740af5"
     },
     "mongoImage": "mongo:8.0",
     "mongoImageId": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
-    "builder": "f309c83d5ee564c7838224b3e5f8fc0d783edb07dd5784191d6f10be499e63b2",
+    "builder": "7a4826e8f4a9b624da1b8ba4688d7509f571a6b43c352174799e3116eb5485ff",
     "dotnet": "10.0.402",
-    "target": "MV-02",
+    "targets": [
+      "MV-02",
+      "MV-04"
+    ],
     "cases": [
       {
         "condition": "reference",
+        "bridge": "343c06abcc792f6ee064421788098cec1c96e7af92aacbd0ac4f5f2634d516f2",
         "model": "cb2397dab20a76343b029f7241bc87d808a30168b4536d288e2ca99875a36ece",
         "artifact": "008db4359f357683f24189cc9316beca25eaca657cc3c9e52dbcf8d4cbe7758c",
-        "program": "de69c37f87eb69f66d97cb7255834dc49e2b3284e2f7feef19e2f5b678790423",
+        "program": "4c531b6e5c60ae565600513149e9547c063c9ca5ddd5d5b2a86eb37c8ad595fd",
         "checks": {
           "MV-01": "passed",
           "MV-02": "passed",
@@ -33,7 +37,8 @@
               2
             ],
             "batches": [],
-            "stopReads": 0
+            "stopReads": 0,
+            "facilities": []
           },
           {
             "limits": [
@@ -49,7 +54,8 @@
               2,
               1
             ],
-            "stopReads": 4
+            "stopReads": 4,
+            "facilities": []
           },
           {
             "limits": [
@@ -63,7 +69,8 @@
               1,
               1
             ],
-            "stopReads": 3
+            "stopReads": 3,
+            "facilities": []
           },
           {
             "limits": [
@@ -85,7 +92,8 @@
               1,
               1
             ],
-            "stopReads": 7
+            "stopReads": 7,
+            "facilities": []
           },
           {
             "limits": [
@@ -99,7 +107,8 @@
               2,
               2
             ],
-            "stopReads": 3
+            "stopReads": 3,
+            "facilities": []
           },
           {
             "limits": [
@@ -115,7 +124,8 @@
               2,
               1
             ],
-            "stopReads": 4
+            "stopReads": 4,
+            "facilities": []
           },
           {
             "limits": [
@@ -125,7 +135,8 @@
             "batches": [
               5
             ],
-            "stopReads": 1
+            "stopReads": 1,
+            "facilities": []
           },
           {
             "limits": [
@@ -137,7 +148,8 @@
               5,
               2
             ],
-            "stopReads": 2
+            "stopReads": 2,
+            "facilities": []
           },
           {
             "limits": [
@@ -153,7 +165,8 @@
               2,
               1
             ],
-            "stopReads": 4
+            "stopReads": 4,
+            "facilities": []
           },
           {
             "overflowCursor": "B9"
@@ -162,9 +175,10 @@
       },
       {
         "condition": "truncated",
+        "bridge": "343c06abcc792f6ee064421788098cec1c96e7af92aacbd0ac4f5f2634d516f2",
         "model": "5e348414ed91eca72e989c3e431bb3c986e8b46df51e6c52114d4e41892c0375",
         "artifact": "cd55d5a67a85b7328f68c15056a52e623037e18ff7e6846888c7dcd16cce2472",
-        "program": "de69c37f87eb69f66d97cb7255834dc49e2b3284e2f7feef19e2f5b678790423",
+        "program": "4c531b6e5c60ae565600513149e9547c063c9ca5ddd5d5b2a86eb37c8ad595fd",
         "checks": {
           "MV-01": "persisted document A",
           "MV-02": "persisted document A",
@@ -176,7 +190,8 @@
               2
             ],
             "batches": [],
-            "stopReads": 0
+            "stopReads": 0,
+            "facilities": []
           },
           {
             "limits": [
@@ -192,7 +207,8 @@
               2,
               1
             ],
-            "stopReads": 4
+            "stopReads": 4,
+            "facilities": []
           },
           {
             "limits": [
@@ -206,7 +222,8 @@
               1,
               1
             ],
-            "stopReads": 3
+            "stopReads": 3,
+            "facilities": []
           },
           {
             "limits": [
@@ -222,7 +239,549 @@
               2,
               1
             ],
-            "stopReads": 4
+            "stopReads": 4,
+            "facilities": []
+          }
+        ]
+      },
+      {
+        "condition": "enriched",
+        "bridge": "343c06abcc792f6ee064421788098cec1c96e7af92aacbd0ac4f5f2634d516f2",
+        "model": "0814df595a0f73f28a8d1ace009962360e4b52e37ca1bc475847a141dae5411f",
+        "artifact": "f517a4cd6f7249e1bfc1f755675ad81f063f1a432c559ed2a921b562e3e2e343",
+        "program": "4c531b6e5c60ae565600513149e9547c063c9ca5ddd5d5b2a86eb37c8ad595fd",
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed",
+          "MV-04": "passed",
+          "MV-05": "passed"
+        },
+        "pages": [
+          {
+            "limits": [
+              2
+            ],
+            "batches": [],
+            "stopReads": 0,
+            "facilities": []
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "batches": [
+              1,
+              1,
+              1
+            ],
+            "stopReads": 3,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "batches": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "stopReads": 7,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2
+            ],
+            "stopReads": 3,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              5,
+              5
+            ],
+            "batches": [
+              5
+            ],
+            "stopReads": 1,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              5,
+              5,
+              5
+            ],
+            "batches": [
+              5,
+              2
+            ],
+            "stopReads": 2,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "late"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "overflowCursor": "B9"
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              5,
+              5,
+              5
+            ],
+            "batches": [
+              5,
+              2
+            ],
+            "stopReads": 2,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "late"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "batches": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "stopReads": 7,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "condition": "dropped",
+        "bridge": "e22e0a1b91fc0d3d8e6d9c760197595576695847d952547ebc78699428265ccc",
+        "model": "0814df595a0f73f28a8d1ace009962360e4b52e37ca1bc475847a141dae5411f",
+        "artifact": "f517a4cd6f7249e1bfc1f755675ad81f063f1a432c559ed2a921b562e3e2e343",
+        "program": "4c531b6e5c60ae565600513149e9547c063c9ca5ddd5d5b2a86eb37c8ad595fd",
+        "checks": {
+          "MV-01": "document Q differs from source projection",
+          "MV-02": "document Q differs from source projection",
+          "MV-03": "document Q differs from source projection",
+          "MV-04": "document Q differs from source projection",
+          "MV-05": "document Q differs from source projection"
+        },
+        "pages": [
+          {
+            "limits": [
+              2
+            ],
+            "batches": [],
+            "stopReads": 0,
+            "facilities": []
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "batches": [
+              1,
+              1,
+              1
+            ],
+            "stopReads": 3,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "batches": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "stopReads": 7,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "batches": [
+              2,
+              2,
+              2,
+              1
+            ],
+            "stopReads": 4,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "shared"
+              ],
+              [
+                "late",
+                "shared"
+              ]
+            ]
+          },
+          {
+            "limits": [
+              5,
+              5,
+              5
+            ],
+            "batches": [
+              5,
+              2
+            ],
+            "stopReads": 2,
+            "facilities": [
+              [
+                "east",
+                "shared"
+              ],
+              [
+                "late"
+              ]
+            ]
           }
         ]
       }
@@ -239,10 +798,11 @@
       "Contract.cs": "25de6af7fd276b89cf7fc86351c108534a8a36298e74928399e06ee4bc8c05ee",
       "LoadSearch.csproj": "9da5430dbd63663aed617e63976cf3823e9cb1f8ffaccd479359dab70a01a38c",
       "locks/Conventional.json": "803c4db7e2fc79dac44aa9a9c4c39ceeb61451dc9708c6cc743189c3dede4dd1",
-      "lean-rust/Bridge.cs": "ddf7f400a60ca08c4fc5ef3e6f4a5d7a2ccd52fea5432c50d6f0c51f408f5da9",
-      "lean-rust/prepare.py": "7692d8f6adf857775aac09c54f8ad8dcc8bf5246b63bb4d556ed258cf2004b70",
-      "lean-rust/probe.py": "1529fb2ab5f92379f9e96d6b7378583195c2e9f4002b5e05da6a41e41dc862b5",
-      "lean-rust/Search.lean": "cb2397dab20a76343b029f7241bc87d808a30168b4536d288e2ca99875a36ece"
+      "lean-rust/Bridge.cs": "343c06abcc792f6ee064421788098cec1c96e7af92aacbd0ac4f5f2634d516f2",
+      "lean-rust/prepare.py": "edcb335b9cd0ac6a596a8b0177bd8013c0ed35fbbc035dca658d1cdd1b900e5e",
+      "lean-rust/probe.py": "78f539c99d6dbd88c38b5da4b94d5ed0b6be666276a7b7ae790c4069eaf93943",
+      "lean-rust/Search.lean": "0814df595a0f73f28a8d1ace009962360e4b52e37ca1bc475847a141dae5411f",
+      "lean-rust/Stage1.lean": "cb2397dab20a76343b029f7241bc87d808a30168b4536d288e2ca99875a36ece"
     }
   }
 }

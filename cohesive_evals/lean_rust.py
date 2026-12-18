@@ -8,15 +8,15 @@ HOST = "rust/target/debug/cohesive-runtime"
 COMPILER = "rust/target/debug/cohesive"
 
 
-def build_runtime(repo, build, revision, *, compiler=False):
-    """Extract only committed sources into a new folder and hash the resulting binaries."""
+def build_runtime(repo, build, revision, *, compiler=False, features="databases"):
+    """Build the requested adapter features from a Git archive and hash the binaries."""
     build.mkdir(parents=True)
     archive = build / "sdk.tar"
     run("git", "-C", repo, "archive", "-o", archive, revision, "lean", "rust")
     with tarfile.open(archive) as source:
         source.extractall(build, filter="data")
     extra = ("--bin", "cohesive") if compiler else ()
-    run("cargo", "build", "--locked", "--features", "databases", "--bin", "cohesive-runtime", *extra,
+    run("cargo", "build", "--locked", "--features", features, "--bin", "cohesive-runtime", *extra,
         cwd=build / "rust", timeout=900)
     info = dict(sdk=revision, archive=sha(archive), host=sha(build / HOST),
                 lean=capture("lake", "env", "lean", "--version", cwd=build / "lean"),

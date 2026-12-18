@@ -1,4 +1,4 @@
-"""Replay stage one against the reference and a truncated child binding."""
+"""Replay both Load Search stages and require matched failures on private copies."""
 import argparse
 import json
 import os
@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 from qualify import MONGO, VerdictError, build_locked, mongo, score
-from scorer.defects import TARGET, replace
+from scorer.defects import TARGET, replace, seed
 
 LOGGING = ("postgres", "-c", "logging_collector=on", "-c", "log_destination=jsonlog",
            "-c", "log_statement=all", "-c", "log_disconnections=on")
@@ -35,8 +35,8 @@ def checked(sdk):
     return record
 
 
-def stage(folder, sdk, defect):
-    """Use the stock scorer with its storage names and observation adapter bound to SQLx."""
+def stage(folder, sdk, number, defect):
+    """Stage a private scorer copy with storage names and server-side observation adapters."""
     folder.mkdir()
     for name in ("LoadSearch.csproj", "Contract.cs"):
         shutil.copy(ROOT / name, folder)
@@ -44,21 +44,29 @@ def stage(folder, sdk, defect):
     shutil.copytree(ROOT / "scorer", folder / "scorer", ignore=shutil.ignore_patterns("*.py", "__pycache__"))
     program = folder / "scorer/Program.cs"
     source = replace(program.read_text(), "using var probe = new Probe();",
-                     "using var probe = new Probe();\nSearch.Observer = probe;")
+                     "using var probe = new Probe();\nSearch.Observer = probe; Search.MongoPort = args[1];")
     source = replace(source, ': "documents";', ': "cohesive_paged_documents";')
     program.write_text(replace(source, ': "builds";', ': "cohesive_paged_generations";'))
     (folder / "references").mkdir()
-    shutil.copy(HERE / "Bridge.cs", folder / "references/LeanRust.cs")
-    build_locked(folder, "LeanRust", "-p:Stage=1")
+    bridge = (HERE / "Bridge.cs").read_text()
+    if defect and number == 2:
+        # Apply the same missing-target mutation used on the C# SDK public read.
+        read = "public async Task<Document?> GetAsync(string id) =>"
+        bridge = replace(bridge, read, "public Task<Document?> GetAsync(string id) => view.GetAsync(id);\n"
+                         "    async Task<Document?> Read(string id) =>")
+        bridge = replace(seed(bridge, "Cohesive", 2), "await view.GetAsync(id)", "await Read(id)")
+    entrypoint = folder / "references/LeanRust.cs"
+    entrypoint.write_text(bridge)
+    build_locked(folder, "LeanRust", f"-p:Stage={number}")
 
-    model = (HERE / "Search.lean").read_text()
-    if defect:
+    model = (HERE / ("Stage1.lean" if number == 1 else "Search.lean")).read_text()
+    if defect and number == 1:
         model = replace(model, 'search.postgres (path% stops) "ops" "stops"', 'search.postgres (path% stops) "ops" "truncated_stops"')
     entry = folder / "Search.lean"
     entry.write_text(model)
     artifact = folder / "view.cohesive"
     run(sdk / COMPILER, "mapping-backfill", entry, artifact, cwd=sdk / "lean")
-    return dict(model=sha(entry), artifact=sha(artifact), program=sha(program))
+    return dict(bridge=sha(entrypoint), model=sha(entry), artifact=sha(artifact), program=sha(program))
 
 
 def probe(sdk, output):
@@ -67,31 +75,33 @@ def probe(sdk, output):
         build = checked(sdk)
         cases = []
         with mongo(session) as (port, image), patch.dict(os.environ, MV_HOST=str(sdk / HOST)):
-            for defect in (False, True):
-                session.condition = "truncated" if defect else "reference"
+            for number, defect, label in ((1, False, "reference"), (1, True, "truncated"),
+                                          (2, False, "enriched"), (2, True, "dropped")):
+                session.condition = label
                 folder = output / session.condition
-                hashes = stage(folder, sdk, defect)
-                checks = score(session, port, folder, 1, None)
+                hashes = stage(folder, sdk, number, defect)
+                checks = score(session, port, folder, number, None)
                 pages = [json.loads(line) for line in (folder / "pages.jsonl").read_text().splitlines()]
                 cases.append(dict(condition=session.condition, **hashes, checks=checks, pages=pages))
                 dump(output / "observations.json", cases)
                 failures = [key for key, value in checks.items() if value != "passed"]
-                target = TARGET[1]["id"]
+                target = TARGET[number]["id"]
                 if not defect and failures:
                     raise VerdictError(failures[0], str(checks))
-                if not defect and pages[-1] != {"overflowCursor": "B9"}:
+                if not defect and {"overflowCursor": "B9"} not in pages:
                     raise VerdictError("MV-03", "Unexpected progress after overflowing the second page")
-                if defect and not checks[target].startswith("persisted document "):
+                expected = "persisted document A" if number == 1 else "document Q differs from source projection"
+                if defect and checks[target] != expected:
                     raise VerdictError(target, str(checks))
         if checked(sdk) != build:
             raise AdapterError("configuration", "Build metadata changed")
         files = [*sorted((ROOT / "scorer").glob("*.cs")), ROOT / "scorer/obligations.json",
                  ROOT / "scorer/defects.py", ROOT / "qualify.py", ROOT / "Contract.cs",
                  ROOT / "LoadSearch.csproj", ROOT / "locks/Conventional.json",
-                 HERE / "Bridge.cs", HERE / "prepare.py", HERE / "probe.py", HERE / "Search.lean"]
+                 HERE / "Bridge.cs", HERE / "prepare.py", HERE / "probe.py", HERE / "Search.lean", HERE / "Stage1.lean"]
         session.report(dict(build=build, mongoImage=MONGO, mongoImageId=image,
                             builder=sha(ROOT.parents[2] / "cohesive_evals/lean_rust.py"),
-                            dotnet=capture("dotnet", "--version"), target=target, cases=cases,
+                            dotnet=capture("dotnet", "--version"), targets=[TARGET[i]["id"] for i in (1, 2)], cases=cases,
                             inputs={str(f.relative_to(ROOT)): sha(f) for f in files}))
 
 

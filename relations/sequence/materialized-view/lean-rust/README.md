@@ -1,54 +1,85 @@
 # Materialized Load Search in Lean and Rust
 
-[Stage 1](../README.md#1-build-the-paged-load-index) passed MV-01 through
-MV-03 on the [pinned SDK](https://github.com/cohesivesystems/cohesive/commit/db52f669fdda3c6857252e42707b607a750200a2).
-The [record](report.json) includes all verdicts, the matched failure, per-build
-page sizes and fingerprints. This is a correctness qualification. It makes
-no latency or agent-cost claim.
+[Stage one](Stage1.lean) rebuilds a PostgreSQL index in pages of Loads.
+[Stage two](Search.lean) adds a MongoDB Facility lookup to every Stop.
+Both use the same [pinned SDK](https://github.com/cohesivesystems/cohesive/commit/c67ae589446e15f055ed3092d4ddfc5795947ef7).
+The [record](report.json) covers MV-01 through MV-05, two negative controls,
+source hashes, page sizes and observed key sets. This measures correctness.
+It supplies no latency or agent-cost estimate.
 
-[Search.lean](Search.lean) declares `search : Rooted.Relation Inputs Document`.
-Lean checks both the outer fields and the shape of each Stop. The driver key
-defines the page unit. The child key breaks sequence ties and must be unique
-within each Load. Table aliases and limits appear only at deployment.
+## What the application declares
 
-The [relational compiler](https://github.com/cohesivesystems/cohesive/blob/db52f669fdda3c6857252e42707b607a750200a2/lean/design/Relational.md)
-specializes the query for the existing rooted profile. The new source
-location changes the artifact digest, so this qualification builds into
-fresh databases. The generic runtime owns acquisition, document assembly,
-atomic page commits, promotion and point reads. There is no application Rust
-or application SQL. The [bridge](Bridge.cs) implements the scorer's C#
-transport contract, starts a fresh process per request and supplies a
-fixture-only negative control. Both runs install the same PostgreSQL view
-limited to one Stop. Only the mutant binds its child input to that view.
-The scorer caught the incomplete document at MV-02 and also at MV-01 and MV-03.
+```lean
+def Item := shape { Id : text, Sequence : integer, FacilityName : .nullable .text }
+def Document := shape { Id : text, Reference : text, Stops : .collection Item }
 
-## Observations
+def visits : Rooted.Branch Inputs Item := nestedRelation Inputs {
+  from s in stops key s.id
+  select {
+    Id := s.id,
+    Sequence := s.sequence,
+    FacilityName := lookup optional f in facilities key f.id via s.facilityId select f.name
+  }
+}
 
-The harness stages the stock contract, cases, fixture and write trigger.
-[probe.py](probe.py) changes the two storage names and connects the observer
-in a disposable copy of the scorer entry point. It reuses the conventional
-package lock. The reference and mutation run in separate databases.
+def search : Rooted.Relation Inputs Document := relation Inputs {
+  from l in loads key l.id
+  select {
+    Id := l.id,
+    Reference := l.reference,
+    Stops := collect {
+      from s of visits
+      where s.loadId == l.id
+      orderBy s.sequence asc
+    }
+  }
+}
+```
 
-SQLx runs outside the Npgsql activity listener. For this disposable PostgreSQL
-instance only, the fixture enables JSON statement and disconnect logging.
-It reads the server log with fixture administrator privileges, selecting one
-fresh session per build. It checks the root scan shape, cursor and bound,
-takes each batch of root keys from the document insert parameters and the
-requested owners from the child query, and checks for a commit before the
-next scan. The scorer independently reads stored documents and compares all
-keys and ordered fields against the fixture. Unknown SQL or bind encodings
-are unsupported instrumentation. Logged bind parsing is specific to these
-alphanumeric fixture keys. Never enable this logging on production data.
+The [relational compiler](https://github.com/cohesivesystems/cohesive/blob/c67ae589446e15f055ed3092d4ddfc5795947ef7/lean/design/Relational.md)
+checks both shapes. The collection orders Stops by sequence, then ID.
+An absent Facility leaves the Stop in place and supplies JSON null.
+The deployment binds the two owner tables to PostgreSQL and the directory
+to MongoDB. The generic Rust host handles acquisition, projection, page
+commits, promotion and point reads. The application has no Rust or SQL.
 
-Across nine successful builds, the scorer observed 28 nonempty batches and
-28 bulk Stop reads. At size two the seven roots produced batches of 2, 2, 2
-and 1. The separate overflow case left only A and B9 staged with the cursor
-at B9 and no published document. A fresh process could read the successful
-build with all three source tables renamed.
+## How the observations work
 
-The fixture also starts MongoDB for parity with the shared suite. The
-application uses only PostgreSQL at this stage. Facility hydration, change
-delivery, fan-out, stage-five recovery and Carrier maintenance remain ungraded.
+The [bridge](Bridge.cs) implements the scorer contract and starts a fresh
+host per request. [probe.py](probe.py) stages the stock cases, fixture,
+contract and write trigger. It adjusts the two storage names and binds
+the observer in a disposable copy of the scorer entry point. All four
+conditions run against separate databases with the conventional package lock.
+
+The Rust drivers run outside the C# listeners. The disposable PostgreSQL
+fixture enables JSON statement and disconnect logging. Administrator
+queries isolate one session per build and check keyset boundaries, scan
+limits, Stop owner keys, document batches and intervening commits.
+The stage two fixture enables profiling in its disposable MongoDB database.
+A separate observer reads the server profile by client application name.
+It records the actual `_id.$in` key arrays and checks the limit of 101.
+Catalog discovery is excluded. This instrumentation assumes the small fixture
+fits in the profiler and each result fits in its first cursor batch.
+The scorer derives expected requests from its own fixture, compares all
+published rows and checks the public read path.
+
+* With seven Loads and page size one, six pages issue a Facility find.
+  The first requests `east` and `shared` once each despite repeated visits.
+  Load Q requests `late` and retains a Stop with a null name. Z has no Stops.
+* At page size five there are two finds. The first requests `east` and
+  `shared` across all five owners, the second only `late`.
+* Overflow on the second page leaves A and B9 staged, the cursor at B9 and
+  no published candidate. Cold reads of a successful build work with the
+  three source tables renamed and no directory resource.
+
+The stage one control binds Stops to a view truncated to one row. MV-02
+detects a wrong persisted document for A. Stage two reuses the C# SDK
+[mutation](../scorer/defects.py) on a private bridge copy. It drops unmatched
+Stops on public reads. MV-04 detects the wrong document for Q while the
+compiled model stays unchanged.
+
+This is a stable-input rebuild across two stores. Change delivery, reverse
+invalidation, recovery qualification and Carrier maintenance remain ungraded.
 
 ## Reproduce
 
@@ -67,6 +98,6 @@ python3.13 "$task/probe.py" /tmp/load-search-sdk /tmp/load-search-result
 python3.13 -m unittest discover -s "$task" -p test_evidence.py
 ```
 
-The probe writes `report.json` only after both cases qualify. Failure
+The probe writes `report.json` only after all four conditions qualify. Failure
 diagnostics and build logs stay in the chosen output directory. The last
 command checks the committed report offline.

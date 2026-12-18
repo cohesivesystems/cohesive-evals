@@ -6,12 +6,12 @@ from cohesive_evals.evidence import dump
 from cohesive_evals.lean_rust import build_runtime
 from cohesive_evals.runtime import run
 
-SDK = "db52f669fdda3c6857252e42707b607a750200a2"
+SDK = "c67ae589446e15f055ed3092d4ddfc5795947ef7"
 
 
 def prepare(repo, build):
     """Compile the toolchain and Lean modules in an isolated archive before scoring."""
-    record = build_runtime(repo, build, SDK, compiler=True)
+    record = build_runtime(repo, build, SDK, compiler=True, features="mongodb")
     run("lake", "build", "Cohesive", cwd=build / "lean", timeout=600)
     dump(build / "build.json", record)
 
