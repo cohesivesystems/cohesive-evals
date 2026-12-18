@@ -52,5 +52,35 @@ class AutomaticChecks(unittest.TestCase):
             self.assertEqual(old["source"], new["source"])
 
 
+    def test_predictions(self):
+        """Recompute each answer and compare the read-only identities to the original manifest."""
+        from read_pools import score
+
+        data = read_json(HERE / "reviews.json")
+        self.assertEqual(data["manifest"], sha(BASE / "reading.json"))
+        slots = read_json(BASE / "reading.json")["records"]
+        for slot, row in zip(slots, data["runs"], strict=True):
+            self.assertEqual(row["name"], slot["name"])
+            self.assertEqual(row["grade"], score(row["answer"]))
+            self.assertEqual(row["charged"], row["uncached"] + row["output"])
+            self.assertEqual(row["fileChanges"], 0)
+
+    def test_implementations(self):
+        """Reuse the exact previous production diff, grade prefix, budget and receipt checks."""
+        from unittest.mock import patch
+        import check_pools
+        from repeat_results import summary
+
+        with patch.object(check_pools, "HERE", HERE):
+            check_pools.PoolChecks.test_submissions(self)
+        self.assertEqual(read_json(HERE / "summary.json"), summary())
+        rows = read_json(HERE / "results/results.json")["runs"]
+        sources = [r for r in rows if r["arm"] == "Cohesive"]
+        for trace, row in zip(read_json(HERE / "guide.json"), sources, strict=True):
+            self.assertEqual(trace["name"], row["name"])
+            for phase in trace["mappingErrors"]:
+                self.assertEqual(row[phase]["kind"], "runtime")
+
+
 if __name__ == "__main__":
     unittest.main()
