@@ -45,3 +45,5 @@ python3.13 "$RUNNER/evidence.py" "$ROOT" report
 ```
 
 Report official correctness, participant replay, checkpoint regressions, paired elapsed time and surrounding token readings to first pass, gross and charged usage, LOC, source reads and navigation adoption. Keep participant work, archived commands, transcripts, snapshots and fixture rows local.
+
+See [the fresh ten-session comparison](results.md).
