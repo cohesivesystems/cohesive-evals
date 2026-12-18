@@ -1,5 +1,8 @@
 # Twelve-input Load Search with Lean and Rust
 
+The [100K comparison](Results.md) measures this application alongside both C# references.
+See the [method](Benchmark.md) for index requirements and timing boundaries.
+
 [Search.lean](Search.lean) declares the complete [stage seven task](../task.md).
 The same Rust host handles rebuild, publication, refresh and cold reads.
 The [SDK revision](https://github.com/cohesivesystems/cohesive/commit/bbd8e5a0b9ffa80195656521c73a8047f0f1f28c)
