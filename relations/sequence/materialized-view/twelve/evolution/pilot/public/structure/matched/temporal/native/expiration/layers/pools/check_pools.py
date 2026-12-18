@@ -59,3 +59,67 @@ class PoolChecks(unittest.TestCase):
         self.assertEqual(score(answer)["summaries"], 4)
         answer["summaries"][0][0][1] = True
         self.assertEqual(score(answer)["kind"], "malformed")
+
+    def test_predictions(self):
+        """Reconcile every read-only input, response, grade and token charge."""
+        from hashlib import sha256
+        import review21
+
+        inputs = read_json(HERE / "reading.json")
+        results = read_json(HERE / "reviews.json")
+        old = read_json(BASE / "manifest.json")
+        self.assertEqual(inputs["adapter"], sha(HERE / "read_pools.py"))
+        self.assertEqual(inputs["script"], sha(review21.HERE / "review21.py"))
+        self.assertEqual(results["manifest"], sha(HERE / "reading.json"))
+        prompt = (HERE / "questions.md").read_bytes() + b"\n" + (HERE / "requirement.md").read_bytes()
+        for packet, prior, row in zip(inputs["records"], old["records"], results["runs"], strict=True):
+            self.assertEqual(row["name"], packet["name"])
+            expected = {k: v for k, v in prior["files"].items() if k in ("work/Contract.cs", "work/SDK.md")}
+            expected["prompt.md"] = sha256(prompt).hexdigest()
+            expected["work/Search.cs"] = sha(starter(None, prior))
+            self.assertEqual(packet["files"], expected)
+            self.assertEqual(score(row["answer"]), row["grade"])
+            self.assertEqual(row["charged"], row["uncached"] + row["output"])
+            self.assertEqual(row["fileChanges"], 0)
+
+    def test_submissions(self):
+        """Use the inherited checkpoint and scope tests against all 90 stage 23 checks."""
+        with (patch.object(check_expiry, "HERE", HERE), patch.object(check_expiry, "IDS", IDS),
+              patch.object(check_expiry, "starter", starter)):
+            check_expiry.ExpirationChecks.test_results(self)
+        results = read_json(HERE / "results/results.json")
+        self.assertEqual(len(results["runs"]), 16)
+        for row in results["runs"]:
+            self.assertEqual(row["draft"]["source"], row["seal"]["source"])
+            for phase in ("writing", "review"):
+                effort = row[phase]
+                self.assertEqual(effort["charged"], effort["uncached"] + effort["output"])
+
+    def test_guide_evidence(self):
+        """Reconcile the three runtime repairs with source differences and recorded exposure."""
+        runs = read_json(HERE / "results/results.json")["runs"]
+        group = [row for row in runs if row["arm"] == "Cohesive"]
+        for row, trace in zip(group, read_json(HERE / "guide.json"), strict=True):
+            self.assertEqual(row["name"], trace["name"])
+            failed = row["draft"]["kind"] == "runtime"
+            self.assertEqual(trace["mappingErrors"], ["draft"] if failed else [])
+            self.assertIn("edit", trace["draft"])
+            self.assertEqual("guide" in trace["draft"][:trace["draft"].index("edit")], not failed)
+            if failed:
+                events = trace["review"]
+                self.assertLess(events.index("guide"), events.index("edit"))
+                self.assertLess(events.index("build"), events.index("edit"))
+                draft = (HERE / "results" / (row["name"] + "-draft.cs")).read_text()
+                final = (HERE / "results" / (row["name"] + "-final.cs")).read_text()
+                self.assertEqual(draft, final.replace("    [Cohesive.Model.ShapeIgnore]\n", ""))
+                self.assertEqual(row["final"]["kind"], "passed")
+
+    def test_totals(self):
+        """Rebuild every matched cost comparison and official aggregate from the archive."""
+        from pool_results import summarize
+
+        self.assertEqual(read_json(HERE / "summary.json"), summarize())
+
+
+if __name__ == "__main__":
+    unittest.main()
