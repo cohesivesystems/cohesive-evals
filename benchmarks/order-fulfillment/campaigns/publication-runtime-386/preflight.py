@@ -17,7 +17,7 @@ from telemetry import grade
 from transfer import catalog
 
 
-async def verify(root, work, host, db, performance=None, *, compact=False):
+async def verify(root, work, host, db, performance=None, *, compact=False, cloning=False):
     """Exercise identical selectors before and after committed direct and indirect writes."""
     config, mounts = catalog(root, work)
     extra = performance.ENV if performance else []
@@ -48,6 +48,8 @@ async def verify(root, work, host, db, performance=None, *, compact=False):
             expected.append("performance")
         if compact:
             expected.append("lookup_many")
+        if cloning:
+            expected.append("cloning")
         if sorted(tool["name"] for tool in listing["tools"]) != sorted(expected):
             raise ValueError("Unexpected live tool inventory")
         relation = await compare(3, "database", relation="picking_line")
@@ -58,6 +60,11 @@ async def verify(root, work, host, db, performance=None, *, compact=False):
                 TARGET, "warehouse/picks", "Active", "g1"):
             raise ValueError(before)
         evidence = {}
+        if cloning:
+            state = await compare(11, "cloning")
+            if not state["canCreateDatabase"] or not state["canUseAsTemplate"] or state["preparedTransactions"] or state["readOnlyByDefault"]:
+                raise ValueError("Unexpected clone prerequisites")
+            evidence["cloning"] = state
         if performance:
             evidence["performance"] = await performance.costs(compare)
         sql(db, """UPDATE picking_stock SET units=units WHERE (location,sku) IN
@@ -76,7 +83,7 @@ async def verify(root, work, host, db, performance=None, *, compact=False):
         await codex.terminate(proc)
 
 
-def qualify(root, previous, performance=None, *, trace=False, outbox=False, compact=False):
+def qualify(root, previous, performance=None, *, trace=False, outbox=False, compact=False, cloning=False):
     """Check packaged discovery, restoring pristine stores separately for the application grade."""
     work = root / "trees/cohesive-mcp/work"
     examples = ["CaptureContext", "ElasticPublicationFixture"]
@@ -91,7 +98,7 @@ def qualify(root, previous, performance=None, *, trace=False, outbox=False, comp
     with compiled_host(work, runtime=DOTNET) as (host, build):
         build.check_returncode()
         with carried_database(host, parent / "database.dump", read_json(parent / "checkpoint.json")["databaseSha256"]) as db:
-            live = asyncio.run(asyncio.wait_for(verify(root, work, host, db, performance, compact=compact), timeout=120))
+            live = asyncio.run(asyncio.wait_for(verify(root, work, host, db, performance, compact=compact, cloning=cloning), timeout=120))
     evidence = read_json(root / "parity.json")
     record(root / "parity.json", dict(evidence, live=live))
     print(live, flush=True)
@@ -111,11 +118,13 @@ def qualify(root, previous, performance=None, *, trace=False, outbox=False, comp
 
 
 if __name__ == "__main__":
+    levels = ["--performance", "--trace", "--outbox", "--compact", "--cloning"]
+    if sys.argv[3:] and (len(sys.argv) != 4 or sys.argv[3] not in levels):
+        raise ValueError("Unknown qualification option")
+    enabled = levels[:levels.index(sys.argv[3]) + 1] if sys.argv[3:] else []
     extension = None
-    if sys.argv[3:] in (["--performance"], ["--trace"], ["--outbox"], ["--compact"]):
+    if enabled:
         sys.path.insert(0, str(HERE.parent / "publication-performance-393"))
         import performance_tools as extension
-    elif sys.argv[3:]:
-        raise ValueError("Unknown qualification option")
-    qualify(Path(sys.argv[1]), Path(sys.argv[2]), extension, trace=sys.argv[3:] in (["--trace"], ["--outbox"], ["--compact"]),
-            outbox=sys.argv[3:] in (["--outbox"], ["--compact"]), compact=sys.argv[3:] == ["--compact"])
+    qualify(Path(sys.argv[1]), Path(sys.argv[2]), extension, trace="--trace" in enabled,
+            outbox="--outbox" in enabled, compact="--compact" in enabled, cloning="--cloning" in enabled)
