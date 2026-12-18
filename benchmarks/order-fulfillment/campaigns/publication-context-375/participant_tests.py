@@ -7,8 +7,10 @@ from checkpoint import DOTNET, carried_database, command, compiled_host, read_js
 from grade_release import DLL
 
 
-def replay(root, trial, *, pass_dll=None, work=None, project=None, extra_args=()):
-    """Build the untouched submission and run the selected or sole test executable with refreshed database statistics."""
+def replay(root, trial, *, pass_dll=None, work=None, project=None, extra_args=(), preparation="vacuum-analyze"):
+    """Build the untouched submission and run the selected or sole test executable with explicit restore preparation for diagnostic comparisons."""
+    statements = {"restore": None, "analyze": "ANALYZE;", "vacuum": "VACUUM;", "vacuum-analyze": "VACUUM ANALYZE;"}
+    statement = statements[preparation]
     parent = root / "stages/cohesive-mcp/evidence/cohesive-mcp"
     prior = read_json(parent / "checkpoint.json")
     work = work or root / "runs" / f"gpt-6.2-sol-publication-telemetry-{trial}-cohesive-mcp" / "work"
@@ -19,7 +21,8 @@ def replay(root, trial, *, pass_dll=None, work=None, project=None, extra_args=()
     with compiled_host(work, runtime=DOTNET) as (host, build):
         build.check_returncode()
         with carried_database(host, parent / "database.dump", prior["databaseSha256"]) as db:
-            sql(db, "VACUUM ANALYZE;")
+            if statement:
+                sql(db, statement)
             # The test launch contract uses the workspace root for relative application paths.
             compiled = command(host, "dotnet", "build", str(project.relative_to(work)), check=False, timeout=100)
             if compiled.returncode:
