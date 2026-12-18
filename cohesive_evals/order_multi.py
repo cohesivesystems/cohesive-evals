@@ -43,11 +43,12 @@ class Schedule(Enum):
     LENGTH_REVERSED = auto()
     SCARCITY = auto()
     SCARCITY_REVERSED = auto()
+    PREVIEW = auto()
 
     @property
     def scarcity(self):
         """Time independent inventory races with either enough or half the required stock."""
-        return self in (Schedule.SCARCITY, Schedule.SCARCITY_REVERSED)
+        return self in (Schedule.SCARCITY, Schedule.SCARCITY_REVERSED, Schedule.PREVIEW)
 
     @property
     def by_length(self):
@@ -184,6 +185,82 @@ def scarcity_metrics(row, scenario, frequency):
     if rejected:
         metrics["rejectedP50Us"] = median(rejected) / 1000
     return metrics
+
+
+PREVIEW_STAGES = ("arguments", "decide", "project", "validate")
+
+
+def preview_points(row, strategy):
+    """Check each allocation record against the independently validated order outcome."""
+    records = row.get("profile")
+    if not isinstance(records, list) or len(records) != matrix.COUNT:
+        raise ValueError("Missing per-attempt allocation records")
+    points = []
+    for placed, point in zip(row["placed"], records, strict=True):
+        if (
+            not isinstance(point, dict)
+            or point.keys() != {*PREVIEW_STAGES, "preview", "reused", "evaluations"}
+            or any(type(value) is not int or value < 0 for value in point.values())
+        ):
+            raise ValueError("Invalid allocation counters")
+        previewed = point["preview"] > 0
+        # Only a rejection on the second debit can discard prepared creations.
+        eligible = strategy in ("Adaptive", "Always", "Pipelined") and (
+            placed or row["scenario"] == "limited-last"
+        )
+        evaluated = previewed or (
+            placed and strategy in ("Adaptive", "Always", "Pipelined", "Batched")
+        )
+        if (
+            (previewed and not eligible)
+            or (previewed and point["preview"] != sum(point[k] for k in PREVIEW_STAGES))
+            or (point["arguments"] > 0) != previewed
+            or point["reused"] != int(placed and previewed)
+            or point["evaluations"] != (4 if evaluated else 0)
+            or any(
+                (point[k] > 0) != evaluated for k in ("decide", "project", "validate")
+            )
+        ):
+            raise ValueError("Inconsistent creation preview or reuse")
+        points.append((placed, point))
+    return points
+
+
+def preview_summary(rows, study):
+    """Summarize synchronous allocation sites separately from uninstrumented performance."""
+    totals = {"placed": 0, "rejected": 0}
+    cases = {}
+    for name, batches in rows.items():
+        cases[name] = {}
+        for arm in study.strategies:
+            points = [p for batch in batches for p in batch[arm]["profile"]]
+            result = {}
+            for key in totals:
+                group = [p for placed, p in points if placed == (key == "placed")]
+                totals[key] += len(group)
+                previews = [p for p in group if p["preview"]]
+                result[key] = {
+                    "attempts": len(group),
+                    "previews": len(previews),
+                    "reused": sum(p["reused"] for p in group),
+                    "evaluations": sum(p["evaluations"] for p in group),
+                    "medianPreviewBytes": {
+                        field: median(p[field] for p in previews)
+                        for field in (*PREVIEW_STAGES, "preview")
+                    }
+                    if previews
+                    else {},
+                }
+            result["discardedBytesPerAttempt"] = sum(
+                p["preview"] for placed, p in points if not placed
+            ) / len(points)
+            cases[name][arm] = result
+    return {
+        "sdk": study.revision,
+        "attempts": sum(totals.values()),
+        **totals,
+        "cases": cases,
+    }
 
 
 def check_batch(
@@ -704,6 +781,12 @@ def checked(data, index, strategies, schedule, statements=None):
                     raise ValueError("Unpaired multi-item schedule")
                 if schedule.scarcity:
                     batch[arm] = scarcity_metrics(row, scenario, data["frequency"])
+                    if schedule == Schedule.PREVIEW:
+                        batch[arm]["profile"] = preview_points(row, strategies[arm])
+                    elif "profile" in row:
+                        raise ValueError(
+                            "Unexpected instrumentation in stockout comparison"
+                        )
                     continue
                 batch[arm] = check_batch(
                     row,

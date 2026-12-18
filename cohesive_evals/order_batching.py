@@ -598,6 +598,57 @@ SCARCITY_REVERSED = replace(
     two_line=order_multi.Schedule.SCARCITY_REVERSED,
     overlays=(*SCARCITY.overlays, "scarcity/reverse.patch"),
 )
+SPEC_ROOT = "scarcity/speculation"
+SPEC_NATIVE = replace(
+    SCARCITY,
+    folder=f"{SPEC_ROOT}/plain",
+    revision="b84837b105781971070a6c6df0a0095996347ba6",
+)
+SPEC_NATIVE_REVERSED = replace(
+    SCARCITY_REVERSED,
+    folder=f"{SPEC_ROOT}/plain-reverse",
+    revision=SPEC_NATIVE.revision,
+)
+
+
+def preview_control(base, name):
+    """Compare both scheduling policies in one binary, switching only between batches."""
+    return replace(
+        base,
+        folder=f"{SPEC_ROOT}/{name}",
+        strategies={**base.strategies, "sdk": "Adaptive", "batched": "Always"},
+        overlays=(*base.overlays, f"{SPEC_ROOT}/control.patch"),
+        sdk_patches=(f"{SPEC_ROOT}/control-sdk.patch",),
+    )
+
+
+def preview_profile(base, name):
+    """Add synchronous allocation counters without using diagnostic timings for comparisons."""
+    return replace(
+        base,
+        folder=f"{SPEC_ROOT}/{name}",
+        two_line=order_multi.Schedule.PREVIEW,
+        overlays=(*base.overlays, f"{SPEC_ROOT}/profile.patch"),
+        sdk_patches=(*base.sdk_patches, f"{SPEC_ROOT}/profile-sdk.patch"),
+    )
+
+
+SPEC = preview_control(SPEC_NATIVE, "matched")
+SPEC_REVERSED = preview_control(SPEC_NATIVE_REVERSED, "matched-reverse")
+SPEC_REPEAT = replace(
+    SPEC, folder=f"{SPEC_ROOT}/repeat-matched", repeat_of="spec-matched"
+)
+SPEC_REPEAT_REVERSED = replace(
+    SPEC_REVERSED,
+    folder=f"{SPEC_ROOT}/repeat-matched-reverse",
+    repeat_of="spec-matched-reverse",
+)
+SPEC_COMPARISONS = {
+    "matched": (SPEC, SPEC_REVERSED, SPEC_REPEAT_REVERSED, SPEC_REPEAT),
+    "native": (SPEC_NATIVE, SPEC_NATIVE_REVERSED),
+}
+SPEC_INITIAL = preview_profile(SCARCITY, "initial")
+SPEC_PROFILE = preview_profile(SPEC, "profile")
 ROTATED_RACES = replace(
     STOCK_RACES,
     folder="races-rotated",
@@ -703,6 +754,14 @@ STUDIES = {
     "multi-writes": MULTI_WRITES,
     "multi-before": MULTI_BEFORE,
     "multi-after": MULTI_AFTER,
+    "spec-initial": SPEC_INITIAL,
+    "spec-profile": SPEC_PROFILE,
+    "spec-matched": SPEC,
+    "spec-matched-reverse": SPEC_REVERSED,
+    "spec-repeat": SPEC_REPEAT,
+    "spec-repeat-reverse": SPEC_REPEAT_REVERSED,
+    "spec-native": SPEC_NATIVE,
+    "spec-native-reverse": SPEC_NATIVE_REVERSED,
     "scarcity": SCARCITY,
     "scarcity-reverse": SCARCITY_REVERSED,
     "tail-delete": TAIL_DELETE,
@@ -1597,6 +1656,10 @@ def summarize(probe, folder, expanded, study=CREATIONS):
         for index, name in enumerate(study.trials):
             for case, batch in checked(trials[name], index, True, study):
                 rows[case].append(batch)
+        if study.repeat_of:
+            verify_repeat(probe, inputs, trials, expanded, STUDIES[study.repeat_of])
+        if study.two_line == order_multi.Schedule.PREVIEW:
+            return order_multi.preview_summary(rows, study)
         if study.two_line.scarcity:
             return scarcity_summary(rows, study)
         return length_summary(rows, study.strategies)

@@ -1,5 +1,47 @@
 # Native order placement
 
+## Speculative work on rejected orders
+
+[SDK b84837b1](https://github.com/cohesivesystems/cohesive/pull/1123) keeps the pipelined private debit and second lock. When the second debit rejects and ends the path, the bound batch delays speculative creation work until a later debit succeeds. This hint is shared across SKUs in that binding. It can be stale or wrong under concurrency. Authorization, locking, evaluation of reached transitions and transaction outcomes still depend on the current request.
+
+### Where the bytes went
+
+The [original profile](scarcity/speculation/initial/validated/summary.json) on a828e7d4 caught four discarded candidate creations on each of 2,304 rejections with limited stock and the popular lock last. The median preview allocated **6,728 bytes**. The largest contributor was deciding the four creation transitions (4,784 bytes, 71%), followed by state projection (1,152), argument construction (504) and local validation (288). These counters bracket synchronous code on the executing thread. They cover the preview only. Total allocation comes from separate runs without these counters.
+
+At 50% rejection, discarded work accounted for 3,365 bytes per attempt, roughly half the original 6,366-byte difference between lock orders. The first private debit, its rollback and evidence still matter. A rejection on the first lock never reached preview.
+
+In the [matched profile](scarcity/speculation/profile/validated/summary.json), the adaptive policy discarded 1,099 previews versus 2,304 with eager evaluation. Mean discarded bytes fell from 3,365 to 1,605 per attempt. It also prepared only 483 of 2,304 winning requests early, versus 2,302 in the control. Both arms evaluated exactly four creations per winner. This tradeoff depends on how stockouts cluster. Buyers in a fresh wave can inherit the previous wave's last rejection.
+
+### Native results
+
+With four units for eight buyers and the popular SKU locked last, **allocation fell 5.8% per attempt** (27,561 to 25,979 bytes), with savings in all 144 paired rounds. Committed throughput held steady (+0.36%, 76/144 wins, trial medians −2.5% to +2.8%). CPU fell 1.3% and p99 fell 2.3% (81/144 wins). Successful-order p50 rose 1.4% and rejection p50 rose 0.1%. The other three cases stayed within 0.4% on throughput and 0.1% on allocation.
+
+With the unmodified SDK, four units and the popular lock last, Cohesive committed **15.0% more orders/s** than with the popular lock first. Overall p99 was 11.5% lower and allocations were still 22.3% higher. Against the batched SDK at the same lock order, throughput was 6.4% higher and allocations were 3.6% higher.
+
+| Stock and popular lock | SDK orders/s | EF Core orders/s | Npgsql orders/s | SDK bytes/attempt | SDK throughput vs EF | p99 vs EF | Bytes vs EF |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Eight units, first | 2,184 | 2,217 | 3,133 | 29,539 | −0.8% | +8.4% | −64.2% |
+| Eight units, last | 2,609 | 2,545 | 3,625 | 29,675 | +0.6% | +11.2% | −64.1% |
+| Four units, first | 1,605 | 1,626 | 2,235 | 21,197 | −2.5% | +11.9% | −56.5% |
+| Four units, last | 1,811 | 1,778 | 2,405 | 25,928 | −3.6% | +11.2% | −53.1% |
+
+For the last row the ratio of independent medians reverses the paired throughput result. Cohesive won 27/72 rounds against EF Core. Against raw Npgsql it committed 25.7% fewer orders/s and allocated 4.41× as much. The conventional arms match database effects and omit the SDK process history.
+
+The [matched comparison](scarcity/speculation/matched.json) switches the preview policy only between fully drained batches in a test build. Both SDK arms pipeline the same commands. The raw `batched` slot holds the eager policy (`Always`) in the matched runs. In the [unmodified SDK runs](scarcity/speculation/native.json) it holds the original batched reader. The allocation profiles are separate and excluded from performance results. Rates are independent medians, and changes are medians of paired round ratios. Throughput counts commits. CPU, p99 and bytes include all attempts.
+
+Each study uses the four stock and lock-order cases and the per-wave, rollback and deadlock checks below. The two profiles cover 147,456 attempts, the matched comparison covers 294,912 across both rotations and their same-binary repeats, and the unmodified SDK covers 147,456 across both rotations. Each rotation has three PostgreSQL 17.10 trials on Linux.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in spec-initial spec-profile spec-matched spec-matched-reverse \
+             spec-repeat-reverse spec-repeat spec-native spec-native-reverse; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+python3 -m unittest tests.test_order_placement -k preview
+```
+
+To collect, add `--sdk /path/to/cohesive --work /new/path` for each original study. For repeats, `--reuse /original/work --work /new/path` requires assemblies matching the corresponding archived matched build. Replay checks the source and binary hashes, fresh trial identities, counter consistency and outcomes.
+
 ## Two-item orders when stock runs out
 
 [SDK a828e7d4](https://github.com/cohesivesystems/cohesive/commit/a828e7d4d6d0eb159d88c02bde425d7e755e1ef5) runs unchanged. Eight buyers each request one unit of the same popular SKU and one unit of a private SKU. With four units available, exactly four buyers must place orders. With eight units, all eight must succeed. Either SKU can be locked first. This tests rejection before a private debit as well as rollback after a private debit.

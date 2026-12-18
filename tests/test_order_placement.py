@@ -327,6 +327,83 @@ class PlacementTests(unittest.TestCase):
         self.assertEqual(effect["pairs"], 72)
         self.assertAlmostEqual(effect["ratio"], median(ratios))
 
+    def test_preview_profiles(self):
+        """Reconstruct discarded speculative work from raw attempts and reject impossible marks."""
+        for study in (order_batching.SPEC_INITIAL, order_batching.SPEC_PROFILE):
+            report = order_batching.replay(PROBE, study)["validated"]
+            folder = PROBE / study.folder / "validated"
+            samples = [
+                row
+                for data in read_trials(folder, study.trials).values()
+                for row in data["samples"]
+                if row["arm"] == "sdk" and row["scenario"] == "limited-last"
+            ]
+            rejected = [
+                point["preview"]
+                for row in samples
+                for placed, point in zip(row["placed"], row["profile"], strict=True)
+                if not placed
+            ]
+            stats = report["cases"]["limited-last"]["sdk"]
+            self.assertEqual(
+                stats["rejected"]["previews"], sum(x > 0 for x in rejected)
+            )
+            self.assertEqual(
+                stats["discardedBytesPerAttempt"], sum(rejected) / (2 * len(rejected))
+            )
+            self.assertNotIn("medians", report["cases"]["limited-last"])
+            self.assertEqual(stats["placed"]["evaluations"], 4 * len(rejected))
+            row = next(r for r in samples if any(p["preview"] for p in r["profile"]))
+            strategy = study.strategies["sdk"]
+            index = next(i for i, p in enumerate(row["profile"]) if p["preview"])
+            point = row["profile"][index]
+            for change in (
+                {"reused": 1 - point["reused"]},
+                {"evaluations": 3},
+                {"preview": point["preview"] + 1},
+                {"arguments": True},
+            ):
+                records = row["profile"].copy()
+                records[index] = point | change
+                with self.assertRaises(ValueError):
+                    order_multi.preview_points(row | {"profile": records}, strategy)
+            with self.assertRaises(ValueError):
+                order_multi.preview_points(row | {"profile": []}, strategy)
+            with self.assertRaises(ValueError):
+                order_multi.preview_points(row, "EF Core")
+
+    def test_preview_comparisons(self):
+        """Pair raw batches by trial and round, including the identical-build repeat runs."""
+        for name, studies in order_batching.SPEC_COMPARISONS.items():
+            control = "batched" if name == "matched" else "ef"
+            throughput = []
+            allocations = []
+            for study in studies:
+                folder = PROBE / study.folder / "validated"
+                order_batching.replay(PROBE, study)
+                for data in read_trials(folder, study.trials).values():
+                    batches = {
+                        (r["round"], r["arm"]): r
+                        for r in data["samples"]
+                        if r["scenario"] == "limited-last"
+                    }
+                    for i in range(data["rounds"]):
+                        sdk = batches[i, "sdk"]
+                        peer = batches[i, control]
+                        throughput.append(peer["elapsed"] / sdk["elapsed"])
+                        allocations.append(sdk["allocated"] / peer["allocated"])
+            rows = order_batching.rotation_rows(PROBE, studies)
+            report = order_batching.scarcity_summary(rows, studies[0])
+            self.assertEqual(
+                report, read_json(PROBE / order_batching.SPEC_ROOT / f"{name}.json")
+            )
+            paired = report["cases"]["limited-last"]["sdkOver"][control]
+            self.assertEqual(paired["bytes"]["pairs"], len(allocations))
+            self.assertAlmostEqual(paired["bytes"]["ratio"], median(allocations))
+            self.assertAlmostEqual(
+                paired["ordersPerSecond"]["ratio"], median(throughput)
+            )
+
     def test_reset_plan_snapshots(self):
         """Recompute first-wave costs and reject the wrong reset, SQL policy or snapshot."""
         for study, orders in (
