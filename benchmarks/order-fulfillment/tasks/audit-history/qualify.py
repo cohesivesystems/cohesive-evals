@@ -12,7 +12,7 @@ REFERENCE = HERE / "reference"
 COHESIVE = HERE / "cohesive"
 COSMOS = HERE / "cosmos"
 EMULATOR = "mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator@sha256:a8b93e25520e999d867ed3949e7de7f4ff3ddab23ca95fa6f90230de5dd9729b"
-MANIFEST = "35fbaee191d2f6e5da483db7c45c354dcfdbc142a04baa62fa70fff98ba38330"
+MANIFEST = "19eef6fbefc86326e572ec4f97f22e3b1418411e0bc9021054145e629e683b8c"
 COMPATIBILITY = TASKS / "dual-approval/adoption/explain/commitment-pause/authoring/registration-trial/partition/starter.patch"
 sys.path.insert(0, str(TASKS / "remainder"))
 from grade import WrongObservation, carried_database, compiled_host, get, grade, scenario, serve
