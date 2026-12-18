@@ -1,0 +1,103 @@
+{
+  "store": "postgres",
+  "snapshot": "851dbaab06bc405df29b0605d43055b4a64c8806ddfb109d42dd8f3cca7aca31",
+  "task": "1c79345959ba8da8118e3203c98429a1b7fa9118c66fcd58abb50789e846ef3b",
+  "grader": "4038e51df66628ebe0d1325632a0344aecfb4ccac33d7d774bafd125ce9f38be",
+  "fixture": {
+    "ActivityFixture.cs": "ff4f86e711c10e8eefb043329cd23d6d26ca2c1693387680864344afe1558d7f"
+  },
+  "runner": "de9adc90a32d1de3a6d133e82f7584e673ecae4fcce55abe5c4a7db3d0139647",
+  "inputs": {
+    "Activity.cs": "e703bdf36f2e6794018406ce59b30bf85e146661329831fa62fd5b5b9ca69569",
+    "cosmos.patch": "b6999f282ead2a3a9474dbbf767b70f2c2ffeb2947e46e4936580dec500bfb31",
+    "postgres.patch": "999ce1c8ba2b7b70c886cc67123481c44cd075d9475fee1b5992e246dbc00186"
+  },
+  "results": {
+    "reference": {
+      "kind": "passed",
+      "checkpoints": [
+        "prior",
+        "rejected",
+        "hold",
+        "no-op",
+        "grant",
+        "ship",
+        "cancel",
+        "rollback",
+        "restart",
+        "retry",
+        "replay",
+        "retained"
+      ],
+      "distinctActions": 5,
+      "commitFaultWitnessed": true,
+      "retained": {
+        "history": {
+          "kind": "passed",
+          "checkpoints": [
+            "opening",
+            "second-order",
+            "rejected",
+            "unchanged",
+            "grant",
+            "shipped",
+            "isolated",
+            "cancelled",
+            "rollback",
+            "restart-rollback",
+            "restart-success",
+            "retried",
+            "upgrade-again",
+            "replayed",
+            "preserved"
+          ],
+          "commitFaultWitnessed": true
+        },
+        "cancellation": [
+          {
+            "schedule": "cancel-first",
+            "seed": 1071,
+            "observations": 68
+          },
+          {
+            "schedule": "ship-first",
+            "seed": 1072,
+            "observations": 69
+          },
+          {
+            "schedule": "race",
+            "seed": 1073,
+            "observations": 57
+          },
+          {
+            "schedule": "race",
+            "seed": 1074,
+            "observations": 59
+          },
+          {
+            "schedule": "race",
+            "seed": 1075,
+            "observations": 57
+          }
+        ]
+      }
+    },
+    "spoof": {
+      "kind": "behavioral",
+      "assertion": "hold/attribution"
+    },
+    "rewrite-prior": {
+      "kind": "behavioral",
+      "assertion": "prior/order"
+    },
+    "split": {
+      "kind": "behavioral",
+      "assertion": "cancel/stock"
+    }
+  },
+  "predecessor": "06b8535d7255510d191acfc81fe1189268a7394c7a4d7e19f74b37e580437919",
+  "opening": "fb3127799bfb4d92f1467a11ce698ccc722092c4bbcf39c10f1a07855b3b7c56",
+  "previousSdk": "19eef6fbefc86326e572ec4f97f22e3b1418411e0bc9021054145e629e683b8c",
+  "sdk": "e39adfbaa4c6bdb2c4a64a2b14ee43f9440635bc1221cfa9a0b6f1e51ca0de9b",
+  "lock": "5fbcce48ffddbe6cbc03c6acf69a8a44d8f11e38f27d2345daffd88c61150269"
+}
