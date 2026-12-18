@@ -28,7 +28,7 @@ def checked(data, trial, study):
     """Reconstruct the arm rotation and verify synchronized or scheduled buyer groups."""
     arms = tuple(study.strategies)
     cases = study.scenarios
-    arrivals = study.two_line == order_multi.Schedule.ARRIVALS
+    arrivals = study.two_line.scheduled_arrivals
     if (
         data["trial"] != trial
         or data["strategies"] != study.strategies
@@ -71,7 +71,11 @@ def checked(data, trial, study):
                 if not arrivals and order_multi.wave_overlaps(row, clients):
                     raise ValueError("Overlapping waves")
                 stats["cpuUs"] = row["cpuNs"] / (1000 * matrix.COUNT)
-                if study.two_line.mixed_width:
+                if study.two_line == order_multi.Schedule.SHARED_STOCK:
+                    stats.update(
+                        shared_metrics(row, cases[index], trial, r, data["frequency"])
+                    )
+                elif study.two_line.mixed_width:
                     stats.update(
                         mix_metrics(
                             row,
@@ -92,15 +96,20 @@ def checked(data, trial, study):
             yield name, batch
 
 
+def shuffle(items, trial, round_index, group, stream):
+    """Shuffle a fresh list in place using a separate deterministic stream per attribute."""
+    for j in reversed(range(1, len(items))):
+        k = order_fairness.draw(trial, round_index, group, stream, j, j + 1)
+        items[j], items[k] = items[k], items[j]
+
+
 def arrival_plan(trial, round_index, window, count):
     """Rebuild independent arrival offsets and balanced size draws for each SKU."""
     sizes = []
     targets = []
     for group in range(count // 8):
         widths = [2, 2, 5, 5, 10, 10, 15, 15]
-        for j in reversed(range(1, len(widths))):
-            k = order_fairness.draw(trial, round_index, group, "width", j, j + 1)
-            widths[j], widths[k] = widths[k], widths[j]
+        shuffle(widths, trial, round_index, group, "width")
         sizes.extend(widths)
         for lane in range(8):
             offset = order_fairness.draw(
@@ -135,18 +144,24 @@ def arrival_metrics(row, targets):
     }
 
 
-def mix_metrics(row, scenario, trial, round_index, frequency, *, arrivals=False):
-    """Reconstruct every line key, balanced launch position and per-wave winner count."""
-    name, clients, capacity = scenario
-    count = matrix.COUNT
+def check_baskets(row, name, stock, count):
+    """Require the scheduled inventory and one boolean decision per requested basket."""
     if (
         row["scenario"] != name
-        or row["stock"] != 2 * capacity
+        or type(row["stock"]) is not int
+        or row["stock"] != stock
         or len(row["keys"]) != count
         or len(row["placed"]) != count
         or any(type(value) is not bool for value in row["placed"])
     ):
         raise ValueError("Wrong mixed basket or inventory budget")
+
+
+def mix_metrics(row, scenario, trial, round_index, frequency, *, arrivals=False):
+    """Reconstruct every line key, balanced launch position and per-wave winner count."""
+    name, clients, capacity = scenario
+    count = matrix.COUNT
+    check_baskets(row, name, 2 * capacity, count)
     if arrivals:
         window = int(name.split("ms-")[0])
         sizes, targets = arrival_plan(trial, round_index, window, count)
@@ -208,6 +223,17 @@ def mix_metrics(row, scenario, trial, round_index, frequency, *, arrivals=False)
                 wins[rank] += 1
             else:
                 rejected.append(row["ticks"][i])
+    stats = basket_stats(
+        row, frequency, placed, rejected, attempts, accepted, wins, timing
+    )
+    if arrivals:
+        for size, counts in stats["bySize"].items():
+            counts["early"] = early[int(size)]
+    return stats
+
+
+def basket_stats(row, frequency, placed, rejected, attempts, accepted, wins, timing):
+    """Compute committed line and order rates while retaining stockout latency separately."""
     lines = sum(size * n for size, n in accepted.items())
     stats = {
         "placed": len(placed),
@@ -223,12 +249,117 @@ def mix_metrics(row, scenario, trial, round_index, frequency, *, arrivals=False)
             for size, n in sorted(attempts.items())
         },
     }
-    if arrivals:
-        for size, counts in stats["bySize"].items():
-            counts["early"] = early[int(size)]
     if rejected:
         stats["rejectedP50Us"] = median(rejected) / 1000
     return stats
+
+
+def shared_group(row, order, needs, stock):
+    """Verify both inventories and compute a serial baseline in scheduled arrival order."""
+    remaining = {"A": stock, "B": stock}
+    serial = set()
+    for i in order:
+        if all(remaining[item] for item in needs[i]):
+            serial.add(i)
+            for item in needs[i]:
+                remaining[item] -= 1
+
+    # Three single-item buyers per SKU guarantee both units must sell.
+    # A rejection cannot be explained by a winner that has yet to start.
+    earliest_exhaustion = {}
+    for item in remaining:
+        starts = [
+            row["starts"][i] for i in order if row["placed"][i] and item in needs[i]
+        ]
+        if len(starts) != stock:
+            raise ValueError("Incorrect shared stock consumption")
+        earliest_exhaustion[item] = max(starts)
+    for i in order:
+        if not row["placed"][i] and row["starts"][i] + row["ticks"][i] < min(
+            earliest_exhaustion[item] for item in needs[i]
+        ):
+            raise ValueError("Rejected before competing buyers started")
+    return serial
+
+
+def shared_metrics(row, scenario, trial, round_index, frequency):
+    """Reconstruct two overlapping demands per group and verify all keys and outcomes."""
+    name, clients, max_orders = scenario
+    count = matrix.COUNT
+    stock = max_orders // 2
+    check_baskets(row, name, stock, count)
+    sizes, targets = arrival_plan(trial, round_index, int(name.split("ms-")[0]), count)
+    timing = arrival_metrics(row, targets)
+    by_need = {
+        key: {"attempts": 0, "placed": 0, "serial": 0, "displaced": 0}
+        for key in ("A", "B", "AB")
+    }
+    wins = [0] * clients
+    accepted = Counter()
+    placed = []
+    rejected = []
+    serial_lines = 0
+    for start in range(0, count, clients):
+        group = start // clients
+        routes = ["A"] * 3 + ["B"] * 3 + ["AB"] * 2
+        shuffle(routes, trial, round_index, group, "needs")
+        needs = dict(enumerate(routes, start))
+        order = sorted(needs, key=targets.__getitem__)
+        shared = {"A": 14 * count + group * 2, "B": 14 * count + group * 2 + 1}
+        for i in order:
+            scarce = [f"sku{shared[item]}" for item in needs[i]]
+            private = [f"sku{j * count + i}" for j in range(sizes[i] - len(scarce))]
+            expected = scarce + private if name.endswith("-first") else private + scarce
+            if row["keys"][i] != expected:
+                raise ValueError("Incorrect overlapping basket or lock order")
+        serial = shared_group(row, order, needs, stock)
+        serial_lines += sum(sizes[i] for i in serial)
+        for rank, i in enumerate(order):
+            route = by_need[needs[i]]
+            route["attempts"] += 1
+            route["serial"] += int(i in serial)
+            if row["placed"][i]:
+                route["placed"] += 1
+                placed.append(row["ticks"][i])
+                accepted[sizes[i]] += 1
+                wins[rank] += 1
+            else:
+                rejected.append(row["ticks"][i])
+                route["displaced"] += int(i in serial)
+    stats = basket_stats(
+        row, frequency, placed, rejected, Counter(sizes), accepted, wins, timing
+    )
+    stats.update(byNeed=by_need, serialLines=serial_lines)
+    return stats
+
+
+def shared_totals(samples):
+    """Count scheduled winners who lost and actual winners by scarce-item requirement."""
+    totals = {
+        need: {key: sum(s["byNeed"][need][key] for s in samples) for key in counts}
+        for need, counts in samples[0]["byNeed"].items()
+    }
+    # Keep timing variation visible alongside who won each trial.
+    trials = []
+    for start in range(0, len(samples), matrix.ROUNDS):
+        rows = samples[start : start + matrix.ROUNDS]
+        trials.append(
+            {
+                "placed": sum(row["placed"] for row in rows),
+                "both": sum(row["byNeed"]["AB"]["placed"] for row in rows),
+                "lines": sum(row["lines"] for row in rows),
+                "p99LagUs": median(row["p99LagUs"] for row in rows),
+                "p99ScheduledUs": median(row["p99ScheduledUs"] for row in rows),
+            }
+        )
+    return {
+        "trials": trials,
+        "byNeed": totals,
+        "serialOrders": sum(t["serial"] for t in totals.values()),
+        "placed": sum(s["placed"] for s in samples),
+        "serialLines": sum(s["serialLines"] for s in samples),
+        "displaced": sum(t["displaced"] for t in totals.values()),
+    }
 
 
 def cutoff_summary(samples):
@@ -301,6 +432,7 @@ def preflight(data, study):
         order_multi.Schedule.BATCH_LIMIT,
         order_multi.Schedule.MIXED_WIDTH,
         order_multi.Schedule.ARRIVALS,
+        order_multi.Schedule.SHARED_STOCK,
     ):
         conflicts = [
             {

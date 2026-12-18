@@ -72,11 +72,17 @@ class Schedule(Enum):
     BATCH_LIMIT = auto()
     MIXED_WIDTH = auto()
     ARRIVALS = auto()
+    SHARED_STOCK = auto()
+
+    @property
+    def scheduled_arrivals(self):
+        """Identify open-loop runs with absolute per-buyer deadlines."""
+        return self in (Schedule.ARRIVALS, Schedule.SHARED_STOCK)
 
     @property
     def mixed_width(self):
         """Identify schedules with a different basket size for each buyer."""
-        return self in (Schedule.MIXED_WIDTH, Schedule.ARRIVALS)
+        return self == Schedule.MIXED_WIDTH or self.scheduled_arrivals
 
     @property
     def width(self):
@@ -152,7 +158,7 @@ class Schedule(Enum):
     @property
     def scenarios(self):
         """Choose the pinned case rotation and number of distinct baskets per wave."""
-        if self == Schedule.ARRIVALS:
+        if self.scheduled_arrivals:
             return tuple(
                 (f"{window}ms-{position}", 8, 4)
                 for window in (0, 8, 40, 200)

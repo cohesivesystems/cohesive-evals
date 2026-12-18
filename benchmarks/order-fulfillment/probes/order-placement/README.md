@@ -1,5 +1,64 @@
 # Native order placement
 
+## Overlapping baskets competing for two scarce items
+
+**Locking the shared items first filled more orders during bursts, but fewer buyers got both items.** With arrivals spread over 8 ms, Cohesive committed 2,075 orders with shared locks first and 1,982 with them last. Those 93 additional orders came from accepting 93 fewer baskets that needed both scarce items. All three trials showed the tradeoff, with differences of 24, 21 and 48 orders.
+
+### Who got the items?
+
+Each row covers 4,608 attempts across 576 groups, including 1,152 buyers who needed both A and B. The serial reference processes requests in scheduled order. The comparison below uses the same 8 ms schedules for all implementations.
+
+| Implementation | Shared locks | Orders filled | Lines filled | Got both out of 1,152 | Serial winners displaced |
+|---|---|---:|---:|---:|---:|
+| Serial reference | In arrival order | 1,960 | 15,774 | 344 (29.9%) | 0 |
+| Cohesive | First | 2,075 | 16,600 | 229 (19.9%) | 172 |
+| Cohesive | Last | 1,982 | 11,752 | 322 (28.0%) | 527 |
+| EF Core | First | 2,084 | 16,847 | 220 (19.1%) | 185 |
+| EF Core | Last | 1,979 | 12,150 | 325 (28.2%) | 482 |
+| Npgsql | First | 2,061 | 16,402 | 243 (21.1%) | 175 |
+| Npgsql | Last | 1,983 | 12,768 | 321 (27.9%) | 432 |
+
+Moving the shared locks first increased total committed orders by 4.7% and committed lines by 41.3% for Cohesive. With shared locks last, acceptance was 68.2% for two-line baskets and 19.4% for fifteen-line baskets. With shared locks first, those rates were 45.6% and 44.7%. The first policy reduced the effect of basket size but still favored buyers who needed only one scarce item.
+
+The similar totals for buyers needing both items under shared locks last and serial execution hide a change in who won. Cohesive rejected 118 of the 344 buyers who would have received both items in scheduled order. Another 96 buyers got both instead.
+
+### How arrival spacing changes the result
+
+| Window | Serial orders | Cohesive orders first / last | Got both first / last | Lines first / last | Serial winners displaced first / last |
+|---|---:|---:|---:|---:|---:|
+| Simultaneous | 1,955 | 2,196 / 1,984 | 108 / 320 | 17,471 / 8,828 | 365 / 951 |
+| 8 ms | 1,960 | 2,075 / 1,982 | 229 / 322 | 16,600 / 11,752 | 172 / 527 |
+| 40 ms | 1,960 | 1,984 / 1,962 | 320 / 342 | 15,913 / 14,579 | 52 / 166 |
+| 200 ms | 1,960 | 1,961 / 1,960 | 343 / 344 | 15,746 / 15,461 | 12 / 43 |
+
+**Timing varied too much for a speed recommendation.** At 8 ms the median scheduled-to-response p99 for Cohesive was 16.52 ms with shared locks first and 11.08 ms with them last. Trial medians were 14.93, 25.89 and 15.19 ms first versus 8.04, 34.19 and 7.82 ms last. The direction reversed in trial two. The populations of committed and rejected orders also differed. The verified summary keeps all three trials, including launch delays.
+
+### How to read the comparison
+
+Each group has eight buyers and its own two scarce SKUs, A and B. Three buyers need only A, three need only B and two need both. Each shared SKU has two units. Each line takes one unit. All other SKUs are private. Every group sells exactly two of each shared item, so **orders filled = 4 − orders containing both A and B**. Counting only orders rewards a policy for turning away buyers who need both items. Counting lines also captures the effect on larger baskets.
+
+The serial reference goes through the same buyers in scheduled order, accepting a whole basket if all required items are still available. It breaks simultaneous ties by input position. It is a calculation, with no timed database work. A displaced buyer would have succeeded under that rule but was rejected in the concurrent run. Different sets of winners can yield identical order totals.
+
+The driver independently shuffles requirements and basket sizes (two each of 2, 5, 10 and 15 lines) and reuses the same random offsets across windows. All three implementations receive the same requests and deadlines. The shared locks move together before or after the private locks. Orders needing both always take A before B. A buyer needing only B can reach B while a buyer needing both waits for A. The benchmark observes calls and outcomes, without measuring PostgreSQL lock grants.
+
+Each batch schedules 16 groups at 12 ms intervals with independent uniform offsets inside the chosen window. The driver launches without waiting for earlier replies and uses an eight-connection pool. Actual starts can bunch together. The p99 figures are medians of 36 batch p99s over all attempts, including rejected orders. Scheduled latency includes launch delay. The windows are synthetic and the offered load limits measured rates.
+
+### Verification and replay
+
+Three fresh Linux/PostgreSQL 17.10 trials used [SDK 87fd9a05](https://github.com/cohesivesystems/cohesive/commit/87fd9a05d90590ecf0d9577042b2ba11402ce203), tracked EF Core and raw Npgsql. Each trial ran two warmups and 12 timed rounds per case, with each of the six implementation orders twice. The driver reconciled tenant isolation, balances, revisions, orders, reservations and outbox events after every batch. Across 110,592 timed attempts, 48,342 committed and 62,250 rolled back. Separate preflights exercised final-lock rejection, success evidence and 45 duplicate-outbox rollbacks. The 1,440 sequential wire profiles used private inventory outside timed batches.
+
+Replay reconstructs each basket and schedule, verifies both stock balances per group and rejects stockouts that finished before enough competing buyers had started. The tests independently identify shared keys by frequency and replay the serial policy from recorded requests.
+
+[Verified summary](width/mixed/shared/validated/summary.json) · [Inputs](width/mixed/shared/validated/inputs.json) · [Driver changes](width/mixed/shared/shared.patch)
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study shared-stock
+python3 -m unittest tests.test_order_placement -k test_shared_stock
+```
+
+To collect new trials, append `--sdk /path/to/cohesive --work /new/scratch` to the first Python command with a new scratch directory outside the probe.
+
 ## Mixed baskets with independently scheduled arrivals
 
 **Small baskets kept a substantial advantage during short bursts when the popular item was locked last.** With arrivals spread over 8 ms, Cohesive accepted 62.9% of two-item baskets and 36.0% of fifteen-item baskets. Locking the popular item first brought those rates to 49.6% and 50.4%. At 200 ms the winners closely followed scheduled order either way. EF Core and Npgsql showed the same pattern.
