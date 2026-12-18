@@ -16,6 +16,7 @@ from cohesive_evals import (
     order_multi,
     order_races,
     order_read_write,
+    order_saturation,
     order_width,
 )
 from cohesive_evals import order_handoff as gate
@@ -787,6 +788,23 @@ READ_WRITE = replace(
     two_line=order_multi.Schedule.READ_WRITE,
     overlays=(*SHARED_STOCK.overlays, "width/mixed/traffic/traffic.patch"),
 )
+SATURATION = replace(
+    READ_WRITE,
+    folder="width/mixed/traffic/saturation",
+    two_line=order_multi.Schedule.SATURATION,
+    overlays=(*READ_WRITE.overlays, "width/mixed/traffic/saturation/saturation.patch"),
+)
+SATURATION_REPEAT = replace(
+    SATURATION,
+    folder="width/mixed/traffic/saturation/repeat",
+    repeat_of="saturation",
+)
+SATURATION_FINE = replace(
+    SATURATION,
+    folder="width/mixed/traffic/saturation/fine",
+    two_line=order_multi.Schedule.SATURATION_FINE,
+    overlays=(*SATURATION.overlays, "width/mixed/traffic/saturation/fine/rates.patch"),
+)
 WRITE_DISPATCH = replace(
     BATCH_LIMIT,
     folder="width/limit/dispatch",
@@ -966,6 +984,9 @@ STUDIES = {
     "arrivals": ARRIVALS,
     "shared-stock": SHARED_STOCK,
     "read-write": READ_WRITE,
+    "saturation": SATURATION,
+    "saturation-repeat": SATURATION_REPEAT,
+    "saturation-fine": SATURATION_FINE,
     "quantity-reverse": QUANTITY_REVERSE,
     "fairness-tempo": TEMPO,
     "flow-reverse": FLOW_REVERSE,
@@ -1544,7 +1565,7 @@ def tail_report(trials, expanded, study):
     }
 
 
-def verify_repeat(probe, inputs, trials, expanded, base):
+def verify_repeat(probe, inputs, trials, expanded, base, *, retain_samples=True):
     """Require new samples from the original binary, runtime and source inputs."""
     schedule = (
         "validated" if base.two_line else ("expanded" if expanded else "ordinary")
@@ -1558,17 +1579,20 @@ def verify_repeat(probe, inputs, trials, expanded, base):
         raise ValueError("Changed repeat build")
     if set(previous["trials"].values()).intersection(inputs["trials"].values()):
         raise ValueError("Reused original trial")
-    original = matrix.verified_trials(
-        baseline, probe / "matrix", inputs_for(probe, base), base.trials
-    )
+    original = {}
     settings = (
         "postgresImage",
         "runtimes",
         "strategies" if base.two_line else "commands",
     )
-    for name, data in trials.items():
-        if any(data[key] != original[name][key] for key in settings):
+    for name, data in matrix.iter_verified_trials(
+        baseline, probe / "matrix", inputs_for(probe, base), base.trials
+    ):
+        if any(data[key] != trials[name][key] for key in settings):
             raise ValueError("Changed repeat SQL or runtime")
+        if retain_samples:
+            original[name] = data
+        del data
 
     return original
 
@@ -1859,9 +1883,9 @@ def finish_summary(batches, strategies):
     return result
 
 
-def verified_inputs(probe, folder, study):
-    """Verify the SDK, driver, assemblies and raw files before pairing any workloads."""
-    trials = matrix.verified_trials(
+def trial_stream(probe, folder, study):
+    """Check the SDK pin and prepare runtime and evidence verification per trial."""
+    trials = matrix.iter_verified_trials(
         folder,
         probe / "matrix",
         inputs_for(probe, study),
@@ -1874,8 +1898,40 @@ def verified_inputs(probe, folder, study):
     return trials, inputs
 
 
+def verified_inputs(probe, folder, study):
+    """Verify the SDK, driver, assemblies and raw files before pairing any workloads."""
+    trials, inputs = trial_stream(probe, folder, study)
+    return dict(trials), inputs
+
+
+def saturation_report(probe, folder, study):
+    """Discard large read arrays between trials after checking all calls and clocks."""
+    trials, inputs = trial_stream(probe, folder, study)
+    groups = rotation_groups(study)
+    profiles = {}
+    for index, (name, data) in enumerate(trials):
+        for case, batch in order_width.checked(data, index, study):
+            groups[case].append(batch)
+        del data["samples"]
+        profiles[name] = data
+    if study.repeat_of:
+        verify_repeat(
+            probe,
+            inputs,
+            profiles,
+            True,
+            STUDIES[study.repeat_of],
+            retain_samples=False,
+        )
+    report = order_saturation.summary(groups, study)
+    report["profile"] = order_width.profile(profiles, study)
+    return report
+
+
 def summarize(probe, folder, expanded, study=CREATIONS):
     """Summarize only trials that match the published source and assembly digests."""
+    if study.two_line and study.two_line.rates:
+        return saturation_report(probe, folder, study)
     trials, inputs = verified_inputs(probe, folder, study)
     if study is WRITE_DISPATCH:
         return order_width.dispatch_summary(trials, study)

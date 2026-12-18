@@ -326,7 +326,14 @@ def summarize(folder, source, *, patches=()):
 
 
 def verified_trials(folder, source, patches, names, *, strategy_key="strategies"):
-    """Verify all hashes and require identical execution settings across independent processes."""
+    """Collect the checked trials for reducers that need all samples together."""
+    return dict(
+        iter_verified_trials(folder, source, patches, names, strategy_key=strategy_key)
+    )
+
+
+def iter_verified_trials(folder, source, patches, names, *, strategy_key="strategies"):
+    """Verify source and file hashes, then yield one runtime-checked native trial at a time."""
     manifest = read_json(folder / "inputs.json")
     if (
         manifest["sources"] != sources(source, patches)
@@ -337,14 +344,16 @@ def verified_trials(folder, source, patches, names, *, strategy_key="strategies"
         != {f"{name}.json.gz": sha(folder / f"{name}.json.gz") for name in names}
     ):
         raise ValueError("Changed native operation inputs")
-    trials = read_trials(folder, names)
-    first = trials[names[0]]
-    for data in trials.values():
-        if data["client"] != manifest["binaries"]["matrix.dll"] or any(
-            data[k] != first[k] for k in ("postgresImage", "runtimes", strategy_key)
-        ):
+    first = None
+    for name in names:
+        data = read_trials(folder, (name,))[name]
+        settings = (data["postgresImage"], data["runtimes"], data[strategy_key])
+        if first is None:
+            first = settings
+        if data["client"] != manifest["binaries"]["matrix.dll"] or settings != first:
             raise ValueError("Changed runtime or projection strategy")
-    return trials
+        yield name, data
+        del data
 
 
 def matrix_summary(groups, first):

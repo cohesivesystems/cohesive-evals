@@ -7,6 +7,12 @@ from cohesive_evals import order_placement
 from cohesive_evals.order_details import matrix
 from cohesive_evals.order_details.load import percentile
 
+SATURATION_RATES = {
+    f"{rate}cps-first": rate
+    for rate in (8000, 12000, 16000, 20000, 25000, 32000, 48000, 64000)
+}
+FINE_RATES = {f"{rate}cps-first": rate for rate in (4000, 6000, 10000, 14000, 18000)}
+ALL_RATES = SATURATION_RATES | FINE_RATES
 READ_LOADS = {
     f"8ms-{reads}r-{position}": reads
     for reads in (0, 1, 4, 9)
@@ -79,11 +85,22 @@ class Schedule(Enum):
     ARRIVALS = auto()
     SHARED_STOCK = auto()
     READ_WRITE = auto()
+    SATURATION = auto()
+    SATURATION_FINE = auto()
+
+    @property
+    def rates(self):
+        """Map saturation scenarios to offered application calls per second."""
+        if self == Schedule.SATURATION:
+            return SATURATION_RATES
+        if self == Schedule.SATURATION_FINE:
+            return FINE_RATES
+        return {}
 
     @property
     def shared_stock(self):
         """Identify schedules where buyers need one or both scarce items."""
-        return self in (Schedule.SHARED_STOCK, Schedule.READ_WRITE)
+        return self in (Schedule.SHARED_STOCK, Schedule.READ_WRITE) or bool(self.rates)
 
     @property
     def scheduled_arrivals(self):
@@ -169,6 +186,8 @@ class Schedule(Enum):
     @property
     def scenarios(self):
         """Choose the pinned case rotation and number of distinct baskets per wave."""
+        if self.rates:
+            return tuple((name, 8, 4) for name in self.rates)
         if self == Schedule.READ_WRITE:
             return tuple((name, 8, 4) for name in READ_LOADS)
         if self.scheduled_arrivals:

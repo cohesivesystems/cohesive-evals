@@ -11,17 +11,24 @@ from cohesive_evals.order_details.load import percentile
 READ_METRICS = ("readP50Us", "readP99Us", "readScheduledP99Us", "readLagP99Us")
 
 
-def plan(trial, round_index, load):
+def epoch(group, rate):
+    """Return the group deadline for a fixed spacing or the 80-call saturation mix."""
+    if rate is None:
+        return group * 12_000_000
+    return group * 80_000_000_000 // rate
+
+
+def plan(trial, round_index, load, attempts=matrix.COUNT, rate=None):
     """Rebuild each added block of eight reads per SKU pair in driver input order."""
     for block in range(load):
-        for group in range(matrix.COUNT // 8):
+        for group in range(attempts // 8):
             for lane in range(8):
                 offset = order_fairness.draw(
                     trial, round_index, group, "read", 8 * block + lane, 12_000_000
                 )
                 yield (
-                    f"sku{14 * matrix.COUNT + 2 * group + lane % 2}",
-                    group * 12_000_000 + offset,
+                    f"sku{14 * attempts + 2 * group + lane % 2}",
+                    epoch(group, rate) + offset,
                 )
 
 
@@ -73,7 +80,7 @@ def possible(order, bounds):
 
 def check_commits(row, bounds):
     """Try at most 4! successful commit orders per independent eight-buyer group."""
-    for start in range(0, matrix.COUNT, 8):
+    for start in range(0, len(row["placed"]), 8):
         winners = []
         for i in range(start, start + 8):
             if row["placed"][i]:
@@ -87,8 +94,10 @@ def check_commits(row, bounds):
 def checked_reads(row, trial, round_index):
     """Verify merged dispatch order, individual stock snapshots and read response times."""
     reads = row["reads"]
-    load = order_multi.READ_LOADS[row["scenario"]]
-    count = matrix.COUNT * load
+    attempts = len(row["placed"])
+    rate = order_multi.ALL_RATES.get(row["scenario"])
+    load = 9 if rate else order_multi.READ_LOADS[row["scenario"]]
+    count = attempts * load
     if any(
         not isinstance(reads[k], list) or len(reads[k]) != count
         for k in ("starts", "targets", "ticks", "rows")
@@ -110,7 +119,7 @@ def checked_reads(row, trial, round_index):
     order = sorted(range(len(targets)), key=targets.__getitem__)
     if [starts[i] for i in order] != sorted(starts):
         raise ValueError("Invalid mixed launch order")
-    schedule = list(plan(trial, round_index, load))
+    schedule = list(plan(trial, round_index, load, attempts, rate))
     versions = Counter()
     bounds = {
         key: [[0, row["elapsed"]], [0, row["elapsed"]]]
@@ -120,7 +129,7 @@ def checked_reads(row, trial, round_index):
     scheduled = []
     overlapping = 0
     for index in order:
-        i = index - matrix.COUNT
+        i = index - attempts
         if i < 0:
             continue
         key, target = schedule[i]
