@@ -1,0 +1,267 @@
+--- a/src/Fulfillment.Application/Quantities.cs
++++ b/src/Fulfillment.Application/Quantities.cs
+@@ -1,4 +1,4 @@
+-using System.Globalization;
++using Cohesive.Adapters.Postgres;
+ using Npgsql;
+
+ namespace Fulfillment.Application;
+@@ -38,15 +38,7 @@
+
+                 await using var connection = await db.OpenConnectionAsync(ct);
+                 await using var tx = await connection.BeginTransactionAsync(ct);
+-                await using var settings = new NpgsqlCommand("""
+-                    SELECT set_config('warehouse.traceparent', $1, true),
+-                           set_config('warehouse.source_version', $2, true),
+-                           set_config('warehouse.api_started_at', $3, true)
+-                    """, connection, tx);
+-                settings.Parameters.AddWithValue(parent.ToString());
+-                settings.Parameters.AddWithValue(version.ToString());
+-                settings.Parameters.AddWithValue(started.ToString("O", CultureInfo.InvariantCulture));
+-                await settings.ExecuteNonQueryAsync(ct);
++                await PublicationContext.SetAsync(tx, "warehouse", parent.ToString(), version.ToString(), "api", started, ct);
+                 await using var update = new NpgsqlCommand(query, connection, tx);
+                 var result = await Execute(update);
+                 await tx.CommitAsync(ct);
+--- a/src/Fulfillment.Application/CorrectionTelemetry.cs
++++ b/src/Fulfillment.Application/CorrectionTelemetry.cs
+@@ -12,7 +12,6 @@
+     public static Uri? Endpoint { get; } = Environment.GetEnvironmentVariable("WAREHOUSE_TELEMETRY_URL") is { Length: > 0 } url
+         ? new Uri(url) : null;
+
+-    internal sealed record Source(string Writer, string Kind, string Traceparent, string Version);
+     internal sealed record Labels(string Writer, string Kind);
+     internal sealed record Trace(string Traceparent, string Location, string Version);
+     internal sealed record Metric(Labels Labels, double LagMs, int Retries,
+@@ -25,118 +24,26 @@
+         await using var cmd = db.CreateCommand("""
+             SELECT pg_advisory_xact_lock(641203817);
+             CREATE SCHEMA IF NOT EXISTS warehouse_telemetry;
+-            CREATE TABLE IF NOT EXISTS warehouse_telemetry.edit (
+-                location text COLLATE "C" PRIMARY KEY,
+-                id bigint GENERATED ALWAYS AS IDENTITY,
+-                started_at timestamptz NOT NULL,
+-                writer text NOT NULL,
+-                kind text NOT NULL,
+-                traceparent text NOT NULL,
+-                version text NOT NULL
+-            );
+             CREATE TABLE IF NOT EXISTS warehouse_telemetry.outbox (
+-                id bigint PRIMARY KEY,
++                id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                 payload text NOT NULL,
+                 deliver_at timestamptz NOT NULL DEFAULT clock_timestamp()
+             );
+             CREATE INDEX IF NOT EXISTS outbox_due ON warehouse_telemetry.outbox (deliver_at, id);
+-
+-            CREATE OR REPLACE FUNCTION warehouse_telemetry.capture() RETURNS trigger
+-            LANGUAGE plpgsql AS $$
+-            DECLARE
+-                parent text := current_setting('warehouse.traceparent', true);
+-                version text := current_setting('warehouse.source_version', true);
+-                site text;
+-                started timestamptz := statement_timestamp();
+-            BEGIN
+-                IF (version IS NOT NULL AND length(parent) = 55
+-                    AND parent COLLATE "C" ~ '^00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]$'
+-                    AND substr(parent, 4, 32) <> repeat('0', 32)
+-                    AND substr(parent, 37, 16) <> repeat('0', 16)) IS NOT TRUE THEN
+-                    RETURN NULL;
+-                END IF;
+-
+-                IF TG_ARGV[0] = 'api' THEN
+-                    -- Only the PUT handler supplies this timestamp and context for an exact write.
+-                    started := nullif(current_setting('warehouse.api_started_at', true), '')::timestamptz;
+-                    IF started IS NULL THEN RETURN NULL; END IF;
+-                END IF;
+-
+-                IF TG_ARGV[1] = 'line' THEN
+-                    SELECT a.location INTO site FROM public.picking_assignment a
+-                    WHERE a.order_id = NEW.order_id;
+-                ELSE
+-                    site := NEW.location;
+-                END IF;
+-
+-                IF site IS NOT NULL THEN
+-                    INSERT INTO warehouse_telemetry.edit
+-                        (location, started_at, writer, kind, traceparent, version)
+-                    VALUES (site, started, TG_ARGV[0], TG_ARGV[1], parent, version)
+-                    ON CONFLICT (location) DO UPDATE SET
+-                        id = DEFAULT, started_at = EXCLUDED.started_at, writer = EXCLUDED.writer,
+-                        kind = EXCLUDED.kind, traceparent = EXCLUDED.traceparent, version = EXCLUDED.version;
+-                END IF;
+-                RETURN NULL;
+-            END
+-            $$;
+-
+-            DO $$
+-            BEGIN
+-                IF to_regclass('public.picking_line') IS NOT NULL THEN
+-                    CREATE OR REPLACE TRIGGER warehouse_telemetry_line_api
+-                        AFTER UPDATE OF quantity_milli ON public.picking_line
+-                        FOR EACH ROW EXECUTE FUNCTION warehouse_telemetry.capture('api', 'line');
+-                    CREATE OR REPLACE TRIGGER warehouse_telemetry_line_scanner
+-                        AFTER UPDATE OF quantity ON public.picking_line
+-                        FOR EACH ROW EXECUTE FUNCTION warehouse_telemetry.capture('scanner', 'line');
+-                END IF;
+-                IF to_regclass('public.picking_stock') IS NOT NULL THEN
+-                    CREATE OR REPLACE TRIGGER warehouse_telemetry_stock_api
+-                        AFTER UPDATE OF units_milli ON public.picking_stock
+-                        FOR EACH ROW EXECUTE FUNCTION warehouse_telemetry.capture('api', 'stock');
+-                    CREATE OR REPLACE TRIGGER warehouse_telemetry_stock_scanner
+-                        AFTER UPDATE OF units ON public.picking_stock
+-                        FOR EACH ROW EXECUTE FUNCTION warehouse_telemetry.capture('scanner', 'stock');
+-                END IF;
+-            END
+-            $$;
+             """);
+         await cmd.ExecuteNonQueryAsync();
+     }
+
+-    public static async Task<PublicationEdit<Source>?> ReadEdit(NpgsqlTransaction tx, string location, CancellationToken ct)
++    public static async Task Stage(NpgsqlTransaction tx, PublicationReceipt<PublicationContext> receipt, CancellationToken ct)
+     {
+-        await using var cmd = new NpgsqlCommand("""
+-            SELECT id::text, started_at, writer, kind, traceparent, version
+-            FROM warehouse_telemetry.edit WHERE location=$1
+-            """, tx.Connection, tx);
+-        cmd.Parameters.AddWithValue(location);
+-        await using var row = await cmd.ExecuteReaderAsync(ct);
+-        return await row.ReadAsync(ct)
+-            ? new(row.GetString(0), row.GetFieldValue<DateTimeOffset>(1),
+-                new(row.GetString(2), row.GetString(3), row.GetString(4), row.GetString(5)))
+-            : null;
+-    }
+-
+-    public static async Task Stage(NpgsqlTransaction tx, PublicationReceipt<Source> receipt, CancellationToken ct)
+-    {
++        if (Endpoint is null) return;
+         var source = receipt.Source.Context;
+         var metric = new Metric(new(source.Writer, source.Kind), Math.Max(0, receipt.Lag.TotalMilliseconds),
+             receipt.Retries, source.Traceparent.EndsWith("-01", StringComparison.Ordinal)
+                 ? new(source.Traceparent, receipt.Input, source.Version) : null);
+-        const string consume = "DELETE FROM warehouse_telemetry.edit WHERE location=$1 AND id=$2::bigint RETURNING id";
+-        var sql = Endpoint is null ? consume : $"""
+-            WITH consumed AS (
+-                {consume}
+-            )
+-            INSERT INTO warehouse_telemetry.outbox(id, payload)
+-            SELECT id, $3 FROM consumed ON CONFLICT (id) DO NOTHING
+-            """;
+-        await using var cmd = new NpgsqlCommand(sql, tx.Connection, tx);
+-        cmd.Parameters.AddWithValue(receipt.Input);
+-        cmd.Parameters.AddWithValue(receipt.Source.Id);
+-        if (Endpoint is not null) cmd.Parameters.AddWithValue(JsonSerializer.Serialize(metric, Json));
++        await using var cmd = new NpgsqlCommand(
++            "INSERT INTO warehouse_telemetry.outbox(payload) VALUES ($1)", tx.Connection, tx);
++        cmd.Parameters.AddWithValue(JsonSerializer.Serialize(metric, Json));
+         await cmd.ExecuteNonQueryAsync(ct);
+     }
+
+--- a/src/Fulfillment.Application/Publication.cs
++++ b/src/Fulfillment.Application/Publication.cs
+@@ -40,7 +40,9 @@
+                 .WatchMappedThrough<Line, Ticket>(line => line.OrderId, parentKeyColumn: "order_id")
+                 .PublishOnDemand(e => e is ElasticMaterializationTransportException { Retryable: true }
+                     or NpgsqlException { IsTransient: true }, TimeSpan.FromMilliseconds(100))
+-                .ObservePublication<CorrectionTelemetry.Source>(CorrectionTelemetry.ReadEdit, CorrectionTelemetry.Stage);
++                .CaptureContext<Line>("line")
++                .CaptureContext<Stock>("stock")
++                .ObservePublication("warehouse", "scanner", CorrectionTelemetry.Stage);
+         }
+
+         async IAsyncEnumerable<string> Locations([EnumeratorCancellation] CancellationToken ct)
+--- a/tests/Warehouse.Publication.Tests/Program.cs
++++ b/tests/Warehouse.Publication.Tests/Program.cs
+@@ -1,4 +1,4 @@
+-using System.Collections.Concurrent;
++using Cohesive.Adapters.Elastic.Testing;
+ using System.Diagnostics;
+ using System.Net;
+ using System.Net.Sockets;
+@@ -21,58 +21,13 @@
+ try
+ {
+     await using var db = NpgsqlDataSource.Create(testConnection.ConnectionString);
+-    var docs = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+-    var writes = new ConcurrentQueue<(string Location, int Status, long At)>();
+-    var messages = new ConcurrentQueue<(string Body, int Status, long At)>();
+-    var unexpected = new ConcurrentQueue<string>();
+-    int searchFailures = 2, collectorFailures = 1;
+-
+-    var builder = WebApplication.CreateBuilder();
+-    builder.Logging.ClearProviders();
+-    builder.Services.AddRequestDecompression();
+-    builder.WebHost.UseUrls("http://127.0.0.1:0");
+-    await using var doubles = builder.Build();
+-    doubles.UseRequestDecompression();
+-    doubles.MapMethods("/{index}/_doc/{location}", ["PUT", "GET"], async (HttpContext ctx, string index, string location) =>
+-    {
+-        ctx.Response.Headers["X-Elastic-Product"] = "Elasticsearch";
+-        if (ctx.Request.Method == "GET" && index == "warehouse-pick-pages-milli")
+-        {
+-            return docs.TryGetValue(location, out var page)
+-                ? Results.Text($$"""{"_index":"{{index}}","_id":"{{location}}","found":true,"_source":{{page}}}""", "application/json")
+-                : Results.Json(new { _index = index, _id = location, found = false }, statusCode: 404);
+-        }
+-        if (ctx.Request.Method != "PUT" || index != "warehouse-pick-pages-milli-g1")
+-        {
+-            unexpected.Enqueue($"{ctx.Request.Method} {ctx.Request.Path}");
+-            return Results.StatusCode(404);
+-        }
+-        using var body = new StreamReader(ctx.Request.Body);
+-        var replacement = await body.ReadToEndAsync();
+-        if (location == "W8" && Interlocked.Decrement(ref searchFailures) >= 0)
+-        {
+-            await Task.Delay(100);
+-            writes.Enqueue((location, 503, Stopwatch.GetTimestamp()));
+-            return Results.Json(new { error = "temporarily unavailable", status = 503 }, statusCode: 503);
+-        }
+-        writes.Enqueue((location, 201, Stopwatch.GetTimestamp()));
+-        docs[location] = replacement;
+-        return Results.Json(new { _index = index, _id = location, result = "created" }, statusCode: 201);
+-    });
+-    doubles.MapPost("/telemetry", async (HttpContext ctx) =>
+-    {
+-        using var body = new StreamReader(ctx.Request.Body);
+-        var payload = await body.ReadToEndAsync();
+-        var status = Interlocked.Decrement(ref collectorFailures) >= 0 ? 503 : 204;
+-        messages.Enqueue((payload, status, Stopwatch.GetTimestamp()));
+-        return Results.StatusCode(status);
+-    });
+-    doubles.MapFallback((HttpContext ctx) =>
+-    {
+-        unexpected.Enqueue($"{ctx.Request.Method} {ctx.Request.Path}");
+-        return Results.NotFound();
+-    });
+-    await doubles.StartAsync();
++    await using var doubles = new ElasticPublicationFixture("warehouse-pick-pages-milli", "warehouse-pick-pages-milli-g1");
++    doubles.FailWrites("W8", 2);
++    doubles.FailExports();
++    var docs = doubles.Documents;
++    var messages = doubles.Exports;
++    var writes = doubles.Writes;
++    var unexpected = doubles.Unexpected;
+
+     var listener = new TcpListener(IPAddress.Loopback, 0);
+     listener.Start();
+@@ -86,8 +41,8 @@
+         foreach (var arg in args) info.ArgumentList.Add(arg);
+         info.Environment["ConnectionStrings__Orders"] = testConnection.ConnectionString;
+         info.Environment["ASPNETCORE_URLS"] = address;
+-        info.Environment["WAREHOUSE_SEARCH_URL"] = doubles.Urls.Single();
+-        info.Environment["WAREHOUSE_TELEMETRY_URL"] = doubles.Urls.Single() + "/telemetry";
++        info.Environment["WAREHOUSE_SEARCH_URL"] = doubles.Url;
++        info.Environment["WAREHOUSE_TELEMETRY_URL"] = doubles.CollectorUrl;
+         info.Environment["Logging__LogLevel__Default"] = "Warning";
+         return Process.Start(info) ?? throw new InvalidOperationException("Cannot start application");
+     }
+--- a/tests/Warehouse.Publication.Tests/Warehouse.Publication.Tests.csproj
++++ b/tests/Warehouse.Publication.Tests/Warehouse.Publication.Tests.csproj
+@@ -1,5 +1,6 @@
+ <Project Sdk="Microsoft.NET.Sdk.Web">
+   <ItemGroup>
+     <PackageReference Include="Npgsql" Version="[10.0.3]" />
++    <PackageReference Include="Cohesive.Adapters.Elastic" Version="[0.1.0-eval.ca46a6c4]" />
+   </ItemGroup>
+ </Project>

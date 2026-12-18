@@ -15,7 +15,7 @@ MODEL = "gpt-6.2-sol"
 SECONDS = 45 * 60
 
 
-def read_config(mcp_manifest):
+def read_config(mcp_manifest, participant=None):
     """Disable inherited servers and optionally register only the evaluator-owned semantic sidecar."""
     inventory = json.loads(subprocess.check_output(["codex", "mcp", "list", "--json"], text=True))
     values = {}
@@ -24,6 +24,12 @@ def read_config(mcp_manifest):
         values[server["name"]] = {key: value, "enabled": False}
     if mcp_manifest:
         server = json.loads(mcp_manifest.read_text())["mcpServers"]["cohesive"]
+        # Only evaluator-generated manifests can opt in to the offline participant's loopback.
+        if "container:__participant__" in server.get("args", []):
+            if not participant or not participant.startswith("order-author-"):
+                raise ValueError("Missing isolated author container")
+            server["args"] = ["container:" + participant if arg == "container:__participant__" else arg
+                              for arg in server["args"]]
         values["cohesive"] = dict(server, command=shutil.which("docker"), cwd=tempfile.gettempdir(), enabled=True)
     return [arg for name, settings in values.items() for key, value in settings.items()
             for arg in ("-c", f"mcp_servers.{name}.{key}={json.dumps(value)}")]
@@ -106,7 +112,7 @@ async def controller(work, binary, model, mcp, *, writable=False, extra_args=(),
         app = await asyncio.create_subprocess_exec("codex", "app-server", "--stdio", "--disable", "apps",
             "--disable", "plugins", "--disable", "remote_plugin", "--enable", "skip_host_skill_discovery",
             "--disable", "multi_agent", "-c", 'web_search="disabled"', "-c", "project_doc_max_bytes=0",
-            *read_config(mcp), cwd=tempfile.gettempdir(), limit=16777216, stdin=-1, stdout=-1)
+            *read_config(mcp, container), cwd=tempfile.gettempdir(), limit=16777216, stdin=-1, stdout=-1)
         stack.push_async_callback(terminate, app)
         await rpc(app, 1, "initialize", dict(clientInfo=dict(name="order-calibration", version="1"),
                                              capabilities=dict(experimentalApi=True)))
