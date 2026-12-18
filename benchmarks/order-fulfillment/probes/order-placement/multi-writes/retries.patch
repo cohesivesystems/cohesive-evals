@@ -1,0 +1,57 @@
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -63,9 +63,9 @@
+
+     // Only an explicitly aborted transaction is eligible. No retries of ambiguous commits.
+-    static async Task<string?> First(PairStore store, Basket input)
++    static async Task<string?> Attempt(PairStore store, Basket input, int attempt = 0)
+     {
+         try
+         {
+-            if (!await store.Place(input, 0)) throw new InvalidDataException("Unexpected rejection");
++            if (!await store.Place(input, attempt)) throw new InvalidDataException("Unexpected rejection");
+             return null;
+         }
+@@ -111,5 +111,5 @@
+             }
+         };
+-        var states = await Task.WhenAll(First(store, forward), First(store, reverse));
++        var states = await Task.WhenAll(Attempt(store, forward), Attempt(store, reverse));
+         store.OnLock = null;
+         if (!held.Order().SequenceEqual(["sku0", "sku1"]) || states.Count(x => x != null) != 1)
+@@ -139,4 +139,5 @@
+         var ticks = new long[count];
+         var states = new string?[count];
++        var retryErrors = new List<string>?[count];
+         var retries = new int[count];
+         async Task Place(int i)
+@@ -144,9 +145,19 @@
+             long start = Stopwatch.GetTimestamp();
+             var input = requests[i];
+-            states[i] = await First(store, input);
++            states[i] = await Attempt(store, input);
+             if (states[i] != null)
+             {
+-                retries[i]++;
+-                if (!await store.Place(input.Ordered(), 1)) throw new InvalidDataException("Failed retry");
++                if (scenario != "opposed") throw new InvalidDataException("Unexpected canonical deadlock");
++                var ordered = input.Ordered();
++                // The survivor can still hold its first lock. Count every further
++                // victim and bound retries even when the replacement attempt loses.
++                while (true)
++                {
++                    var state = await Attempt(store, ordered, ++retries[i]);
++                    if (state == null) break;
++                    (retryErrors[i] ??= []).Add(state);
++                    if (retries[i] >= 3) throw new InvalidDataException($"Deadlock retry limit {arm}/{round}/{i}");
++                    await Task.Delay(retries[i]);
++                }
+             }
+             ticks[i] = Stopwatch.GetTimestamp()-start;
+@@ -164,5 +175,5 @@
+         long allocated = GC.GetTotalAllocatedBytes(true)-memory;
+         await Fixture.VerifyPairs(db, pairs, count, ids);
+-        return new { arm, scenario, round, pairs, elapsed, cpuNs, allocated, ticks, states, retries,
++        return new { arm, scenario, round, pairs, elapsed, cpuNs, allocated, ticks, states, retries, retryErrors,
+             first = requests.Select(x => x.First), second = requests.Select(x => x.Second), verified = count };
+     }

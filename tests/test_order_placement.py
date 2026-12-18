@@ -17,7 +17,9 @@ from cohesive_evals import (
     order_handoff,
     order_insert_dispatch,
     order_inserts,
+    order_multi,
     order_placement,
+    order_races,
     order_reduction,
     order_write_plans,
     order_write_response,
@@ -165,6 +167,352 @@ class PlacementTests(unittest.TestCase):
         for case in report["cases"].values():
             for effect in ("efCommitOverRollback", "sdkOverEfCommit"):
                 self.assertEqual(case[effect]["Conflict"]["pairs"], 36)
+
+    def test_two_item_orders(self):
+        """Replay every round and reconcile deadlock victims with whole-order attempts."""
+        report = order_batching.replay(PROBE, order_batching.MULTI)["validated"]
+        self.assertEqual(report["orders"], 41472)
+        for case in ("disjoint", "ordered"):
+            self.assertFalse(any(report["cases"][case]["deadlocks"].values()))
+        victims = report["cases"]["opposed"]["deadlocks"]
+        self.assertTrue(all(0 < count <= 2304 for count in victims.values()))
+        self.assertEqual(report["attempts"], report["orders"] + sum(victims.values()))
+        for arm in victims:
+            self.assertEqual(report["orderedOverOpposed"][arm]["p99Us"]["pairs"], 36)
+
+    def test_reject_inconsistent_forced_deadlock(self):
+        """A victim must leave no row before the retry and reacquire in canonical order."""
+        data = read_trials(PROBE / "multi/validated", ("first",))["first"]
+        check = data["checks"]["sdk"]
+        order_multi.preflight(check)
+        for change in (
+            {"beforeRetry": check["victim"]},
+            {"retryLocks": ["sku1", "sku0"]},
+            {"held": ["sku0", "sku0"]},
+            {"afterRetry": [1]},
+            {"states": ["40P01", "40P01"]},
+            {"insufficientRolledBack": False},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                order_multi.preflight(check | change)
+
+    def test_reject_impossible_two_item_schedule(self):
+        """Reject order drift, double victims, missing retries and other SQL errors."""
+        data = read_trials(PROBE / "multi/validated", ("first",))["first"]
+        row = next(r for r in data["samples"] if r["scenario"] == "opposed")
+        for change in (
+            {"first": row["second"]},
+            {"states": ["40001", *row["states"][1:]]},
+            {
+                "states": ["40P01", *row["states"][1:]],
+                "retries": [0, *row["retries"][1:]],
+            },
+            {
+                "states": ["40P01", "40P01", *row["states"][2:]],
+                "retries": [1, 1, *row["retries"][2:]],
+            },
+            {"verified": 127},
+        ):
+            with self.subTest(field=next(iter(change))), self.assertRaises(ValueError):
+                order_multi.check_batch(
+                    row | change, ("opposed", 8, 4), 0, row["round"], data["frequency"]
+                )
+
+    def test_post_write_clocks(self):
+        """Keep the same request for every p99 interval and reject damaged timings."""
+        for study in (order_batching.FINISH_INITIAL, order_batching.FINISH_PROFILE):
+            report = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(report["orders"], 9216)
+        data = read_trials(PROBE / "finish/profile/validated", ("first",))["first"]
+        row = next(r for r in data["samples"] if r["arm"] == "sdk")
+        metrics = order_multi.finish_metrics(row)
+        # Nearest-rank p99 for 128 requests is the second-slowest request.
+        tail = row["ticks"].index(sorted(row["ticks"])[-2])
+        phases = row["stages"][tail]["ns"]
+        actual = metrics["p99RequestUs"]
+        self.assertEqual(actual["request"], row["ticks"][tail] / 1000)
+        self.assertEqual(
+            actual["finish"],
+            (sum(phases.values()) - phases["write"] - phases["commit"]) / 1000,
+        )
+        self.assertEqual(
+            actual["arguments"], (phases["subject"] + phases["input"]) / 1000
+        )
+        for change in (
+            {"operations": 3},
+            {"ns": phases | {"input": -1}},
+            {"ns": phases | {"commit": row["ticks"][tail]}},
+            {"ns": {k: v for k, v in phases.items() if k != "trace"}},
+        ):
+            stages = row["stages"].copy()
+            stages[tail] = stages[tail] | change
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                order_multi.finish_metrics(row | {"stages": stages})
+
+    def test_leaf_rotations(self):
+        """Replay the two directions and reject cross-revision comparisons."""
+        studies = (order_batching.LEAF, order_batching.LEAF_REVERSED)
+        for study in studies:
+            report = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(report["orders"], 55296)
+            self.assertEqual(
+                report["attempts"],
+                55296 + sum(report["cases"]["opposed"]["deadlocks"].values()),
+            )
+        result = order_batching.pipeline_comparison(PROBE, studies)
+        self.assertEqual(result, read_json(PROBE / "finish/ordered.json"))
+        self.assertEqual(result["sdkOver"]["batched"]["ordersPerSecond"]["pairs"], 72)
+        with self.assertRaisesRegex(ValueError, "Mismatched pipeline"):
+            order_batching.pipeline_comparison(
+                PROBE, (studies[0], order_batching.SELECTIVE_REVERSED)
+            )
+
+    def test_lock_diagnostics(self):
+        """Check both profiles and reject missing, misordered or misattributed samples."""
+        for study in (order_batching.LOCK_PROFILE, order_batching.SELECTIVE_PROFILE):
+            result = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(result["orders"], 13824)
+        folder = PROBE / "lock-time/profile/validated"
+        data = read_trials(folder, ("first",))["first"]
+        row = next(r for r in data["samples"] if r["arm"] == "sdk")
+        metrics = order_multi.lock_metrics(row, selective=True)
+        self.assertAlmostEqual(
+            metrics["heldUs"],
+            sum(
+                sample["secondLockUs"] + sample["toWriteUs"] + sample["toCommitUs"]
+                for sample in row["server"]
+            )
+            / 128,
+        )
+        with self.assertRaisesRegex(ValueError, "insert policy"):
+            order_multi.lock_metrics(row, selective=False)
+        for field, change in (
+            ("server", {"id": "o1"}),
+            ("server", {"toWriteUs": -1}),
+            ("client", {"commit": row["ticks"][0]}),
+            ("statements", {"rows": 0}),
+        ):
+            items = row[field].copy()
+            items[0] = items[0] | change
+            with (
+                self.subTest(field=field, change=change),
+                self.assertRaises(ValueError),
+            ):
+                order_multi.lock_metrics(row | {field: items}, selective=True)
+
+    def test_selective_orders(self):
+        """Require both clean rotations and reproduce the paired shared-pair result."""
+        for study in (order_batching.SELECTIVE, order_batching.SELECTIVE_REVERSED):
+            report = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(report["orders"], 55296)
+            self.assertEqual(
+                report["attempts"],
+                55296 + sum(report["cases"]["opposed"]["deadlocks"].values()),
+            )
+        combined = order_batching.pipeline_comparison(
+            PROBE, (order_batching.SELECTIVE, order_batching.SELECTIVE_REVERSED)
+        )
+        self.assertEqual(combined, read_json(PROBE / "lock-time/ordered.json"))
+        self.assertEqual(combined["orders"], 36864)
+        self.assertEqual(combined["sdkOver"]["batched"]["ordersPerSecond"]["pairs"], 72)
+
+    def test_pipelined_orders(self):
+        """Verify both run orders independently, including every deadlock abort."""
+        for study in (order_batching.PIPELINED, order_batching.PIPELINE_REVERSED):
+            result = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(result["orders"], 55296)
+            cases = result["cases"]
+            self.assertEqual(
+                result["attempts"], 55296 + sum(cases["opposed"]["deadlocks"].values())
+            )
+            for case in ("ordered", "disjoint"):
+                self.assertFalse(any(cases[case]["deadlocks"].values()))
+            self.assertEqual(
+                cases["ordered"]["batchedOverEf"]["ordersPerSecond"]["pairs"], 36
+            )
+            self.assertEqual(
+                cases["ordered"]["sdkOver"]["batched"]["p99Us"]["pairs"], 36
+            )
+
+    def test_ordered_pipeline_comparison(self):
+        """Pool all six ordered trials using the same verified schedules as the individual reports."""
+        result = order_batching.pipeline_comparison(PROBE)
+        self.assertEqual(result, read_json(PROBE / "multi-pipeline/ordered.json"))
+        self.assertEqual(result["orders"], 36864)
+        self.assertEqual(result["sdkOver"]["batched"]["ordersPerSecond"]["pairs"], 72)
+
+    def test_pipeline_profile_verifies_update_before_lock(self):
+        """Reject reversing the two statements even though the command count stays fixed."""
+        profile = order_batching.replay(PROBE, order_batching.PIPELINE_PROFILE)[
+            "validated"
+        ]
+        self.assertEqual(profile["orders"], 18432)
+        folder = PROBE / "multi-pipeline/profile/validated"
+        data = read_trials(folder, ("first",))["first"]
+        row = next(r for r in data["samples"] if r["arm"] == "sdk")
+        sql = read_json(PROBE / "multi-writes/statements.json")
+        commands = data["commands"].copy()
+        commands[commands.index(sql["update"] + ";\n" + sql["lock"])] = (
+            sql["lock"] + ";\n" + sql["update"]
+        )
+        with self.assertRaisesRegex(ValueError, "Npgsql command"):
+            order_multi.phases(
+                row, commands, sql, order_multi.Schedule.PIPELINE_PROFILE
+            )
+
+    def test_overlay_hashes_survive_repeated_names(self):
+        """Require each same-named overlay to contribute to the archived source hashes."""
+        study = order_batching.PIPELINE_PROFILE
+        files = order_batching.inputs_for(PROBE, study)
+        sources = order_batching.matrix.sources(PROBE / "matrix", files)
+        self.assertNotEqual(
+            sources["profile.patch"], sources["multi-pipeline/profile.patch"]
+        )
+        with self.assertRaisesRegex(ValueError, "Ambiguous"):
+            order_batching.matrix.sources(
+                PROBE / "matrix", (*files, PROBE / "multi-pipeline/profile.patch")
+            )
+
+    def test_projected_write_trials(self):
+        """Replay both timing profiles and pair the uninstrumented controls in all 36 rounds."""
+        for study in (order_batching.MULTI_BEFORE, order_batching.MULTI_AFTER):
+            profile = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(profile["orders"], 13824)
+            self.assertEqual(set(profile["sdkMinusEfUs"]), set(order_multi.PHASES))
+        report = order_batching.replay(PROBE, order_batching.MULTI_WRITES)["validated"]
+        self.assertEqual(report["orders"], 55296)
+        for name, case in report["cases"].items():
+            self.assertEqual(case["serialOverEf"]["ordersPerSecond"]["pairs"], 36)
+            self.assertEqual(case["sdkOver"]["serial"]["ordersPerSecond"]["pairs"], 36)
+            if name != "opposed":
+                self.assertFalse(any(case["deadlocks"].values()))
+        opposed = report["cases"]["opposed"]
+        self.assertEqual(
+            report["attempts"], report["orders"] + sum(opposed["deadlocks"].values())
+        )
+        self.assertEqual(sum(opposed["repeatVictims"].values()), 2)
+
+    def test_write_profile_needs_both_locks_and_exact_sql(self):
+        """Reject a swapped command, missing second read, or duration exceeding request time."""
+        folder = PROBE / "multi-writes"
+        data = read_trials(folder / "after/validated", ("first",))["first"]
+        row = next(r for r in data["samples"] if r["arm"] == "sdk")
+        sql = read_json(folder / "statements.json")
+        calls = row["calls"][0]
+        for bad in (
+            calls[:2] + calls[3:],
+            [calls[1], calls[0], *calls[2:]],
+            [calls[0] | {"ns": row["ticks"][0]}, *calls[1:]],
+        ):
+            with self.assertRaises(ValueError):
+                order_multi.phases(
+                    row | {"calls": [bad, *row["calls"][1:]]},
+                    data["commands"],
+                    sql,
+                    order_multi.Schedule.AFTER,
+                )
+
+    def test_repeated_victim_requires_separate_postgres_abort(self):
+        """Every extra retry must follow a distinct deadlock and respect the three-retry cap."""
+        data = read_trials(PROBE / "multi-writes/matched/validated", ("first",))[
+            "first"
+        ]
+        row = next(r for r in data["samples"] if any(r["retryErrors"]))
+        victim = row["retries"].index(2)
+        for errors, retries in ((None, 2), (["40001"], 2), (["40P01"] * 3, 4)):
+            changed = row | {
+                "retries": row["retries"].copy(),
+                "retryErrors": row["retryErrors"].copy(),
+            }
+            changed["retries"][victim] = retries
+            changed["retryErrors"][victim] = errors
+            with self.assertRaises(ValueError):
+                order_multi.check_batch(
+                    changed,
+                    ("opposed", 8, 4),
+                    0,
+                    row["round"],
+                    data["frequency"],
+                    bounded=True,
+                )
+
+    def test_stock_races(self):
+        """Verify complete concurrency studies and count actual retries across all arms."""
+        for study in (order_batching.STOCK_RACES, order_batching.ROTATED_RACES):
+            result = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(result["orders"], 73728)
+            retries = 0
+            for name, count in {
+                "last": 1,
+                "scarce": 4,
+                "duplicates": 2,
+                "conflicts": 1,
+            }.items():
+                case = result["cases"][name]
+                self.assertEqual(case["sdkOver"]["commit"]["p99Us"]["pairs"], 36)
+                for stats in case["race"].values():
+                    self.assertEqual(stats["waves"], 576)
+                    self.assertEqual(
+                        sum(stats["ordersByQuantity"].values()), count * 576
+                    )
+                    self.assertLessEqual(stats["maxRetriesPerRequest"], count - 1)
+                    if name in ("last", "conflicts"):
+                        self.assertEqual(stats["retries"], 0)
+                    retries += stats["retries"]
+            self.assertEqual(result["attempts"], 73728 + retries)
+
+    def test_reject_impossible_stock_races(self):
+        """Reject corrupt winner chains, stale refreshes, evidence and wave timestamps."""
+        sample = read_trials(PROBE / "races/validated", ("first",))["first"]["samples"]
+        row = next(r for r in sample if r["name"] == "scarce" and r["arm"] == "sdk")
+        examples = order_batching.expected_examples()
+
+        def verify():
+            """Validate a single measured batch after each targeted mutation."""
+            order_races.check(row, examples, order_races.Launch.FIXED, evidence=True)
+
+        verify()
+        winners = [
+            h["attempts"][-1]
+            for h in row["histories"][:8]
+            if h["attempts"][-1]["outcome"] == "Placed"
+        ]
+        self.assertEqual(sorted(a["read"]["Revision"] for a in winners), [0, 1, 2, 3])
+        first = winners[0]["read"]
+        retry = next(h["attempts"] for h in row["histories"] if len(h["attempts"]) > 1)
+        for obj, key, changed in (
+            (first, "Revision", winners[1]["read"]["Revision"]),
+            (first, "Available", -1),
+            (retry[1], "read", retry[0]["read"]),
+            (retry[0]["record"], "Outcome", "Placed"),
+            (retry[0]["record"], "Events", []),
+            (row["starts"], 0, row["elapsed"]),
+            (row["retries"], 0, row["retries"][0] + 1),
+        ):
+            with self.subTest(key=key):
+                original = obj[key]
+                obj[key] = changed
+                with self.assertRaises(ValueError):
+                    verify()
+                obj[key] = original
+
+    def test_duplicate_outcomes_depend_on_the_actual_winner(self):
+        """Swapping replay and conflict keeps totals but violates quantity precedence."""
+        sample = read_trials(PROBE / "races/validated", ("first",))["first"]["samples"]
+        row = next(
+            r for r in sample if r["name"] == "conflicts" and r["arm"] == "csharp"
+        )
+        finals = [h["attempts"][-1] for h in row["histories"][:8]]
+        replay = next(a for a in finals if a["outcome"] == "Replay")
+        conflict = next(a for a in finals if a["outcome"] == "Conflict")
+        replay["outcome"], conflict["outcome"] = "Conflict", "Replay"
+        with self.assertRaisesRegex(ValueError, "Impossible race decision"):
+            order_races.check(
+                row,
+                order_batching.expected_examples(),
+                order_races.Launch.FIXED,
+                evidence=False,
+            )
 
     def test_mixed_schedules(self):
         """Require complete attempts and the same SQL and fixture across both rotations."""

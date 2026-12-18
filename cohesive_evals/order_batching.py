@@ -8,7 +8,7 @@ from enum import Enum, auto
 from pathlib import Path
 from statistics import median
 
-from cohesive_evals import order_budgets, order_mixed
+from cohesive_evals import order_budgets, order_mixed, order_multi, order_races
 from cohesive_evals import order_handoff as gate
 from cohesive_evals import order_placement as placement
 from cohesive_evals.evidence import dump, read_json
@@ -66,11 +66,17 @@ class Study:
     trials: tuple[str, ...] = TRIALS
     reader: EvidenceProfile | None = None
     repeat_of: str | None = None
-    mixed: order_mixed.Schedule | None = None
+    server_args: tuple[str, ...] = ()
+    two_line: order_multi.Schedule | None = None
+    mixed: order_mixed.Schedule | order_races.Launch | None = None
 
     @property
     def scenarios(self):
         """Choose the workloads for a diagnostic or the full native schedule."""
+        if self.two_line:
+            return order_multi.SCENARIOS
+        if isinstance(self.mixed, order_races.Launch):
+            return order_races.SCENARIOS
         if self.mixed:
             return order_mixed.SCENARIOS
         if self.tail:
@@ -82,7 +88,7 @@ class Study:
     @property
     def schedules(self):
         """Profiles record individual command clocks separately from ordinary throughput."""
-        if self.mixed:
+        if self.mixed or self.two_line:
             return {"validated": True}
         if self.tail == TailProfile.VARIABILITY:
             return {"profile": True}
@@ -298,6 +304,162 @@ ROLLBACK_ROTATED = paired_completion(MIXED_ROTATED, "unwritten/rotated")
 ROLLBACK_END = unwritten(MIXED_END, "unwritten/ends")
 ROLLBACK_SUCCESS = unwritten(TRACE_VIEW, "unwritten/success")
 
+STOCK_RACES = replace(
+    ROLLBACK_FIXED,
+    folder="races",
+    revision="872fb7c19017e96eee6dd0b4f10dcf7722f6052c",
+    sources=(*ROLLBACK_FIXED.sources, "races/StockRace.cs"),
+    overlays=(*ROLLBACK_FIXED.overlays, "races/races.patch"),
+    mixed=order_races.Launch.FIXED,
+)
+MULTI = Study(
+    folder="multi",
+    two_line=order_multi.Schedule.ORIGINAL,
+    revision=STOCK_RACES.revision,
+    control="ef",
+    reference="csharp",
+    strategies={"sdk": "Atomic", "ef": "EF Core", "csharp": "Npgsql"},
+    commands={},
+    sources=(*ROLLBACK_FIXED.sources, "multi/TwoLines.cs", "multi/RunPairs.cs"),
+    overlays=(*ROLLBACK_FIXED.overlays, "multi/multi.patch"),
+)
+MULTI_WRITES = replace(
+    MULTI,
+    folder="multi-writes/matched",
+    revision="ae983f88e13c5ec8156bcda7856c5c50bc67d398",
+    two_line=order_multi.Schedule.CONTROL,
+    strategies={
+        "sdk": "Atomic",
+        "serial": "Sequential",
+        "ef": "EF Core",
+        "csharp": "Npgsql",
+    },
+    overlays=(
+        *MULTI.overlays,
+        "multi-writes/control.patch",
+        "multi-writes/retries.patch",
+    ),
+)
+MULTI_BEFORE = replace(
+    MULTI,
+    folder="multi-writes/before",
+    two_line=order_multi.Schedule.BEFORE,
+    overlays=(*MULTI.overlays, "multi-writes/profile.patch"),
+)
+MULTI_AFTER = replace(
+    MULTI_BEFORE,
+    folder="multi-writes/after",
+    two_line=order_multi.Schedule.AFTER,
+    revision=MULTI_WRITES.revision,
+)
+PIPELINED = replace(
+    MULTI_WRITES,
+    folder="multi-pipeline/matched",
+    revision="3bbfbe58fdfc19d9a37627e0e1f81dcbee00fc24",
+    two_line=order_multi.Schedule.PIPELINED,
+    strategies={
+        "sdk": "Pipelined",
+        "batched": "Batched",
+        "ef": "EF Core",
+        "csharp": "Npgsql",
+    },
+    overlays=(*MULTI_WRITES.overlays, "multi-pipeline/matched.patch"),
+)
+PIPELINE_REVERSED = replace(
+    PIPELINED,
+    folder="multi-pipeline/reverse",
+    two_line=order_multi.Schedule.REVERSED,
+    overlays=(*PIPELINED.overlays, "multi-pipeline/reverse.patch"),
+)
+PIPELINE_PROFILE = replace(
+    PIPELINED,
+    folder="multi-pipeline/profile",
+    two_line=order_multi.Schedule.PIPELINE_PROFILE,
+    overlays=(*MULTI_AFTER.overlays, "multi-pipeline/profile.patch"),
+)
+LOCK_PROFILE = replace(
+    PIPELINED,
+    folder="lock-time/initial",
+    two_line=order_multi.Schedule.OCCUPANCY,
+    strategies={
+        arm: label for arm, label in PIPELINED.strategies.items() if arm != "csharp"
+    },
+    overlays=(*PIPELINED.overlays, "lock-time/clocks.patch"),
+    sdk_patches=("lock-time/clocks-sdk.patch",),
+    server_args=(
+        "-c",
+        "track_commit_timestamp=on",
+        "-c",
+        "shared_preload_libraries=pg_stat_statements",
+        "-c",
+        "pg_stat_statements.track_planning=on",
+    ),
+)
+SELECTIVE = replace(
+    PIPELINED,
+    folder="lock-time/matched",
+    revision="96027259ce2fdbfb81977ad7610cfcd7f1bdfd06",
+    strategies=PIPELINED.strategies | {"sdk": "Selective", "batched": "Counted"},
+    overlays=(*PIPELINED.overlays, "lock-time/control.patch"),
+    sdk_patches=("lock-time/control-sdk.patch",),
+)
+SELECTIVE_REVERSED = replace(
+    SELECTIVE,
+    folder="lock-time/reverse",
+    two_line=order_multi.Schedule.REVERSED,
+    overlays=(*PIPELINE_REVERSED.overlays, "lock-time/control.patch"),
+)
+SELECTIVE_PROFILE = replace(
+    LOCK_PROFILE,
+    folder="lock-time/profile",
+    revision=SELECTIVE.revision,
+    strategies={
+        arm: label for arm, label in SELECTIVE.strategies.items() if arm != "csharp"
+    },
+    overlays=(*LOCK_PROFILE.overlays, "lock-time/measured.patch"),
+    sdk_patches=(
+        *SELECTIVE.sdk_patches,
+        "lock-time/clock-context.patch",
+        *LOCK_PROFILE.sdk_patches,
+    ),
+)
+FINISH_INITIAL = replace(
+    PIPELINED,
+    revision=SELECTIVE.revision,
+    folder="finish/initial",
+    strategies={"sdk": "Pipelined", "batched": "Batched"},
+    two_line=order_multi.Schedule.FINISH,
+    overlays=(*PIPELINED.overlays, "finish/stages.patch"),
+    sdk_patches=("finish/stages-sdk.patch",),
+)
+LEAF = replace(
+    PIPELINED,
+    revision="30290601388092e1759814b741e26109ec86f9d8",
+    folder="finish/matched",
+    strategies=PIPELINED.strategies | {"sdk": "Selected", "batched": "Indexed"},
+    overlays=(*PIPELINED.overlays, "finish/index.patch"),
+    sdk_patches=("finish/index-sdk.patch",),
+)
+LEAF_REVERSED = replace(
+    LEAF,
+    folder="finish/reverse",
+    two_line=order_multi.Schedule.REVERSED,
+    overlays=(*PIPELINE_REVERSED.overlays, "finish/index.patch"),
+)
+FINISH_PROFILE = replace(
+    FINISH_INITIAL,
+    revision=LEAF.revision,
+    folder="finish/profile",
+    strategies={arm: LEAF.strategies[arm] for arm in FINISH_INITIAL.strategies},
+    overlays=(*FINISH_INITIAL.overlays, "finish/stage-index.patch"),
+    sdk_patches=(*FINISH_INITIAL.sdk_patches, *LEAF.sdk_patches),
+)
+ROTATED_RACES = replace(
+    STOCK_RACES,
+    folder="races-rotated",
+    overlays=(*STOCK_RACES.overlays, "races/launch.patch"),
+    mixed=order_races.Launch.ROTATED,
+)
 TRACE_REPEAT = replace(
     TRACE_VIEW, folder="traversal-repeat", repeat_of=TRACE_VIEW.folder
 )
@@ -392,6 +554,23 @@ STUDIES = {
     "rollback-rotated": ROLLBACK_ROTATED,
     "rollback-ends": ROLLBACK_END,
     "rollback-success": ROLLBACK_SUCCESS,
+    STOCK_RACES.folder: STOCK_RACES,
+    MULTI.folder: MULTI,
+    "multi-writes": MULTI_WRITES,
+    "multi-before": MULTI_BEFORE,
+    "multi-after": MULTI_AFTER,
+    "finish-initial": FINISH_INITIAL,
+    "finish-profile": FINISH_PROFILE,
+    "finish-matched": LEAF,
+    "finish-reverse": LEAF_REVERSED,
+    "lock-initial": LOCK_PROFILE,
+    "lock-matched": SELECTIVE,
+    "lock-reverse": SELECTIVE_REVERSED,
+    "lock-profile": SELECTIVE_PROFILE,
+    "multi-pipeline": PIPELINED,
+    "multi-pipeline-reverse": PIPELINE_REVERSED,
+    "multi-pipeline-profile": PIPELINE_PROFILE,
+    ROTATED_RACES.folder: ROTATED_RACES,
     "trace-stages": TRACE_STAGES,
     "trace-pair": TRACE_PAIR,
     "decode-base": DECODE_BASE,
@@ -557,6 +736,9 @@ def check_rules(data, study):
 
 def checked(data, index, expanded, study=CREATIONS):
     """Yield matched measurements after checking schedule, handoffs and command counts."""
+    if study.two_line:
+        yield from order_multi.checked(data, index, study.strategies, study.two_line)
+        return
     long_run = study.tail == TailProfile.VARIABILITY
     count = matrix.COUNT * (4 if long_run else 1)
     if (
@@ -595,10 +777,12 @@ def checked(data, index, expanded, study=CREATIONS):
     if study.mixed == order_mixed.Schedule.TRANSACTION_END:
         # Only timed batches replace the plain EF arm with a second journal.
         timed_evidence.add(study.reference)
+    racing = isinstance(study.mixed, order_races.Launch)
+    examples = expected_examples() if study.mixed else None
     rows = iter(data["samples"])
     for number in range(matrix.ROUNDS):
-        if study.mixed:
-            reference = order_mixed.expected(expected_examples(), study.mixed, number)
+        if study.mixed and not racing:
+            reference = order_mixed.expected(examples, study.mixed, number)
         for step in range(len(study.scenarios)):
             scenario = (step + index + number) % len(study.scenarios)
             name, clients, skus = study.scenarios[scenario]
@@ -637,7 +821,13 @@ def checked(data, index, expanded, study=CREATIONS):
                 costs = placement.batch_metrics(
                     row, clients, skus, data["frequency"], count=count
                 )
-                if study.mixed:
+                if racing:
+                    costs.update(
+                        order_races.check(
+                            row, examples, study.mixed, evidence=arm in timed_evidence
+                        )
+                    )
+                elif study.mixed:
                     costs.update(
                         order_mixed.check(
                             row, reference, evidence=arm in timed_evidence
@@ -1130,6 +1320,22 @@ def decoder_report(trials, study):
 
 def workload_details(batches, study):
     """Summarize handoffs for success-only runs or per-outcome medians for mixed traffic."""
+    if study.two_line:
+        extra = {}
+        if study.two_line.comparator:
+            arm = study.two_line.comparator
+            extra[f"{arm}OverEf"] = effect(batches, "ef", candidate_arm=arm)
+            extra["repeatVictims"] = {
+                arm: sum(batch[arm]["repeatVictims"] for batch in batches)
+                for arm in study.strategies
+            }
+        return {
+            **extra,
+            "deadlocks": {
+                arm: sum(batch[arm]["retries"] for batch in batches)
+                for arm in study.strategies
+            },
+        }
     if not study.mixed:
         return {
             "handoffs": {
@@ -1137,6 +1343,8 @@ def workload_details(batches, study):
                 for arm in study.strategies
             }
         }
+    if isinstance(study.mixed, order_races.Launch):
+        return order_races.summary(batches, study.strategies)
     paths = order_mixed.EXAMPLES
     details = {
         "pathP50Us": profile_effects(batches, "sdk", study.control, paths),
@@ -1162,6 +1370,24 @@ def workload_details(batches, study):
     return details
 
 
+def finish_summary(batches, strategies):
+    """Compare batch means and actual latency-ranked requests across SDK arms."""
+    result = {}
+    for group in ("meanUs", "p99RequestUs"):
+        rows = [{arm: batch[arm][group] for arm in strategies} for batch in batches]
+        result[group] = {
+            "medians": {
+                arm: {
+                    k: median(row[arm][k] for row in rows)
+                    for k in order_multi.FINISH_FIELDS
+                }
+                for arm in strategies
+            },
+            "sdkMinusBatched": effect(rows, "batched", order_multi.FINISH_FIELDS),
+        }
+    return result
+
+
 def summarize(probe, folder, expanded, study=CREATIONS):
     """Verify the SDK, driver, assemblies and raw files before pairing any workloads."""
     trials = matrix.verified_trials(
@@ -1182,6 +1408,27 @@ def summarize(probe, folder, expanded, study=CREATIONS):
         return variability_report(trials, expanded, study)
     if study.tail == TailProfile.CROSSOVER:
         return tail_report(trials, expanded, study)
+    if study.two_line and study.two_line.profiled:
+        report = {
+            order_multi.Schedule.OCCUPANCY: order_multi.lock_summary,
+            order_multi.Schedule.FINISH: finish_summary,
+        }.get(study.two_line, order_multi.profile_summary)
+        statements = (
+            read_json(probe / "multi-writes/statements.json")
+            if report is order_multi.profile_summary
+            else None
+        )
+        batches = [
+            batch
+            for index, name in enumerate(study.trials)
+            for _, batch in order_multi.checked(
+                trials[name], index, study.strategies, study.two_line, statements
+            )
+        ]
+        return {
+            "orders": len(batches) * matrix.COUNT * len(study.strategies),
+            **report(batches, study.strategies),
+        }
     metrics = PHASES if study.timed_commands else METRICS
     rows = {case: [] for case, _, _ in study.scenarios}
     for index, trial in enumerate(study.trials):
@@ -1221,15 +1468,67 @@ def summarize(probe, folder, expanded, study=CREATIONS):
             for case, batches in rows.items()
         },
     }
-    if study.mixed:
-        result["attempts"] = (
-            result["orders"] + result["orders"] // order_mixed.REQUESTS_PER_SKU
+    if study.two_line:
+        # Compare policies within the same implementation, trial and round.
+        result["orderedOverOpposed"] = {
+            arm: effect(
+                [
+                    {"ordered": a[arm], "opposed": b[arm]}
+                    for a, b in zip(rows["ordered"], rows["opposed"], strict=True)
+                ],
+                "opposed",
+                candidate_arm="ordered",
+            )
+            for arm in study.strategies
+        }
+    if study.mixed or study.two_line:
+        result["attempts"] = result["orders"] + sum(
+            costs["retries"]
+            for batches in rows.values()
+            for batch in batches
+            for costs in batch.values()
         )
     if study.repeat_of:
         result["sensitivity"] = repeat_tails(
             probe, inputs, trials, expanded, STUDIES[study.repeat_of]
         )
     return result
+
+
+def pipeline_comparison(probe, studies=(PIPELINED, PIPELINE_REVERSED)):
+    """Pool ordered rounds from both launch directions without pairing unrelated requests."""
+    rows = []
+    forward, reverse = studies
+    if (
+        forward.two_line != order_multi.Schedule.PIPELINED
+        or reverse.two_line != order_multi.Schedule.REVERSED
+        or forward.strategies != reverse.strategies
+        or forward.revision != reverse.revision
+    ):
+        raise ValueError("Mismatched pipeline rotations")
+    for study in (forward, reverse):
+        folder = probe / study.folder / "validated"
+        inputs = read_json(folder / "inputs.json")
+        if inputs["sdk"] != forward.revision or "environment" in inputs:
+            raise ValueError("Unexpected pipeline build")
+        trials = matrix.verified_trials(
+            folder, probe / "matrix", inputs_for(probe, study), study.trials
+        )
+        for index, name in enumerate(study.trials):
+            rows.extend(
+                batch
+                for case, batch in checked(trials[name], index, True, study)
+                if case == "ordered"
+            )
+    return {
+        "sdk": forward.revision,
+        "scenario": "ordered",
+        "orders": len(rows) * matrix.COUNT * len(forward.strategies),
+        "sdkOver": {
+            arm: effect(rows, arm) for arm in forward.strategies if arm != "sdk"
+        },
+        "batchedOverEf": effect(rows, "ef", candidate_arm="batched"),
+    }
 
 
 def replay(probe, study=CREATIONS):
@@ -1287,7 +1586,14 @@ def collect(probe, sdk, work, study=CREATIONS, *, reuse=None):
         root = work / name
         root.mkdir()
         folder = matrix.capture_trials(
-            source, client, root, study.revision, overlays, study.trials, str(expanded)
+            source,
+            client,
+            root,
+            study.revision,
+            overlays,
+            study.trials,
+            "multi" if study.two_line else str(expanded),
+            server_args=study.server_args,
         )
         reports[name] = summarize(probe, folder, expanded, study)
         dump(folder / "summary.json", reports[name])

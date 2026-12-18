@@ -1,5 +1,270 @@
 # Native order placement
 
+## Evaluating transition inputs after the final write
+
+[SDK 30290601](https://github.com/cohesivesystems/cohesive/commit/30290601388092e1759814b741e26109ec86f9d8) reads a leaf expression's binding directly from an ordered token. The reducer still checks the entire list, including entries after the requested binding. Duplicate and null entries must still fail. Unordered tokens, local overrides and compound expressions use the existing index. Capability checks, field navigation, typed validation, the six transition results and commit ordering are unchanged.
+
+### Where the time went
+
+The [initial diagnostic](finish/initial/validated/summary.json) used SDK `96027259` with its pipelined and batched policies. In the pipelined arm, the interval from receiving the final SQL result to requesting commit took **52.9 µs/order**. The largest individual stage was evaluating and validating the three remaining transition inputs at 10.4 µs. Evaluating their subjects took another 6.3 µs. The four result observations, trace recording and final evidence snapshot took 4.2, 3.2 and 0.8 µs respectively.
+
+The reducer was rebuilding a dictionary even to select a single input field. The [matched diagnostic](finish/profile/validated/summary.json) forces dictionary lookup for one arm while both use the same pipelined writes. These are medians of within-round differences across 36 rounds. Each diagnostic covers 9,216 ordered placements with eight clients.
+
+| Stage | Direct selection minus index | Rounds shorter |
+|---|---:|---:|
+| Typed input evaluation | −0.88 µs | 30/36 |
+| Subject evaluation | −1.48 µs | 31/36 |
+| Combined subject and input evaluation | −2.48 µs | 30/36 |
+| Full post-write interval | −3.23 µs | 24/36 |
+| Combined subject and input at request p99 | −2.33 µs | 29/36 |
+| Full post-write interval at request p99 | −2.06 µs | 21/36 |
+
+For each batch, the replay selects the request at the nearest-rank p99 of total latency and follows that same request through each stage. The initial profile's median p99 request took **2.61 ms**. Just **54.7 µs** was post-write reducer work, close to the 52.9 µs batch mean. The largest interval, 2.11 ms, was outside final write, reducer and commit. That residual includes earlier lock acquisition and work after commit acknowledgement. It cannot identify a specific wait. The profile provides little evidence that finishing the execution history drives p99.
+
+The diagnostic accumulates elapsed time between named marks in each request. It checks four observed results, all stage durations and the total against request time. The four observations include the operation that sent the final command. Only the three subsequent operations require another subject and input. Timings include instrumentation costs. Medians of paired differences need not equal differences of medians.
+
+### Native results without stage clocks
+
+The [forward](finish/matched/validated/summary.json) and [reverse](finish/reverse/validated/summary.json) rotations compare direct selection (`sdk`) with forced indexing (`batched`), EF Core and raw Npgsql. A [benchmark-only switch](finish/index-sdk.patch) selects the dictionary path on the same SDK build before a batch starts. It changes only once all requests and retries from the preceding batch have completed. Both SDK arms use `PipelinedLockedUpdates` and the same selective SQL. EF and raw Npgsql match the durable effects and omit the SDK execution history.
+
+The [ordered comparison](finish/ordered.json) uses the median of 72 within-round ratios over 36,864 checked orders. It pairs the same batch size, client count, database and workload within each round. Absolute medians calculated separately across arms can give a different impression, particularly for p99.
+
+| Ordered pairs | Direct vs indexed | Direct vs EF Core | Direct vs raw Npgsql |
+|---|---:|---:|---:|
+| Orders/s | +1.4% | +3.0% | −24.2% |
+| p50 | −0.1% | +0.9% | +30.7% |
+| p99 | −0.9% | +0.8% | +33.2% |
+| Application CPU/order | −2.3% | −12.9% | +33.8% |
+| Allocated bytes/order | −1.5% | −64.4% | 4.11× |
+
+Direct selection saved about **455 bytes per order** in paired medians, allocating less in all 72 rounds. Application CPU fell in 48 rounds. Throughput improved in 39 rounds against the index and 41 against EF. The modest throughput differences do not establish a durable lead. The indexed control itself was within 0.3% of EF throughput.
+
+**The p99 effect is inconclusive.** Against indexing, p99 rose 3.8% in forward rotation and fell 5.1% in reverse. Direct selection won 39/72 rounds. Against EF, p99 rose 3.1% in forward rotation and fell 2.5% in reverse. This run cannot establish that the previous 7.5% gap was fixed.
+
+Across the three workloads, 110,592 timed orders completed in 127,777 attempts. Only opposed pairs deadlocked. All 17,185 confirmed deadlock aborts recovered, including three repeat victims. Disjoint throughput changed by +0.2% and +2.8% against indexing, and opposed throughput was within 0.4% in both rotations. The preflight checks run on the default path before the measured arm switch. The SDK tests independently exercise duplicate and null bindings, unordered tokens, missing fields and local overrides.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in finish-initial finish-profile finish-matched finish-reverse; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+python3 -m unittest tests.test_order_placement.PlacementTests.test_leaf_rotations
+```
+
+Add `--sdk /path/to/cohesive --work /new/scratch/directory` with a separate fresh directory per study for native recollection.
+
+## First inventory lock through commit
+
+[SDK #1099 at 96027259](https://github.com/cohesivesystems/cohesive/commit/96027259ce2fdbfb81977ad7610cfcd7f1bdfd06) changed the final write for projected creations. On shared, canonically ordered SKU pairs it delivered **3.0% more orders/s** than the previous SQL, winning 48/72 rounds and all six trial medians. Throughput was **0.7% below EF Core** with **63.9% fewer allocated bytes/order**. Cohesive won 35/72 rounds against EF. These data do not establish a throughput lead for either implementation.
+
+### Where time went
+
+The [initial profile](lock-time/initial/validated/summary.json) on `3bbfbe58` excluded the wait for the first inventory lock. The largest excess over EF was **74.7 µs** between receipt of the final write and recorded commit. Cohesive reached that write earlier. The overall first-lock-to-commit excess was 18.6 µs in paired rounds. Planning and executing the final command took 59.9 µs per order, 22.7 µs more than EF's save. Application work from completing the write to requesting commit took another 50.2 µs, including checking the reducer's results and finishing the execution evidence. EF returns directly from SaveChanges to commit.
+
+The SDK keeps the dependent write order and the revision check. For a verified primary key, only the last insert into each table can surface a unique violation. The backend must identify the exact schema, table and admitted key. Earlier inserts into a repeated table retain explicit conflict suppression. In this fixture that leaves one explicit fence on the first reservation. A successful chain needs only the last returned row. If absent, the query checks the predecessor of each possible silent conflict in reverse order. A stale inventory revision suppresses every insert. The reducer still checks the actual transition sequence before commit. A failed operation, missing result or mismatch rolls back the transaction.
+
+The [matched profile](lock-time/profile/validated/summary.json) compares both SQL shapes with the same first-update pipeline. Each profile covers 13,824 placements in three trials. Differences are medians of paired batch means. Individual medians need not add up.
+
+| Interval | New SQL minus counted SQL | Rounds shorter |
+|---|---:|---:|
+| PostgreSQL planning and execution of the final save | −24.4 µs | 34/36 |
+| Final write received to recorded commit | −31.8 µs | 28/36 |
+| First lock acquired to recorded commit | −7.6 µs | 18/36 |
+| First row observed by client to commit acknowledgement | −16.7 µs | 19/36 |
+
+The final save improved consistently. **Total lock occupancy remains inconclusive.** In the matched profile the final write through commit still took 45.5 µs longer than EF, with 60.0 µs of client work between completing the write and requesting commit. The database save itself was within 1.5 µs of EF. The two profiles ran at different absolute speeds, so compare arms within each profile.
+
+The diagnostic wraps each locking read with a PostgreSQL clock sampled after the locked row is returned. Transaction-local values on the order row, `statement_timestamp()` and `pg_xact_commit_timestamp(xmin)` locate the two acquisitions, receipt of the final write and recorded commit on one clock. Recorded commit precedes final WAL flush and lock release. The independent client clock runs from the first row callback through commit acknowledgement. Neither interval measures the precise lock release instant. The server resets `pg_stat_statements` before each batch. The final save includes all EF writes and the final combined SDK command, excluding the SDK update already sent with the second lock. These measurements overlap and must not be added together.
+
+### Native rotations without timing hooks
+
+The [forward](lock-time/matched/validated/summary.json) and [reverse](lock-time/reverse/validated/summary.json) rotations compare four arms on Linux and PostgreSQL 17.10. The [benchmark-only control](lock-time/control-sdk.patch) gives both SDK arms the same pipeline and restores the prior SQL generator for `batched` (Counted). The `sdk` arm uses Selective. Both run the same process and retain its execution history. EF Core and raw Npgsql match the durable effects and omit that history. The [combined report](lock-time/ordered.json) pools 72 within-round ratios from 36,864 ordered placements in waves of eight, with two clients per SKU pair.
+
+| Ordered shared pairs | Selective vs Counted | Selective vs EF Core | Selective vs raw Npgsql |
+|---|---:|---:|---:|
+| Orders/s | +3.0% | −0.7% | −26.1% |
+| p50 | −4.4% | +3.0% | +31.3% |
+| p99 | −1.9% | +7.5% | +32.0% |
+| Application CPU/order | −0.3% | −11.0% | +44.2% |
+| Allocated bytes/order | +0.03% | −63.9% | 4.17× |
+
+Counted trailed EF by 3.0% in these same rounds. The earlier 4.0% was a separate run. The p99 change against Counted varied from +2.8% in forward rotation to −6.2% in reverse, with only 37/72 wins overall. Disjoint throughput improved 3.7% and 8.2% respectively. Opposed-order throughput changed by less than 1% in either direction of launch.
+
+Across the three scenarios, 110,592 placements passed in 128,422 attempts. No ordered or disjoint requests deadlocked. All 17,830 opposed-order deadlock aborts recovered under the bounded caller retry policy. Six of those aborts occurred on retries. Each arm also checked insufficient-stock rollback, a forced deadlock, winner-only state and an ordered retry before timing.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in lock-initial lock-profile lock-matched lock-reverse; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+python3 -m unittest tests.test_order_placement.PlacementTests.test_selective_orders
+```
+
+For native recollection, add `--sdk /path/to/cohesive --work /new/scratch/directory` with a fresh directory per study. The two profile recipes enable PostgreSQL commit tracking and statement statistics only in their disposable databases.
+
+## Pipelining the first update and second lock
+
+On [SDK #1099 at 3bbfbe58](https://github.com/cohesivesystems/cohesive/commit/3bbfbe58fdfc19d9a37627e0e1f81dcbee00fc24), the new opt-in `PipelinedLockedUpdates` policy narrowed the ordered two-item throughput gap to EF Core from **10.1% to 4.0%**. This compares both SDK policies in the same binaries. The previous policy is `LockedUpdateAndPrimaryKeyCreations`. Both produce the same six transition results.
+
+### Isolating the extra round trip
+
+The [paired Npgsql profile](multi-pipeline/profile/validated/summary.json) covers 18,432 orders across the four implementations. With the previous policy the first stock update ran separately before the second locking read. Together they cost **101.5 µs/order more** than EF's second locking read. The last write command cost 51.1 µs more than EF's save. The first read, including lock waits, was faster in this instrumented run. Tracing affects scheduling, so the profile locates costs and the separate uninstrumented trials measure the throughput effect.
+
+The new policy sends the first update and the following `SELECT … FOR UPDATE` in one Npgsql batch, cutting provider dispatches from four to three. Each statement keeps its SQL and result. The middle pair took **101.9 µs less** than the same two calls sent separately. That put it within 1 µs of EF's second read in this profile. The remaining final write excess was 51.5 µs. These differences use medians of within-round differences in batch mean activity durations, including provider and scheduling time.
+
+The reducer still supplies the actual second key. The server can request the next lock before the client checks the first update result, which is why pipelining is opt-in. The SDK checks the returned concurrency token before consuming the second result. A missing token aborts the transaction at the first operation. A deadlock on the next lock interrupts the second operation and rolls back both. The native SDK tests compare same-row and distinct-row updates, refusal, a missing second row, authorization denial and a suppressed first update.
+
+### Throughput and latency
+
+The [original rotation](multi-pipeline/matched/validated/summary.json) and [reverse rotation](multi-pipeline/reverse/validated/summary.json) each used three fresh Linux processes and PostgreSQL 17.10 databases. Both rotated all four implementations over 12 measured rounds per trial after two warmups. The [combined report](multi-pipeline/ordered.json) takes the median of all 72 within-round ratios on ordered shared pairs. Each batch contained 128 orders in waves of eight. Each pair of clients shared two SKUs.
+
+| Metric | Pipeline vs previous SDK | Pipeline vs EF Core | Pipeline vs raw Npgsql |
+|---|---:|---:|---:|
+| Orders/s | +8.8% | −4.0% | −30.0% |
+| p50 | −8.4% | +5.4% | +42.6% |
+| p99 | −1.3% | +10.5% | +49.4% |
+| Application CPU/order | −12.1% | −11.5% | +46.7% |
+| Allocated bytes/order | −2.8% | −63.9% | 4.17× |
+
+Throughput improved in all six trial medians and 51/72 rounds. The gain was 6.2% in the original rotation and 12.7% in reverse. **The p99 result is inconclusive.** It rose 1.3% in the first rotation and fell 5.8% in reverse, improving in 38/72 rounds. The EF Core and raw Npgsql controls match durable effects and omit the SDK execution history.
+
+Across all three scenarios the two uninstrumented schedules verified 110,592 orders in 128,334 attempts. All stock versions, reservations, orders, outbox rows and tenant checks passed. No ordered or disjoint request deadlocked. All 17,742 opposed-order deadlock aborts recovered, including six orders that needed a second retry. As in the earlier matched study, retries are bounded caller behavior on confirmed PostgreSQL `40P01` only, with a 10 ms detection timeout.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in multi-pipeline multi-pipeline-reverse multi-pipeline-profile; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+python3 -m unittest tests.test_order_placement.PlacementTests.test_ordered_pipeline_comparison
+```
+
+For native recollection, add `--sdk /path/to/cohesive --work /new/scratch/directory` using a fresh path for each study. The replay test recomputes the combined result from the two checked-in schedules.
+
+## Batched two-item orders
+
+[SDK #1099](https://github.com/cohesivesystems/cohesive/pull/1099) reduced the number of Npgsql commands per two-item order from **eight to four**. With ordered shared pairs, batching delivered **24.4% more orders/s** than sequential Cohesive, winning all 36 rounds. The throughput gap to EF Core measured **10.1%**, down from 28.6% for the simultaneous sequential control. The earlier 31.3% was a separate run on the merged SDK.
+
+### What held the locks
+
+The original SDK sent a locking read and an update twice, then four separate inserts. The creation batcher required the same input and subject on each step and distinct target tables. Here the two reservation lines have different IDs and inputs, and both target the reservation table. EF sent two locking reads and one save command containing all six writes.
+
+The [before](multi-writes/before/validated/summary.json) and [after](multi-writes/after/validated/summary.json) profiles recorded Npgsql activities for 27,648 ordered placements on [872fb7c1](https://github.com/cohesivesystems/cohesive/commit/872fb7c19017e96eee6dd0b4f10dcf7722f6052c) and [ae983f88](https://github.com/cohesivesystems/cohesive/commit/ae983f88e13c5ec8156bcda7856c5c50bc67d398). The checker verifies each request's command sequence against [exact SQL](multi-writes/statements.json). Times below are medians of 36 paired Cohesive minus EF differences in batch mean µs/order.
+
+| Npgsql activity | Before | After |
+|---|---:|---:|
+| First locking read, including waits | +308 | −8 |
+| Second locking read | −47 | −26 |
+| Write commands | +623 | +153 |
+| Time outside those activities | +22 | −142 |
+
+The **write calls** showed the largest excess. Lock waits also reflect the work done by the other holder. Activity durations include network and client scheduling, and the remainder includes transaction completion and process execution. Independent medians need not add up. Host speed differed between profile runs, so the comparison below uses an uninstrumented, interleaved control to isolate batching.
+
+The primary-key mode now combines the second locked update and four independent creations in one statement. The first update still completes before the second lock request. Each insert depends on its predecessor's returned row, so a failed concurrency or identity check stops later inserts. The successful prefix identifies a conflict even when both reservations target the same table. The reducer checks each actual subject and input and retains each operation's evidence.
+
+### Matched native results
+
+The [matched run](multi-writes/matched/validated/summary.json) switched only the SDK write policy between the two Cohesive arms in a single binary. Three fresh native Linux processes and PostgreSQL 17.10 databases ran two warmups and 12 measured rounds each, rotating four implementations. Each batch launched 128 orders in waves of eight. Table entries are medians of per-batch metrics for four shared pairs locked consistently. Comparisons use within-round ratios, so they can differ from ratios of table entries.
+
+| Implementation | Orders/s | p50 | p99 | App CPU µs/order | Bytes/order |
+|---|---:|---:|---:|---:|---:|
+| Cohesive sequential | 3,865 | 1.55 ms | 2.90 ms | 588 | 33,284 |
+| Cohesive batched | 4,845 | 1.19 ms | 2.59 ms | 390 | 30,804 |
+| EF Core | 5,077 | 1.02 ms | 2.44 ms | 396 | 82,702 |
+| Raw Npgsql | 7,532 | 0.77 ms | 1.68 ms | 242 | 7,171 |
+
+Relative to sequential Cohesive, batching cut p50 by 24.6%, p99 by 9.5%, CPU by 33.4% and allocations by 7.4%. Compared with EF Core, p99 was 14.8% higher and allocations were 62.8% lower. EF and Npgsql match the durable effects and omit the SDK execution history. Disjoint pairs gained 25.6% throughput over sequential. Under opposing lock orders the gain was 3.7%, with the 10 ms deadlock detection timeout dominating.
+
+All **55,296 orders in 64,157 attempts** passed the same database checks as the original study. No disjoint or consistently ordered transaction deadlocked. The [first collection stopped](multi-writes/aborted.txt) on an unhandled deadlock before completing a trial. The rerun [recorded repeated victims](multi-writes/retries.patch) and allowed up to three fresh, canonical retries only for PostgreSQL `40P01` in the opposed case. All 8,861 deadlock aborts recovered. One sequential SDK order and one raw Npgsql order needed a second retry. The original study and its one-retry evidence remain unchanged.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in multi-before multi-after multi-writes; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+```
+
+To recollect, supply `--sdk /path/to/cohesive --work /new/scratch/directory` with a different scratch path per study and both SDK commits available locally.
+
+## Two-item orders and lock ordering
+
+**Taking both inventory locks in the same order avoided every observed deadlock.** On the [merged SDK](https://github.com/cohesivesystems/cohesive/commit/872fb7c19017e96eee6dd0b4f10dcf7722f6052c), this gave 5.21× the throughput of opposing lock orders (35/36 paired rounds) and reduced p99 by 77.5% (34/36). This measures a deliberately adversarial workload with a 10 ms PostgreSQL `deadlock_timeout`. The timeout and synchronized arrivals strongly affect the cost of a deadlock.
+
+Each [order](multi/TwoLines.cs) reserves one unit each of two distinct SKUs. The six transitions debit two stock rows, submit the order, create two reservations and enqueue one outbox event in a single read-committed transaction. Each order ID is unique. Only lock order changes between the shared-pair cases. The driver keeps line identities and the event payload fixed.
+
+| Eight-client workload | Deadlocks, SDK / EF / Npgsql | SDK orders/s | SDK p50 | SDK p99 | SDK bytes/order |
+|---|---:|---:|---:|---:|---:|
+| Eight disjoint pairs | 0 / 0 / 0 | 5,015 | 1.37 ms | 2.31 ms | 33,432 |
+| Four shared pairs, same order | 0 / 0 / 0 | 3,107 | 2.04 ms | 3.43 ms | 33,313 |
+| Four shared pairs, opposing orders | 2,297 / 2,133 / 2,095 | 603 | 12.54 ms | 14.47 ms | 51,577 |
+
+The [driver](multi/RunPairs.cs) launched waves of eight asynchronous requests. Each shared pair has two contenders. In the opposed case one takes A then B and the other B then A. They swap directions between rounds. The application retries the entire order in a fresh transaction once, in canonical order, only after PostgreSQL identifies a deadlock victim (`40P01`). The clock includes that retry. No barrier runs inside timed transactions. Ordering and retry are caller policies in this benchmark. The SDK remains unchanged.
+
+The [three trials](multi/validated/summary.json) covered **41,472 completed orders in 47,997 attempts**. All 6,525 victims recovered. Every batch checked the exact rows and versions of both inventory items, orders, reservations and outbox, including an untouched tenant. Before timing, each implementation also had to pass three checks in each fresh database.
+
+1. Submit the reversed pair in canonical order and observe the two locks. Check the SDK's six successful transition results in order and the terminal trace.
+2. Exhaust the second SKU. Reject the order and verify the first debit rolled back.
+3. Pause each transaction after its first lock to force a cycle. Require exactly one victim and verify only the winner's effects **before** retry. Check the SDK's interrupted second operation, observe canonical reacquisition and verify both orders exactly once.
+
+With ordered shared pairs, Cohesive delivered **31.3% less throughput than EF Core**, with 35.4% higher p99 and 59.7% fewer allocated bytes per order. Raw Npgsql reached 6,337 orders/s and EF Core reached 4,430. These controls match durable effects. EF uses tracked entities and locking reads. Npgsql uses conditional updates and one creation statement. Neither control builds the SDK's execution history, so these comparisons have a different scope from the journaled single-item study below.
+
+### Replay the two-item study
+
+The [checker](../../../../cohesive_evals/order_multi.py) verifies the schedule, both requested keys, victim states and retry counts. The shared collector verifies source and trial hashes. Table values are medians across 36 measured batches per case and implementation. Percentage changes use the median of within-round ratios. Each of three fresh Linux processes and PostgreSQL 17.10 databases ran two warmup rounds and 12 measured rounds of 128 orders per batch with rotating case and implementation order.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study multi
+```
+
+To recollect, append `--sdk /path/to/cohesive --work /new/scratch/directory` with the pinned revision available locally.
+
+## Racing for limited inventory
+
+On the [merged SDK](https://github.com/cohesivesystems/cohesive/commit/872fb7c19017e96eee6dd0b4f10dcf7722f6052c), eight clients compete for the same inventory. **With four units for eight buyers, rollback of unwritten decisions increased throughput by 68–73% against SDK commit and 15% against EF Core with equivalent evidence.** These short synchronized bursts exercise saturation of one locked SKU. They do not predict service capacity at a general traffic mix.
+
+### What ran
+
+The [native driver](races/StockRace.cs) measured 147,456 logical requests across 241,019 attempts. Each request reads stock, submits that revision to the atomic process and refreshes only on a stale result. One clock covers the original read, all attempts, evidence reads where supplied and any retries. There is no application gate or shared revision hint. Each wave launches eight asynchronous requests against one SKU and waits for all eight before moving to a fresh SKU. All eight requests were in flight together in 18,429 of 18,432 measured waves, including both launch schedules and all four implementations. This measures overlapping requests, not simultaneous database execution.
+
+| Eight requests per wave | Initial units | Expected final outcomes |
+|---|---:|---|
+| Last unit, distinct order IDs | 1 | 1 placed, 7 rejected |
+| Four units, distinct order IDs | 4 | 4 placed, 4 rejected |
+| Four order IDs submitted twice | 2 | 2 placed, 2 replays, 4 rejected |
+| Same ID, four requests each for quantity 1 and 2 | 2 | 1 placed, 3 replays, 4 conflicts |
+
+Each workload had 576 waves per arm per schedule. No winner was prescribed. The driver checked all 36,864 committed orders against both their reservation and outbox rows, inventory balances, revision and observation versions and an untouched second tenant. The [replay checker](../../../../cohesive_evals/order_races.py) reconstructs each SKU's winning revision sequence and rejects duplicate debits, overselling, impossible refreshes and incorrect results. It checks the complete normalized evidence for every SDK and journaled EF attempt against feasible locked states between the read and the next refresh. Raw Npgsql exposes no journal, so its check only requires a feasible outcome and matching durable effects. All checks passed.
+
+### Fixed and rotated launch order
+
+The [fixed run](races/validated/summary.json) always launched a quantity-one request first in the conflict workload. It won 357/576 races for the opted-in SDK. The [rotated run](races-rotated/validated/summary.json) moved each [starting position](races/launch.patch) through all eight lanes twice per batch. Quantity one then won 275/576 times. This is why both schedules are reported.
+
+The candidate explicitly opts into `RollbackIfUnwritten`. Both SDK policies share a binary. EF Core enforces the same domain rules and journals the equivalent history. Its business conflicts and stale outcomes roll back while replays and insufficient stock commit. Raw Npgsql omits the journal. Each schedule used PostgreSQL 17.10 on native Linux with three fresh processes and databases, two warmups, 12 rounds per trial and balanced arm order. Each table entry is the median of 36 within-round ratios over 128-request batches. Throughput counts logical requests including refusals. Costs include retry work. Lower latency and allocations and higher throughput favor the candidate.
+
+| Race | Requests/s vs SDK commit | p99 vs SDK commit | Requests/s vs EF | p99 vs EF | Bytes/request vs EF |
+|---|---:|---:|---:|---:|---:|
+| Last unit, fixed | +24.98% | −20.38% | +26.06% | −22.02% | −54.77% |
+| Last unit, rotated | +47.25% | −32.77% | +46.37% | −28.78% | −54.86% |
+| Four units, fixed | +72.74% | −32.28% | +15.33% | −11.34% | −58.35% |
+| Four units, rotated | +68.37% | −36.80% | +15.04% | −8.53% | −56.94% |
+| Duplicates, fixed | +45.23% | −18.23% | +26.55% | −26.54% | −58.60% |
+| Duplicates, rotated | +60.82% | −35.53% | +30.94% | −28.95% | −57.08% |
+| Conflicts, fixed | +26.60% | −17.08% | +14.12% | −12.89% | −57.87% |
+| Conflicts, rotated | +40.57% | −21.72% | +28.11% | −18.26% | −57.97% |
+
+All three trial medians favored the opt-in for throughput against SDK commit and EF in each case. Four-unit retries fell from 10,280 to 6,266 fixed and 10,214 to 7,918 rotated against SDK commit. Each count covers 4,608 requests. The number of attempts changes with scheduling, so this comparison includes the effect on retries. It does not isolate the cost of one rollback. The last-unit and conflicting-ID workloads required zero retries. Against raw Npgsql, throughput ranged from +1.29% to +58.18%, with 1.85–2.44× the allocation per request. The conflicting-ID p99 against raw Npgsql was close to even (+0.16% fixed and −0.44% rotated).
+
+### Reproduction
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in races races-rotated; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+```
+
+For native collection add `--sdk /path/to/cohesive --work /new/path` with a new directory per study. Replay verifies the published revision, source overlays, binaries and compressed trial hashes. The [success-only budgets](#performance-budgets) remain specific to their original workload.
+
 ## Rollback of unwritten completions
 
 [SDK #1090](https://github.com/cohesivesystems/cohesive/pull/1090) adds an explicit [PostgreSQL completion policy](https://github.com/cohesivesystems/cohesive/blob/48c5a144bb6355756f8072551ca2596408590a13/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs). The default remains commit. The [opted-in fixture](unwritten/rollback.patch) uses Read Committed with side-effect-free locked reads on plain tables. Any creation, general relation query or write obligation, including a staged update, requires commit on success. A handled refusal after a debit still commits that debit. The physical transaction ending does not change the business outcome, operation history or terminal value.
