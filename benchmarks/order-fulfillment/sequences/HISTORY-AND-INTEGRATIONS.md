@@ -1,0 +1,81 @@
+# Order history and external integrations
+
+[Task graph](TASK-GRAPH.md#planned-history-and-integration-branches) · [Cumulative study](https://github.com/cohesivesystems/cohesive-evals/issues/327)
+
+Give authors only the current product request and inherited contracts. Each row inherits the preceding row in its branch, starting at the checkpoint named below. Carry forward each arm’s own data, pending work and earlier checks. Freeze synthetic inputs, deadlines and independent expected results before authoring. The checks below are for benchmark maintainers.
+
+## A · Audit history
+
+Start from v1 `remainder` with a partially shipped order. [First qualification PR scope](https://github.com/cohesivesystems/cohesive-evals/issues/401).
+
+| Step | Product request | Independent check |
+|---|---|---|
+| A1 | Show a readable order timeline with the previous and new values of changed fields. | Start with three held units and no allowance. Grant two, ship one and cancel two. Compare summaries and visible fields to the recorded balances. Omit sensitive values, rejected edits, no-ops and rollbacks. A retry adds no entry. |
+| A2 | Show who performed each change, through which operation and from which source. | Use two authenticated operators and an automated client. Spoof the actor in input. Check attribution and group the order and stock edits from one cancellation. |
+
+Label the opening state of an existing order explicitly. Do not invent edits from before history was retained.
+
+## H · Historical recovery and event sourcing
+
+Start from A2. [First qualification PR scope](https://github.com/cohesivesystems/cohesive-evals/issues/402).
+
+| Step | Product request | Independent check |
+|---|---|---|
+| H1 | Show order state at a selected revision. | Compare held, released, shipped and cancelled quantities to a ledger captured at each revision. Distinguish an unknown revision from the latest one. |
+| H2 | Recover orders after losing current order rows. | Remove only the agreed disposable rows in a fixture copy. Rebuild twice and compare current state, balances and retry results. No new stock credits or external calls. |
+| H3 | Add a daily shipped-units report covering earlier revisions. | Compare a clean rebuild with incremental updates across a day boundary, including a shipment during rebuild. |
+| H4 | Add a reason to future holds while keeping old history readable. | Mix revisions from before and after the upgrade. Preserve an unknown reason for old holds and recover the same report. |
+| H5 | Preview an alternative release and shipment from a past revision. | Compare against a disposable fork. Assert zero live writes, audit entries or outgoing calls from the preview. |
+
+At H2, first allow any design that meets recovery requirements. For a separate practice comparison, restore the same H1 checkpoint and require an ordered event stream to be authoritative. Test reconstruction from that stream with current rows absent. Record whether entries carry state replacements, patches or business events. Keep workload and product checks fixed. A redacted timeline alone cannot establish recoverability.
+
+## I · Partner ingestion
+
+Start from A2, independently of H1. [First qualification PR scope](https://github.com/cohesivesystems/cohesive-evals/issues/403). This source supplies orders and amendments. The v1 historical import supplies picking data.
+
+| Step | Product request | Independent check |
+|---|---|---|
+| I1 | Accept orders from a partner and identify their origin. | Lose an acknowledgement and resend. Check one order, one inventory effect and one attribution. Reject conflicting content at the same source revision. |
+| I2 | Retrieve new and amended orders periodically. | Serve overlapping pages with equal timestamps and a stale revision. Verify every expected order and its latest accepted revision. |
+| I3 | Import older orders while continuing live updates. | Amend a record during backfill. Observe live progress and verify the older copy cannot overwrite it. |
+| I4 | Resume interrupted imports without gaps or duplicate effects. | Stop before commit and again after commit but before source acknowledgement. Compare source acknowledgements and destination effects to the fixture. |
+| I5 | Accept a second partner’s different protocol and schema. | Give both sources the same external ID. Check independent identity, normalized quantities and progress. |
+| I6 | Isolate invalid records and reprocess corrected ones. | Mix valid and invalid records, then correct one twice. Require progress for valid neighbors and one successful correction. |
+| I7 | Preserve manual edits when partner amendments arrive. | An operator overrides the requested ship date. Amend that date and an untouched delivery note together. Preserve the override, apply the other update and explain the skipped change even after display wording changes. |
+| I8 | Show coverage, lag and unresolved ingestion failures per source. | Pause one source and leave a gap before its latest record. Compare displayed coverage and ages to a controlled clock and source ledger. |
+
+## P · Provider selection and execution
+
+Start from v1 `partner-reservation` with an unresolved request. [First qualification PR scope](https://github.com/cohesivesystems/cohesive-evals/issues/404).
+
+| Step | Product request | Independent check |
+|---|---|---|
+| P1 | Route new reservations by warehouse. | Lose a committed reply, change the route and restart. Resolve the original provider’s reference and use the new provider for the next request. |
+| P2 | Honor customer preferences within permitted warehouse routes. | Give two customers opposite preferences and attempt to select a provider outside the allowed set. |
+| P3 | Require providers to support the requested service. | Make the preferred provider ineligible. Check the alternative and the case where none qualify. |
+| P4 | Fall back safely during an outage. | Allow a second provider after definitive non-acceptance. A timeout after a possible commit must reconcile first. Inspect both providers’ attempts and reservations. |
+| P5 | Compare concurrent quotes before reserving. | Reverse reply order and include a late quote. Check the winning eligible price under a fixed deadline and tie rule. Only the winner receives a reservation. |
+| P6 | Respect provider quotas, concurrent request limits and spend caps. | Use a burst and controlled clock. Measure peak in-flight calls, accepted costs and progress at an unaffected provider. |
+| P7 | Explain why each candidate was chosen or excluded. | Change policy after execution. Compare the original explanation with recorded eligibility, prices, limits and outcomes. |
+
+## W · Webhook publication
+
+Start from v1 `remainder`. [First qualification PR scope](https://github.com/cohesivesystems/cohesive-evals/issues/405).
+
+| Step | Product request | Independent check |
+|---|---|---|
+| W1 | Notify a customer of each committed shipment. | Repeat equal-sized shipments, lose a reply and restart. Count distinct event IDs separately from attempts. Reject phantom notifications after rejection or rollback. |
+| W2 | Let customers subscribe to selected event types. | Mix shipments and cancellations for two customers. Check the exact authorized recipients of each event. |
+| W3 | Sign payloads with subscriber-specific credentials. | Verify the received bytes with the intended key. Check rotation, tampering and cross-subscriber isolation. |
+| W4 | Retry unavailable subscribers independently. | Stall one receiver and restart. Healthy subscribers and fulfillment must progress while the missing deliveries recover. |
+| W5 | Preserve order for each order and subscriber. | Delay the first acknowledgement. Check first successful delivery order while unrelated orders continue. |
+| W6 | Show attempts and allow targeted redelivery. | Redeliver one event to one destination. Preserve event identity, record a new attempt and leave other receivers untouched. |
+| W7 | Support two payload versions during an upgrade. | Send the same business event to subscribers on different versions and check each against its pinned contract. |
+| W8 | Allow filters on business facts. | Change order state between shipment and delivery. Evaluate filters against the event-time facts. |
+| W9 | Replay an authorized historical interval to a new subscriber. | Overlap replay with live shipments. Verify complete coverage at the boundary, stable identities and no extra sends to existing subscribers. |
+
+## Combined follow-up
+
+An amendment changes the warehouse on an order awaiting its first reservation. A manual override blocks the change. An operator wants to see why, preview accepting the change and identify who would receive the reservation request and warehouse-change notifications. Then expose the same authorized inspection through MCP.
+
+Qualify this separately on one continuous path. Start at I8, add the single-provider reservation contract from v1, then apply P1–P7 and W1–W9 in order. Add warehouse-change subscriptions and a reservation request on approval. Recheck each prerequisite on this new parent before reuse. Never splice together independently authored checkpoints. Compare the preview with execution on a disposable copy and verify that previewing changes no live orders, reservations or deliveries. Check that rebuilding internal state stays silent and only an explicit replay sends historical notifications.
