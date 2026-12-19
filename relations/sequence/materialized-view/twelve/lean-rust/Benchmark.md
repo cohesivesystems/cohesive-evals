@@ -6,6 +6,9 @@
 after the Rust build path switched to direct dependency inserts. The
 observations below describe the original baseline.
 
+[Dependency strategy results](strategies/README.md) compare the ordered
+layout with grouped membership and indexed source lookups.
+
 ## What to investigate first
 
 1. **Index compatibility.** The unmodified schema missed the first-build
