@@ -7,7 +7,7 @@ is shorter machine guidance. That release's 23 packages omit
 `Cohesive.Integrations`. Include it in a verified evaluation feed before
 building a reference that consumes it. Keep I1's original pins intact.
 
-## Cursor support stops at the property declaration
+## Initial audit at 510964e2
 
 The [package-only probe](audit/Program.cs) reproduced two independent results.
 
@@ -61,9 +61,22 @@ and I4. Neither establishes a durable warehouse polling contract.
 Release tests on the audited head passed in three filters. The integration
 and entity machine binding filter ran 178 tests, integration examples ran
 69, and SQLite ingestion work ran 14. These exercise SDK behavior separately
-from the warehouse checks. No I2 application has been graded yet.
+from the warehouse checks. This probe predates the I2 application runs.
 
-## Reproduce the package probe
+## I2 update at 36fb7b30
+
+[SDK #1187](https://github.com/cohesivesystems/cohesive/pull/1187) adds an
+alternative to a date range. The [evaluation release](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-36fb7b30)
+includes Integrations. The [reference](cohesive/PartnerSource.cs) selects
+the exact opaque token with `.Cursor(p => p.After, "orders/v1")` and resolves
+the bound HTTP client from the compiled page. A null request token selects
+the first page. The ledger still treats a null continuation as completion.
+
+The [live checks](README.md#live-qualification) cover application of each
+record through the warehouse Process. Page scheduling and cursor advancement
+remain in the host. No durable coverage ledger is exercised by this test.
+
+## Reproduce the original package probe
 
 From the evaluation repository, point `COHESIVE` at a local SDK checkout
 containing the reviewed commit. Build into a fresh directory. The existing

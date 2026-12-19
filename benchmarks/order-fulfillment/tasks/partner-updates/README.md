@@ -49,7 +49,7 @@ original receipt. Changing its quantity to three must still conflict.
   stale input and push retries. Cursor and polling metadata may change.
   Keep acquisition progress distinct from partner revision and local order ID.
 
-## Evidence so far
+## Grader qualification
 
 Run from the repository root with Python 3.11.
 
@@ -68,6 +68,55 @@ check failed at `overlap/effects`. Two supplemental pushes produced the expected
 four-order state. A same-value stock update changed the row-version digest
 on both layouts. Those pushes only exercised the observer.
 
-The live I2 driver, passing references and deliberately broken applications
-remain to be qualified. Run the full I1 checks separately with polling disabled.
-No I2 author runs or comparative scores.
+## Implementations
+
+Both references use the same [timer and HTTP transport](PartnerFeed.cs).
+The host supplies the partner, polls every 250 ms and follows the opaque
+cursor after every record on the page has committed. An idle page repeats
+its token. Each record commits separately and progress lives in memory.
+Crash recovery for the feed, backfill and invalid input are outside I2.
+
+| Responsibility | Conventional | Cohesive |
+|---|---|---|
+| Select a page | [Configured HTTP client](conventional/PartnerSource.cs) | [Cursor property and provider binding](cohesive/PartnerSource.cs) resolve the client for this partner and page |
+| Amend a submitted order | [Lock and update](conventional/updates.patch) the origin, order, reservation and stock in one Npgsql transaction | [Atomic Process](cohesive/updates.patch) preserves machine state, reserves or releases the difference, resizes the reservation and advances the origin |
+| Replay the original push | Retain the receipt and add a current revision column | Keep the original identity and submitted quantity while advancing the accepted revision |
+
+The Cohesive host executes the GET and applies the page. The integration
+declaration resolves the connection. The test does not execute a durable
+acquire, publish and settle workflow.
+
+## Live qualification
+
+The [runner](qualify_updates.py) verifies the I1 source and snapshot hashes,
+starts the old host to accept both orders, then restores that database for
+each upgraded build. It checks both the private provider trace and the public
+warehouse behavior. A build failure, a dead host or a different failing
+assertion gives a planted defect no credit.
+
+| Reference | Feed boundaries | Planted faults detected | Retained checks |
+|---|---:|---:|---|
+| [Conventional](conventional-results.json) | 4/4 | 6/6 | I1, A2, A1 and cancellation |
+| [Cohesive](cohesive-results.json) | 4/4 | 6/6 | I1, A2, A1 and cancellation |
+
+Each condition caught a dropped page tail, wrong partner, stale overwrite,
+stale origin, unchanged reservation and missing stock credit. Separate clean
+restores with polling off exercise I1 commit abort, lost reply and restart,
+12 attribution checkpoints, 15 history checkpoints and five cancellation
+schedules. These are reference checks. No author sessions or scores.
+
+## Reproduce
+
+First [build and qualify both I1 references](../partner-orders/README.md#reproduce).
+Keep the same shell, repository root, scratch directory and private A2 outputs.
+
+```sh
+gh release download eval-sdk-36fb7b30 --repo cohesivesystems/cohesive --dir "$scratch/update-sdk"
+python3.11 "$tasks/partner-updates/qualify_updates.py" \
+    "$scratch/intake-conventional" "$scratch/conventional" "$scratch/update-conventional"
+python3.11 "$tasks/partner-updates/qualify_updates.py" \
+    "$scratch/intake-cohesive" "$scratch/postgres" "$scratch/update-cohesive" --sdk "$scratch/update-sdk"
+```
+
+Each run needs a fresh output directory. The runner writes results.json
+there. Database dumps and hashes that include them vary across runs.
