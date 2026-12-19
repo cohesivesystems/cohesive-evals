@@ -87,6 +87,7 @@ class Schedule(Enum):
     READ_WRITE = auto()
     SATURATION = auto()
     SATURATION_FINE = auto()
+    ISOLATED = auto()
 
     @property
     def rates(self):
@@ -95,6 +96,10 @@ class Schedule(Enum):
             return SATURATION_RATES
         if self == Schedule.SATURATION_FINE:
             return FINE_RATES
+        if self == Schedule.ISOLATED:
+            return {
+                f"{rate}cps-first": rate for rate in (8000, 14000, 20000, 25000, 32000)
+            }
         return {}
 
     @property

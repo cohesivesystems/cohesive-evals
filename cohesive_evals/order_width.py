@@ -38,10 +38,14 @@ def checked(data, trial, study):
     saturation = bool(study.two_line.rates)
     count = order_saturation.ATTEMPTS if saturation else matrix.COUNT
     rounds = order_saturation.ROUNDS if saturation else matrix.ROUNDS
+    isolated = study.two_line == order_multi.Schedule.ISOLATED
+    if isolated:
+        rounds = 1
     if (
         data["trial"] != trial
         or data["strategies"] != study.strategies
-        or data["count"] != count
+        or (isolated and data["seconds"] != order_saturation.SECONDS)
+        or (not isolated and data["count"] != count)
         or data["rounds"] != rounds
         or data["warmups"] != 2
         or (saturation and data.get("warmCount") != matrix.COUNT)
@@ -58,11 +62,20 @@ def checked(data, trial, study):
             if saturation:
                 index = order_saturation.rate_index(trial, r, step, len(cases))
             name, clients, size = cases[index]
+            compact = None
+            if isolated:
+                rate = study.two_line.rates[name]
+                count = rate * order_saturation.SECONDS // 10
+                compact = order_read_write.compact_plan(trial, r, count, rate)
             batch = {}
             for j in range(len(arms)):
                 offset = -j if r % 2 else j
                 arm = arms[(r + trial + index + offset) % len(arms)]
                 row = next(samples)
+                if isolated:
+                    row = row | {
+                        "reads": order_read_write.expand_reads(row["reads"], compact)
+                    }
                 if (
                     (row["arm"], row["round"]) != (arm, r)
                     or row["verified"] != count
@@ -88,10 +101,19 @@ def checked(data, trial, study):
                         shared_metrics(row, cases[index], trial, r, data["frequency"])
                     )
                     if saturation or study.two_line == order_multi.Schedule.READ_WRITE:
-                        stats.update(order_read_write.checked_reads(row, trial, r))
+                        stats.update(
+                            order_read_write.checked_reads(
+                                row,
+                                trial,
+                                r,
+                                schedule=compact.schedule if compact else None,
+                            )
+                        )
                     if saturation:
                         stats.update(
-                            order_saturation.pressure(row, study.two_line.rates[name])
+                            order_saturation.pressure(
+                                row, study.two_line.rates[name], isolated=isolated
+                            )
                         )
                 elif study.two_line.mixed_width:
                     stats.update(
@@ -110,6 +132,13 @@ def checked(data, trial, study):
                     raise ValueError("Unexpected basket size or layout")
                 else:
                     stats["ordersPerSecond"] = stats.pop("attemptsPerSecond")
+                if isolated:
+                    calls = count + stats["reads"]
+                    stats.update(
+                        stalls=row["stalls"],
+                        cpuUsPerCall=row["cpuNs"] / (calls * 1000),
+                        bytesPerCall=row["allocated"] / calls,
+                    )
                 batch[arm] = stats
             yield name, batch
 

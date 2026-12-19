@@ -35,6 +35,7 @@ READERS = ("csharp", "sdk")
 COUNT = 128
 ROUNDS = 12
 PROFILE_CALLS = 16384
+EXECUTION_TIMEOUT = 420
 
 
 class WrongResult(ValueError):
@@ -65,7 +66,7 @@ def sources(folder, patches=()):
     return files
 
 
-def execute(linux, database, client, *arguments, env=()):
+def execute(linux, database, client, *arguments, env=(), timeout=EXECUTION_TIMEOUT):
     """Run one matrix client inside the fixture network and classify failed assertions."""
     capture("docker", "network", "connect", linux.name, database.container)
     host = address(database.container, linux.name)
@@ -80,7 +81,7 @@ def execute(linux, database, client, *arguments, env=()):
         f"{folder}/{client.name}",
         host,
         *arguments,
-        timeout=420,
+        timeout=timeout,
     )
     data = json.loads(raw)
     if "failure" in data:
@@ -137,14 +138,26 @@ def binaries(client):
     return {file.name: sha(file) for file in sorted(client.parent.glob("*.dll"))}
 
 
-def capture_trial(client, work, dump_path, index, *arguments, server_args=(), env=()):
+def capture_trial(
+    client, work, dump_path, index, *arguments, server_args=(), env=(), isolation=None
+):
     """Run one indexed native client against a fresh database and archive checked samples."""
+    if isolation:
+        isolation.wait_for_idle()
     with (
-        runner("direct", []) as linux,
+        runner(
+            "direct", [], container_args=isolation.client if isolation else ()
+        ) as linux,
         verification_run(
-            work, "order-matrix", WrongResult, server_args=server_args
+            work,
+            "order-matrix",
+            WrongResult,
+            server_args=server_args,
+            container_args=isolation.server if isolation else (),
         ) as database,
     ):
+        if isolation:
+            before = isolation.snapshot(linux.name, database.container)
         data = execute(
             linux,
             database,
@@ -154,7 +167,10 @@ def capture_trial(client, work, dump_path, index, *arguments, server_args=(), en
             str(ROUNDS),
             *arguments,
             env=env,
+            timeout=isolation.timeout if isolation else EXECUTION_TIMEOUT,
         )
+        if isolation:
+            data["resources"] = isolation.finish(before, linux.name, database.container)
         data["postgresImage"] = database.image_id
         data["runtimes"] = capture(
             "docker", "exec", linux.name, "dotnet", "--list-runtimes"
@@ -177,7 +193,16 @@ def trial_manifest(source, client, revision, patches):
 
 
 def capture_trials(
-    source, client, work, revision, patches, names, *arguments, server_args=(), env=()
+    source,
+    client,
+    work,
+    revision,
+    patches,
+    names,
+    *arguments,
+    server_args=(),
+    env=(),
+    isolation=None,
 ):
     """Run one already built matrix binary in fresh processes and databases."""
     result = work / "results"
@@ -195,6 +220,7 @@ def capture_trials(
             *arguments,
             server_args=server_args,
             env=env,
+            isolation=isolation,
         )
     manifest["trials"] = {
         file.name: sha(file) for file in sorted(result.glob("*.json.gz"))

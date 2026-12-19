@@ -1,8 +1,12 @@
 """Replay point reads interleaved with overlapping two-SKU order placements."""
 
 from collections import Counter, defaultdict
-from itertools import permutations
+from hashlib import sha256
+from itertools import accumulate, permutations
+from operator import itemgetter
 from statistics import median
+from struct import Struct
+from typing import NamedTuple
 
 from cohesive_evals import order_fairness, order_multi
 from cohesive_evals.order_details import matrix
@@ -51,9 +55,16 @@ def constrain(stock, key, start, end, bounds):
         or not 0 <= revision <= 2
     ):
         raise ValueError("Wrong stock key, tenant or balance")
+    constrain_revision(revision, start, end, bounds[key])
+
+
+def constrain_revision(revision, start, end, intervals):
+    """Apply one verified stock version to the possible commit intervals for its SKU."""
+    if type(revision) is not int or not 0 <= revision <= 2:
+        raise ValueError("Invalid stock revision")
     # Revision r requires the first r sales to be visible by the response.
     # Later sales must still be possible when the read begins.
-    for rank, interval in enumerate(bounds[key], 1):
+    for rank, interval in enumerate(intervals, 1):
         if rank <= revision:
             interval[1] = min(interval[1], end)
         else:
@@ -91,7 +102,42 @@ def check_commits(row, bounds):
             raise ValueError("No atomic order fits stock snapshots and write clocks")
 
 
-def checked_reads(row, trial, round_index):
+class ReadPlan(NamedTuple):
+    """Bind each ordered list of read keys and deadlines to its native digest."""
+
+    schedule: list[tuple[str, int]]
+    digest: str
+
+
+def compact_plan(trial, round_index, attempts, rate):
+    """Recreate the stable launch order and driver digest once for all three readers."""
+    schedule = sorted(plan(trial, round_index, 9, attempts, rate), key=itemgetter(1))
+    digest = sha256()
+    pair = Struct("<iq")
+    for sku, target in schedule:
+        digest.update(pair.pack(int(sku[3:]), target))
+    return ReadPlan(schedule, digest.hexdigest())
+
+
+def expand_reads(reads, compact):
+    """Restore absolute read clocks, rejecting missing samples or a different request stream."""
+    schedule, digest = compact
+    if reads["plan"] != digest or any(
+        not isinstance(reads[key], list) or len(reads[key]) != len(schedule)
+        for key in ("deltas", "durations", "revisions")
+    ):
+        raise ValueError("Mismatched compact read plan or sample count")
+    if any(type(delta) is not int or delta < 0 for delta in reads["deltas"]):
+        raise ValueError("Invalid read start delta")
+    return {
+        "starts": list(accumulate(reads["deltas"])),
+        "ticks": reads["durations"],
+        "targets": [target for _, target in schedule],
+        "rows": reads["revisions"],
+    }
+
+
+def checked_reads(row, trial, round_index, *, schedule=None):
     """Verify merged dispatch order, individual stock snapshots and read response times."""
     reads = row["reads"]
     attempts = len(row["placed"])
@@ -119,7 +165,9 @@ def checked_reads(row, trial, round_index):
     order = sorted(range(len(targets)), key=targets.__getitem__)
     if [starts[i] for i in order] != sorted(starts):
         raise ValueError("Invalid mixed launch order")
-    schedule = list(plan(trial, round_index, load, attempts, rate))
+    compact = schedule is not None
+    if not compact:
+        schedule = list(plan(trial, round_index, load, attempts, rate))
     versions = Counter()
     bounds = {
         key: [[0, row["elapsed"]], [0, row["elapsed"]]]
@@ -138,8 +186,13 @@ def checked_reads(row, trial, round_index):
         if reads["targets"][i] != target or not target <= start < end <= row["elapsed"]:
             raise ValueError("Incorrect read deadline or duration")
         stock = reads["rows"][i]
-        constrain(stock, key, start, end, bounds)
-        versions[stock["Revision"]] += 1
+        if compact:
+            # The pinned driver checks key, tenant and balance before retaining the version.
+            constrain_revision(stock, start, end, bounds[key])
+            versions[stock] += 1
+        else:
+            constrain(stock, key, start, end, bounds)
+            versions[stock["Revision"]] += 1
         overlapping += any(
             sent < end and finish > start for sent, finish in writes[key]
         )

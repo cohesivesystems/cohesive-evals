@@ -1,6 +1,50 @@
 # Native order placement
 
-## Saturation with 90% inventory reads and 10% order attempts
+## Sustained mixed traffic on isolated VM resources
+
+**Cohesive and raw Npgsql kept pace at 8,000 calls/s in all three 16-second windows. Both passed twice at 14,000.** EF Core passed twice at 8,000, the lowest rate tested, so this sweep leaves its reliable range unresolved. No implementation kept pace at 20,000 or above. These are observations from three runs on a shared Mac. They do not establish a deployment limit.
+
+| Offered calls/s | Cohesive passes | EF Core passes | Npgsql passes | Cohesive completions/s | EF Core completions/s | Npgsql completions/s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8,000 | 3/3 | 2/3 | 3/3 | 8,001 | 8,000 | 8,001 |
+| 14,000 | 2/3 | 0/3 | 2/3 | 14,000 | 6,818 | 14,000 |
+| 20,000 | 0/3 | 0/3 | 0/3 | 14,231 | 9,955 | 15,984 |
+| 25,000 | 0/3 | 0/3 | 0/3 | 16,558 | 9,928 | 18,582 |
+| 32,000 | 0/3 | 0/3 | 0/3 | 16,248 | 10,248 | 20,107 |
+
+Completions/s are medians for the middle 80% of each window. The pass counts use individual windows. The distinctions matter at three rates.
+
+* **8,000 calls/s.** Cohesive’s median scheduled p99 was 5.5 ms for reads and 13.3 ms for orders. Order p99 varied from 10.4 to 105.5 ms despite passing every window. EF Core completed 6,845 calls/s in its first window, then kept up in both remaining windows.
+* **14,000 calls/s.** Cohesive finished with six outstanding calls in each of the first two windows. In the third it completed 7,888 calls/s during the middle interval and had 95,891 unfinished at the final deadline, including 87,736 awaiting launch. Npgsql also missed in the third window, with 4,663 unfinished. The median alone hides both misses.
+* **25,000 calls/s.** The earlier short repeat passed six times for Cohesive. Here its three middle-window rates were 17,104, 16,558 and 6,346 calls/s. Median drain time was 8.08 s for Cohesive, 25.75 s for EF Core and 5.10 s for Npgsql. The long windows provide no support for treating 25,000 calls/s as sustainable in this setup.
+
+Replay checked **12,830,400 reads and 1,425,600 order attempts**. Of the orders, 618,954 committed and 806,646 were rejected. No neighboring container activity, CPU throttling or OOM events were observed in the dedicated VM. Peak client and PostgreSQL memory stayed below 2.1 and 1.7 GiB respectively. The Mac’s one-minute load average still ranged from 9.0 to 16.6 at trial boundaries. The cause of the third trial’s slowdown remains unresolved.
+
+An initial attempt in the shared Docker Desktop VM exited with status 134 during unrelated container activity. No usable timings were recovered and the cause is unknown. All reported trials used the same rebuilt driver, which streams JSON output after timing to reduce peak memory.
+
+### What the sustained test measures
+
+Each of three fresh PostgreSQL databases runs all three implementations at 8,000, 14,000, 20,000, 25,000 and 32,000 calls/s. Each rate has two 128-order warmups per implementation and one measured window per database. The starting rate rotates. Each implementation runs first, second and third once per rate. All three receive identical deadlines and basket contents within a trial. There are eight pooled connections per implementation during its turn. A call is an inventory read (90%) or an order attempt (10%), including stockouts. Groups of eight buyers share two scarce items and use 2-, 5-, 10- and 15-line baskets with shared locks first.
+
+Each measured window schedules 16 seconds of arrivals. The same two checks from the short sweeps apply to each window. In the middle 12.8 seconds, the completion count must reach 98% of the scheduled arrivals in that interval. At the last scheduled deadline, at most 2% of all calls may be unfinished. That allowance now corresponds to **320 ms of offered traffic**. Passing says little about tail latency on its own. We require all three windows to pass at a rate and at every lower tested rate. The table describes these tested points only.
+
+The driver retains absolute deadlines and drains all requests. Before reusing a slot after 8,192 launches it waits for that slot’s previous call if necessary. This bounds memory during overload and can delay later submissions behind a slow call. Unlaunched calls count toward backlog. Scheduled latency includes that wait. Each archived run separates unlaunched and in-flight work, shows the number of slot waits and reports backlog just before each whole second.
+
+The client uses Linux vCPUs 2–9 and PostgreSQL uses 10–17 in a dedicated 18-vCPU, 8 GiB Fedora arm64 VM (Podman 6.2.1, libkrun, Linux 7.2.11). Each has a 3 GiB memory limit and zero swap. Replay checks both cgroup snapshots, CPU use, throttling, OOM events, running neighbors at both boundaries and reported Docker starts during the trial. Other jobs continued on the Mac, including in Docker Desktop. The VMs share physical CPUs, storage and thermal conditions. The runtime, duration, affinity, memory limits, launch bounds and number of repetitions changed together from the short sweeps. Cross-study differences cannot be attributed to any one change.
+
+The native driver checks tenant, key, available quantity and revision on every inventory read and reconciles all stock, orders, reservations and outbox rows after each batch. To keep the archive smaller, reads store start deltas, durations and revisions in launch order. Offline replay regenerates the request stream, checks its digest and the full write keys, and fits observed versions to possible atomic commit orders within each group. The conflict, rollback and wire checks remain outside timing.
+
+[Run summaries](width/mixed/traffic/saturation/isolated/validated/summary.json) · [Build and trial hashes](width/mixed/traffic/saturation/isolated/validated/inputs.json) · [Driver](width/mixed/traffic/saturation/isolated/isolated.patch)
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study saturation-isolated
+python3 -m unittest tests.test_order_placement -k test_saturation
+```
+
+To collect, add `--sdk /path/to/cohesive --work /new/scratch` to the first command on a quiet Docker host with cgroup v2, CPUs 2–17 available and room for both containers. The SDK checkout must contain [3ced3a2d](https://github.com/cohesivesystems/cohesive/commit/3ced3a2d315b1a983ea982c93a2184d130a8cbee), the same revision as the short sweeps. The work directory must be new and outside the probe. The run here used a dedicated Podman machine with its Docker-compatible socket selected via `DOCKER_HOST`. The PostgreSQL manifest `sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193` and pinned .NET SDK image matched the earlier sweep.
+
+## Short sweeps with 90% inventory reads and 10% order attempts
 
 **Cohesive kept pace through 10,000 calls/s across the tested rates when every sweep had to pass.** That represents 9,000 point reads and 1,000 order attempts per second on eight pooled connections, with shared inventory locked first. At that rate the median was 432 successful orders/s because many buyers encountered stockouts. The corresponding conservative rates were 6,000 calls/s for EF Core and 14,000 for raw Npgsql.
 

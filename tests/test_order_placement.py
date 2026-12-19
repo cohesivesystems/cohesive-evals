@@ -18,6 +18,7 @@ from cohesive_evals import (
     order_handoff,
     order_insert_dispatch,
     order_inserts,
+    order_isolation,
     order_multi,
     order_placement,
     order_races,
@@ -426,6 +427,105 @@ class PlacementTests(unittest.TestCase):
         """Apply identical thresholds to the supplemental rates around the capacity boundary."""
         self.check_sweep(
             order_batching.SATURATION_FINE, (4000, 6000, 10000, 14000, 18000)
+        )
+
+    def test_saturation_isolated_replay(self):
+        """Recheck all clocks and independently apply the 3/3 rule at each offered rate."""
+        report = order_batching.replay(PROBE, order_batching.ISOLATED)["validated"]
+        rates = (8000, 14000, 20000, 25000, 32000)
+        calls = 16 * sum(rates) * 3 * 3
+        self.assertEqual(report["reads"], calls * 9 // 10)
+        self.assertEqual(report["placed"] + report["rejected"], calls // 10)
+        for arm in ("sdk", "ef", "csharp"):
+            best = None
+            contiguous = True
+            for rate in rates:
+                case = report["cases"][str(rate)][arm]
+                self.assertEqual(len(case["runs"]), 3)
+                passed = 0
+                for run in case["runs"]:
+                    waiting = run["inFlight"] + run["unlaunched"]
+                    self.assertEqual(waiting, run["unfinished"])
+                    self.assertEqual(len(run["backlogBySecond"]), 16)
+                    kept = (
+                        run["windowCompletions"] / run["windowArrivals"] >= 0.98
+                        and waiting / (rate * 16) <= 0.02
+                    )
+                    self.assertEqual(run["keptPace"], kept)
+                    passed += kept
+                self.assertEqual(case["passes"], passed)
+                contiguous = contiguous and passed == 3
+                if contiguous:
+                    best = rate
+            self.assertEqual(report["highestPassingCallsPerSecond"][arm], best)
+
+    def test_saturation_isolation(self):
+        """Reject shared cores, swap, OOMs and short-lived competing workloads."""
+        settings = {
+            "memory": 3 * 1024**3,
+            "swap": 0,
+            "nr_throttled": 0,
+            "oom": 0,
+            "oom_kill": 0,
+        }
+
+        def snapshot(t):
+            """Return a pair of healthy fixture counters increasing with time."""
+            return {
+                "timeNs": t,
+                "otherContainers": 0,
+                "client": settings | {"cpus": "2-9", "usage_usec": t},
+                "server": settings | {"cpus": "10-17", "usage_usec": t},
+            }
+
+        record = {"before": snapshot(1), "after": snapshot(2), "otherStarts": 0}
+        self.assertEqual(order_isolation.verified(record), record)
+        for change in (
+            {"cpus": "2-9"},
+            {"swap": 1024},
+            {"oom": 1},
+            {"nr_throttled": 1},
+        ):
+            after = snapshot(2)
+            after["server"].update(change)
+            with self.assertRaises(ValueError):
+                order_isolation.verified(record | {"after": after})
+        with self.assertRaises(ValueError):
+            order_isolation.verified(record | {"otherStarts": 1})
+
+    def test_saturation_compact_reads(self):
+        """Detect altered plans, truncated buffers, invalid revisions and backwards clocks."""
+        plan = order_read_write.compact_plan(0, 0, 8, 8000)
+        raw = {
+            "plan": plan.digest,
+            "deltas": [2] * 72,
+            "durations": [4] * 72,
+            "revisions": [0] * 72,
+        }
+        reads = order_read_write.expand_reads(raw, plan)
+        self.assertEqual(reads["starts"], list(range(2, 145, 2)))
+        for change in ({"plan": "wrong"}, {"revisions": [1]}, {"deltas": [-1] * 72}):
+            with self.assertRaises(ValueError):
+                order_read_write.expand_reads(raw | change, plan)
+        for revision in (-1, 3, True):
+            with self.assertRaises(ValueError):
+                order_read_write.constrain_revision(revision, 0, 2, [[0, 5], [0, 5]])
+
+    def test_saturation_launch_limit(self):
+        """Any request still using its slot must delay the corresponding later launch."""
+        row = {"horizon": 8192, "stalls": 1}
+        times = list(range(8193))
+        ends = [t + 1 for t in times]
+        ends[0] = 8192
+        order_saturation.check_horizon(row, times, times, ends)
+        ends[0] += 1
+        with self.assertRaises(ValueError):
+            order_saturation.check_horizon(row, times, times, ends)
+        self.assertEqual(
+            order_saturation.backlog(
+                [0, 500_000_000, 1_000_000_000], [1, 2_000_000_000, 1_200_000_000]
+            ),
+            [1, 1] + [0] * 14,
         )
 
     def check_sweep(self, study, rates):

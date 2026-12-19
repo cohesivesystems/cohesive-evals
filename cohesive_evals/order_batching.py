@@ -12,6 +12,7 @@ from statistics import median
 from cohesive_evals import (
     order_budgets,
     order_fairness,
+    order_isolation,
     order_mixed,
     order_multi,
     order_races,
@@ -805,6 +806,15 @@ SATURATION_FINE = replace(
     two_line=order_multi.Schedule.SATURATION_FINE,
     overlays=(*SATURATION.overlays, "width/mixed/traffic/saturation/fine/rates.patch"),
 )
+ISOLATED = replace(
+    SATURATION,
+    folder="width/mixed/traffic/saturation/isolated",
+    two_line=order_multi.Schedule.ISOLATED,
+    overlays=(
+        *SATURATION.overlays,
+        "width/mixed/traffic/saturation/isolated/isolated.patch",
+    ),
+)
 WRITE_DISPATCH = replace(
     BATCH_LIMIT,
     folder="width/limit/dispatch",
@@ -987,6 +997,7 @@ STUDIES = {
     "saturation": SATURATION,
     "saturation-repeat": SATURATION_REPEAT,
     "saturation-fine": SATURATION_FINE,
+    "saturation-isolated": ISOLATED,
     "quantity-reverse": QUANTITY_REVERSE,
     "fairness-tempo": TEMPO,
     "flow-reverse": FLOW_REVERSE,
@@ -1924,6 +1935,11 @@ def saturation_report(probe, folder, study):
             retain_samples=False,
         )
     report = order_saturation.summary(groups, study)
+    if study.two_line == order_multi.Schedule.ISOLATED:
+        report["resources"] = {
+            name: order_isolation.verified(data["resources"])
+            for name, data in profiles.items()
+        }
     report["profile"] = order_width.profile(profiles, study)
     return report
 
@@ -2686,6 +2702,9 @@ def collect(probe, sdk, work, study=CREATIONS, *, reuse=None):
             study.trials,
             "multi" if study.two_line else str(expanded),
             server_args=study.server_args,
+            isolation=order_isolation.Isolated
+            if study.two_line == order_multi.Schedule.ISOLATED
+            else None,
         )
         reports[name] = summarize(probe, folder, expanded, study)
         dump(folder / "summary.json", reports[name])
