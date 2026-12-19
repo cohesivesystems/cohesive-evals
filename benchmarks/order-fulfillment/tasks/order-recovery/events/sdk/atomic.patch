@@ -75,18 +75,18 @@
 -            CancelRemainder(id, context, ct));
 +        app.MapGet("/orders/{id}/reservation-balance", async (string id, CancellationToken ct) =>
 +            (await ReadBalance(id, ct)).ToHttpResult());
-+        var remainder = new RemainderCommands(domain);
-+        var service = Service.Define(new("fulfillment/cancellation"), new("1"), remainder.CancelRemainder.Provenance)
++        var cancellation = new OrderCancellation(domain);
++        var service = Service.Define(new("fulfillment/cancellation"), new("1"), cancellation.CancelRemainder.Provenance)
 +            .Subjects<RemainderOutcome>(new("fulfillment.write"), r => r
 +                .Ok(RemainderOutcome.Applied, RemainderOutcome.Replay)
 +                .NotFound(RemainderOutcome.Missing)
 +                .Conflict(RemainderOutcome.Conflict, "OrderRemainderNotCancellable"),
 +                access: new("demo", new(FulfillmentDomain.PartitionField)))
-+            .Post("cancel", "/orders/{id}/cancel-remainder", remainder.CancelRemainder,
++            .Post("cancel", "/orders/{id}/cancel-remainder", cancellation.CancelRemainder,
 +                project: (context, id) => ReadBalance(id, context.CancellationToken))
 +            .Build();
 +        var storage = persistence.ForServices(atomicReceipts: AtomicReceiptPolicy.StateOnly,
-+            authorizeQuery: (_, _, query, _) => ValueTask.FromResult(query == remainder.Reservation.Reference));
++            authorizeQuery: (_, _, query, _) => ValueTask.FromResult(query == cancellation.Reservation.Reference));
 +        app.MapServices(service, storage, new("fulfillment", FulfillmentStoragePolicy.LocalPartition));
          app.MapGet("/orders/{id}/shipping", async Task<IResult> (string id) =>
          {

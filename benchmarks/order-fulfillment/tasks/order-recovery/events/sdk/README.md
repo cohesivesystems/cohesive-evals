@@ -41,7 +41,7 @@ The separate Marten replacement-history adapter assumes a complete state in its 
 
 ## Atomic cancellation
 
-Both variants use the same [Process](RemainderCommands.cs) and [service binding](atomic.patch).
+Both variants use the same [Process](OrderCancellation.cs) and [service binding](atomic.patch).
 The original manual transaction is preserved in the [earlier replay](https://github.com/cohesivesystems/cohesive-evals/tree/2e03d1da/benchmarks/order-fulfillment/tasks/order-recovery/events/sdk).
 
 1. `Process.Atomic` reads the order under the stream lock. A partition-scoped query requires
@@ -58,17 +58,18 @@ The original manual transaction is preserved in the [earlier replay](https://git
    response read cannot undo a committed cancellation. Retrying does not credit stock again.
 
 ```csharp
-var service = Service.Define(new("fulfillment/cancellation"), new("1"), remainder.CancelRemainder.Provenance)
+var cancellation = new OrderCancellation(domain);
+var service = Service.Define(new("fulfillment/cancellation"), new("1"), cancellation.CancelRemainder.Provenance)
     .Subjects<RemainderOutcome>(new("fulfillment.write"), r => r
         .Ok(RemainderOutcome.Applied, RemainderOutcome.Replay)
         .NotFound(RemainderOutcome.Missing)
         .Conflict(RemainderOutcome.Conflict, "OrderRemainderNotCancellable"),
         access: new("demo", new(FulfillmentDomain.PartitionField)))
-    .Post("cancel", "/orders/{id}/cancel-remainder", remainder.CancelRemainder,
+    .Post("cancel", "/orders/{id}/cancel-remainder", cancellation.CancelRemainder,
         project: (context, id) => ReadBalance(id, context.CancellationToken))
     .Build();
 var storage = persistence.ForServices(atomicReceipts: AtomicReceiptPolicy.StateOnly,
-    authorizeQuery: (_, _, query, _) => ValueTask.FromResult(query == remainder.Reservation.Reference));
+    authorizeQuery: (_, _, query, _) => ValueTask.FromResult(query == cancellation.Reservation.Reference));
 app.MapServices(service, storage, new("fulfillment", FulfillmentStoragePolicy.LocalPartition));
 ```
 

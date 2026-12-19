@@ -33,7 +33,7 @@ def prepare(prior, checkpoint, out, feed, mode):
     if mode == "business":
         h1.history.overlay(work, HERE / "business.patch")
     h1.history.overlay(work, HERE / "atomic.patch")
-    shutil.copy(HERE / "RemainderCommands.cs", work / h1.history.PROJECT)
+    shutil.copy(HERE / "OrderCancellation.cs", work / h1.history.PROJECT)
     h1.history.overlay(work, OPERATOR)
     upgrade(work, feed, "845e9890", MANIFEST)
     for file in (prior / "reference/packages").glob("*.845e9890.nupkg"):
@@ -215,7 +215,7 @@ def main():
     args = parser.parse_args()
     inputs = [Path(__file__).resolve(), OPERATOR, HERE / "derived.patch", HERE.parent / "practice.md",
               HERE.parent / "authority_checks.py", HERE.parent / "qualify_events.py"]
-    inputs.extend((HERE / "atomic.patch", HERE / "RemainderCommands.cs"))
+    inputs.extend((HERE / "atomic.patch", HERE / "OrderCancellation.cs"))
     if args.mode == "business":
         inputs.append(HERE / "business.patch")
     build = partial(prepare, feed=args.feed.resolve(), mode=args.mode)

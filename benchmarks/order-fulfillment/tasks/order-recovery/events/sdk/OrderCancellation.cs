@@ -7,7 +7,7 @@ namespace Fulfillment.Application;
 internal enum RemainderOutcome { Missing, Conflict, Applied, Replay }
 internal sealed record ReservedStock(string Sku, int Quantity);
 
-internal sealed partial class RemainderCommands(FulfillmentDomain domain)
+internal sealed partial class OrderCancellation(FulfillmentDomain domain)
 {
     internal readonly ProcessQuery<string, ReservedStock> Reservation = ProcessQuery.ExactlyOne(
         new QueryModelBuilder().WithInput<string>("orderId").Array("fulfillment/reserved-stock", (q, id) =>
