@@ -46,6 +46,25 @@ class IndexChecks(unittest.TestCase):
                 self.assertEqual(flags["indexInOutput"], heading)
                 self.assertEqual(flags["entryInOutput"], entry)
 
+    def test_example_below_heading(self):
+        """A command returning the SDK example after the index can omit the heading."""
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "events.jsonl"
+            lines = []
+            for text in (ENTRY, "stock.CountDistinct(...)", "stock.CountDistinct(...) stock.CountWhere(...)"):
+                item = dict(type="commandExecution", aggregatedOutput=text)
+                lines.append(json.dumps(dict(method="item/completed", params=dict(item=item))))
+            path.write_text("\n".join(lines[:2]))
+            self.assertFalse(index_exposure(path)["guideExampleInOutput"])
+            path.write_text("\n".join(lines))
+            self.assertTrue(index_exposure(path)["entryBeforeExample"])
+            edit = json.dumps(dict(method="item/completed", params=dict(item=dict(type="fileChange"))))
+            path.write_text("\n".join([lines[0], edit, *lines[1:]]))
+            self.assertTrue(index_exposure(path)["entryBeforeEdit"])
+            self.assertFalse(index_exposure(path)["exampleBeforeEdit"])
+            path.write_text("\n".join(reversed(lines)))
+            self.assertFalse(index_exposure(path)["entryBeforeExample"])
+
     @unittest.skipUnless((HERE / "results/results.json").exists(), "qualification only")
     def test_results(self):
         """Reuse grade prefixes, source hashes, effort accounting and API-use validation."""
