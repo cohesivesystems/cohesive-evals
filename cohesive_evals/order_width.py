@@ -528,12 +528,16 @@ def preflight(data, study):
     return groups
 
 
-def commands(arm, width, groups):
+def commands(arm, width, groups, *, grouped=False):
     """Describe the expected command completions in each request and reply exchange."""
     first = "UPDATE 1" if arm == "csharp" else "SELECT 1"
     turns = [[*RESET, first]]
     if arm == "sdk":
-        turns.extend([["UPDATE 1", "SELECT 1"]] * (width - 1))
+        if grouped and width >= 4:
+            turns.append(["UPDATE 1"] + ["SELECT 1"] * (width - 1))
+            turns.append(["UPDATE 1"] * (width - 2))
+        else:
+            turns.extend([["UPDATE 1", "SELECT 1"]] * (width - 1))
         # The final UPDATE uses a SELECT fence. A separate creation batch is a
         # data-modifying CTE with one SELECT tag, regardless of its insert count.
         if groups[0] == 1:
@@ -551,7 +555,7 @@ def commands(arm, width, groups):
     return turns + [["COMMIT"]]
 
 
-def durations(sample, expected, width):
+def durations(sample, expected, inventory_trips):
     """Check framed backend replies and split measured relay time into non-overlapping phases."""
     turns = sample["turns"]
     if [turn["tags"] for turn in turns] != expected or any(
@@ -565,12 +569,19 @@ def durations(sample, expected, width):
         raise ValueError("Invalid exchange clock")
     return {
         "roundTrips": len(turns),
-        "inventoryUs": sum(ticks[:width]) / 1000,
-        "writesUs": sum(ticks[width:-1]) / 1000,
+        "inventoryUs": sum(ticks[:inventory_trips]) / 1000,
+        "writesUs": sum(ticks[inventory_trips:-1]) / 1000,
         "commitUs": ticks[-1] / 1000,
         "relayUs": sum(ticks) / 1000,
         "elapsedUs": sample["elapsed"] / 1000,
     }
+
+
+def inventory_trips(arm, width, study):
+    """The grouped route uses the first lock, the remaining locks and the middle updates."""
+    if study.grouped_updates and arm == "sdk" and width >= 4:
+        return 3
+    return width
 
 
 def profile(trials, study):
@@ -597,16 +608,22 @@ def profile(trials, study):
             if arm == "split":
                 tags = commands("sdk", width, ordered_groups(width, CREATION_LIMIT))
             else:
-                tags = commands(arm, width, groups[width])
+                tags = commands(
+                    arm, width, groups[width], grouped=study.grouped_updates
+                )
             for sample in record["samples"]:
-                buckets[pair].append(durations(sample, tags, width))
+                buckets[pair].append(
+                    durations(sample, tags, inventory_trips(arm, width, study))
+                )
     report = {}
     for (width, arm), samples in buckets.items():
         case = report.setdefault(str(width), {"sdkCreationGroups": groups[width]})
         case[arm] = {
             "orders": len(samples),
             "roundTrips": samples[0]["roundTrips"],
-            "writeTrips": samples[0]["roundTrips"] - width - 1,
+            "writeTrips": samples[0]["roundTrips"]
+            - inventory_trips(arm, width, study)
+            - 1,
             "medians": {
                 metric: median(sample[metric] for sample in samples)
                 for metric in samples[0]

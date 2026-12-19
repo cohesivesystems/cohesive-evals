@@ -1,5 +1,63 @@
 # Native order placement
 
+## Stockouts and grouped inventory updates at 20,000 calls/s
+
+**Waiting for the first inventory command accounted for 89–91% of the extra connection time spent on rejected orders versus raw Npgsql.** That command can be held up by a different buyer who has already acquired the scarce SKU. Grouping the winner’s remaining independent updates shortened that interval. With the new opt-in mode, Cohesive spent less connection time per rejection than raw Npgsql in all three trials.
+
+### What changed under contention
+
+The [baseline](width/mixed/traffic/saturation/isolated/upper/profile/rejections/before/validated/summary.json) uses [SDK main at dfecde1c](https://github.com/cohesivesystems/cohesive/commit/dfecde1c4dd29072edea30c1937216e17581c498) and `PipelinedPrimaryKeyWrites`. The [rerun](width/mixed/traffic/saturation/isolated/upper/profile/rejections/after/validated/summary.json) uses [cohesive#1180 at d1b21cf3](https://github.com/cohesivesystems/cohesive/pull/1180) and [selects](width/mixed/traffic/saturation/isolated/upper/profile/rejections/grouped.patch) `BatchedIndependentUpdates`. Both use twelve connections. These are medians of three trial means with tracing enabled.
+
+| Connection time | Cohesive before | Npgsql before | Cohesive after | Npgsql after |
+| --- | ---: | ---: | ---: | ---: |
+| Per rejected order | 2.220 ms | 1.449 ms | 0.992 ms | 1.367 ms |
+| Per mixed call, all operations | 452.8 µs | 370.7 µs | 321.6 µs | 360.3 µs |
+| Per mixed call, rejections only | 124.7 µs | 81.9 µs | 56.2 µs | 77.3 µs |
+| First command of rejections | 107.4 µs | 69.2 µs | 43.0 µs | 64.8 µs |
+| Of which, overlap with a winner holding the first SKU | 54.8 µs | 31.8 µs | 14.2 µs | 29.9 µs |
+| Rollback of rejections | 9.1 µs | 8.1 µs | 8.7 µs | 8.0 µs |
+
+The last three rows use all 320,000 calls in each window as the denominator. Before grouping, the paired extra cost of stockouts was 39.5, 42.8 and 96.7 µs per mixed call. The first commands contributed 35.8, 38.3 and 87.2 µs respectively. After grouping, the differences for stockouts were **−19.4, −21.1 and −21.4 µs**. Across all calls the median within-trial reduction relative to raw Npgsql was 10.5%. Per rejected order it was 27.4%.
+
+The [order clock](width/mixed/traffic/saturation/isolated/upper/profile/rejections/OrderClock.cs) uses Npgsql command and transaction events within each logical connection. The first command includes dispatch, execution, waiting for locks and return to the client. Cohesive uses a locking read and raw Npgsql uses a guarded update. Replay intersects that interval with the period from a winning buyer’s first command completion until it starts committing, only when both first keys match. Overlap is part of command time. It omits locks acquired on subsequent keys and cannot measure exact PostgreSQL wait time. The residual includes application work between commands. The [driver](width/mixed/traffic/saturation/isolated/upper/profile/rejections/commands.patch) also runs with logging disabled.
+
+### Why the winner matters
+
+The first transition still locks, authorizes and evaluates a single inventory row. A first-line stockout therefore avoids the rest of the basket. After an applied debit, eligible distinct rows can be locked in continuation order in one dispatch with the first fenced update. The SDK evaluates their transitions, batches the middle writes and keeps the final update with the creations. Each transition retains its own authorization, decision and execution evidence. A failed order rolls back the whole transaction.
+
+| Lines | 2 | 5 | 8 | 10 | 15 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cohesive round trips before | 4 | 7 | 10 | 12 | 17 |
+| Cohesive round trips after | 4 | 5 | 5 | 5 | 5 |
+
+The separate warmed wire probe verifies PostgreSQL command tags and synchronization boundaries on successful private-stock baskets, including the commit. Eight-line baskets are only in that probe. Grouping requires independent updates, pure repeatable authorization and permission to take later locks before earlier decisions. Extra locks can increase contention and deadlock risk. The default behavior is unchanged.
+
+### Uninstrumented results and limits
+
+| Run | Passes | Completions/s | Scheduled order p99 | Client CPU µs/call | Bytes/call |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cohesive before | 2/3 | 19,998 | 186.05 ms | 200.6 | 7,276 |
+| Npgsql before | 2/3 | 19,999 | 7.89 ms | 151.2 | 3,575 |
+| EF Core before | 0/3 | 12,314 | 10,788 ms | 274.1 | 37,141 |
+| Cohesive after | 3/3 | 20,000 | 11.43 ms | 144.2 | 6,940 |
+| Npgsql after | 3/3 | 20,000 | 6.91 ms | 150.4 | 3,561 |
+| EF Core after | 0/3 | 12,389 | 10,066 ms | 269.3 | 37,324 |
+
+Medians use three fresh database trials per revision with rotating implementation order and alternating plain/traced order. Each 16-second window schedules 90% inventory reads and 10% order attempts with scarce items first. A pass requires at least 98% of scheduled completions over the middle 12.8 seconds and at most 2% unfinished at the final deadline. Both Cohesive and Npgsql reached the offered rate in the rerun. Peak capacity remains unmeasured. The rerun’s median successful orders/s over the entire batch including drain were 867 for Cohesive, 868 for Npgsql and 540 for EF Core. Competitive outcomes vary by buyer.
+
+All six trials passed the [quiet-host checks](#host-activity-and-replay) on the first attempt. Baseline trials ran first with 3.5–6.0% mean background CPU. The rerun had 1.0–1.9%. Tail latency varied widely. Baseline Cohesive order p99 was 186, 14 and 617 ms, and raw Npgsql reached 421 ms in one window. In the rerun, Cohesive’s 15.63, 6.08 and 11.43 ms compare with 31.41, 6.91 and 6.82 ms for Npgsql. These runs cannot isolate how much of the p99 change came from the SDK. Logging shifted median paired throughput by up to 1.5%, so only plain windows support the table.
+
+Replay checked **10,368,000 reads and 1,152,000 attempts** across the [baseline](width/mixed/traffic/saturation/isolated/upper/profile/rejections/before/validated/inputs.json) and [candidate](width/mixed/traffic/saturation/isolated/upper/profile/rejections/after/validated/inputs.json) archives. There were 503,894 commits and 648,106 stockouts. The driver checks inventory, versions, tenant isolation, orders, reservations and outbox rows. Separate preflights cover successful execution traces, final-line rejection and outbox conflicts. Native SDK tests compare sequential and grouped evidence and check authorization and mid-batch SQL failure.
+
+The published mode patch omits one trailing blank context line from the collected patch (SHA-256 `1351f801ab40d8cf0a783619f0e2b5e14204fa1320d83898c46429e3292d2e2a`). Rebuilding reproduced the exact driver sources and all 32 managed binaries. The trial hashes are unchanged.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study rejections-before
+python3 -m cohesive_evals.order_batching "$probe" --study rejections-after
+python3 -m unittest tests.test_order_placement -k test_stockout
+```
+
 ## Why Cohesive fell behind at 20,000 calls/s
 
 **Raising the shared Npgsql pool limit from eight connections to twelve cleared the backlog in all three Cohesive trials.** The same SDK handled the offered load. At eight connections, all three runs fell behind again. This isolates a pool limit for this workload. A single rate does not establish peak throughput or a recommended production pool size.

@@ -446,6 +446,87 @@ class PlacementTests(unittest.TestCase):
             order_batching.UPPER, (16000, 18000, 20000, 22000, 24000)
         )
 
+    def test_stockout_command_intervals(self):
+        """Only include contention on the same confirmed key before the winner commits."""
+        shared = {
+            "beforeFirst": 1000,
+            "first": 2000,
+            "later": 4000,
+            "commands": 3,
+            "completion": 1000,
+            "afterCompletion": 1000,
+            "committed": True,
+        }
+        loss = shared | {"commands": 1, "committed": False, "first": 5000, "later": 0}
+        row = {
+            "keys": [["a", "b"], ["a", "c"], ["b", "d"]],
+            "placed": [True, False, False],
+            "orders": {
+                "before": [0] * 3,
+                "open": [10] * 3,
+                "held": [10000, 9000, 9000],
+            },
+            "reads": {"durations": [1000]},
+            "starts": [0, 1000, 1000],
+            "commands": [shared, loss, loss],
+        }
+        result = order_pool.order_costs(row)
+        self.assertEqual(result["overlapCalls"], 1)
+        self.assertEqual(result["overlapUsPerMixedCall"], 1)
+        self.assertEqual(result["rejected"]["usPerMixedCall"]["between"], 0.5)
+        for change in (
+            {"first": 7000},
+            {"commands": 2},
+            {"committed": True},
+            {"completion": 0},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                order_pool.order_costs(
+                    row | {"commands": [shared, loss | change, loss]}
+                )
+
+    def check_stockouts(self, study):
+        """Reconcile each trial's command costs to the independently measured hold clocks."""
+        report = order_batching.replay(PROBE, study)["validated"]
+        self.assertEqual(report["reads"], 5_184_000)
+        self.assertEqual(report["placed"] + report["rejected"], 576000)
+        self.assertEqual(set(report["blocks"]), {"plain12", "trace12"})
+        trace = report["blocks"]["trace12"]
+        for arm in ("sdk", "ef", "csharp"):
+            self.assertEqual(len(trace["connections"][arm]), 3)
+            for profile in trace["connections"][arm]:
+                stages = profile["orders"]
+                self.assertLessEqual(
+                    stages["overlapCalls"], profile["rejected"]["count"]
+                )
+                self.assertLessEqual(
+                    stages["overlapUsPerMixedCall"],
+                    stages["rejected"]["usPerMixedCall"]["first"],
+                )
+                for role in ("placed", "rejected"):
+                    self.assertEqual(stages[role]["count"], profile[role]["count"])
+                    costs = stages[role]["usPerMixedCall"]
+                    self.assertAlmostEqual(
+                        costs["held"], profile[role]["heldUsPerMixedCall"]
+                    )
+                    self.assertAlmostEqual(
+                        sum(v for k, v in costs.items() if k != "held"), costs["held"]
+                    )
+        return report
+
+    def test_stockout_base(self):
+        """Replay the original twelve-connection transaction profile."""
+        self.check_stockouts(order_batching.REJECTIONS)
+
+    def test_stockout_grouped(self):
+        """Confirm the saved round trips without changing the number of writes or commits."""
+        report = self.check_stockouts(order_batching.GROUPED)
+        for block in report["blocks"].values():
+            for width, case in block["wire"].items():
+                self.assertEqual(case["sdk"]["roundTrips"], 4 if width == "2" else 5)
+                self.assertEqual(case["csharp"]["roundTrips"], int(width) + 2)
+                self.assertEqual(case["sdk"]["writeTrips"], 1)
+
     def test_pool_pressure_accounting(self):
         """Separate connection use from waiting and charge each role to the whole mix."""
         row = {

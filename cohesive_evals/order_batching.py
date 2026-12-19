@@ -81,6 +81,8 @@ class Study:
     repeat_of: str | None = None
     server_args: tuple[str, ...] = ()
     two_line: order_multi.Schedule | None = None
+    order_commands: bool = False
+    grouped_updates: bool = False
     ordered_limit: int = order_width.CREATION_LIMIT
     mixed: order_mixed.Schedule | order_races.Launch | None = None
 
@@ -835,6 +837,21 @@ PRESSURE = replace(
     overlays=(*UPPER.overlays, f"{UPPER.folder}/profile/pool.patch"),
     sources=(*UPPER.sources, f"{UPPER.folder}/profile/PoolClock.cs"),
 )
+REJECTIONS = replace(
+    PRESSURE,
+    order_commands=True,
+    revision="dfecde1c4dd29072edea30c1937216e17581c498",
+    folder=f"{PRESSURE.folder}/rejections/before",
+    overlays=(*PRESSURE.overlays, f"{PRESSURE.folder}/rejections/commands.patch"),
+    sources=(*PRESSURE.sources, f"{PRESSURE.folder}/rejections/OrderClock.cs"),
+)
+GROUPED = replace(
+    REJECTIONS,
+    grouped_updates=True,
+    revision="d1b21cf38538e03a02ef7e9fd41ebab41a356621",
+    folder=f"{PRESSURE.folder}/rejections/after",
+    overlays=(*REJECTIONS.overlays, f"{PRESSURE.folder}/rejections/grouped.patch"),
+)
 WRITE_DISPATCH = replace(
     BATCH_LIMIT,
     folder="width/limit/dispatch",
@@ -1021,6 +1038,8 @@ STUDIES = {
     "saturation-narrow": NARROW,
     "saturation-upper": UPPER,
     "pool-pressure": PRESSURE,
+    "rejections-before": REJECTIONS,
+    "rejections-after": GROUPED,
     "quantity-reverse": QUANTITY_REVERSE,
     "fairness-tempo": TEMPO,
     "flow-reverse": FLOW_REVERSE,
