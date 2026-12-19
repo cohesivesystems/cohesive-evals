@@ -18,13 +18,13 @@ def audit_repair(session, events, summary, final):
         if update:
             previous = meter.updates
             meter.update(*update)
-            if len(openings) == 2 and meter.updates > previous:
+            if len(openings) >= 2 and meter.updates > previous:
                 requests += 1
-        if len(openings) == 2 and event["method"] == "item/completed" and first_shell_bytes is None:
+        if len(openings) >= 2 and event["method"] == "item/completed" and first_shell_bytes is None:
             action = event["params"]["item"]
             if action["type"] == "commandExecution":
                 first_shell_bytes = len((action.get("aggregatedOutput") or "").encode())
-        if (len(openings) == 2 and event["method"] == "item/completed"
+        if (len(openings) >= 2 and event["method"] == "item/completed"
                 and scan_receipt(event["params"]["item"])):
             passes += 1
         if event["method"] == "item/completed" and event["params"]["item"]["type"] == "userMessage":
@@ -41,7 +41,20 @@ def audit_repair(session, events, summary, final):
     data = read_json(draft / "outcome.json")
     if any(check[k] != v for k, v in data.items()) or source_identity(draft / "work") != data["digest"]:
         raise ValueError("Draft verification mismatch")
-    if openings != [0, check["charged"]] or check["charged"] + check["remaining"] != BUDGET.limit:
+    expected = [0]
+    if check.get("continued", True):
+        expected.append(check["charged"])
+    second = check.get("recheck")
+    if second:
+        verified = session / "recheck"
+        snapshot = read_json(verified / "outcome.json")
+        if (source_identity(verified / "work") != snapshot["digest"]
+                or any(second[key] != value for key, value in snapshot.items())
+                or second["charged"] + second["remaining"] != BUDGET.limit):
+            raise ValueError("Incorrect first correction evidence")
+        if second["continued"]:
+            expected.append(second["charged"])
+    if openings != expected or check["charged"] + check["remaining"] != BUDGET.limit:
         raise ValueError("Repair reset usage or received a different budget")
     before = files(draft / "work")
     after = files(session / "work")

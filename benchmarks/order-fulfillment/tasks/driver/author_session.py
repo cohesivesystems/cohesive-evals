@@ -313,6 +313,14 @@ invocation in SUBMISSION.md, plus the commands to run your tests. {dotnet_test_i
         from repair_phase import handoff
         observations["repair"] = handoff(stage)
         environment["repairReservePercent"] = 20
+        if "repairPolicy" in checkpoint:
+            from conditional import Conditional, POLICIES
+            name = checkpoint["repairPolicy"]
+            if name not in POLICIES:
+                raise ValueError("Unknown repair policy")
+            environment["repairPolicy"] = name
+            if name == "conditional":
+                observations["repair"] = Conditional(stage.parents[1])
     if "publicationTools" in checkpoint:
         if arm != "cohesive-mcp" or not catalog or not search:
             raise ValueError("Expected the warehouse discovery arm")

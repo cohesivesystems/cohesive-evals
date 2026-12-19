@@ -60,10 +60,10 @@ def feedback(process, remaining):
     return message, dict(outcome=outcome, scans=scans)
 
 
-def verify(folder, output, remaining):
+def verify(folder, output, remaining, *, label="verification"):
     """Snapshot outside the participant mount and test without changing the current store or workspace."""
     started = time.monotonic()
-    draft = output / "verification"
+    draft = output / label
     work = draft / "work"
     shutil.copytree(output / "work", work, symlinks=True,
                     ignore=shutil.ignore_patterns("bin", "obj", ".git", "__pycache__"))

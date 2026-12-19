@@ -79,7 +79,7 @@ def build_feedback(actions):
 
 def inspect_slot(root, slot, replay=False):
     """Verify frozen evidence before joining receipt timing, source reads and navigation use."""
-    item = list(campaign.schedule())[slot]
+    item = list(campaign.schedule(root))[slot]
     folder = root / item["condition"]
     session = folder / "runs" / item["id"]
     saved = folder / "frozen" / item["id"]
@@ -104,6 +104,9 @@ def inspect_slot(root, slot, replay=False):
     if (root / "repair.json").exists():
         from repair_evidence import audit_repair
         result.update(audit_repair(session, events, read_json(saved / "session.json"), final))
+    if (root / "conditional.json").exists():
+        from conditional_metrics import outcomes
+        result.update(outcomes(folder, session, read_json(saved / "session.json")))
     result.update(complete_reads(events, folder / "trees" / campaign.prior.CS / "work"))
     changed = None
     if last:
@@ -127,7 +130,11 @@ def inspect_slot(root, slot, replay=False):
 
 def report(root):
     """Publish aggregate columns only after official metrics and private replays reconcile."""
-    rows, activities = summarize(root, campaign)
+    from types import SimpleNamespace
+    comparison = SimpleNamespace(schedule=lambda: campaign.schedule(root), rows=campaign.rows,
+                                 ARMS={key: (key, campaign.prior.CS) for key in campaign.conditions(root)},
+                                 BUDGET=campaign.BUDGET)
+    rows, activities = summarize(root, comparison)
     for row in rows:
         row.update(inspect_slot(root, row["slot"]))
         row["inspection"] = sum(part["charged"] for part in activities
@@ -139,8 +146,8 @@ def report(root):
         directory = HERE.parent / "publication-verify-460"
     if "repair" in read_json(root / "pins.json"):
         directory = HERE.parent / "publication-repair-463"
-    if "repair" in read_json(root / "pins.json"):
-        directory = HERE.parent / "publication-repair-463"
+    if "conditional" in read_json(root / "pins.json"):
+        directory = HERE.parent / "publication-conditional-467"
     write_tables(directory, rows, activities)
 
 

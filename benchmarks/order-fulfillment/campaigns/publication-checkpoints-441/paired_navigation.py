@@ -14,15 +14,25 @@ BUDGET = prior.BUDGET
 REVISION = "41c7792c6802ddf8e1020724300e8e9bb86a53bf"
 
 
-def schedule():
+def conditions(root):
+    """Keep historical navigation arms separate from the ranked-only repair comparison."""
+    if root is not None and (root / "conditional.json").exists():
+        from conditional import POLICIES
+        return POLICIES
+    return tuple(ARMS)
+
+
+def schedule(root=None):
     """Use a repeat per concurrent pair and a fresh session directory per arm."""
-    for item in prior.blocks([prior.MODEL], ["publication-telemetry"], list(ARMS), 5, 441):
+    names = conditions(root)
+    seed = 467 if "conditional" in names else 441
+    for item in prior.blocks([prior.MODEL], ["publication-telemetry"], list(names), 5, seed):
         yield dict(item, condition=item["arm"], arm=prior.CS)
 
 
 def inventory(name):
     """Add only the opt-in navigation tool to the approved MCP inventory."""
-    return sorted(prior.tools("improved") + (["navigate"] if name == "indexed" else []))
+    return sorted(prior.tools("improved") + (["navigate"] if name != "standard" else []))
 
 
 def assets(root):
@@ -54,7 +64,7 @@ def pins(root, binary):
                     harness={key: sha(prior.TASK / key) for key in old["harness"]},
                     repeat=sha(HERE.parent / "publication-observation-1060/repeat.py"),
                     runtime=sha(prior.LIVE / "runtime_tools.py"), performance=sha(prior.PERF / "performance_tools.py"))
-    if any(old[k] != v for k, v in protocol.items()) or read_json(root / "order.json") != list(schedule()):
+    if any(old[k] != v for k, v in protocol.items()) or read_json(root / "order.json") != list(schedule(root)):
         raise ValueError("Protocol drift")
     if (root / "verification.json").exists():
         gate["verification"] = read_json(root / "verification.json")
@@ -66,9 +76,15 @@ def pins(root, binary):
         if gate["repair"] != dict(percent=20, threshold=32000, verifier=sha(REPAIR / "repair_phase.py")):
             raise ValueError("Changed repair policy")
         notice = "\n" + NOTICE + "\n"
+    if (root / "conditional.json").exists():
+        from conditional import NOTICE, HERE as POLICY
+        gate["conditional"] = read_json(root / "conditional.json")
+        if gate["conditional"] != dict(policy=sha(POLICY / "conditional.py"), seed=467):
+            raise ValueError("Changed conditional policy")
+        notice = "\n" + NOTICE + "\n"
     settings = {}
     standard = None
-    for name in ARMS:
+    for name in conditions(root):
         folder = root / name
         fixed, tools, data, overview = prior.inputs(folder, True)
         if (fixed["tree"], fixed["database"], fixed["search"]) != (old["application"], old["database"], old["search"]):
@@ -76,6 +92,8 @@ def pins(root, binary):
         stage = folder / "stages" / prior.CS
         asset = assets(root)
         checkpoint = read_json(stage / "evidence" / prior.CS / "checkpoint.json")
+        if checkpoint.get("repairPolicy") != (name if "conditional" in gate else None):
+            raise ValueError("Unexpected repair policy")
         if (checkpoint["publicationTools"] != asset or checkpoint["databasePreparation"] != "vacuum-analyze"
                 or checkpoint["retainPublicationPasses"] is not True):
             raise ValueError("Unmatched test support")
@@ -83,7 +101,7 @@ def pins(root, binary):
         text = (folder / "prompt.txt").read_text()
         if not text.startswith(BUDGET.prompt((stage / "task.md").read_text())):
             raise ValueError("Task drift")
-        addition = "\n" + COMMON + (" " + CUE if name == "indexed" else "") + "\n"
+        addition = "\n" + COMMON + (" " + CUE if name != "standard" else "") + "\n"
         if notice:
             if checkpoint.get("repairReservePercent") != 20 or text.count(notice) != 1:
                 raise ValueError("Missing budget notice")
@@ -94,7 +112,7 @@ def pins(root, binary):
         match = re.fullmatch(r"PUBLICATION_TEST passed scans=(\d+)", control)
         if not match or not 0 < int(match[1]) <= 48000:
             raise ValueError("Unqualified control")
-        if name == "indexed":
+        if name != "standard":
             source = folder / "trees" / prior.CS / "work/src/Fulfillment.Application"
             for host in ("Cohesive.Sdk.Cli", "Cohesive.Adapters.Mcp.Development"):
                 for path in source.glob("*.cs"):
@@ -106,6 +124,10 @@ def pins(root, binary):
         standard = shared
         settings[name] = dict(stage=fixed["stage"], prompt=sha(folder / "prompt.txt"),
                               distribution=prior.tool_digest(folder / "tools"), control=control, inventory=inventory(name))
+    if "conditional" in gate:
+        for key in ("prompt", "distribution", "inventory"):
+            if settings["conditional"][key] != settings["unconditional"][key]:
+                raise ValueError(f"Unmatched {key}")
     return dict(protocol, sdk=old["sdk"], discovery=revision, **gate, application=old["application"],
                 overview=overview, shell=asset, conditions=settings, runner=sha(Path(__file__)),
                 fixture=sha(HERE / "controls.py"), controllerSource=sha(HERE.parents[3] / "cohesive_evals/harness/codex.py"),
@@ -121,6 +143,8 @@ def rows(root, order):
         if not (saved / "metrics.json").exists():
             continue
         dispatch = read_json(saved / "dispatch.json")
+        if dispatch.get("repairPolicy") != (name if (root / "conditional.json").exists() else None):
+            raise ValueError("Incorrect repair policy")
         if dispatch.get("repairReservePercent") != (20 if (root / "repair.json").exists() else None):
             raise ValueError("Incorrect repair reserve")
         if dispatch["packet"] != (folder / "prompt.txt").read_text():
@@ -156,7 +180,7 @@ def launch(slot):
 
 if __name__ == "__main__":
     root, binary = map(Path, sys.argv[1:3])
-    order = list(schedule())
+    order = list(schedule(root))
     mode = sys.argv[3]
     if mode == "prepare":
         if (root / "pins.json").exists():

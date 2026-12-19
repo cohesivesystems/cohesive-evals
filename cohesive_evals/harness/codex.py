@@ -140,6 +140,7 @@ async def observe(app, thread, turn, output, start, policy=ORIGINAL, *, seconds=
     meter = Meter(policy)
     reason = None
     phase = None
+    recheck = repair.changed if callable(getattr(type(repair), "changed", None)) else None
     with (output / "events.jsonl").open("x") as log:
         def account(event):
             """Capture notifications even if they arrive before the interrupt acknowledgement."""
@@ -185,7 +186,13 @@ async def observe(app, thread, turn, output, start, policy=ORIGINAL, *, seconds=
                         reason = event["params"]["turn"]["status"]
                         active = False
                     boundary = method == USAGE_EVENT and meter.charged >= policy.limit * 4 // 5
-                    if repair and phase is None and (boundary or reason == "completed") and meter.usage:
+                    initial = phase is None and (boundary or reason == "completed")
+                    # Recheck once, on the first completed edit. A budget-interrupted edit
+                    # without a completion event still gets the independent final replay.
+                    correction = (phase is not None and recheck is not None
+                                  and "recheck" not in phase and method in ("item/completed", "turn/completed")
+                                  and recheck(output, event))
+                    if repair and (initial or correction) and meter.usage:
                         if active:
                             await pause()
                             active = False
@@ -194,10 +201,18 @@ async def observe(app, thread, turn, output, start, policy=ORIGINAL, *, seconds=
                             break
                         remaining = policy.limit - meter.charged
                         message, evidence = await repair(output, remaining)
-                        phase = dict(evidence, charged=meter.charged, remaining=remaining,
+                        entry = dict(evidence, charged=meter.charged, remaining=remaining,
                                      seconds=round(asyncio.get_running_loop().time() - start, 3))
+                        entry["continued"] = message is not None
+                        if initial:
+                            phase = entry
+                        else:
+                            phase["recheck"] = entry
+                        if message is None:
+                            reason = "completed"
+                            break
                         next_input = [dict(type="text", text=message, text_elements=[])]
-                        result = await rpc(app, 6, "turn/start", dict(params, input=next_input), notify=account)
+                        result = await rpc(app, 6 if initial else 7, "turn/start", dict(params, input=next_input), notify=account)
                         turn = result["turn"]["id"]
                         active = True
                         reason = None
