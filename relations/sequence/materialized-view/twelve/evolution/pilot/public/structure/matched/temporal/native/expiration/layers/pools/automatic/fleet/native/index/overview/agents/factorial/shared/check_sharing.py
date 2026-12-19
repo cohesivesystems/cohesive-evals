@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from cohesive_evals.evidence import read_json, sha
 import check_expiry
-from sharing import FAULTS, HERE, IDS, parent, schedule, starter
+from sharing import FAULTS, HERE, IDS, fleet, parent, schedule, starter
 from sharing_results import summary
 
 
@@ -67,7 +67,15 @@ class SharingChecks(unittest.TestCase):
             self.assertEqual(key, (row["name"], row["phase"], row["source"]))
             for field in ("snapshotBytes", "allocatedBytes"):
                 self.assertTrue(0 <= row[field] <= 16 * 1024 * 1024)
-        self.assertEqual(summary(), read_json(HERE / "summary.json"))
+        data = summary()
+        self.assertEqual(data, read_json(HERE / "summary.json"))
+        pairs = {(p["trial"], p["repeat"]): p for p in data["pairs"]}
+        for slot in plan:
+            original = fleet.starter(None, slot)
+            final = HERE / "results" / (slot["name"] + "-final.cs")
+            direct = check_expiry.scope(original, final)
+            cell = pairs[slot["trial"], slot["repeat"]][slot["arm"]]
+            self.assertEqual(cell["cumulativeLines"], direct["added"] - direct["removed"])
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ from cohesive_evals.evidence import dump, read_json
 import context_results
 import factorial_results
 import fleet_results
-from sharing import HERE, IDS, schedule
+from sharing import HERE, IDS, schedule, parent
 
 
 def measurements(root):
@@ -30,11 +30,17 @@ def summary():
     first = read_json(HERE / "initial_usage.json")
     inputs = {arm: [] for arm in data["totals"]}
     pairs = {(p["trial"], p["repeat"]): p for p in data["pairs"]}
+    # The prior archive measures each parent's net change against its own stage 23 source.
+    # Adding signed line differences is exact even when this stage removes inherited code.
+    previous = {r["name"]: r for r in read_json(parent.HERE / "results/results.json")["runs"]}
     for row, opening in zip(rows, first, strict=True):
         arm = row["arm"]
         counts = factorial_results.usage(row, opening)
         inputs[arm].append(counts)
         cell = pairs[row["trial"], row["repeat"]][arm]
+        prior = previous[row["name"]]["final"]["scope"]
+        inherited = prior["added"] - prior["removed"]
+        cell.update(inheritedLines=inherited, cumulativeLines=inherited + cell["added"] - cell["removed"])
         cell.update(counts, draft=row["draft"]["kind"], final=row["final"]["kind"])
     for arm, counts in inputs.items():
         cache = factorial_results.cache_totals(counts)
@@ -42,6 +48,8 @@ def summary():
             cache[period]["output"] = sum(c[key] for c in counts)
             cache[period]["charged"] = cache[period]["uncached"] + cache[period]["output"]
         data["totals"][arm]["cache"] = cache
+        for key in ("inheritedLines", "cumulativeLines"):
+            data["totals"][arm][key] = sum(p[arm][key] for p in data["pairs"])
     return data
 
 
