@@ -821,6 +821,12 @@ NARROW = replace(
     two_line=order_multi.Schedule.NARROW,
     overlays=(*ISOLATED.overlays, f"{ISOLATED.folder}/narrow/narrow.patch"),
 )
+UPPER = replace(
+    ISOLATED,
+    folder=f"{ISOLATED.folder}/upper",
+    two_line=order_multi.Schedule.UPPER,
+    overlays=(*ISOLATED.overlays, f"{ISOLATED.folder}/upper/upper.patch"),
+)
 WRITE_DISPATCH = replace(
     BATCH_LIMIT,
     folder="width/limit/dispatch",
@@ -1005,6 +1011,7 @@ STUDIES = {
     "saturation-fine": SATURATION_FINE,
     "saturation-isolated": ISOLATED,
     "saturation-narrow": NARROW,
+    "saturation-upper": UPPER,
     "quantity-reverse": QUANTITY_REVERSE,
     "fairness-tempo": TEMPO,
     "flow-reverse": FLOW_REVERSE,
@@ -1945,7 +1952,7 @@ def saturation_report(probe, folder, study):
     if study.two_line.isolated:
         report["resources"] = {
             name: order_isolation.verified(
-                data["resources"], quiet=study.two_line == order_multi.Schedule.NARROW
+                data["resources"], quiet=study.two_line.quiet_host
             )
             for name, data in profiles.items()
         }
@@ -2679,8 +2686,8 @@ def collect_planner(probe, sdk, work, pair):
 
 
 def isolation_policy(study):
-    """Select the host guard only for the narrower sustained sweep."""
-    if study.two_line == order_multi.Schedule.NARROW:
+    """Choose the required host and guest checks for a scheduled study."""
+    if study.two_line and study.two_line.quiet_host:
         return order_isolation.QuietHost
     if study.two_line and study.two_line.isolated:
         return order_isolation.Isolated

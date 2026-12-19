@@ -437,9 +437,33 @@ class PlacementTests(unittest.TestCase):
 
     def test_saturation_narrow_replay(self):
         """Independently verify the five narrower rates and physical host load."""
-        report = self.check_sustained(
-            order_batching.NARROW, (6000, 8000, 10000, 12000, 14000)
+        self.check_quiet_sweep(order_batching.NARROW, (6000, 8000, 10000, 12000, 14000))
+
+    def test_saturation_upper_replay(self):
+        """Recheck the higher offered rates against the same host and backlog limits."""
+        self.check_quiet_sweep(
+            order_batching.UPPER, (16000, 18000, 20000, 22000, 24000)
         )
+
+    def test_saturation_upper_exclusions(self):
+        """Verify that every omitted attempt failed the physical CPU check alone."""
+        folder = PROBE / order_batching.UPPER.folder
+        excluded = read_json(folder / "excluded.json")
+        accepted = read_json(folder / "validated/inputs.json")["trials"]
+        self.assertEqual(len(excluded), 8)
+        for name, record in excluded.items():
+            with self.subTest(attempt=name):
+                self.assertRegex(record["sha256"], r"^[0-9a-f]{64}$")
+                self.assertNotIn(record["sha256"], accepted.values())
+                order_isolation.verified(record["resources"])
+                with self.assertRaisesRegex(
+                    ValueError, "Competing physical host activity"
+                ):
+                    order_isolation.check_host(record["resources"])
+
+    def check_quiet_sweep(self, study, rates):
+        """Independently recompute physical CPU limits on each archived trial."""
+        report = self.check_sustained(study, rates)
         self.assertEqual(len(report["resources"]), 3)
         for trial in report["resources"].values():
             host = trial["physicalHost"]

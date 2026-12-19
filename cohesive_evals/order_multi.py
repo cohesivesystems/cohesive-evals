@@ -12,7 +12,9 @@ SATURATION_RATES = {
     for rate in (8000, 12000, 16000, 20000, 25000, 32000, 48000, 64000)
 }
 FINE_RATES = {f"{rate}cps-first": rate for rate in (4000, 6000, 10000, 14000, 18000)}
-ALL_RATES = SATURATION_RATES | FINE_RATES
+NARROW_RATES = {f"{rate}cps-first": rate for rate in range(6000, 14001, 2000)}
+UPPER_RATES = {f"{rate}cps-first": rate for rate in range(16000, 24001, 2000)}
+ALL_RATES = SATURATION_RATES | FINE_RATES | NARROW_RATES | UPPER_RATES
 READ_LOADS = {
     f"8ms-{reads}r-{position}": reads
     for reads in (0, 1, 4, 9)
@@ -89,11 +91,17 @@ class Schedule(Enum):
     SATURATION_FINE = auto()
     ISOLATED = auto()
     NARROW = auto()
+    UPPER = auto()
+
+    @property
+    def quiet_host(self):
+        """Require physical CPU checks for both adjacent rate grids."""
+        return self in (Schedule.NARROW, Schedule.UPPER)
 
     @property
     def isolated(self):
-        """Use sustained windows and disjoint guest CPU sets for both rate grids."""
-        return self in (Schedule.ISOLATED, Schedule.NARROW)
+        """Select sustained sweeps with disjoint client and database CPUs."""
+        return self == Schedule.ISOLATED or self.quiet_host
 
     @property
     def rates(self):
@@ -103,7 +111,9 @@ class Schedule(Enum):
         if self == Schedule.SATURATION_FINE:
             return FINE_RATES
         if self == Schedule.NARROW:
-            return {f"{rate}cps-first": rate for rate in range(6000, 14001, 2000)}
+            return NARROW_RATES
+        if self == Schedule.UPPER:
+            return UPPER_RATES
         if self == Schedule.ISOLATED:
             return {
                 f"{rate}cps-first": rate for rate in (8000, 14000, 20000, 25000, 32000)

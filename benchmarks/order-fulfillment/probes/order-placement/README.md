@@ -1,8 +1,42 @@
 # Native order placement
 
+## Mixed traffic from 16,000 to 24,000 calls/s on a quiet Mac
+
+**Across the two quiet-host sweeps, the highest rates that passed all three trials and every lower tested rate were 16,000 calls/s for Cohesive, 18,000 for raw Npgsql and 10,000 for EF Core.** These are measured points at 2,000-call/s intervals. Each window lasts 16 seconds. A call is one inventory read (90%) or one order attempt (10%), including stockouts.
+
+| Offered calls/s | Cohesive passes | EF Core passes | Npgsql passes | Cohesive completions/s | EF Core completions/s | Npgsql completions/s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16,000 | 3/3 | 0/3 | 3/3 | 16,002 | 10,891 | 16,000 |
+| 18,000 | 2/3 | 0/3 | 3/3 | 18,002 | 10,877 | 18,001 |
+| 20,000 | 0/3 | 0/3 | 2/3 | 16,841 | 11,126 | 19,997 |
+| 22,000 | 0/3 | 0/3 | 0/3 | 17,134 | 11,077 | 19,669 |
+| 24,000 | 0/3 | 0/3 | 0/3 | 17,419 | 11,210 | 20,399 |
+
+Completions/s are medians for the middle 12.8 seconds. Small differences above the offered rate reflect arrival offsets and completions crossing the window boundary. A pass requires at least 98% of scheduled volume in that interval and at most 2% unfinished at the last deadline. Scheduled order p99 includes waiting to launch.
+
+- **16,000 calls/s.** Cohesive had 3, 5 and 5 calls unfinished at the final deadline. Its median scheduled order p99 was 8.75 ms, compared with 20.55 ms for Npgsql. Npgsql’s order p99 ranged from 6.18 to 39.49 ms.
+- **18,000 calls/s.** The median hides a sustained backlog. Cohesive’s order p99 was 10.70 and 12.38 ms in the passing windows. The third completed 16,153 calls/s and order p99 reached 1.67 s. Backlog grew at every one-second sample, from 1,693 after the first second to 28,629 after 16 seconds. At the final deadline 28,545 were unfinished, including 20,372 awaiting launch. Npgsql passed all three windows with a median order p99 of 7.44 ms.
+- **20,000 calls/s.** Cohesive had 48,889–50,123 unfinished calls at the final deadline in each window. Npgsql finished two windows with only five outstanding in each, then missed with 14,436 in the third. Both implementations first missed in trial three at their respective boundaries. The results do not isolate the cause.
+
+Replay verified **12,960,000 reads and 1,440,000 order attempts** across three qualifying trials. Of the orders, 626,029 committed and 813,971 were rejected. The [rate overlay](width/mixed/traffic/saturation/isolated/upper/upper.patch) keeps the SDK, images, eight-connection pool, workload and [host checks](#host-activity-and-replay) from the 6,000–14,000 sweep. Each grid ran separately. The upper grid alone has no passing EF Core rate.
+
+| Trial | Pre-run mean background CPU | Trial mean | Busiest six-sample mean during trial |
+| --- | ---: | ---: | ---: |
+| First | 7.70% | 2.28% | 8.18% |
+| Second | 4.31% | 1.44% | 8.34% |
+| Third | 9.94% | 3.19% | 12.80% |
+
+Eight attempts exceeded the physical host CPU limits during collection. We repeated the same schedules and kept the first qualifying run of each. The [exclusion record](width/mixed/traffic/saturation/isolated/upper/excluded.json) contains anonymous resource samples and archive hashes for the eight omitted attempts. The full excluded archives remain local. Only the three qualifying archives contribute to the [summary](width/mixed/traffic/saturation/isolated/upper/validated/summary.json) and [trial manifest](width/mixed/traffic/saturation/isolated/upper/validated/inputs.json).
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study saturation-upper
+python3 -m unittest tests.test_order_placement -k test_saturation_upper
+```
+
 ## Mixed traffic from 6,000 to 14,000 calls/s on a quiet Mac
 
-**Cohesive and raw Npgsql kept pace in all three trials at every rate through 14,000 calls/s.** EF Core passed all three through 10,000, two at 12,000 and none at 14,000. The sweep leaves the upper limit for Cohesive and Npgsql open.
+**Cohesive and raw Npgsql kept pace in all three trials at every rate through 14,000 calls/s.** EF Core passed all three through 10,000, two at 12,000 and none at 14,000. The higher-rate sweep above tests where each began to fall behind.
 
 | Offered calls/s | Cohesive passes | EF Core passes | Npgsql passes | Cohesive order p99 | EF Core order p99 | Npgsql order p99 |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
