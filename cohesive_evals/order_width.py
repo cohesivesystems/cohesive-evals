@@ -38,7 +38,7 @@ def checked(data, trial, study):
     saturation = bool(study.two_line.rates)
     count = order_saturation.ATTEMPTS if saturation else matrix.COUNT
     rounds = order_saturation.ROUNDS if saturation else matrix.ROUNDS
-    isolated = study.two_line == order_multi.Schedule.ISOLATED
+    isolated = study.two_line.isolated
     if isolated:
         rounds = 1
     if (

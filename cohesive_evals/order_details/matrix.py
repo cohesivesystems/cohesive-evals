@@ -3,6 +3,7 @@
 import gzip
 import json
 import re
+from contextlib import nullcontext
 from statistics import median
 
 from cohesive_evals.evidence import dump, read_json, sha
@@ -156,21 +157,25 @@ def capture_trial(
             container_args=isolation.server if isolation else (),
         ) as database,
     ):
-        if isolation:
-            before = isolation.snapshot(linux.name, database.container)
-        data = execute(
-            linux,
-            database,
-            client,
-            str(index),
-            str(COUNT),
-            str(ROUNDS),
-            *arguments,
-            env=env,
-            timeout=isolation.timeout if isolation else EXECUTION_TIMEOUT,
-        )
-        if isolation:
-            data["resources"] = isolation.finish(before, linux.name, database.container)
+        with isolation.monitor() if isolation else nullcontext() as telemetry:
+            if isolation:
+                before = isolation.snapshot(linux.name, database.container)
+            data = execute(
+                linux,
+                database,
+                client,
+                str(index),
+                str(COUNT),
+                str(ROUNDS),
+                *arguments,
+                env=env,
+                timeout=isolation.timeout if isolation else EXECUTION_TIMEOUT,
+            )
+            if isolation:
+                data["resources"] = isolation.finish(
+                    before, linux.name, database.container
+                )
+                data["resources"].update(telemetry)
         data["postgresImage"] = database.image_id
         data["runtimes"] = capture(
             "docker", "exec", linux.name, "dotnet", "--list-runtimes"

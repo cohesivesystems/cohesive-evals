@@ -3,8 +3,6 @@
 from itertools import accumulate
 from statistics import median
 
-from cohesive_evals.order_multi import Schedule
-
 ATTEMPTS = 2048
 ROUNDS = 2
 MIN_PASSES = 5
@@ -86,7 +84,7 @@ def pressure(row, rate, *, isolated=False):
 
 def summary(rows, study):
     """Keep every pass and failure visible and report the highest contiguous passing rate."""
-    isolated = study.two_line == Schedule.ISOLATED
+    isolated = study.two_line.isolated
     required = 3 if isolated else MIN_PASSES
     report = {
         "sdk": study.revision,

@@ -88,6 +88,12 @@ class Schedule(Enum):
     SATURATION = auto()
     SATURATION_FINE = auto()
     ISOLATED = auto()
+    NARROW = auto()
+
+    @property
+    def isolated(self):
+        """Use sustained windows and disjoint guest CPU sets for both rate grids."""
+        return self in (Schedule.ISOLATED, Schedule.NARROW)
 
     @property
     def rates(self):
@@ -96,6 +102,8 @@ class Schedule(Enum):
             return SATURATION_RATES
         if self == Schedule.SATURATION_FINE:
             return FINE_RATES
+        if self == Schedule.NARROW:
+            return {f"{rate}cps-first": rate for rate in range(6000, 14001, 2000)}
         if self == Schedule.ISOLATED:
             return {
                 f"{rate}cps-first": rate for rate in (8000, 14000, 20000, 25000, 32000)

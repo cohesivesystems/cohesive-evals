@@ -815,6 +815,12 @@ ISOLATED = replace(
         "width/mixed/traffic/saturation/isolated/isolated.patch",
     ),
 )
+NARROW = replace(
+    ISOLATED,
+    folder=f"{ISOLATED.folder}/narrow",
+    two_line=order_multi.Schedule.NARROW,
+    overlays=(*ISOLATED.overlays, f"{ISOLATED.folder}/narrow/narrow.patch"),
+)
 WRITE_DISPATCH = replace(
     BATCH_LIMIT,
     folder="width/limit/dispatch",
@@ -998,6 +1004,7 @@ STUDIES = {
     "saturation-repeat": SATURATION_REPEAT,
     "saturation-fine": SATURATION_FINE,
     "saturation-isolated": ISOLATED,
+    "saturation-narrow": NARROW,
     "quantity-reverse": QUANTITY_REVERSE,
     "fairness-tempo": TEMPO,
     "flow-reverse": FLOW_REVERSE,
@@ -1935,9 +1942,11 @@ def saturation_report(probe, folder, study):
             retain_samples=False,
         )
     report = order_saturation.summary(groups, study)
-    if study.two_line == order_multi.Schedule.ISOLATED:
+    if study.two_line.isolated:
         report["resources"] = {
-            name: order_isolation.verified(data["resources"])
+            name: order_isolation.verified(
+                data["resources"], quiet=study.two_line == order_multi.Schedule.NARROW
+            )
             for name, data in profiles.items()
         }
     report["profile"] = order_width.profile(profiles, study)
@@ -2669,6 +2678,15 @@ def collect_planner(probe, sdk, work, pair):
     return planner_report(probe, work, pair, archive=True)
 
 
+def isolation_policy(study):
+    """Select the host guard only for the narrower sustained sweep."""
+    if study.two_line == order_multi.Schedule.NARROW:
+        return order_isolation.QuietHost
+    if study.two_line and study.two_line.isolated:
+        return order_isolation.Isolated
+    return None
+
+
 def collect(probe, sdk, work, study=CREATIONS, *, reuse=None):
     """Build once outside the checkout and preserve each schedule without replacing archives."""
     if study.repeat_of and reuse is None:
@@ -2702,9 +2720,7 @@ def collect(probe, sdk, work, study=CREATIONS, *, reuse=None):
             study.trials,
             "multi" if study.two_line else str(expanded),
             server_args=study.server_args,
-            isolation=order_isolation.Isolated
-            if study.two_line == order_multi.Schedule.ISOLATED
-            else None,
+            isolation=isolation_policy(study),
         )
         reports[name] = summarize(probe, folder, expanded, study)
         dump(folder / "summary.json", reports[name])

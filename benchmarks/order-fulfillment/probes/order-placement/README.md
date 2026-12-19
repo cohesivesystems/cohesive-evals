@@ -1,5 +1,45 @@
 # Native order placement
 
+## Mixed traffic from 6,000 to 14,000 calls/s on a quiet Mac
+
+**Cohesive and raw Npgsql kept pace in all three trials at every rate through 14,000 calls/s.** EF Core passed all three through 10,000, two at 12,000 and none at 14,000. The sweep leaves the upper limit for Cohesive and Npgsql open.
+
+| Offered calls/s | Cohesive passes | EF Core passes | Npgsql passes | Cohesive order p99 | EF Core order p99 | Npgsql order p99 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 6,000 | 3/3 | 3/3 | 3/3 | 7.43 ms | 8.32 ms | 5.86 ms |
+| 8,000 | 3/3 | 3/3 | 3/3 | 6.11 ms | 9.71 ms | 5.65 ms |
+| 10,000 | 3/3 | 3/3 | 3/3 | 6.84 ms | 8.98 ms | 5.82 ms |
+| 12,000 | 3/3 | 2/3 | 3/3 | 8.23 ms | 173.13 ms | 7.30 ms |
+| 14,000 | 3/3 | 0/3 | 3/3 | 9.70 ms | 5,166.74 ms | 6.36 ms |
+
+Order p99 is the median of the three per-window 99th percentiles measured from the scheduled arrival, including time waiting to launch. At 14,000 calls/s, Cohesive completed a median of 14,000 calls/s during the middle 12.8 seconds and had 16, 7 and 6 calls unfinished at the last deadline. Npgsql also completed 14,000 calls/s. EF Core completed 10,526 calls/s and had a median of 57,471 calls unfinished, including 49,328 awaiting launch. Its multi-second p99 includes that backlog.
+
+The severe 14,000 calls/s slowdown in the wider sweep did not recur. At 8,000 calls/s, Cohesive’s order p99 ranged from 5.96 to 6.39 ms here, down from 10.4–105.5 ms. At 14,000 the range was still 7.32–22.12 ms for Cohesive and 5.64–41.34 ms for Npgsql. The earlier and narrower sweeps also differ in rate order and preceding load, so these results cannot establish how much of the difference came from competing work.
+
+Replay verified **6,480,000 reads and 720,000 order attempts**, including 313,542 commits and 406,458 stockouts. All three measured trials passed the resource checks. Three earlier waits for a quiet minute expired before timing began.
+
+| Trial | Pre-run mean background CPU | Trial mean | Busiest six-sample mean during trial |
+| --- | ---: | ---: | ---: |
+| First | 9.33% | 5.69% | 14.37% |
+| Second | 8.64% | 4.20% | 7.41% |
+| Third | 0.66% | 0.69% | 2.44% |
+
+### Host activity and replay
+
+The [rate overlay](width/mixed/traffic/saturation/isolated/narrow/narrow.patch) changes only the five offered rates. The SDK, images, 90% inventory read / 10% order mix, eight-connection pool, 16-second windows, launch limit, arm rotations, checks and three-window pass rule match the [wider sweep](#sustained-mixed-traffic-on-isolated-vm-resources) below. Each trial uses a fresh database. Lower rates use fewer independent buyer groups to keep the duration constant.
+
+The same 18-core Mac hosted a dedicated Linux VM. To measure competing load, the collector sampled macOS `ps` CPU estimates every five seconds, excluded just that VM’s process and divided the remaining total by the physical core count. For both the minute before each trial and the trial itself, mean background CPU had to stay at or below 10% and every rolling six-sample mean at or below 15%. A missed interval also invalidates the trial. Samples span warmups, timing, database checks and profiling. They measure host CPU competition and can miss brief spikes, disk activity and thermal changes.
+
+[Replay summary](width/mixed/traffic/saturation/isolated/narrow/validated/summary.json) · [Trial and build hashes](width/mixed/traffic/saturation/isolated/narrow/validated/inputs.json)
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study saturation-narrow
+python3 -m unittest tests.test_order_placement -k test_saturation
+```
+
+For fresh collection, use the dedicated Podman VM setup below on macOS with one logical CPU per physical core. Set `COHESIVE_BENCH_VM_PID` to the PID of that VM’s `krunkit` process, and use its matching Docker-compatible socket. Add `--sdk /path/to/cohesive --work /new/scratch` to the first command. Replay works without a VM or host PID.
+
 ## Sustained mixed traffic on isolated VM resources
 
 **Cohesive and raw Npgsql kept pace at 8,000 calls/s in all three 16-second windows. Both passed twice at 14,000.** EF Core passed twice at 8,000, the lowest rate tested, so this sweep leaves its reliable range unresolved. No implementation kept pace at 20,000 or above. These are observations from three runs on a shared Mac. They do not establish a deployment limit.

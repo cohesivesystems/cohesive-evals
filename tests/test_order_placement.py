@@ -431,8 +431,30 @@ class PlacementTests(unittest.TestCase):
 
     def test_saturation_isolated_replay(self):
         """Recheck all clocks and independently apply the 3/3 rule at each offered rate."""
-        report = order_batching.replay(PROBE, order_batching.ISOLATED)["validated"]
-        rates = (8000, 14000, 20000, 25000, 32000)
+        self.check_sustained(
+            order_batching.ISOLATED, (8000, 14000, 20000, 25000, 32000)
+        )
+
+    def test_saturation_narrow_replay(self):
+        """Independently verify the five narrower rates and physical host load."""
+        report = self.check_sustained(
+            order_batching.NARROW, (6000, 8000, 10000, 12000, 14000)
+        )
+        self.assertEqual(len(report["resources"]), 3)
+        for trial in report["resources"].values():
+            host = trial["physicalHost"]
+            for key in ("baseline", "during"):
+                cpu = [p["otherTenths"] for p in host[key]]
+                self.assertLessEqual(sum(cpu), 100 * host["cores"] * len(cpu))
+                for i in range(5, len(cpu)):
+                    self.assertLessEqual(
+                        sum(cpu[i - 5 : i + 1]), 150 * host["cores"] * 6
+                    )
+
+    def check_sustained(self, study, rates):
+        """Count calls and recover the contiguous passing range from individual windows."""
+        report = order_batching.replay(PROBE, study)["validated"]
+        self.assertEqual(set(report["cases"]), set(map(str, rates)))
         calls = 16 * sum(rates) * 3 * 3
         self.assertEqual(report["reads"], calls * 9 // 10)
         self.assertEqual(report["placed"] + report["rejected"], calls // 10)
@@ -458,6 +480,36 @@ class PlacementTests(unittest.TestCase):
                 if contiguous:
                     best = rate
             self.assertEqual(report["highestPassingCallsPerSecond"][arm], best)
+
+        return report
+
+    def test_saturation_physical_host(self):
+        """Catch stale samples, missed coverage, sustained contention and short busy periods."""
+        points = [
+            {"timeNs": i * 5_000_000_000, "otherTenths": 900, "guestTenths": 5000}
+            for i in range(40)
+        ]
+        data = {
+            "before": {"timeNs": 60_000_000_000},
+            "after": {"timeNs": 193_000_000_000},
+        }
+        host = {"cores": 18, "baseline": points[:13], "during": points[12:]}
+        order_isolation.check_host(data | {"physicalHost": host})
+        noisy = [p | {"otherTenths": 2880} for p in points[20:26]]
+        for change in (
+            {"baseline": points[1:13]},
+            {
+                "baseline": [p | {"otherTenths": 1980} for p in points[:12]]
+                + [points[12]]
+            },
+            {"during": points[12:-1]},
+            {"during": points[12:18] + points[19:]},
+            {"during": points[12:20] + noisy + points[26:]},
+            {"during": [points[12]] + [p | {"otherTenths": 1980} for p in points[13:]]},
+            {"during": [p | {"guestTenths": 0} for p in points[12:]]},
+        ):
+            with self.assertRaises(ValueError):
+                order_isolation.check_host(data | {"physicalHost": host | change})
 
     def test_saturation_isolation(self):
         """Reject shared cores, swap, OOMs and short-lived competing workloads."""
