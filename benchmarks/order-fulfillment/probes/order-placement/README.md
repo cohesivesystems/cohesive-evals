@@ -1,5 +1,31 @@
 # Native order placement
 
+## Variable-size baskets with one atomic process
+
+[PlaceBasket.cs](width/foreach/PlaceBasket.cs) uses one `foreach` for stock debits and a second for reservations. It submits the header between the loops and enqueues one event at the end. [SDK ea078d04](https://github.com/cohesivesystems/cohesive/pull/1186) builds a single finite graph with a branch for each permitted length. The declared bound is 16. The [fixture](width/foreach/variable.patch) replaces the fixed input records and per-size process types. Existing measurements keep their original sources and pins.
+
+One binding handled all 16 nonempty lengths in the correctness checks. For each length and each of Cohesive, EF Core and Npgsql, the fixture checked a successful order, insufficient stock on the final line and a conflict on the final outbox key. It verified the database state including the other tenant after each attempt. For Cohesive the fixture also checked the selected branch, transition identities, order, results and terminal trace. A successful 16-line order has 34 completed operations.
+
+The [wire study](width/foreach/validated/summary.json) used separate single-connection pools, eight warmups and 32 recorded placements per implementation and length. It checked 1,536 orders against expected PostgreSQL command tags and synchronization boundaries. The counts include commit.
+
+| Basket size | Cohesive | EF Core | Raw Npgsql |
+| --- | ---: | ---: | ---: |
+| 1 | 3 | 3 | 3 |
+| 2 | 4 | 4 | 4 |
+| 3 | 5 | 5 | 5 |
+| 5 | 5 | 7 | 7 |
+| 10 | 5 | 12 | 12 |
+| 16 | 5 | 18 | 18 |
+
+Cohesive used five exchanges for every length from 3 through 16. The grouped route starts at four lines. The controls use one inventory exchange per line followed by creation and commit. This single native trial checks semantics and physical batching. It does not measure sustained throughput or tail latency. The SDK tests separately cover empty and oversized arrays. An empty array skips the loops and still executes surrounding transitions, so callers that prohibit empty orders need a domain rule.
+
+Replay with Python 3.13. To collect again, append `--sdk /path/to/cohesive --work /path/to/new-directory` with Docker running.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study variable-baskets
+```
+
 ## Does grouped placement still have a p99 penalty?
 
 **A short warmup left real first-pass bursts. The comparison with raw Npgsql reversed after longer warmups.** The SDK stayed at [d1b21cf3](https://github.com/cohesivesystems/cohesive/commit/d1b21cf38538e03a02ef7e9fd41ebab41a356621) throughout. No change to atomicity, batching or execution evidence was needed.

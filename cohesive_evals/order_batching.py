@@ -746,6 +746,21 @@ WIDTH = replace(
         "width/ExchangeProbe.cs",
     ),
 )
+VARIABLE = replace(
+    WIDTH,
+    folder="width/foreach",
+    revision="ea078d04fdbe89db8893278ba47adde390170e3d",
+    two_line=order_multi.Schedule.VARIABLE,
+    trials=("first",),
+    grouped_updates=True,
+    ordered_limit=32,
+    sources=(
+        *(source for source in WIDTH.sources if source != "width/Processes.cs"),
+        "width/limit/Conflict.cs",
+        "width/foreach/PlaceBasket.cs",
+    ),
+    overlays=(*WIDTH.overlays, "width/foreach/variable.patch"),
+)
 PLANNER_BASE = replace(WIDTH, folder="width/before", trials=(*TRIALS, "fourth"))
 PLANNER = replace(
     PLANNER_BASE,
@@ -1040,6 +1055,7 @@ STUDIES = {
     "write-dispatch": WRITE_DISPATCH,
     "limit-control": LIMIT_CONTROL,
     "batch-limit": BATCH_LIMIT,
+    "variable-baskets": VARIABLE,
     "mixed-width": MIXED_WIDTH,
     "arrivals": ARRIVALS,
     "shared-stock": SHARED_STOCK,
@@ -2012,6 +2028,8 @@ def summarize(probe, folder, expanded, study=CREATIONS):
     if study.two_line and study.two_line.rates:
         return saturation_report(probe, folder, study)
     trials, inputs = verified_inputs(probe, folder, study)
+    if study is VARIABLE:
+        return order_width.variable_summary(trials, study)
     if study is WRITE_DISPATCH:
         return order_width.dispatch_summary(trials, study)
     if study.two_line and study.two_line.mixed_width:

@@ -1394,6 +1394,36 @@ class PlacementTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "operation order"):
             order_width.preflight(first, study)
 
+    def test_variable_basket_replay(self):
+        """Check command counts for all admitted nonempty baskets independently of timings."""
+        study = order_batching.VARIABLE
+        report = order_batching.replay(PROBE, study)["validated"]
+        self.assertEqual(report["orders"], 16 * 3 * 32)
+        for size in range(1, 17):
+            row = report["wire"][str(size)]
+            self.assertEqual(row["sdk"]["roundTrips"], min(5, size + 2))
+            self.assertEqual(row["sdk"]["writeTrips"], 1)
+            for arm in ("ef", "csharp"):
+                self.assertEqual(row[arm]["roundTrips"], size + 2)
+
+    def test_variable_basket_rejects_damaged_evidence(self):
+        """A reused occurrence or incomplete outbox failure must invalidate replay."""
+        study = order_batching.VARIABLE
+        trials = read_trials(PROBE / study.folder / "validated", study.trials)
+        data = trials["first"]
+        small, large = [
+            row
+            for row in data["checks"]
+            if row["arm"] == "sdk" and row["placed"] and row["width"] in (1, 16)
+        ]
+        large["TraceOrder"][0] = small["TraceOrder"][0]
+        large["DefinitionOrder"] = sorted(large["TraceOrder"])
+        with self.assertRaisesRegex(ValueError, "occurrence"):
+            order_width.variable_summary(trials, study)
+        data["conflicts"][0]["operations"] -= 1
+        with self.assertRaisesRegex(ValueError, "outbox conflict"):
+            order_width.preflight(data, study)
+
     def test_write_dispatch_replay(self):
         """Unrotate the clocks independently and require every paired observation."""
         study = order_batching.WRITE_DISPATCH

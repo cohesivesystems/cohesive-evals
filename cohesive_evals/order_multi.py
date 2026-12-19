@@ -83,6 +83,7 @@ class Schedule(Enum):
     WIDTH = auto()
     WIDTH_ORDERED = auto()
     BATCH_LIMIT = auto()
+    VARIABLE = auto()
     MIXED_WIDTH = auto()
     ARRIVALS = auto()
     SHARED_STOCK = auto()
@@ -148,6 +149,8 @@ class Schedule(Enum):
         """Return lock counts in the native driver's rotation order for each width study."""
         if self.mixed_width:
             return (2, 5, 8, 10, 15)
+        if self == Schedule.VARIABLE:
+            return tuple(range(1, 17))
         if self == Schedule.BATCH_LIMIT:
             return LIMIT_WIDTHS
         if self in (Schedule.WIDTH, Schedule.WIDTH_ORDERED):

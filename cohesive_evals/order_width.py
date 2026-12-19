@@ -501,7 +501,14 @@ def preflight(data, study):
         for arm in study.strategies
         for reject in (True, False)
     ]
-    if study.two_line == order_multi.Schedule.BATCH_LIMIT or study.two_line.mixed_width:
+    if (
+        study.two_line
+        in (
+            order_multi.Schedule.BATCH_LIMIT,
+            order_multi.Schedule.VARIABLE,
+        )
+        or study.two_line.mixed_width
+    ):
         conflicts = [
             {
                 "width": width,
@@ -643,6 +650,32 @@ def profile(trials, study):
             },
         }
     return report
+
+
+def variable_summary(trials, study):
+    """Verify all lengths on one model, then check command tags on separate wire probes."""
+    for index, name in enumerate(study.trials):
+        trial = trials[name]
+        if (
+            trial["trial"] != index
+            or trial["strategies"] != study.strategies
+            or trial["frequency"] != 1_000_000_000
+        ):
+            raise ValueError("Unexpected variable basket settings")
+        seen = set()
+        for check in trial["checks"]:
+            if check["arm"] == "sdk" and check["placed"]:
+                trace = check["TraceOrder"]
+                if seen.intersection(trace):
+                    raise ValueError("Reused occurrence across basket lengths")
+                seen.update(trace)
+    wire = profile(trials, study)
+    return {
+        "orders": sum(
+            row[arm]["orders"] for row in wire.values() for arm in study.strategies
+        ),
+        "wire": wire,
+    }
 
 
 def dispatch_summary(trials, study):
