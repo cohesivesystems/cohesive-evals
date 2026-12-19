@@ -559,10 +559,7 @@ def dotnet_grade(work, image, *, tests, arm, stage, observer=False, capacity_onl
                 observation["delayMs"] = replay_delays[index]
             with (carried_database(host, folder / "database.dump", digest) as db,
                   dotnet_engine(host, arm)):
-                seed = dict(orders=[dict(id=key, status="Submitted" if key == "a" and point == "after-release"
-                                         else "Draft") for key in ("a", "b", "c", "untouched")],
-                            inventory=[dict(sku="stock", available=5), dict(sku="untouched", available=9)],
-                            reservations=[])
+                seed = recovery.seed(point)
                 command(host, "sh", "-ec", 'echo "$1" >/tmp/seed.json', "seed", json.dumps(seed))
                 seeded = command(host, "env", "FULFILLMENT_SETUP=1", *DOTNET.program,
                                  "--seed", "/tmp/seed.json", check=False)
