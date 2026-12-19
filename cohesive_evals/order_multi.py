@@ -92,11 +92,12 @@ class Schedule(Enum):
     ISOLATED = auto()
     NARROW = auto()
     UPPER = auto()
+    PRESSURE = auto()
 
     @property
     def quiet_host(self):
-        """Require physical CPU checks for both adjacent rate grids."""
-        return self in (Schedule.NARROW, Schedule.UPPER)
+        """Require physical CPU checks for the adjacent grids and connection profile."""
+        return self in (Schedule.NARROW, Schedule.UPPER, Schedule.PRESSURE)
 
     @property
     def isolated(self):
@@ -112,6 +113,8 @@ class Schedule(Enum):
             return FINE_RATES
         if self == Schedule.NARROW:
             return NARROW_RATES
+        if self == Schedule.PRESSURE:
+            return {"20000cps-first": 20000}
         if self == Schedule.UPPER:
             return UPPER_RATES
         if self == Schedule.ISOLATED:

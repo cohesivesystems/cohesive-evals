@@ -30,7 +30,7 @@ RESET = [
 ]
 
 
-def checked(data, trial, study):
+def checked(data, trial, study, *, pool=8):
     """Reconstruct the arm rotation and verify synchronized or scheduled buyer groups."""
     arms = tuple(study.strategies)
     cases = study.scenarios
@@ -51,7 +51,7 @@ def checked(data, trial, study):
         or (saturation and data.get("warmCount") != matrix.COUNT)
         or data["frequency"] != 1_000_000_000
         or data["clients"] != 8
-        or (arrivals and data.get("pool") != 8)
+        or (arrivals and data.get("pool") != pool)
         or len(data["samples"]) != len(cases) * rounds * len(arms)
     ):
         raise ValueError("Unexpected basket trial settings")
@@ -139,6 +139,18 @@ def checked(data, trial, study):
                         cpuUsPerCall=row["cpuNs"] / (calls * 1000),
                         bytesPerCall=row["allocated"] / calls,
                     )
+                    if study.two_line == order_multi.Schedule.PRESSURE:
+                        reads = row["reads"]
+                        delay = (
+                            sum(row["starts"])
+                            - sum(row["targets"])
+                            + sum(reads["starts"])
+                            - sum(reads["targets"])
+                        )
+                        stats["meanLagUs"] = delay / (1000 * calls)
+                        stats["meanCallUs"] = (
+                            sum(row["ticks"]) + sum(reads["ticks"])
+                        ) / (1000 * calls)
                 batch[arm] = stats
             yield name, batch
 

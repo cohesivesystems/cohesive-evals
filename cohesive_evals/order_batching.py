@@ -15,6 +15,7 @@ from cohesive_evals import (
     order_isolation,
     order_mixed,
     order_multi,
+    order_pool,
     order_races,
     order_read_write,
     order_saturation,
@@ -827,6 +828,13 @@ UPPER = replace(
     two_line=order_multi.Schedule.UPPER,
     overlays=(*ISOLATED.overlays, f"{ISOLATED.folder}/upper/upper.patch"),
 )
+PRESSURE = replace(
+    UPPER,
+    folder=f"{UPPER.folder}/profile",
+    two_line=order_multi.Schedule.PRESSURE,
+    overlays=(*UPPER.overlays, f"{UPPER.folder}/profile/pool.patch"),
+    sources=(*UPPER.sources, f"{UPPER.folder}/profile/PoolClock.cs"),
+)
 WRITE_DISPATCH = replace(
     BATCH_LIMIT,
     folder="width/limit/dispatch",
@@ -1012,6 +1020,7 @@ STUDIES = {
     "saturation-isolated": ISOLATED,
     "saturation-narrow": NARROW,
     "saturation-upper": UPPER,
+    "pool-pressure": PRESSURE,
     "quantity-reverse": QUANTITY_REVERSE,
     "fairness-tempo": TEMPO,
     "flow-reverse": FLOW_REVERSE,
@@ -1932,6 +1941,8 @@ def verified_inputs(probe, folder, study):
 def saturation_report(probe, folder, study):
     """Discard large read arrays between trials after checking all calls and clocks."""
     trials, inputs = trial_stream(probe, folder, study)
+    if study.two_line == order_multi.Schedule.PRESSURE:
+        return order_pool.summary(trials, study)
     groups = rotation_groups(study)
     profiles = {}
     for index, (name, data) in enumerate(trials):

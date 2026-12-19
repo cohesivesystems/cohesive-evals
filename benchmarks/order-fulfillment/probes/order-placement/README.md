@@ -1,5 +1,58 @@
 # Native order placement
 
+## Why Cohesive fell behind at 20,000 calls/s
+
+**Raising the shared Npgsql pool limit from eight connections to twelve cleared the backlog in all three Cohesive trials.** The same SDK handled the offered load. At eight connections, all three runs fell behind again. This isolates a pool limit for this workload. A single rate does not establish peak throughput or a recommended production pool size.
+
+| Implementation | Pool limit | Passes | Completions/s | Unfinished at last deadline | Scheduled order p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cohesive | 8 | 0/3 | 16,898 | 49,002 | 2,809 ms |
+| Cohesive | 12 | 3/3 | 19,999 | 7 | 9.81 ms |
+| EF Core | 8 | 0/3 | 11,121 | 144,855 | 12,940 ms |
+| EF Core | 12 | 0/3 | 12,252 | 124,974 | 9,996 ms |
+| Raw Npgsql | 8 | 3/3 | 20,001 | 5 | 38.23 ms |
+| Raw Npgsql | 12 | 3/3 | 20,000 | 3 | 7.31 ms |
+
+The table uses medians of three **uninstrumented** windows per setting. Completions cover the middle 12.8 seconds of each 16-second window. A pass requires at least 98% of scheduled volume in that interval and at most 2% unfinished at the final deadline. Order p99 includes launch delay and stockouts. Median within-trial throughput changes were **+18.4% for Cohesive**, +10.2% for EF Core and effectively flat for Npgsql. Cohesive’s scheduled order p99 with twelve connections ranged from 9.46 to 10.07 ms. Raw Npgsql’s ranged from 6.87 to 15.99 ms.
+
+### Where time went
+
+At eight connections, the median number of Cohesive calls still waiting to launch at the last deadline was **40,834**. The driver limits how far ahead it can launch to 8,192 calls. As the pool filled, delays accumulated both before launch and inside the call. Mean launch delay fell from 956 ms to 0.76 ms with twelve connections (medians across the uninstrumented trials).
+
+The [connection probe](width/mixed/traffic/saturation/isolated/upper/profile/PoolClock.cs) times Npgsql’s logical opening, opened, closing and closed events. Open time includes pool wait, setup and continuation scheduling. Hold time covers everything from opened to closing, including SQL, locks and application work. The totals include the drain. The values below are medians of trial means with tracing enabled.
+
+| Cohesive pool limit | Average connections held | Mean open time | Hold time per mixed call | Available connection time per offered call |
+| ---: | ---: | ---: | ---: | ---: |
+| 8 | 7.86 | 445 ms | 469 µs | 400 µs |
+| 12 | 9.02 | 0.47 ms | 451 µs | 600 µs |
+
+Eight connections supply 8 seconds of connection time per second, or 400 µs per call at this rate. Cohesive used 465–472 µs per call across the three eight-connection trials. With twelve connections the pool could absorb that demand. One traced twelve-connection trial still saw a 100 ms scheduled order p99 and a 7.51 ms mean open time, so tracing is diagnostic only.
+
+**Orders accounted for 92% of the extra time Cohesive held connections compared with raw Npgsql at twelve connections.** Both kept pace at that setting. For each class, we summed its hold times and divided by all 320,000 calls in the window. The table shows paired Cohesive minus Npgsql differences in µs per mixed call. The outcome counts can differ as buyers compete for stock.
+
+| Operation | Trial 1 | Trial 2 | Trial 3 |
+| --- | ---: | ---: | ---: |
+| Inventory reads | 7.2 | 6.2 | 8.1 |
+| Committed orders | 34.8 | 31.7 | 43.8 |
+| Rejected orders | 44.6 | 40.9 | 57.9 |
+| Total | 86.6 | 78.8 | 109.7 |
+
+Rejected orders contributed the most in all three twelve-connection trials. At eight connections, orders together accounted for 76–86% of the difference and committed orders contributed slightly more than rejections. These clocks cannot separate lock waits from client processing or PostgreSQL execution.
+
+### Controls and replay
+
+The [driver overlay](width/mixed/traffic/saturation/isolated/upper/profile/pool.patch) runs one fixed rate with the same arrivals, 90% inventory reads, 10% order attempts, shared items locked first and baskets of 2, 5, 10 or 15 items. Each database runs both pool sizes with logging off and on in varying order. Each block gets a new data source and warmups. Implementation order rotates across databases. The fixed-rate controls have different preceding traffic from the five-rate sweep below. Raw Npgsql passed 3/3 at eight connections here and 2/3 in that sweep.
+
+Enabling the probe changed median paired throughput by less than 1% in each configuration, but raw Npgsql passed only 2/3 traced windows at eight connections. Each traced call must have exactly one complete connection event sequence. Replay checks that the stages fit the measured duration and that aggregate hold time fits the pool.
+
+The [manifest](width/mixed/traffic/saturation/isolated/upper/profile/validated/inputs.json) pins SDK `3ced3a2d` and one driver build. The [summary](width/mixed/traffic/saturation/isolated/upper/profile/validated/summary.json) covers **10,368,000 reads and 1,152,000 order attempts** (502,733 commits and 649,267 stockouts). Half of the 11,520,000 calls were traced. Three other attempts failed the [physical host CPU checks](#host-activity-and-replay). Their [resource samples and hashes](width/mixed/traffic/saturation/isolated/upper/profile/excluded.json) are separate and their full archives remain local.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study pool-pressure
+python3 -m unittest tests.test_order_placement -k test_pool_pressure
+```
+
 ## Mixed traffic from 16,000 to 24,000 calls/s on a quiet Mac
 
 **Across the two quiet-host sweeps, the highest rates that passed all three trials and every lower tested rate were 16,000 calls/s for Cohesive, 18,000 for raw Npgsql and 10,000 for EF Core.** These are measured points at 2,000-call/s intervals. Each window lasts 16 seconds. A call is one inventory read (90%) or one order attempt (10%), including stockouts.

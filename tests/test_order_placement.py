@@ -21,6 +21,7 @@ from cohesive_evals import (
     order_isolation,
     order_multi,
     order_placement,
+    order_pool,
     order_races,
     order_read_write,
     order_reduction,
@@ -445,12 +446,129 @@ class PlacementTests(unittest.TestCase):
             order_batching.UPPER, (16000, 18000, 20000, 22000, 24000)
         )
 
+    def test_pool_pressure_accounting(self):
+        """Separate connection use from waiting and charge each role to the whole mix."""
+        row = {
+            "elapsed": 12000,
+            "keys": [["a", "b"], ["b"]],
+            "placed": [True, False],
+            "orders": {
+                "before": [100, 100],
+                "open": [500, 500],
+                "held": [6000, 2000],
+                "close": [300, 300],
+            },
+            "stocks": {
+                "before": [100, 100],
+                "open": [1500, 1500],
+                "held": [1000, 3000],
+                "close": [100, 100],
+            },
+            "ticks": [7000, 3000],
+            "reads": {"durations": [3000, 5000]},
+        }
+        profile = order_pool.costs(row, 2)
+        self.assertEqual(profile["averageHeldConnections"], 1)
+        self.assertEqual(profile["heldUsPerCall"], 3)
+        self.assertEqual(profile["openUsPerCall"], 1)
+        self.assertEqual(profile["placed"]["heldShare"], 0.5)
+        self.assertEqual(profile["orderWidths"]["2-placed"]["heldUsPerMixedCall"], 1.5)
+        self.assertEqual(profile["rejected"]["meanUs"]["after"], 0.1)
+        self.assertEqual(profile["read"]["heldP99Us"], 3)
+        self.assertEqual(profile["read"]["meanUs"]["after"], 0.3)
+        with self.assertRaisesRegex(ValueError, "occupancy"):
+            order_pool.costs(row | {"elapsed": 11000}, 1)
+
+    def test_pool_pressure_clocks(self):
+        """Reject missing, malformed or overlapping stage budgets and mislabeled controls."""
+        good = {"before": [1], "open": [2], "held": [3], "close": [4]}
+        for change in (
+            {"held": [0]},
+            {"open": []},
+            {"close": [5]},
+            {"before": [-1]},
+            {"open": [True]},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                list(order_pool.checked_intervals(good | change, [10]))
+        block = {
+            "traced": False,
+            "pool": 8,
+            "samples": [{"orders": None, "stocks": good}],
+        }
+        with self.assertRaisesRegex(ValueError, "logging"):
+            order_pool.verify_block(block, "plain8")
+        for expected in ("trace8", "plain12"):
+            with self.assertRaisesRegex(ValueError, "rotation"):
+                order_pool.verify_block(block, expected)
+
+    def test_pool_pressure_replay(self):
+        """Recompute paired effects and reconcile all five stages to native durations."""
+        report = order_batching.replay(PROBE, order_batching.PRESSURE)["validated"]
+        self.assertEqual(report["reads"], 10_368_000)
+        self.assertEqual(report["placed"] + report["rejected"], 1_152_000)
+        self.assertEqual(len(report["resources"]), 3)
+        blocks = report["blocks"]
+        for arm in ("sdk", "ef", "csharp"):
+            for effect, numerator, denominator in (
+                ("plain12Over8", "plain12", "plain8"),
+                ("trace12Over8", "trace12", "trace8"),
+                ("traceOverPlain8", "trace8", "plain8"),
+                ("traceOverPlain12", "trace12", "plain12"),
+            ):
+                paired = zip(
+                    blocks[numerator]["cases"]["20000"][arm]["runs"],
+                    blocks[denominator]["cases"]["20000"][arm]["runs"],
+                    strict=True,
+                )
+                self.assertAlmostEqual(
+                    report["throughputRatios"][arm][effect],
+                    median(
+                        a["windowCompletions"] / b["windowCompletions"]
+                        for a, b in paired
+                    ),
+                )
+            for pool in (8, 12):
+                self.assertNotIn("connections", blocks[f"plain{pool}"])
+                block = blocks[f"trace{pool}"]
+                profiles = block["connections"][arm]
+                self.assertEqual(len(profiles), 3)
+                for cost, latency, run in zip(
+                    profiles,
+                    block["latencyUs"][arm],
+                    block["cases"]["20000"][arm]["runs"],
+                    strict=True,
+                ):
+                    roles = [cost[k] for k in ("read", "placed", "rejected")]
+                    self.assertEqual(cost["read"]["count"], 288000)
+                    self.assertEqual(cost["placed"]["count"], run["placed"])
+                    self.assertEqual(sum(r["count"] for r in roles), 320000)
+                    self.assertLessEqual(cost["averageHeldConnections"], pool)
+                    self.assertAlmostEqual(sum(r["heldShare"] for r in roles), 1)
+                    self.assertAlmostEqual(
+                        sum(r["heldUsPerMixedCall"] for r in roles),
+                        cost["heldUsPerCall"],
+                    )
+                    self.assertAlmostEqual(
+                        sum(r["count"] * sum(r["meanUs"].values()) for r in roles)
+                        / 320000,
+                        latency["meanCall"],
+                    )
+
     def test_saturation_upper_exclusions(self):
         """Verify that every omitted attempt failed the physical CPU check alone."""
-        folder = PROBE / order_batching.UPPER.folder
+        self.check_exclusions(order_batching.UPPER, 8)
+
+    def test_pool_pressure_exclusions(self):
+        """Keep busy-host attempts distinct from all qualifying connection profiles."""
+        self.check_exclusions(order_batching.PRESSURE, 3)
+
+    def check_exclusions(self, study, count):
+        """Check the host-only failure and ensure no excluded digest was used."""
+        folder = PROBE / study.folder
         excluded = read_json(folder / "excluded.json")
         accepted = read_json(folder / "validated/inputs.json")["trials"]
-        self.assertEqual(len(excluded), 8)
+        self.assertEqual(len(excluded), count)
         for name, record in excluded.items():
             with self.subTest(attempt=name):
                 self.assertRegex(record["sha256"], r"^[0-9a-f]{64}$")
