@@ -15,6 +15,9 @@ and grouped profiles with bounded overlap and show PostgreSQL calls and rows.
 [Incremental execution](incremental/README.md) compares per-operation and resident
 provider lifetimes and profiles single-root moves.
 
+[High-fanout refresh](fanout/README.md) measures grouped owner discovery,
+page writes and renames affecting up to 4,451 owners.
+
 ## What to investigate first
 
 1. **Index compatibility.** The unmodified schema missed the first-build
