@@ -1,0 +1,48 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "adapter": "79ec95727964f411c8f68bf5cd1f79df129e3d052243f22a3639838054b1bc45",
+    "cases": {
+      "compiled_reference": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "compiled_drop_type": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late"
+        ],
+        "failed": "chain",
+        "reason": "affected roots"
+      },
+      "compiled_drop_move": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign"
+        ],
+        "failed": "move",
+        "reason": "affected roots"
+      }
+    }
+  }
+}

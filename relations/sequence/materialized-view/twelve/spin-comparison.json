@@ -1,0 +1,6536 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "revision": "a842a19ec2367579bfa581303bb7251c61a6e043",
+    "spinKey": "System.Threading.ThreadPool.UnfairSemaphoreSpinLimit",
+    "mongoImageId": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+    "dotnet": "10.0.402",
+    "inputs": {
+      "spin_comparison.py": "ecde80938b41d75089719cd61ebd79ada669c152bc39ae1cbe48006df4401a28",
+      "page-positions.json": "7f13774c719d6c493147d0ab466a9bd1a264ce82c9e305368bc3974e029e84cf",
+      "current-overlap.json": "237c4b9b553d547ecb7938c54875b10d42a639dbc7edae7b384b22b6a2edcd34"
+    },
+    "cases": {
+      "cohesive_reference": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "cohesive_drop_type": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late"
+        ],
+        "failed": "chain",
+        "reason": "affected roots"
+      },
+      "cohesive_drop_move": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign"
+        ],
+        "failed": "move",
+        "reason": "affected roots"
+      },
+      "conventional_reference": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "conventional_drop_type": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late"
+        ],
+        "failed": "chain",
+        "reason": "affected roots"
+      },
+      "conventional_drop_move": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign"
+        ],
+        "failed": "move",
+        "reason": "affected roots"
+      }
+    },
+    "runs": [
+      {
+        "shape": "flat",
+        "arm": "conventional",
+        "step": 0,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 11414.7187,
+        "allocated": 793793296,
+        "userMs": 5500.761,
+        "kernelMs": 3396.911,
+        "costs": [
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 4.566096000000001,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.878574999999993,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.003625,
+            "walBytes": 0,
+            "statement": 2
+          },
+          {
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 15.571577000000033,
+            "walBytes": 0,
+            "statement": 3
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.29712500000000003,
+            "walBytes": 442,
+            "statement": 4
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1034.7709609999984,
+            "walBytes": 90610158,
+            "statement": 5
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 43.46381500000012,
+            "walBytes": 0,
+            "statement": 6
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 106.63648300000006,
+            "walBytes": 0,
+            "statement": 7
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 674.1110890000008,
+            "walBytes": 0,
+            "statement": 8
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 87.81430499999998,
+            "walBytes": 0,
+            "statement": 9
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 92.19559899999972,
+            "walBytes": 0,
+            "statement": 10
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 92.54764799999988,
+            "walBytes": 0,
+            "statement": 11
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 43.22559699999993,
+            "walBytes": 420913,
+            "statement": 12
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.019084,
+            "walBytes": 204,
+            "statement": 12
+          }
+        ]
+      },
+      {
+        "shape": "flat",
+        "arm": "cohesive",
+        "step": 0,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 10052.4739,
+        "allocated": 1159264096,
+        "userMs": 5638.798,
+        "kernelMs": 2084.075,
+        "costs": [
+          {
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 5.093064000000014,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.5986609999999969,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.0005,
+            "walBytes": 0,
+            "statement": 13
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.006,
+            "walBytes": 0,
+            "statement": 14
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.004583,
+            "walBytes": 0,
+            "statement": 15
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1641.535521999999,
+            "walBytes": 95442468,
+            "statement": 16
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.401666,
+            "walBytes": 984,
+            "statement": 17
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 81.16999199999982,
+            "walBytes": 0,
+            "statement": 18
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 67.05721999999989,
+            "walBytes": 0,
+            "statement": 19
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 63.85725600000003,
+            "walBytes": 0,
+            "statement": 20
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 94.129833,
+            "walBytes": 0,
+            "statement": 21
+          },
+          {
+            "calls": 2000,
+            "rows": 88798,
+            "planMs": 0,
+            "execMs": 30.745651000000095,
+            "walBytes": 0,
+            "statement": 22
+          },
+          {
+            "calls": 2000,
+            "rows": 97595,
+            "planMs": 0,
+            "execMs": 78.14253400000011,
+            "walBytes": 0,
+            "statement": 23
+          },
+          {
+            "calls": 2000,
+            "rows": 19925,
+            "planMs": 0,
+            "execMs": 10.218416000000085,
+            "walBytes": 0,
+            "statement": 24
+          },
+          {
+            "calls": 2000,
+            "rows": 99580,
+            "planMs": 0,
+            "execMs": 130.42196899999993,
+            "walBytes": 0,
+            "statement": 25
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.002,
+            "walBytes": 0,
+            "statement": 26
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 49.999711000000055,
+            "walBytes": 0,
+            "statement": 27
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.041124999999999995,
+            "walBytes": 0,
+            "statement": 28
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.005501000000000001,
+            "walBytes": 0,
+            "statement": 29
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.004124,
+            "walBytes": 0,
+            "statement": 30
+          },
+          {
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0,
+            "execMs": 0.003791,
+            "walBytes": 0,
+            "statement": 31
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.016125,
+            "walBytes": 206,
+            "statement": 32
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 26.62786800000005,
+            "walBytes": 431840,
+            "statement": 32
+          }
+        ]
+      },
+      {
+        "shape": "flat",
+        "arm": "conventionalzero",
+        "step": 0,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 9690.9693,
+        "allocated": 797620800,
+        "userMs": 3106.074,
+        "kernelMs": 1249.338,
+        "costs": [
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 3.480737,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.6001179999999927,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.001709,
+            "walBytes": 0,
+            "statement": 2
+          },
+          {
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 11.72482400000003,
+            "walBytes": 0,
+            "statement": 3
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.276291,
+            "walBytes": 442,
+            "statement": 4
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 964.882894000001,
+            "walBytes": 90610158,
+            "statement": 5
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 31.834438000000002,
+            "walBytes": 0,
+            "statement": 6
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 86.0048489999998,
+            "walBytes": 0,
+            "statement": 7
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 631.9181810000013,
+            "walBytes": 0,
+            "statement": 8
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 75.79466599999998,
+            "walBytes": 0,
+            "statement": 9
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 77.94291599999993,
+            "walBytes": 0,
+            "statement": 10
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 78.7592949999999,
+            "walBytes": 0,
+            "statement": 11
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 32.90046800000001,
+            "walBytes": 420913,
+            "statement": 12
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.011959000000000001,
+            "walBytes": 204,
+            "statement": 12
+          }
+        ]
+      },
+      {
+        "shape": "flat",
+        "arm": "cohesivezero",
+        "step": 0,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 9906.6033,
+        "allocated": 1161407616,
+        "userMs": 4578.519,
+        "kernelMs": 968.29,
+        "costs": [
+          {
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 4.8422800000000015,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.5192229999999896,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.00025,
+            "walBytes": 0,
+            "statement": 13
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.001333,
+            "walBytes": 0,
+            "statement": 14
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.005833,
+            "walBytes": 0,
+            "statement": 15
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1490.7963729999992,
+            "walBytes": 95427095,
+            "statement": 16
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.297,
+            "walBytes": 984,
+            "statement": 17
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 76.45524499999985,
+            "walBytes": 0,
+            "statement": 18
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 64.58846100000004,
+            "walBytes": 0,
+            "statement": 19
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 65.06923500000005,
+            "walBytes": 0,
+            "statement": 20
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 91.67246399999993,
+            "walBytes": 0,
+            "statement": 21
+          },
+          {
+            "calls": 2000,
+            "rows": 88798,
+            "planMs": 0,
+            "execMs": 29.388405000000013,
+            "walBytes": 0,
+            "statement": 22
+          },
+          {
+            "calls": 2000,
+            "rows": 97595,
+            "planMs": 0,
+            "execMs": 74.8055899999998,
+            "walBytes": 0,
+            "statement": 23
+          },
+          {
+            "calls": 2000,
+            "rows": 19925,
+            "planMs": 0,
+            "execMs": 8.524188000000011,
+            "walBytes": 0,
+            "statement": 24
+          },
+          {
+            "calls": 2000,
+            "rows": 99580,
+            "planMs": 0,
+            "execMs": 124.64394199999985,
+            "walBytes": 0,
+            "statement": 25
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.003042,
+            "walBytes": 0,
+            "statement": 26
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 44.62619499999999,
+            "walBytes": 0,
+            "statement": 27
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.041417,
+            "walBytes": 0,
+            "statement": 28
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.009792,
+            "walBytes": 0,
+            "statement": 29
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.0053750000000000004,
+            "walBytes": 0,
+            "statement": 30
+          },
+          {
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0,
+            "execMs": 0.003583,
+            "walBytes": 0,
+            "statement": 31
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 24.42704400000004,
+            "walBytes": 426174,
+            "statement": 32
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.026708,
+            "walBytes": 206,
+            "statement": 32
+          }
+        ]
+      },
+      {
+        "shape": "flat",
+        "arm": "conventional",
+        "step": 1,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 14022.6323,
+        "allocated": 778754480,
+        "userMs": 3687.289,
+        "kernelMs": 3674.173,
+        "costs": [
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 5.35080300000001,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 1.0206779999999902,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 287.567959,
+            "walBytes": 79289920,
+            "statement": 2
+          },
+          {
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 17.824564999999996,
+            "walBytes": 0,
+            "statement": 3
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.09775,
+            "walBytes": 17444,
+            "statement": 4
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1064.3083540000014,
+            "walBytes": 90631451,
+            "statement": 5
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 48.70944799999991,
+            "walBytes": 0,
+            "statement": 6
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 103.43515599999985,
+            "walBytes": 0,
+            "statement": 7
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 696.2843539999996,
+            "walBytes": 0,
+            "statement": 8
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 90.08274499999993,
+            "walBytes": 0,
+            "statement": 9
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 95.24013899999997,
+            "walBytes": 0,
+            "statement": 10
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 96.10768200000028,
+            "walBytes": 0,
+            "statement": 11
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 50.97351300000001,
+            "walBytes": 422478,
+            "statement": 12
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.044,
+            "walBytes": 204,
+            "statement": 12
+          }
+        ]
+      },
+      {
+        "shape": "flat",
+        "arm": "cohesive",
+        "step": 1,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 10548.3368,
+        "allocated": 1148144344,
+        "userMs": 3454.422,
+        "kernelMs": 1997.159,
+        "costs": [
+          {
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 5.429715,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.7219399999999957,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.000708,
+            "walBytes": 0,
+            "statement": 13
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.006667,
+            "walBytes": 0,
+            "statement": 14
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 676.239958,
+            "walBytes": 79299834,
+            "statement": 15
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1570.7743390000041,
+            "walBytes": 95447414,
+            "statement": 16
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.428666,
+            "walBytes": 804,
+            "statement": 17
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 80.01783000000005,
+            "walBytes": 0,
+            "statement": 18
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 67.52649600000007,
+            "walBytes": 0,
+            "statement": 19
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 64.84904000000007,
+            "walBytes": 0,
+            "statement": 20
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 97.8646439999999,
+            "walBytes": 0,
+            "statement": 21
+          },
+          {
+            "calls": 2000,
+            "rows": 88798,
+            "planMs": 0,
+            "execMs": 31.835074999999964,
+            "walBytes": 0,
+            "statement": 22
+          },
+          {
+            "calls": 2000,
+            "rows": 97595,
+            "planMs": 0,
+            "execMs": 76.27127199999994,
+            "walBytes": 0,
+            "statement": 23
+          },
+          {
+            "calls": 2000,
+            "rows": 19925,
+            "planMs": 0,
+            "execMs": 10.251436000000005,
+            "walBytes": 0,
+            "statement": 24
+          },
+          {
+            "calls": 2000,
+            "rows": 99580,
+            "planMs": 0,
+            "execMs": 125.41147100000019,
+            "walBytes": 0,
+            "statement": 25
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.0024159999999999997,
+            "walBytes": 0,
+            "statement": 26
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 53.55546199999998,
+            "walBytes": 0,
+            "statement": 27
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.042917000000000004,
+            "walBytes": 0,
+            "statement": 28
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.005541,
+            "walBytes": 0,
+            "statement": 29
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.004791,
+            "walBytes": 0,
+            "statement": 30
+          },
+          {
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0,
+            "execMs": 0.003666,
+            "walBytes": 0,
+            "statement": 31
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.051082999999999996,
+            "walBytes": 206,
+            "statement": 32
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 27.29357300000004,
+            "walBytes": 440314,
+            "statement": 32
+          }
+        ]
+      },
+      {
+        "shape": "flat",
+        "arm": "cohesivezero",
+        "step": 1,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 11789.3578,
+        "allocated": 1148481272,
+        "userMs": 2427.823,
+        "kernelMs": 894.644,
+        "costs": [
+          {
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 6.850480999999993,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.9555669999999925,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.000458,
+            "walBytes": 0,
+            "statement": 13
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.003375,
+            "walBytes": 0,
+            "statement": 14
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 785.901083,
+            "walBytes": 79289920,
+            "statement": 15
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1720.0055110000003,
+            "walBytes": 95440907,
+            "statement": 16
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.418875,
+            "walBytes": 21068,
+            "statement": 17
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 109.4198199999999,
+            "walBytes": 0,
+            "statement": 18
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 87.73192499999983,
+            "walBytes": 0,
+            "statement": 19
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 79.45083400000011,
+            "walBytes": 0,
+            "statement": 20
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 128.7848649999999,
+            "walBytes": 0,
+            "statement": 21
+          },
+          {
+            "calls": 2000,
+            "rows": 88798,
+            "planMs": 0,
+            "execMs": 35.32280999999998,
+            "walBytes": 0,
+            "statement": 22
+          },
+          {
+            "calls": 2000,
+            "rows": 97595,
+            "planMs": 0,
+            "execMs": 85.78587000000024,
+            "walBytes": 0,
+            "statement": 23
+          },
+          {
+            "calls": 2000,
+            "rows": 19925,
+            "planMs": 0,
+            "execMs": 14.127948000000073,
+            "walBytes": 0,
+            "statement": 24
+          },
+          {
+            "calls": 2000,
+            "rows": 99580,
+            "planMs": 0,
+            "execMs": 139.9263460000002,
+            "walBytes": 0,
+            "statement": 25
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.001708,
+            "walBytes": 0,
+            "statement": 26
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 67.4206009999998,
+            "walBytes": 0,
+            "statement": 27
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.048209,
+            "walBytes": 0,
+            "statement": 28
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.00925,
+            "walBytes": 0,
+            "statement": 29
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.004667,
+            "walBytes": 0,
+            "statement": 30
+          },
+          {
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0,
+            "execMs": 0.0037920000000000002,
+            "walBytes": 0,
+            "statement": 31
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 31.735783000000023,
+            "walBytes": 428890,
+            "statement": 32
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.04425,
+            "walBytes": 206,
+            "statement": 32
+          }
+        ]
+      },
+      {
+        "shape": "flat",
+        "arm": "conventionalzero",
+        "step": 1,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 10976.706,
+        "allocated": 778893784,
+        "userMs": 1442.785,
+        "kernelMs": 1144.166,
+        "costs": [
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 5.008653000000002,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.9445159999999939,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 103.739083,
+            "walBytes": 79289920,
+            "statement": 2
+          },
+          {
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 24.139783000000016,
+            "walBytes": 0,
+            "statement": 3
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.3525,
+            "walBytes": 262,
+            "statement": 4
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 674.8043330000003,
+            "walBytes": 93567795,
+            "statement": 5
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 36.94265000000001,
+            "walBytes": 0,
+            "statement": 6
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 104.20661800000018,
+            "walBytes": 0,
+            "statement": 7
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 662.205157,
+            "walBytes": 0,
+            "statement": 8
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 84.66871199999999,
+            "walBytes": 0,
+            "statement": 9
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 91.053093,
+            "walBytes": 0,
+            "statement": 10
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 93.15024199999989,
+            "walBytes": 0,
+            "statement": 11
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 34.98741299999999,
+            "walBytes": 420893,
+            "statement": 12
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.028584,
+            "walBytes": 204,
+            "statement": 12
+          }
+        ]
+      },
+      {
+        "shape": "flat",
+        "arm": "cohesive",
+        "step": 2,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 14192.6592,
+        "allocated": 1148553832,
+        "userMs": 3815.764,
+        "kernelMs": 2387.813,
+        "costs": [
+          {
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 7.286208000000002,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 1.019288999999993,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.000667,
+            "walBytes": 0,
+            "statement": 13
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.005167,
+            "walBytes": 0,
+            "statement": 14
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 693.203875,
+            "walBytes": 79304682,
+            "statement": 15
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1765.8392969999982,
+            "walBytes": 95446821,
+            "statement": 16
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.559083,
+            "walBytes": 804,
+            "statement": 17
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 94.11960500000004,
+            "walBytes": 0,
+            "statement": 18
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 76.20275999999994,
+            "walBytes": 0,
+            "statement": 19
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 71.37241700000013,
+            "walBytes": 0,
+            "statement": 20
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 126.70770599999989,
+            "walBytes": 0,
+            "statement": 21
+          },
+          {
+            "calls": 2000,
+            "rows": 88798,
+            "planMs": 0,
+            "execMs": 37.391150999999894,
+            "walBytes": 0,
+            "statement": 22
+          },
+          {
+            "calls": 2000,
+            "rows": 97595,
+            "planMs": 0,
+            "execMs": 91.60416200000022,
+            "walBytes": 0,
+            "statement": 23
+          },
+          {
+            "calls": 2000,
+            "rows": 19925,
+            "planMs": 0,
+            "execMs": 15.103416999999999,
+            "walBytes": 0,
+            "statement": 24
+          },
+          {
+            "calls": 2000,
+            "rows": 99580,
+            "planMs": 0,
+            "execMs": 148.66453899999993,
+            "walBytes": 0,
+            "statement": 25
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.0047090000000000005,
+            "walBytes": 0,
+            "statement": 26
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 73.27468300000004,
+            "walBytes": 0,
+            "statement": 27
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.045084,
+            "walBytes": 0,
+            "statement": 28
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.006209,
+            "walBytes": 0,
+            "statement": 29
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.005667,
+            "walBytes": 0,
+            "statement": 30
+          },
+          {
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0,
+            "execMs": 0.0041670000000000006,
+            "walBytes": 0,
+            "statement": 31
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.051542000000000004,
+            "walBytes": 20683,
+            "statement": 32
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 34.470622999999954,
+            "walBytes": 426154,
+            "statement": 32
+          }
+        ]
+      },
+      {
+        "shape": "flat",
+        "arm": "conventionalzero",
+        "step": 2,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 14559.4428,
+        "allocated": 778869624,
+        "userMs": 1951.97,
+        "kernelMs": 1288.314,
+        "costs": [
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 6.502764000000003,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 1.250820999999992,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 111.189292,
+            "walBytes": 79290721,
+            "statement": 2
+          },
+          {
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 36.105629000000036,
+            "walBytes": 0,
+            "statement": 3
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.089708,
+            "walBytes": 18464,
+            "statement": 4
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 959.4124559999995,
+            "walBytes": 93543197,
+            "statement": 5
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 49.923323999999944,
+            "walBytes": 0,
+            "statement": 6
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 122.19284999999986,
+            "walBytes": 0,
+            "statement": 7
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 752.3177060000007,
+            "walBytes": 0,
+            "statement": 8
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 99.99189199999986,
+            "walBytes": 0,
+            "statement": 9
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 112.25248300000003,
+            "walBytes": 0,
+            "statement": 10
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 109.4856290000002,
+            "walBytes": 0,
+            "statement": 11
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 58.167345999999974,
+            "walBytes": 422476,
+            "statement": 12
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.075124,
+            "walBytes": 204,
+            "statement": 12
+          }
+        ]
+      },
+      {
+        "shape": "flat",
+        "arm": "conventional",
+        "step": 2,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 14911.5931,
+        "allocated": 778619976,
+        "userMs": 3943.348,
+        "kernelMs": 3263.846,
+        "costs": [
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 7.024551000000014,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 1.343372999999989,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 95.097291,
+            "walBytes": 79297530,
+            "statement": 2
+          },
+          {
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 36.61453000000004,
+            "walBytes": 0,
+            "statement": 3
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 1.259459,
+            "walBytes": 408,
+            "statement": 4
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1247.3900880000008,
+            "walBytes": 90647034,
+            "statement": 5
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 50.808405000000086,
+            "walBytes": 0,
+            "statement": 6
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 120.43267900000001,
+            "walBytes": 0,
+            "statement": 7
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 769.2010700000008,
+            "walBytes": 0,
+            "statement": 8
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 102.72168600000012,
+            "walBytes": 0,
+            "statement": 9
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 113.10782299999981,
+            "walBytes": 0,
+            "statement": 10
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 110.06900600000006,
+            "walBytes": 0,
+            "statement": 11
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 57.014406000000015,
+            "walBytes": 420893,
+            "statement": 12
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.035290999999999996,
+            "walBytes": 204,
+            "statement": 12
+          }
+        ]
+      },
+      {
+        "shape": "flat",
+        "arm": "cohesivezero",
+        "step": 2,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 11345.6465,
+        "allocated": 1148536192,
+        "userMs": 2291.386,
+        "kernelMs": 878.022,
+        "costs": [
+          {
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 6.0419610000000015,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.8471299999999945,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.000667,
+            "walBytes": 0,
+            "statement": 13
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.004417,
+            "walBytes": 0,
+            "statement": 14
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 676.0648339999999,
+            "walBytes": 79297750,
+            "statement": 15
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1700.8083229999966,
+            "walBytes": 98378693,
+            "statement": 16
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 1.381708,
+            "walBytes": 950,
+            "statement": 17
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 86.5379080000001,
+            "walBytes": 0,
+            "statement": 18
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 70.32598000000006,
+            "walBytes": 0,
+            "statement": 19
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 66.03801800000004,
+            "walBytes": 0,
+            "statement": 20
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 107.7480799999998,
+            "walBytes": 0,
+            "statement": 21
+          },
+          {
+            "calls": 2000,
+            "rows": 88798,
+            "planMs": 0,
+            "execMs": 33.89357800000004,
+            "walBytes": 0,
+            "statement": 22
+          },
+          {
+            "calls": 2000,
+            "rows": 97595,
+            "planMs": 0,
+            "execMs": 83.93559399999988,
+            "walBytes": 0,
+            "statement": 23
+          },
+          {
+            "calls": 2000,
+            "rows": 19925,
+            "planMs": 0,
+            "execMs": 13.730247000000068,
+            "walBytes": 0,
+            "statement": 24
+          },
+          {
+            "calls": 2000,
+            "rows": 99580,
+            "planMs": 0,
+            "execMs": 134.10034999999988,
+            "walBytes": 0,
+            "statement": 25
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.002209,
+            "walBytes": 0,
+            "statement": 26
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 61.514738999999985,
+            "walBytes": 0,
+            "statement": 27
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.053084,
+            "walBytes": 0,
+            "statement": 28
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.009082999999999999,
+            "walBytes": 0,
+            "statement": 29
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.004958,
+            "walBytes": 0,
+            "statement": 30
+          },
+          {
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0,
+            "execMs": 0.005126,
+            "walBytes": 0,
+            "statement": 31
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 31.707296999999993,
+            "walBytes": 426154,
+            "statement": 32
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.050959,
+            "walBytes": 20683,
+            "statement": 32
+          }
+        ]
+      },
+      {
+        "shape": "flat",
+        "arm": "conventionalzero",
+        "step": 3,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 13861.7306,
+        "allocated": 778902696,
+        "userMs": 1904.465,
+        "kernelMs": 1235.226,
+        "costs": [
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 6.440002000000019,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 1.2202069999999856,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 144.100708,
+            "walBytes": 79298339,
+            "statement": 2
+          },
+          {
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 32.24137100000005,
+            "walBytes": 0,
+            "statement": 3
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.160125,
+            "walBytes": 408,
+            "statement": 4
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1161.4510819999985,
+            "walBytes": 90635577,
+            "statement": 5
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 46.95971299999986,
+            "walBytes": 0,
+            "statement": 6
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 119.94829900000003,
+            "walBytes": 0,
+            "statement": 7
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 750.7497319999986,
+            "walBytes": 0,
+            "statement": 8
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 100.3675539999998,
+            "walBytes": 0,
+            "statement": 9
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 116.47707700000008,
+            "walBytes": 0,
+            "statement": 10
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 111.69096199999998,
+            "walBytes": 0,
+            "statement": 11
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 56.70431600000003,
+            "walBytes": 420893,
+            "statement": 12
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.037042000000000005,
+            "walBytes": 204,
+            "statement": 12
+          }
+        ]
+      },
+      {
+        "shape": "flat",
+        "arm": "cohesivezero",
+        "step": 3,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 11492.332,
+        "allocated": 1148403408,
+        "userMs": 2384.559,
+        "kernelMs": 906.017,
+        "costs": [
+          {
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 6.471601000000008,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.9654159999999917,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.000709,
+            "walBytes": 0,
+            "statement": 13
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.003459,
+            "walBytes": 0,
+            "statement": 14
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 652.3445009999999,
+            "walBytes": 79289920,
+            "statement": 15
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1691.5722549999966,
+            "walBytes": 95430567,
+            "statement": 16
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 1.160917,
+            "walBytes": 804,
+            "statement": 17
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 88.90161199999997,
+            "walBytes": 0,
+            "statement": 18
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 72.48210099999996,
+            "walBytes": 0,
+            "statement": 19
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 66.59166100000007,
+            "walBytes": 0,
+            "statement": 20
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 114.08268800000015,
+            "walBytes": 0,
+            "statement": 21
+          },
+          {
+            "calls": 2000,
+            "rows": 88798,
+            "planMs": 0,
+            "execMs": 34.012338000000085,
+            "walBytes": 0,
+            "statement": 22
+          },
+          {
+            "calls": 2000,
+            "rows": 97595,
+            "planMs": 0,
+            "execMs": 83.94453499999996,
+            "walBytes": 0,
+            "statement": 23
+          },
+          {
+            "calls": 2000,
+            "rows": 19925,
+            "planMs": 0,
+            "execMs": 13.894770000000074,
+            "walBytes": 0,
+            "statement": 24
+          },
+          {
+            "calls": 2000,
+            "rows": 99580,
+            "planMs": 0,
+            "execMs": 132.36747300000007,
+            "walBytes": 0,
+            "statement": 25
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.002,
+            "walBytes": 0,
+            "statement": 26
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 62.45190199999994,
+            "walBytes": 0,
+            "statement": 27
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.164999,
+            "walBytes": 0,
+            "statement": 28
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.007709000000000001,
+            "walBytes": 0,
+            "statement": 29
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.0065,
+            "walBytes": 0,
+            "statement": 30
+          },
+          {
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0,
+            "execMs": 0.004584,
+            "walBytes": 0,
+            "statement": 31
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 30.85434800000004,
+            "walBytes": 427628,
+            "statement": 32
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.042874999999999996,
+            "walBytes": 206,
+            "statement": 32
+          }
+        ]
+      },
+      {
+        "shape": "flat",
+        "arm": "cohesive",
+        "step": 3,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 10743.2847,
+        "allocated": 1148359360,
+        "userMs": 3530.024,
+        "kernelMs": 2384.294,
+        "costs": [
+          {
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 5.9350370000000146,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.853550999999995,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.00075,
+            "walBytes": 0,
+            "statement": 13
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.006875,
+            "walBytes": 0,
+            "statement": 14
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 641.320084,
+            "walBytes": 79306154,
+            "statement": 15
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1319.3267149999986,
+            "walBytes": 98393069,
+            "statement": 16
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.854958,
+            "walBytes": 950,
+            "statement": 17
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 84.62239599999984,
+            "walBytes": 0,
+            "statement": 18
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 69.67248400000004,
+            "walBytes": 0,
+            "statement": 19
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 64.45829900000007,
+            "walBytes": 0,
+            "statement": 20
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 105.37397300000009,
+            "walBytes": 0,
+            "statement": 21
+          },
+          {
+            "calls": 2000,
+            "rows": 88798,
+            "planMs": 0,
+            "execMs": 32.40597300000005,
+            "walBytes": 0,
+            "statement": 22
+          },
+          {
+            "calls": 2000,
+            "rows": 97595,
+            "planMs": 0,
+            "execMs": 80.95069700000005,
+            "walBytes": 0,
+            "statement": 23
+          },
+          {
+            "calls": 2000,
+            "rows": 19925,
+            "planMs": 0,
+            "execMs": 13.23308300000004,
+            "walBytes": 0,
+            "statement": 24
+          },
+          {
+            "calls": 2000,
+            "rows": 99580,
+            "planMs": 0,
+            "execMs": 129.41780700000035,
+            "walBytes": 0,
+            "statement": 25
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.002333,
+            "walBytes": 0,
+            "statement": 26
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 58.82876599999999,
+            "walBytes": 0,
+            "statement": 27
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.11474999999999999,
+            "walBytes": 0,
+            "statement": 28
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.007292,
+            "walBytes": 0,
+            "statement": 29
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.0047079999999999995,
+            "walBytes": 0,
+            "statement": 30
+          },
+          {
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0,
+            "execMs": 0.003959000000000001,
+            "walBytes": 0,
+            "statement": 31
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.036667,
+            "walBytes": 16379,
+            "statement": 32
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 30.244024000000003,
+            "walBytes": 433343,
+            "statement": 32
+          }
+        ]
+      },
+      {
+        "shape": "flat",
+        "arm": "conventional",
+        "step": 3,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 11544.0763,
+        "allocated": 778646720,
+        "userMs": 3304.551,
+        "kernelMs": 3652.725,
+        "costs": [
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 5.135243000000002,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.9718619999999943,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 135.810501,
+            "walBytes": 79289920,
+            "statement": 2
+          },
+          {
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 25.670900000000003,
+            "walBytes": 0,
+            "statement": 3
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.573624,
+            "walBytes": 408,
+            "statement": 4
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 664.9554199999988,
+            "walBytes": 93586041,
+            "statement": 5
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 37.991395000000026,
+            "walBytes": 0,
+            "statement": 6
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 100.6707879999998,
+            "walBytes": 0,
+            "statement": 7
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 656.6266150000008,
+            "walBytes": 0,
+            "statement": 8
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 83.57513300000006,
+            "walBytes": 0,
+            "statement": 9
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 92.25714199999975,
+            "walBytes": 0,
+            "statement": 10
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 93.66464500000004,
+            "walBytes": 0,
+            "statement": 11
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 36.211124,
+            "walBytes": 422015,
+            "statement": 12
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.039208999999999994,
+            "walBytes": 204,
+            "statement": 12
+          }
+        ]
+      },
+      {
+        "shape": "flat",
+        "arm": "cohesivezero",
+        "step": 4,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 11274.8045,
+        "allocated": 1148503696,
+        "userMs": 2286.803,
+        "kernelMs": 877.543,
+        "costs": [
+          {
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 6.265957000000004,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.9184339999999948,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.000459,
+            "walBytes": 0,
+            "statement": 13
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.002499,
+            "walBytes": 0,
+            "statement": 14
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 670.879625,
+            "walBytes": 79289904,
+            "statement": 15
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1664.9038819999996,
+            "walBytes": 95465612,
+            "statement": 16
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.485166,
+            "walBytes": 16544,
+            "statement": 17
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 90.89273599999991,
+            "walBytes": 0,
+            "statement": 18
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 75.14022499999984,
+            "walBytes": 0,
+            "statement": 19
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 69.06342599999999,
+            "walBytes": 0,
+            "statement": 20
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 115.49081500000017,
+            "walBytes": 0,
+            "statement": 21
+          },
+          {
+            "calls": 2000,
+            "rows": 88798,
+            "planMs": 0,
+            "execMs": 34.00488100000001,
+            "walBytes": 0,
+            "statement": 22
+          },
+          {
+            "calls": 2000,
+            "rows": 97595,
+            "planMs": 0,
+            "execMs": 84.77510000000014,
+            "walBytes": 0,
+            "statement": 23
+          },
+          {
+            "calls": 2000,
+            "rows": 19925,
+            "planMs": 0,
+            "execMs": 13.787520000000088,
+            "walBytes": 0,
+            "statement": 24
+          },
+          {
+            "calls": 2000,
+            "rows": 99580,
+            "planMs": 0,
+            "execMs": 140.86746699999975,
+            "walBytes": 0,
+            "statement": 25
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.002209,
+            "walBytes": 0,
+            "statement": 26
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 62.237722999999896,
+            "walBytes": 0,
+            "statement": 27
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.085167,
+            "walBytes": 0,
+            "statement": 28
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.005582,
+            "walBytes": 0,
+            "statement": 29
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.0050409999999999995,
+            "walBytes": 0,
+            "statement": 30
+          },
+          {
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0,
+            "execMs": 0.0028309999999999997,
+            "walBytes": 0,
+            "statement": 31
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 30.54446900000004,
+            "walBytes": 445178,
+            "statement": 32
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.034416999999999996,
+            "walBytes": 206,
+            "statement": 32
+          }
+        ]
+      },
+      {
+        "shape": "flat",
+        "arm": "conventional",
+        "step": 4,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 12760.2325,
+        "allocated": 778477816,
+        "userMs": 3559.017,
+        "kernelMs": 3787.097,
+        "costs": [
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 5.830653000000004,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 1.1215789999999948,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 67.432126,
+            "walBytes": 5400054,
+            "statement": 2
+          },
+          {
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 28.69584299999997,
+            "walBytes": 0,
+            "statement": 3
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.252791,
+            "walBytes": 262,
+            "statement": 4
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 847.9909010000007,
+            "walBytes": 93533982,
+            "statement": 5
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 39.775528000000016,
+            "walBytes": 0,
+            "statement": 6
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 109.09669500000004,
+            "walBytes": 0,
+            "statement": 7
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 677.960710999999,
+            "walBytes": 0,
+            "statement": 8
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 90.38988099999999,
+            "walBytes": 0,
+            "statement": 9
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 105.37295599999986,
+            "walBytes": 0,
+            "statement": 10
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 102.82355300000022,
+            "walBytes": 0,
+            "statement": 11
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 48.44625200000006,
+            "walBytes": 422476,
+            "statement": 12
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.057125,
+            "walBytes": 204,
+            "statement": 12
+          }
+        ]
+      },
+      {
+        "shape": "flat",
+        "arm": "conventionalzero",
+        "step": 4,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 11259.2443,
+        "allocated": 778971224,
+        "userMs": 1484.15,
+        "kernelMs": 1171.77,
+        "costs": [
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 5.167797000000011,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.9559299999999917,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 117.946001,
+            "walBytes": 79298049,
+            "statement": 2
+          },
+          {
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 25.610030000000005,
+            "walBytes": 0,
+            "statement": 3
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 1.183959,
+            "walBytes": 262,
+            "statement": 4
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 666.3212499999994,
+            "walBytes": 93639924,
+            "statement": 5
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 35.687941000000095,
+            "walBytes": 0,
+            "statement": 6
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 108.18188400000007,
+            "walBytes": 0,
+            "statement": 7
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 655.9142809999985,
+            "walBytes": 0,
+            "statement": 8
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 85.85928299999999,
+            "walBytes": 0,
+            "statement": 9
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 94.8708729999999,
+            "walBytes": 0,
+            "statement": 10
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 95.0841459999999,
+            "walBytes": 0,
+            "statement": 11
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 36.33051200000007,
+            "walBytes": 431093,
+            "statement": 12
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.027332,
+            "walBytes": 204,
+            "statement": 12
+          }
+        ]
+      },
+      {
+        "shape": "flat",
+        "arm": "cohesive",
+        "step": 4,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 12039.1307,
+        "allocated": 1148239136,
+        "userMs": 3678.672,
+        "kernelMs": 2228.897,
+        "costs": [
+          {
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 6.826544,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.9379909999999945,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.000375,
+            "walBytes": 0,
+            "statement": 13
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.007625,
+            "walBytes": 0,
+            "statement": 14
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 719.319416,
+            "walBytes": 79297618,
+            "statement": 15
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1798.2999500000008,
+            "walBytes": 95449267,
+            "statement": 16
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.721125,
+            "walBytes": 10138,
+            "statement": 17
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 96.02159299999997,
+            "walBytes": 0,
+            "statement": 18
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 79.24798200000005,
+            "walBytes": 0,
+            "statement": 19
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 75.217391,
+            "walBytes": 0,
+            "statement": 20
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 120.96794900000006,
+            "walBytes": 0,
+            "statement": 21
+          },
+          {
+            "calls": 2000,
+            "rows": 88798,
+            "planMs": 0,
+            "execMs": 35.469385999999936,
+            "walBytes": 0,
+            "statement": 22
+          },
+          {
+            "calls": 2000,
+            "rows": 97595,
+            "planMs": 0,
+            "execMs": 83.19585599999988,
+            "walBytes": 0,
+            "statement": 23
+          },
+          {
+            "calls": 2000,
+            "rows": 19925,
+            "planMs": 0,
+            "execMs": 13.681696000000006,
+            "walBytes": 0,
+            "statement": 24
+          },
+          {
+            "calls": 2000,
+            "rows": 99580,
+            "planMs": 0,
+            "execMs": 133.85368099999985,
+            "walBytes": 0,
+            "statement": 25
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.003875,
+            "walBytes": 0,
+            "statement": 26
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 65.598695,
+            "walBytes": 0,
+            "statement": 27
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.294209,
+            "walBytes": 0,
+            "statement": 28
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.006666,
+            "walBytes": 0,
+            "statement": 29
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.006584,
+            "walBytes": 0,
+            "statement": 30
+          },
+          {
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0,
+            "execMs": 0.005084,
+            "walBytes": 0,
+            "statement": 31
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.036708000000000005,
+            "walBytes": 206,
+            "statement": 32
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 26.257293999999977,
+            "walBytes": 429301,
+            "statement": 32
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "arm": "cohesivezero",
+        "step": 0,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 11733.0629,
+        "allocated": 1146502904,
+        "userMs": 4207.883,
+        "kernelMs": 918.298,
+        "costs": [
+          {
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 5.869936000000015,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.767863999999995,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.000667,
+            "walBytes": 0,
+            "statement": 13
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.003417,
+            "walBytes": 0,
+            "statement": 14
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.005167,
+            "walBytes": 0,
+            "statement": 15
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1690.6770649999999,
+            "walBytes": 95131461,
+            "statement": 16
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.6593330000000001,
+            "walBytes": 984,
+            "statement": 17
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 86.50698400000007,
+            "walBytes": 0,
+            "statement": 18
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 75.3826850000001,
+            "walBytes": 0,
+            "statement": 19
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 68.689828,
+            "walBytes": 0,
+            "statement": 20
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 105.19326899999994,
+            "walBytes": 0,
+            "statement": 21
+          },
+          {
+            "calls": 2000,
+            "rows": 81309,
+            "planMs": 0,
+            "execMs": 31.86616900000008,
+            "walBytes": 0,
+            "statement": 22
+          },
+          {
+            "calls": 2000,
+            "rows": 94388,
+            "planMs": 0,
+            "execMs": 77.99100999999976,
+            "walBytes": 0,
+            "statement": 23
+          },
+          {
+            "calls": 2000,
+            "rows": 19890,
+            "planMs": 0,
+            "execMs": 11.456162000000049,
+            "walBytes": 0,
+            "statement": 24
+          },
+          {
+            "calls": 2000,
+            "rows": 98737,
+            "planMs": 0,
+            "execMs": 129.58626999999987,
+            "walBytes": 0,
+            "statement": 25
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.0029579999999999997,
+            "walBytes": 0,
+            "statement": 26
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 57.419065000000074,
+            "walBytes": 0,
+            "statement": 27
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.083917,
+            "walBytes": 0,
+            "statement": 28
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.008416,
+            "walBytes": 0,
+            "statement": 29
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.0053750000000000004,
+            "walBytes": 0,
+            "statement": 30
+          },
+          {
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0,
+            "execMs": 0.005542,
+            "walBytes": 0,
+            "statement": 31
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 28.260890999999976,
+            "walBytes": 427433,
+            "statement": 32
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.020542,
+            "walBytes": 206,
+            "statement": 32
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "arm": "conventionalzero",
+        "step": 0,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 10904.5069,
+        "allocated": 785995088,
+        "userMs": 3144.07,
+        "kernelMs": 1223.635,
+        "costs": [
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 4.403031000000004,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.8070519999999968,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.003209,
+            "walBytes": 0,
+            "statement": 2
+          },
+          {
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 14.058855000000037,
+            "walBytes": 0,
+            "statement": 3
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.238709,
+            "walBytes": 442,
+            "statement": 4
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1012.0841680000018,
+            "walBytes": 90314744,
+            "statement": 5
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 29.164411000000037,
+            "walBytes": 0,
+            "statement": 6
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 92.80810400000013,
+            "walBytes": 0,
+            "statement": 7
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 637.2456620000011,
+            "walBytes": 0,
+            "statement": 8
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 79.03314499999995,
+            "walBytes": 0,
+            "statement": 9
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 82.73534799999985,
+            "walBytes": 0,
+            "statement": 10
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 86.01391099999998,
+            "walBytes": 0,
+            "statement": 11
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.021498999999999997,
+            "walBytes": 204,
+            "statement": 12
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 39.77618700000008,
+            "walBytes": 420913,
+            "statement": 12
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "arm": "cohesive",
+        "step": 0,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 10082.7395,
+        "allocated": 1149018792,
+        "userMs": 5566.962,
+        "kernelMs": 2192.781,
+        "costs": [
+          {
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 5.285396000000011,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.6632449999999982,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.000375,
+            "walBytes": 0,
+            "statement": 13
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.005584,
+            "walBytes": 0,
+            "statement": 14
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.005624,
+            "walBytes": 0,
+            "statement": 15
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1617.1090609999994,
+            "walBytes": 95131681,
+            "statement": 16
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.426,
+            "walBytes": 984,
+            "statement": 17
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 77.71362700000005,
+            "walBytes": 0,
+            "statement": 18
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 71.23574600000009,
+            "walBytes": 0,
+            "statement": 19
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 61.827279000000125,
+            "walBytes": 0,
+            "statement": 20
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 90.30883699999988,
+            "walBytes": 0,
+            "statement": 21
+          },
+          {
+            "calls": 2000,
+            "rows": 81309,
+            "planMs": 0,
+            "execMs": 29.905107999999995,
+            "walBytes": 0,
+            "statement": 22
+          },
+          {
+            "calls": 2000,
+            "rows": 94388,
+            "planMs": 0,
+            "execMs": 74.83463199999998,
+            "walBytes": 0,
+            "statement": 23
+          },
+          {
+            "calls": 2000,
+            "rows": 19890,
+            "planMs": 0,
+            "execMs": 10.21239000000003,
+            "walBytes": 0,
+            "statement": 24
+          },
+          {
+            "calls": 2000,
+            "rows": 98737,
+            "planMs": 0,
+            "execMs": 123.666245,
+            "walBytes": 0,
+            "statement": 25
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.003,
+            "walBytes": 0,
+            "statement": 26
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 48.94858399999994,
+            "walBytes": 0,
+            "statement": 27
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.042166999999999996,
+            "walBytes": 0,
+            "statement": 28
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.0067079999999999996,
+            "walBytes": 0,
+            "statement": 29
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.005458,
+            "walBytes": 0,
+            "statement": 30
+          },
+          {
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0,
+            "execMs": 0.005249,
+            "walBytes": 0,
+            "statement": 31
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 26.960027999999983,
+            "walBytes": 426174,
+            "statement": 32
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.021709,
+            "walBytes": 206,
+            "statement": 32
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "arm": "conventional",
+        "step": 0,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 13680.521,
+        "allocated": 781711328,
+        "userMs": 5403.415,
+        "kernelMs": 3515.586,
+        "costs": [
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 6.118784000000019,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 1.1974379999999891,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.002957,
+            "walBytes": 0,
+            "statement": 2
+          },
+          {
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 18.600127000000043,
+            "walBytes": 0,
+            "statement": 3
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.209708,
+            "walBytes": 442,
+            "statement": 4
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1082.9628749999981,
+            "walBytes": 90341293,
+            "statement": 5
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 40.50352199999999,
+            "walBytes": 0,
+            "statement": 6
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 117.99756600000008,
+            "walBytes": 0,
+            "statement": 7
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 691.992791000001,
+            "walBytes": 0,
+            "statement": 8
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 98.84017600000003,
+            "walBytes": 0,
+            "statement": 9
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 115.35096300000004,
+            "walBytes": 0,
+            "statement": 10
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 114.912161,
+            "walBytes": 0,
+            "statement": 11
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 53.51409099999988,
+            "walBytes": 430331,
+            "statement": 12
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.022875,
+            "walBytes": 204,
+            "statement": 12
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "arm": "cohesivezero",
+        "step": 1,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 10619.939,
+        "allocated": 1137176864,
+        "userMs": 2700.386,
+        "kernelMs": 961.028,
+        "costs": [
+          {
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 5.290433000000016,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.6422499999999973,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.000709,
+            "walBytes": 0,
+            "statement": 13
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.002167,
+            "walBytes": 0,
+            "statement": 14
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 680.5966249999999,
+            "walBytes": 78908829,
+            "statement": 15
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1539.1298439999978,
+            "walBytes": 95145395,
+            "statement": 16
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.524083,
+            "walBytes": 6086,
+            "statement": 17
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 77.84000899999998,
+            "walBytes": 0,
+            "statement": 18
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 65.62367200000013,
+            "walBytes": 0,
+            "statement": 19
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 61.4626210000001,
+            "walBytes": 0,
+            "statement": 20
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 90.30546800000026,
+            "walBytes": 0,
+            "statement": 21
+          },
+          {
+            "calls": 2000,
+            "rows": 81309,
+            "planMs": 0,
+            "execMs": 29.285686000000048,
+            "walBytes": 0,
+            "statement": 22
+          },
+          {
+            "calls": 2000,
+            "rows": 94388,
+            "planMs": 0,
+            "execMs": 71.38376599999997,
+            "walBytes": 0,
+            "statement": 23
+          },
+          {
+            "calls": 2000,
+            "rows": 19890,
+            "planMs": 0,
+            "execMs": 9.640764000000058,
+            "walBytes": 0,
+            "statement": 24
+          },
+          {
+            "calls": 2000,
+            "rows": 98737,
+            "planMs": 0,
+            "execMs": 122.77755300000014,
+            "walBytes": 0,
+            "statement": 25
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.001625,
+            "walBytes": 0,
+            "statement": 26
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 46.98973999999997,
+            "walBytes": 0,
+            "statement": 27
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.124292,
+            "walBytes": 0,
+            "statement": 28
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.019542,
+            "walBytes": 0,
+            "statement": 29
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.004416,
+            "walBytes": 0,
+            "statement": 30
+          },
+          {
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0,
+            "execMs": 0.0036249999999999998,
+            "walBytes": 0,
+            "statement": 31
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 26.497892000000036,
+            "walBytes": 427652,
+            "statement": 32
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.038625,
+            "walBytes": 206,
+            "statement": 32
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "arm": "conventionalzero",
+        "step": 1,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 9782.3048,
+        "allocated": 770639000,
+        "userMs": 1562.382,
+        "kernelMs": 1289.075,
+        "costs": [
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 3.918899999999995,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.6863109999999942,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 86.072958,
+            "walBytes": 78904776,
+            "statement": 2
+          },
+          {
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 17.954653999999977,
+            "walBytes": 0,
+            "statement": 3
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.272375,
+            "walBytes": 262,
+            "statement": 4
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 594.0656949999997,
+            "walBytes": 90336105,
+            "statement": 5
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 28.108375999999964,
+            "walBytes": 0,
+            "statement": 6
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 92.96252500000001,
+            "walBytes": 0,
+            "statement": 7
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 630.4404909999993,
+            "walBytes": 0,
+            "statement": 8
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 76.50177500000002,
+            "walBytes": 0,
+            "statement": 9
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 81.96434199999987,
+            "walBytes": 0,
+            "statement": 10
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 80.21775000000004,
+            "walBytes": 0,
+            "statement": 11
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.025166,
+            "walBytes": 204,
+            "statement": 12
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 28.589579,
+            "walBytes": 421558,
+            "statement": 12
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "arm": "conventional",
+        "step": 1,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 10851.6628,
+        "allocated": 770553384,
+        "userMs": 3300.926,
+        "kernelMs": 3531.124,
+        "costs": [
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 4.818433999999996,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.9034089999999945,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 82.053084,
+            "walBytes": 43582984,
+            "statement": 2
+          },
+          {
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 23.519327000000015,
+            "walBytes": 0,
+            "statement": 3
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.790709,
+            "walBytes": 262,
+            "statement": 4
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 670.0136930000006,
+            "walBytes": 93259049,
+            "statement": 5
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 34.825202000000026,
+            "walBytes": 0,
+            "statement": 6
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 103.26612500000017,
+            "walBytes": 0,
+            "statement": 7
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 648.5474110000007,
+            "walBytes": 0,
+            "statement": 8
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 84.71522199999986,
+            "walBytes": 0,
+            "statement": 9
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 94.79863300000002,
+            "walBytes": 0,
+            "statement": 10
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 90.73663900000017,
+            "walBytes": 0,
+            "statement": 11
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 34.51386900000001,
+            "walBytes": 420893,
+            "statement": 12
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.030957999999999996,
+            "walBytes": 204,
+            "statement": 12
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "arm": "cohesive",
+        "step": 1,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 9702.9067,
+        "allocated": 1136233344,
+        "userMs": 3300.326,
+        "kernelMs": 2191.021,
+        "costs": [
+          {
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 5.494867000000004,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.7289659999999936,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.000708,
+            "walBytes": 0,
+            "statement": 13
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.006208,
+            "walBytes": 0,
+            "statement": 14
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 671.387291,
+            "walBytes": 78912873,
+            "statement": 15
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1169.2137489999996,
+            "walBytes": 95174014,
+            "statement": 16
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.876249,
+            "walBytes": 804,
+            "statement": 17
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 89.84329100000011,
+            "walBytes": 0,
+            "statement": 18
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 80.07800900000011,
+            "walBytes": 0,
+            "statement": 19
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 72.32878100000003,
+            "walBytes": 0,
+            "statement": 20
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 109.63626699999996,
+            "walBytes": 0,
+            "statement": 21
+          },
+          {
+            "calls": 2000,
+            "rows": 81309,
+            "planMs": 0,
+            "execMs": 29.61522900000007,
+            "walBytes": 0,
+            "statement": 22
+          },
+          {
+            "calls": 2000,
+            "rows": 94388,
+            "planMs": 0,
+            "execMs": 73.37496499999992,
+            "walBytes": 0,
+            "statement": 23
+          },
+          {
+            "calls": 2000,
+            "rows": 19890,
+            "planMs": 0,
+            "execMs": 10.58525100000003,
+            "walBytes": 0,
+            "statement": 24
+          },
+          {
+            "calls": 2000,
+            "rows": 98737,
+            "planMs": 0,
+            "execMs": 124.25682000000022,
+            "walBytes": 0,
+            "statement": 25
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.001833,
+            "walBytes": 0,
+            "statement": 26
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 55.941138999999986,
+            "walBytes": 0,
+            "statement": 27
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.15575,
+            "walBytes": 0,
+            "statement": 28
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.006084,
+            "walBytes": 0,
+            "statement": 29
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.004666,
+            "walBytes": 0,
+            "statement": 30
+          },
+          {
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0,
+            "execMs": 0.004084,
+            "walBytes": 0,
+            "statement": 31
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 26.077825000000015,
+            "walBytes": 436030,
+            "statement": 32
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.034251000000000004,
+            "walBytes": 206,
+            "statement": 32
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "arm": "conventionalzero",
+        "step": 2,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 11275.9384,
+        "allocated": 770808760,
+        "userMs": 1526.609,
+        "kernelMs": 1232.173,
+        "costs": [
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 4.618660999999988,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.8925179999999941,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 398.130042,
+            "walBytes": 78905577,
+            "statement": 2
+          },
+          {
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 23.875934999999995,
+            "walBytes": 0,
+            "statement": 3
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.18175,
+            "walBytes": 12364,
+            "statement": 4
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 773.5123940000004,
+            "walBytes": 90332269,
+            "statement": 5
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 30.987280000000013,
+            "walBytes": 0,
+            "statement": 6
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 98.73776199999995,
+            "walBytes": 0,
+            "statement": 7
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 650.7364580000004,
+            "walBytes": 0,
+            "statement": 8
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 81.72759700000002,
+            "walBytes": 0,
+            "statement": 9
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 86.05227500000002,
+            "walBytes": 0,
+            "statement": 10
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 87.0334219999999,
+            "walBytes": 0,
+            "statement": 11
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.038,
+            "walBytes": 204,
+            "statement": 12
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 37.339604999999985,
+            "walBytes": 422476,
+            "statement": 12
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "arm": "cohesive",
+        "step": 2,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 12293.293,
+        "allocated": 1136243472,
+        "userMs": 3889.688,
+        "kernelMs": 2352.994,
+        "costs": [
+          {
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 6.897974999999987,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 1.0242669999999938,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.0005,
+            "walBytes": 0,
+            "statement": 13
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.006333,
+            "walBytes": 0,
+            "statement": 14
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 697.886918,
+            "walBytes": 11537669,
+            "statement": 15
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1534.7107689999991,
+            "walBytes": 98062386,
+            "statement": 16
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.466459,
+            "walBytes": 804,
+            "statement": 17
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 99.53044699999994,
+            "walBytes": 0,
+            "statement": 18
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 82.72657100000008,
+            "walBytes": 0,
+            "statement": 19
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 76.73350900000014,
+            "walBytes": 0,
+            "statement": 20
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 120.01505900000006,
+            "walBytes": 0,
+            "statement": 21
+          },
+          {
+            "calls": 2000,
+            "rows": 81309,
+            "planMs": 0,
+            "execMs": 34.77754699999994,
+            "walBytes": 0,
+            "statement": 22
+          },
+          {
+            "calls": 2000,
+            "rows": 94388,
+            "planMs": 0,
+            "execMs": 86.08370400000017,
+            "walBytes": 0,
+            "statement": 23
+          },
+          {
+            "calls": 2000,
+            "rows": 19890,
+            "planMs": 0,
+            "execMs": 15.225849000000013,
+            "walBytes": 0,
+            "statement": 24
+          },
+          {
+            "calls": 2000,
+            "rows": 98737,
+            "planMs": 0,
+            "execMs": 135.82002999999995,
+            "walBytes": 0,
+            "statement": 25
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.0029579999999999997,
+            "walBytes": 0,
+            "statement": 26
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 66.90551300000008,
+            "walBytes": 0,
+            "statement": 27
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.094208,
+            "walBytes": 0,
+            "statement": 28
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.007749,
+            "walBytes": 0,
+            "statement": 29
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.008251,
+            "walBytes": 0,
+            "statement": 30
+          },
+          {
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0,
+            "execMs": 0.006624,
+            "walBytes": 0,
+            "statement": 31
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 37.143597,
+            "walBytes": 428280,
+            "statement": 32
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.051,
+            "walBytes": 206,
+            "statement": 32
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "arm": "cohesivezero",
+        "step": 2,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 11623.4527,
+        "allocated": 1136705696,
+        "userMs": 2439.763,
+        "kernelMs": 923.388,
+        "costs": [
+          {
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 6.447859000000011,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.9070149999999951,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.0005,
+            "walBytes": 0,
+            "statement": 13
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.009166,
+            "walBytes": 0,
+            "statement": 14
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 686.999959,
+            "walBytes": 78911409,
+            "statement": 15
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1333.466042,
+            "walBytes": 98124627,
+            "statement": 16
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 1.793666,
+            "walBytes": 950,
+            "statement": 17
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 99.92515200000015,
+            "walBytes": 0,
+            "statement": 18
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 89.78736199999997,
+            "walBytes": 0,
+            "statement": 19
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 76.49184900000007,
+            "walBytes": 0,
+            "statement": 20
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 123.42324400000005,
+            "walBytes": 0,
+            "statement": 21
+          },
+          {
+            "calls": 2000,
+            "rows": 81309,
+            "planMs": 0,
+            "execMs": 33.33594799999997,
+            "walBytes": 0,
+            "statement": 22
+          },
+          {
+            "calls": 2000,
+            "rows": 94388,
+            "planMs": 0,
+            "execMs": 81.99692699999991,
+            "walBytes": 0,
+            "statement": 23
+          },
+          {
+            "calls": 2000,
+            "rows": 19890,
+            "planMs": 0,
+            "execMs": 13.866190000000056,
+            "walBytes": 0,
+            "statement": 24
+          },
+          {
+            "calls": 2000,
+            "rows": 98737,
+            "planMs": 0,
+            "execMs": 131.32437700000006,
+            "walBytes": 0,
+            "statement": 25
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.004041,
+            "walBytes": 0,
+            "statement": 26
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 62.238756000000016,
+            "walBytes": 0,
+            "statement": 27
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.117667,
+            "walBytes": 0,
+            "statement": 28
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.011792,
+            "walBytes": 0,
+            "statement": 29
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.010166999999999999,
+            "walBytes": 0,
+            "statement": 30
+          },
+          {
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0,
+            "execMs": 0.105749,
+            "walBytes": 0,
+            "statement": 31
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 29.98445200000003,
+            "walBytes": 433846,
+            "statement": 32
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.025582999999999998,
+            "walBytes": 206,
+            "statement": 32
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "arm": "conventional",
+        "step": 2,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 11713.5158,
+        "allocated": 770509200,
+        "userMs": 3445.236,
+        "kernelMs": 3762.852,
+        "costs": [
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 5.30902800000001,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.9896749999999924,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 115.47375,
+            "walBytes": 78904776,
+            "statement": 2
+          },
+          {
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 25.980900999999957,
+            "walBytes": 0,
+            "statement": 3
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.576917,
+            "walBytes": 408,
+            "statement": 4
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 684.2679760000018,
+            "walBytes": 93272495,
+            "statement": 5
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 34.84505299999993,
+            "walBytes": 0,
+            "statement": 6
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 104.27064500000006,
+            "walBytes": 0,
+            "statement": 7
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 659.4630370000001,
+            "walBytes": 0,
+            "statement": 8
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 86.41540600000006,
+            "walBytes": 0,
+            "statement": 9
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 96.60568100000005,
+            "walBytes": 0,
+            "statement": 10
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 95.41885500000004,
+            "walBytes": 0,
+            "statement": 11
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 42.76332600000006,
+            "walBytes": 422736,
+            "statement": 12
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.028833,
+            "walBytes": 204,
+            "statement": 12
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "arm": "cohesive",
+        "step": 3,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 10632.1948,
+        "allocated": 1136324728,
+        "userMs": 3823.737,
+        "kernelMs": 2356.815,
+        "costs": [
+          {
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 5.412259000000013,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.7534709999999968,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.000625,
+            "walBytes": 0,
+            "statement": 13
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.006458,
+            "walBytes": 0,
+            "statement": 14
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 625.083876,
+            "walBytes": 78904832,
+            "statement": 15
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1657.401907000003,
+            "walBytes": 98090807,
+            "statement": 16
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.519916,
+            "walBytes": 17780,
+            "statement": 17
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 82.97872600000018,
+            "walBytes": 0,
+            "statement": 18
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 71.95765900000019,
+            "walBytes": 0,
+            "statement": 19
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 65.74572600000003,
+            "walBytes": 0,
+            "statement": 20
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 102.98397899999989,
+            "walBytes": 0,
+            "statement": 21
+          },
+          {
+            "calls": 2000,
+            "rows": 81309,
+            "planMs": 0,
+            "execMs": 30.596537999999995,
+            "walBytes": 0,
+            "statement": 22
+          },
+          {
+            "calls": 2000,
+            "rows": 94388,
+            "planMs": 0,
+            "execMs": 73.42010299999986,
+            "walBytes": 0,
+            "statement": 23
+          },
+          {
+            "calls": 2000,
+            "rows": 19890,
+            "planMs": 0,
+            "execMs": 10.788504000000096,
+            "walBytes": 0,
+            "statement": 24
+          },
+          {
+            "calls": 2000,
+            "rows": 98737,
+            "planMs": 0,
+            "execMs": 121.20652599999998,
+            "walBytes": 0,
+            "statement": 25
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.0022919999999999998,
+            "walBytes": 0,
+            "statement": 26
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 50.549251000000076,
+            "walBytes": 0,
+            "statement": 27
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.278542,
+            "walBytes": 0,
+            "statement": 28
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.006083,
+            "walBytes": 0,
+            "statement": 29
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.004458,
+            "walBytes": 0,
+            "statement": 30
+          },
+          {
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0,
+            "execMs": 0.0038339999999999997,
+            "walBytes": 0,
+            "statement": 31
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 31.552403000000105,
+            "walBytes": 439453,
+            "statement": 32
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.031666,
+            "walBytes": 282,
+            "statement": 32
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "arm": "conventional",
+        "step": 3,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 12078.0273,
+        "allocated": 770391808,
+        "userMs": 3594.855,
+        "kernelMs": 3615.355,
+        "costs": [
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 5.503387000000019,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 1.039971999999993,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 113.217333,
+            "walBytes": 78926053,
+            "statement": 2
+          },
+          {
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 25.59715200000001,
+            "walBytes": 0,
+            "statement": 3
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.057541999999999996,
+            "walBytes": 262,
+            "statement": 4
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 793.5206899999996,
+            "walBytes": 90339921,
+            "statement": 5
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 36.95348799999996,
+            "walBytes": 0,
+            "statement": 6
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 106.29740499999994,
+            "walBytes": 0,
+            "statement": 7
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 664.4725320000016,
+            "walBytes": 0,
+            "statement": 8
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 87.88484699999974,
+            "walBytes": 0,
+            "statement": 9
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 99.047935,
+            "walBytes": 0,
+            "statement": 10
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 97.97815200000002,
+            "walBytes": 0,
+            "statement": 11
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 44.35743899999999,
+            "walBytes": 425221,
+            "statement": 12
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.027458,
+            "walBytes": 204,
+            "statement": 12
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "arm": "conventionalzero",
+        "step": 3,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 11796.0698,
+        "allocated": 770758688,
+        "userMs": 1576.099,
+        "kernelMs": 1232.003,
+        "costs": [
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 5.094061000000014,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.9714129999999954,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 118.009958,
+            "walBytes": 78913171,
+            "statement": 2
+          },
+          {
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 24.191398000000007,
+            "walBytes": 0,
+            "statement": 3
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.911791,
+            "walBytes": 408,
+            "statement": 4
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1045.9588219999985,
+            "walBytes": 90364534,
+            "statement": 5
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 33.522492,
+            "walBytes": 0,
+            "statement": 6
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 105.96521099999987,
+            "walBytes": 0,
+            "statement": 7
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 660.2625580000004,
+            "walBytes": 0,
+            "statement": 8
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 86.86426699999994,
+            "walBytes": 0,
+            "statement": 9
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 95.1977840000001,
+            "walBytes": 0,
+            "statement": 10
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 93.95737699999988,
+            "walBytes": 0,
+            "statement": 11
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.035708,
+            "walBytes": 204,
+            "statement": 12
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 41.30923100000001,
+            "walBytes": 420893,
+            "statement": 12
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "arm": "cohesivezero",
+        "step": 3,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 9622.5004,
+        "allocated": 1136462864,
+        "userMs": 2066.39,
+        "kernelMs": 836.462,
+        "costs": [
+          {
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 5.18590300000001,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.6846669999999966,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.000583,
+            "walBytes": 0,
+            "statement": 13
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.002,
+            "walBytes": 0,
+            "statement": 14
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 623.246,
+            "walBytes": 78911097,
+            "statement": 15
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1222.3977540000014,
+            "walBytes": 98080908,
+            "statement": 16
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 1.1171659999999999,
+            "walBytes": 950,
+            "statement": 17
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 79.13587999999982,
+            "walBytes": 0,
+            "statement": 18
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 66.79385200000006,
+            "walBytes": 0,
+            "statement": 19
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 61.66518900000014,
+            "walBytes": 0,
+            "statement": 20
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 95.1094789999999,
+            "walBytes": 0,
+            "statement": 21
+          },
+          {
+            "calls": 2000,
+            "rows": 81309,
+            "planMs": 0,
+            "execMs": 29.021214000000057,
+            "walBytes": 0,
+            "statement": 22
+          },
+          {
+            "calls": 2000,
+            "rows": 94388,
+            "planMs": 0,
+            "execMs": 71.64959200000003,
+            "walBytes": 0,
+            "statement": 23
+          },
+          {
+            "calls": 2000,
+            "rows": 19890,
+            "planMs": 0,
+            "execMs": 10.348870000000051,
+            "walBytes": 0,
+            "statement": 24
+          },
+          {
+            "calls": 2000,
+            "rows": 98737,
+            "planMs": 0,
+            "execMs": 117.01358900000012,
+            "walBytes": 0,
+            "statement": 25
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.00125,
+            "walBytes": 0,
+            "statement": 26
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 54.08249899999999,
+            "walBytes": 0,
+            "statement": 27
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.116334,
+            "walBytes": 0,
+            "statement": 28
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.006083,
+            "walBytes": 0,
+            "statement": 29
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.005,
+            "walBytes": 0,
+            "statement": 30
+          },
+          {
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0,
+            "execMs": 0.003457,
+            "walBytes": 0,
+            "statement": 31
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 26.106925999999987,
+            "walBytes": 427824,
+            "statement": 32
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.026583,
+            "walBytes": 206,
+            "statement": 32
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "arm": "conventional",
+        "step": 4,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 11472.3617,
+        "allocated": 770570744,
+        "userMs": 3704.874,
+        "kernelMs": 3744.276,
+        "costs": [
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 4.877207000000002,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.863513999999995,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 105.760458,
+            "walBytes": 78920206,
+            "statement": 2
+          },
+          {
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 23.169857999999984,
+            "walBytes": 0,
+            "statement": 3
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.30145900000000003,
+            "walBytes": 262,
+            "statement": 4
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1067.750085999997,
+            "walBytes": 90342838,
+            "statement": 5
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 30.920616000000003,
+            "walBytes": 0,
+            "statement": 6
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 94.82967099999983,
+            "walBytes": 0,
+            "statement": 7
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 648.9307270000002,
+            "walBytes": 0,
+            "statement": 8
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 80.04496900000011,
+            "walBytes": 0,
+            "statement": 9
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 88.11460499999995,
+            "walBytes": 0,
+            "statement": 10
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 86.94033599999973,
+            "walBytes": 0,
+            "statement": 11
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 48.71728100000001,
+            "walBytes": 420960,
+            "statement": 12
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.054499,
+            "walBytes": 14199,
+            "statement": 12
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "arm": "cohesivezero",
+        "step": 4,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 10853.2878,
+        "allocated": 1136403272,
+        "userMs": 2315.705,
+        "kernelMs": 893.22,
+        "costs": [
+          {
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 5.76156100000001,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.8227539999999933,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.000625,
+            "walBytes": 0,
+            "statement": 13
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.006083,
+            "walBytes": 0,
+            "statement": 14
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 663.889999,
+            "walBytes": 78904776,
+            "statement": 15
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1653.8754309999997,
+            "walBytes": 98114155,
+            "statement": 16
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.623292,
+            "walBytes": 20160,
+            "statement": 17
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 80.294353,
+            "walBytes": 0,
+            "statement": 18
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 65.11489600000002,
+            "walBytes": 0,
+            "statement": 19
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 61.48923299999995,
+            "walBytes": 0,
+            "statement": 20
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 97.51838800000013,
+            "walBytes": 0,
+            "statement": 21
+          },
+          {
+            "calls": 2000,
+            "rows": 81309,
+            "planMs": 0,
+            "execMs": 30.712605000000018,
+            "walBytes": 0,
+            "statement": 22
+          },
+          {
+            "calls": 2000,
+            "rows": 94388,
+            "planMs": 0,
+            "execMs": 75.41765800000005,
+            "walBytes": 0,
+            "statement": 23
+          },
+          {
+            "calls": 2000,
+            "rows": 19890,
+            "planMs": 0,
+            "execMs": 12.12561400000004,
+            "walBytes": 0,
+            "statement": 24
+          },
+          {
+            "calls": 2000,
+            "rows": 98737,
+            "planMs": 0,
+            "execMs": 123.87601999999985,
+            "walBytes": 0,
+            "statement": 25
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.00175,
+            "walBytes": 0,
+            "statement": 26
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 54.23971800000006,
+            "walBytes": 0,
+            "statement": 27
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.045541000000000005,
+            "walBytes": 0,
+            "statement": 28
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.008126,
+            "walBytes": 0,
+            "statement": 29
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.005208,
+            "walBytes": 0,
+            "statement": 30
+          },
+          {
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0,
+            "execMs": 0.004083,
+            "walBytes": 0,
+            "statement": 31
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 25.089302000000046,
+            "walBytes": 433373,
+            "statement": 32
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.037875,
+            "walBytes": 206,
+            "statement": 32
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "arm": "cohesive",
+        "step": 4,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 9583.5289,
+        "allocated": 1136270048,
+        "userMs": 3258.5,
+        "kernelMs": 2253.222,
+        "costs": [
+          {
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 5.094496999999994,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.6641759999999923,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.000542,
+            "walBytes": 0,
+            "statement": 13
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.007626,
+            "walBytes": 0,
+            "statement": 14
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 650.274541,
+            "walBytes": 78913362,
+            "statement": 15
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1202.0194590000012,
+            "walBytes": 98107777,
+            "statement": 16
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.252708,
+            "walBytes": 950,
+            "statement": 17
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 79.62351999999976,
+            "walBytes": 0,
+            "statement": 18
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 67.21528200000009,
+            "walBytes": 0,
+            "statement": 19
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 62.865541000000015,
+            "walBytes": 0,
+            "statement": 20
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 98.12182699999997,
+            "walBytes": 0,
+            "statement": 21
+          },
+          {
+            "calls": 2000,
+            "rows": 81309,
+            "planMs": 0,
+            "execMs": 29.590657000000046,
+            "walBytes": 0,
+            "statement": 22
+          },
+          {
+            "calls": 2000,
+            "rows": 94388,
+            "planMs": 0,
+            "execMs": 76.464586,
+            "walBytes": 0,
+            "statement": 23
+          },
+          {
+            "calls": 2000,
+            "rows": 19890,
+            "planMs": 0,
+            "execMs": 10.661107000000037,
+            "walBytes": 0,
+            "statement": 24
+          },
+          {
+            "calls": 2000,
+            "rows": 98737,
+            "planMs": 0,
+            "execMs": 127.37217200000022,
+            "walBytes": 0,
+            "statement": 25
+          },
+          {
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.001833,
+            "walBytes": 0,
+            "statement": 26
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 49.94874299999986,
+            "walBytes": 0,
+            "statement": 27
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.24245899999999998,
+            "walBytes": 0,
+            "statement": 28
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.007583,
+            "walBytes": 0,
+            "statement": 29
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.004959,
+            "walBytes": 0,
+            "statement": 30
+          },
+          {
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0,
+            "execMs": 0.0040420000000000005,
+            "walBytes": 0,
+            "statement": 31
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 24.86745300000002,
+            "walBytes": 426993,
+            "statement": 32
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.031459,
+            "walBytes": 206,
+            "statement": 32
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "arm": "conventionalzero",
+        "step": 4,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 10429.4833,
+        "allocated": 770756136,
+        "userMs": 1303.285,
+        "kernelMs": 1132.477,
+        "costs": [
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 4.404888999999993,
+            "walBytes": 0,
+            "statement": 0
+          },
+          {
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.8221319999999925,
+            "walBytes": 0,
+            "statement": 1
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 108.958209,
+            "walBytes": 78919566,
+            "statement": 2
+          },
+          {
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 21.917641000000025,
+            "walBytes": 0,
+            "statement": 3
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.7346670000000001,
+            "walBytes": 6216,
+            "statement": 4
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 1027.299449999999,
+            "walBytes": 90365090,
+            "statement": 5
+          },
+          {
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 28.676587000000048,
+            "walBytes": 0,
+            "statement": 6
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 95.04097899999996,
+            "walBytes": 0,
+            "statement": 7
+          },
+          {
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0,
+            "execMs": 630.9866360000004,
+            "walBytes": 0,
+            "statement": 8
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 78.82971899999995,
+            "walBytes": 0,
+            "statement": 9
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 83.65635099999984,
+            "walBytes": 0,
+            "statement": 10
+          },
+          {
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0,
+            "execMs": 82.58713199999997,
+            "walBytes": 0,
+            "statement": 11
+          },
+          {
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0,
+            "execMs": 0.037375,
+            "walBytes": 10531,
+            "statement": 12
+          },
+          {
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 0,
+            "execMs": 27.204164999999982,
+            "walBytes": 429815,
+            "statement": 12
+          }
+        ]
+      }
+    ]
+  }
+}

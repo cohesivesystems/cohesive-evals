@@ -1,0 +1,1161 @@
+{
+  "inputs": {
+    "client-stacks.json": "11227167233c8142a1f102114bf113cd2449ffef117ea1834b039e15adc12553",
+    "native-stacks.json": "4ef8e7c1373046a328106ec5e5e4aabbd9321084ee997d829e87fe9b2a50fb59",
+    "ClientStacks.cs": "258ce8ad311abeafe9d63c717c2f77b429419be24dc1ba996b5e2cf64af54d77",
+    "summarize_stacks.py": "5f05248275e4691348185e3c7516725f9f85eae8e43aa7557c1558da093a0843"
+  },
+  "managed": {
+    "flat": {
+      "windows": [
+        {
+          "ms": 12080.708084,
+          "external": 109934,
+          "managed": 9808,
+          "groups": [
+            {
+              "group": "Wait or event loop",
+              "count": 6604,
+              "sites": [
+                {
+                  "site": "System.Threading.LowLevelLifoSemaphore.Wait",
+                  "count": 3982
+                },
+                {
+                  "site": "System.Net.Sockets.SocketAsyncEngine.EventLoop",
+                  "count": 2113
+                },
+                {
+                  "site": "System.Threading.LowLevelLifoSemaphore.WaitForSignal",
+                  "count": 442
+                },
+                {
+                  "site": "System.Threading.LowLevelLifoSemaphore.WaitNative",
+                  "count": 60
+                },
+                {
+                  "site": "System.Threading.WaitHandle.WaitOneNoCheck",
+                  "count": 7
+                }
+              ]
+            },
+            {
+              "group": "GC poll",
+              "count": 1969,
+              "sites": [
+                {
+                  "site": "System.Threading.Thread.<PollGC>g__PollGCWorker|67_0",
+                  "count": 1969
+                }
+              ]
+            },
+            {
+              "group": "Other",
+              "count": 410,
+              "sites": [
+                {
+                  "site": "System.Threading.PortableThreadPool+WorkerThread.WorkerThreadStart",
+                  "count": 186
+                },
+                {
+                  "site": "System.Net.Sockets.SocketPal.TryCompleteReceive",
+                  "count": 108
+                },
+                {
+                  "site": "System.Threading.PortableThreadPool+WorkerThread.MaybeAddWorkingWorker",
+                  "count": 90
+                },
+                {
+                  "site": "Interop+Kernel32.ReleaseSemaphore",
+                  "count": 12
+                },
+                {
+                  "site": "System.Threading.Monitor.Enter_Slowpath",
+                  "count": 11
+                }
+              ]
+            },
+            {
+              "group": "Other SDK",
+              "count": 368,
+              "sites": [
+                {
+                  "site": "Cohesive.Relations.Authoring.RootedRelation`1+TypedPlan[System.__Canon].Project",
+                  "count": 307
+                },
+                {
+                  "site": "Cohesive.Relations.Execution.RelationQueryInMemorySources.PrepareEvaluation",
+                  "count": 9
+                },
+                {
+                  "site": "Cohesive.Relations.Execution.RelationQueryInMemorySources+DefaultPlacement.Get",
+                  "count": 7
+                },
+                {
+                  "site": "Cohesive.Relations.Realization.RelationQueryTargetCapabilityProfileAnalysis.AnalyzeCore",
+                  "count": 4
+                },
+                {
+                  "site": "Cohesive.Relations.Authoring.RootedRelation`1+<>c__DisplayClass12_0`1[System.__Canon,System.__Canon].<ReadPageAsync>g__Prepare|3",
+                  "count": 4
+                }
+              ]
+            },
+            {
+              "group": "Npgsql",
+              "count": 233,
+              "sites": [
+                {
+                  "site": "Npgsql.Util.ResettableCancellationTokenSource.Start",
+                  "count": 63
+                },
+                {
+                  "site": "Npgsql.Internal.NpgsqlWriteBuffer+<Flush>d__40.MoveNext",
+                  "count": 55
+                },
+                {
+                  "site": "Npgsql.Internal.NpgsqlConnector.ResetCancellation",
+                  "count": 47
+                },
+                {
+                  "site": "Npgsql.Internal.MultiWriteState.Dispose",
+                  "count": 21
+                },
+                {
+                  "site": "Npgsql.Util.ResettableCancellationTokenSource.Stop",
+                  "count": 16
+                }
+              ]
+            },
+            {
+              "group": "MongoDB",
+              "count": 204,
+              "sites": [
+                {
+                  "site": "MongoDB.Driver.Core.Misc.StreamExtensionMethods+<>c+<<ReadBytesAsync>b__4_0>d.MoveNext",
+                  "count": 52
+                },
+                {
+                  "site": "MongoDB.Driver.Core.Misc.StreamExtensionMethods+<>c+<<WriteBytesAsync>b__8_0>d.MoveNext",
+                  "count": 28
+                },
+                {
+                  "site": "MongoDB.Bson.IO.BsonChunkPool.GetChunk",
+                  "count": 24
+                },
+                {
+                  "site": "MongoDB.Driver.Core.Bindings.CoreSession.get_Id",
+                  "count": 14
+                },
+                {
+                  "site": "MongoDB.Driver.Core.Bindings.ReferenceCountedCoreSession.DecrementReferenceCount",
+                  "count": 13
+                }
+              ]
+            },
+            {
+              "group": "Postgres adapter",
+              "count": 17,
+              "sites": [
+                {
+                  "site": "Cohesive.Adapters.Postgres.PostgresRootedTables`1+<>c__DisplayClass15_0`1+<<Table>b__0>d[System.__Canon,System.__Canon].MoveNext",
+                  "count": 3
+                },
+                {
+                  "site": "Cohesive.Adapters.Postgres.PostgresRootedView`2+<BeginBuild>d__53[System.__Canon,System.__Canon].MoveNext",
+                  "count": 2
+                },
+                {
+                  "site": "Cohesive.Adapters.Postgres.PostgresRootedView`2+<AcquireOperator>d__44[System.__Canon,System.__Canon].MoveNext",
+                  "count": 1
+                },
+                {
+                  "site": "Cohesive.Adapters.Postgres.PostgresRootedView`2[System.__Canon,System.__Canon].Build",
+                  "count": 1
+                },
+                {
+                  "site": "Cohesive.Adapters.Postgres.PostgresRootedView`2[System.__Canon,System.__Canon].Gate",
+                  "count": 1
+                }
+              ]
+            },
+            {
+              "group": "JSON",
+              "count": 2,
+              "sites": [
+                {
+                  "site": "System.Text.Json.Serialization.Converters.IEnumerableDefaultConverter`2[System.__Canon,System.__Canon].OnWriteResume",
+                  "count": 2
+                }
+              ]
+            },
+            {
+              "group": "Reference",
+              "count": 1,
+              "sites": [
+                {
+                  "site": "Search+<>c__DisplayClass2_1`1+<<-ctor>b__11>d[System.__Canon].MoveNext",
+                  "count": 1
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "ms": 11315.620458000001,
+          "external": 107935,
+          "managed": 9175,
+          "groups": [
+            {
+              "group": "Wait or event loop",
+              "count": 6497,
+              "sites": [
+                {
+                  "site": "System.Threading.LowLevelLifoSemaphore.Wait",
+                  "count": 3852
+                },
+                {
+                  "site": "System.Net.Sockets.SocketAsyncEngine.EventLoop",
+                  "count": 2132
+                },
+                {
+                  "site": "System.Threading.LowLevelLifoSemaphore.WaitForSignal",
+                  "count": 509
+                },
+                {
+                  "site": "System.Threading.WaitHandle.WaitOneNoCheck",
+                  "count": 4
+                }
+              ]
+            },
+            {
+              "group": "GC poll",
+              "count": 1688,
+              "sites": [
+                {
+                  "site": "System.Threading.Thread.<PollGC>g__PollGCWorker|67_0",
+                  "count": 1688
+                }
+              ]
+            },
+            {
+              "group": "Other",
+              "count": 405,
+              "sites": [
+                {
+                  "site": "System.Threading.PortableThreadPool+WorkerThread.WorkerThreadStart",
+                  "count": 190
+                },
+                {
+                  "site": "System.Net.Sockets.SocketPal.TryCompleteReceive",
+                  "count": 106
+                },
+                {
+                  "site": "System.Threading.PortableThreadPool+WorkerThread.MaybeAddWorkingWorker",
+                  "count": 104
+                },
+                {
+                  "site": "System.Threading.Monitor.Enter_Slowpath",
+                  "count": 5
+                }
+              ]
+            },
+            {
+              "group": "Other SDK",
+              "count": 244,
+              "sites": [
+                {
+                  "site": "Cohesive.Relations.Authoring.RootedRelation`1+TypedPlan[System.__Canon].Project",
+                  "count": 229
+                },
+                {
+                  "site": "Cohesive.Relations.Execution.RelationQueryInMemorySources.PrepareEvaluation",
+                  "count": 14
+                },
+                {
+                  "site": "Cohesive.Model.ObservationValue+ScalarPage.Append",
+                  "count": 1
+                }
+              ]
+            },
+            {
+              "group": "Npgsql",
+              "count": 184,
+              "sites": [
+                {
+                  "site": "Npgsql.Internal.NpgsqlWriteBuffer+<Flush>d__40.MoveNext",
+                  "count": 71
+                },
+                {
+                  "site": "Npgsql.Util.ResettableCancellationTokenSource.Start",
+                  "count": 38
+                },
+                {
+                  "site": "Npgsql.Internal.NpgsqlConnector.ResetCancellation",
+                  "count": 30
+                },
+                {
+                  "site": "Npgsql.Util.ResettableCancellationTokenSource.Stop",
+                  "count": 16
+                },
+                {
+                  "site": "Npgsql.Internal.NpgsqlReadBuffer+<<Ensure>g__EnsureLong|54_0>d.MoveNext",
+                  "count": 14
+                }
+              ]
+            },
+            {
+              "group": "MongoDB",
+              "count": 156,
+              "sites": [
+                {
+                  "site": "MongoDB.Driver.Core.Misc.StreamExtensionMethods+<>c+<<ReadBytesAsync>b__4_0>d.MoveNext",
+                  "count": 56
+                },
+                {
+                  "site": "MongoDB.Driver.Core.Misc.StreamExtensionMethods+<>c+<<WriteBytesAsync>b__8_0>d.MoveNext",
+                  "count": 42
+                },
+                {
+                  "site": "MongoDB.Driver.Core.Bindings.CoreSession.get_Id",
+                  "count": 10
+                },
+                {
+                  "site": "MongoDB.Driver.Core.Bindings.ReferenceCountedCoreSession.DecrementReferenceCount",
+                  "count": 10
+                },
+                {
+                  "site": "MongoDB.Driver.Core.ChannelPinningHelper.CreateGetMoreChannelSource",
+                  "count": 9
+                }
+              ]
+            },
+            {
+              "group": "Postgres adapter",
+              "count": 1,
+              "sites": [
+                {
+                  "site": "Cohesive.Adapters.Postgres.PostgresRootedView`2+<BeginBuild>d__53[System.__Canon,System.__Canon].MoveNext",
+                  "count": 1
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "ms": 10995.844249999998,
+          "external": 105042,
+          "managed": 8526,
+          "groups": [
+            {
+              "group": "Wait or event loop",
+              "count": 5922,
+              "sites": [
+                {
+                  "site": "System.Threading.LowLevelLifoSemaphore.Wait",
+                  "count": 3422
+                },
+                {
+                  "site": "System.Net.Sockets.SocketAsyncEngine.EventLoop",
+                  "count": 2008
+                },
+                {
+                  "site": "System.Threading.LowLevelLifoSemaphore.WaitForSignal",
+                  "count": 491
+                },
+                {
+                  "site": "System.Threading.WaitHandle.WaitOneNoCheck",
+                  "count": 1
+                }
+              ]
+            },
+            {
+              "group": "GC poll",
+              "count": 1688,
+              "sites": [
+                {
+                  "site": "System.Threading.Thread.<PollGC>g__PollGCWorker|67_0",
+                  "count": 1688
+                }
+              ]
+            },
+            {
+              "group": "Other",
+              "count": 392,
+              "sites": [
+                {
+                  "site": "System.Threading.PortableThreadPool+WorkerThread.WorkerThreadStart",
+                  "count": 160
+                },
+                {
+                  "site": "System.Net.Sockets.SocketPal.TryCompleteReceive",
+                  "count": 122
+                },
+                {
+                  "site": "System.Threading.PortableThreadPool+WorkerThread.MaybeAddWorkingWorker",
+                  "count": 106
+                },
+                {
+                  "site": "System.Threading.Monitor.Enter_Slowpath",
+                  "count": 3
+                },
+                {
+                  "site": "System.Threading.PortableThreadPool+CpuUtilizationReader.get_CurrentUtilization",
+                  "count": 1
+                }
+              ]
+            },
+            {
+              "group": "Other SDK",
+              "count": 191,
+              "sites": [
+                {
+                  "site": "Cohesive.Relations.Authoring.RootedRelation`1+TypedPlan[System.__Canon].Project",
+                  "count": 181
+                },
+                {
+                  "site": "Cohesive.Relations.Execution.RelationQueryInMemorySources.PrepareEvaluation",
+                  "count": 9
+                },
+                {
+                  "site": "Cohesive.Adapters.Sql.SqlRenderContext..ctor",
+                  "count": 1
+                }
+              ]
+            },
+            {
+              "group": "Npgsql",
+              "count": 177,
+              "sites": [
+                {
+                  "site": "Npgsql.Internal.NpgsqlWriteBuffer+<Flush>d__40.MoveNext",
+                  "count": 68
+                },
+                {
+                  "site": "Npgsql.Util.ResettableCancellationTokenSource.Start",
+                  "count": 43
+                },
+                {
+                  "site": "Npgsql.Internal.NpgsqlConnector.ResetCancellation",
+                  "count": 32
+                },
+                {
+                  "site": "Npgsql.Internal.NpgsqlReadBuffer+<<Ensure>g__EnsureLong|54_0>d.MoveNext",
+                  "count": 11
+                },
+                {
+                  "site": "Npgsql.Util.ResettableCancellationTokenSource.Stop",
+                  "count": 7
+                }
+              ]
+            },
+            {
+              "group": "MongoDB",
+              "count": 156,
+              "sites": [
+                {
+                  "site": "MongoDB.Driver.Core.Misc.StreamExtensionMethods+<>c+<<ReadBytesAsync>b__4_0>d.MoveNext",
+                  "count": 59
+                },
+                {
+                  "site": "MongoDB.Driver.Core.Misc.StreamExtensionMethods+<>c+<<WriteBytesAsync>b__8_0>d.MoveNext",
+                  "count": 34
+                },
+                {
+                  "site": "MongoDB.Driver.Core.Bindings.CoreSession.get_Id",
+                  "count": 18
+                },
+                {
+                  "site": "MongoDB.Driver.Core.Bindings.ReferenceCountedCoreSession.DecrementReferenceCount",
+                  "count": 16
+                },
+                {
+                  "site": "MongoDB.Bson.IO.SingleChunkBuffer.Dispose",
+                  "count": 10
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "lost": 0
+    },
+    "skew": {
+      "windows": [
+        {
+          "ms": 11227.714124999999,
+          "external": 104143,
+          "managed": 9953,
+          "groups": [
+            {
+              "group": "Wait or event loop",
+              "count": 6351,
+              "sites": [
+                {
+                  "site": "System.Threading.LowLevelLifoSemaphore.Wait",
+                  "count": 3694
+                },
+                {
+                  "site": "System.Net.Sockets.SocketAsyncEngine.EventLoop",
+                  "count": 2098
+                },
+                {
+                  "site": "System.Threading.LowLevelLifoSemaphore.WaitForSignal",
+                  "count": 484
+                },
+                {
+                  "site": "System.Threading.LowLevelLifoSemaphore.WaitNative",
+                  "count": 73
+                },
+                {
+                  "site": "System.Threading.WaitHandle.WaitOneNoCheck",
+                  "count": 2
+                }
+              ]
+            },
+            {
+              "group": "GC poll",
+              "count": 2229,
+              "sites": [
+                {
+                  "site": "System.Threading.Thread.<PollGC>g__PollGCWorker|67_0",
+                  "count": 2229
+                }
+              ]
+            },
+            {
+              "group": "Other SDK",
+              "count": 427,
+              "sites": [
+                {
+                  "site": "Cohesive.Relations.Authoring.RootedRelation`1+TypedPlan[System.__Canon].Project",
+                  "count": 350
+                },
+                {
+                  "site": "Cohesive.Relations.Execution.RelationQueryInMemorySources+DefaultPlacement.Get",
+                  "count": 11
+                },
+                {
+                  "site": "Cohesive.Relations.Execution.RelationQueryInMemorySources.PrepareEvaluation",
+                  "count": 7
+                },
+                {
+                  "site": "Cohesive.Relations.Authoring.RootedRelation`1+<ReadPageAsync>d__12`1[System.__Canon,System.__Canon].MoveNext",
+                  "count": 5
+                },
+                {
+                  "site": "Cohesive.Relations.Authoring.RelationQueryPlacementBuilder.Build",
+                  "count": 4
+                }
+              ]
+            },
+            {
+              "group": "Other",
+              "count": 409,
+              "sites": [
+                {
+                  "site": "System.Threading.PortableThreadPool+WorkerThread.WorkerThreadStart",
+                  "count": 167
+                },
+                {
+                  "site": "System.Net.Sockets.SocketPal.TryCompleteReceive",
+                  "count": 109
+                },
+                {
+                  "site": "System.Threading.PortableThreadPool+WorkerThread.MaybeAddWorkingWorker",
+                  "count": 108
+                },
+                {
+                  "site": "Interop+Kernel32.ReleaseSemaphore",
+                  "count": 18
+                },
+                {
+                  "site": "System.Threading.Monitor.Enter_Slowpath",
+                  "count": 6
+                }
+              ]
+            },
+            {
+              "group": "Npgsql",
+              "count": 273,
+              "sites": [
+                {
+                  "site": "Npgsql.Util.ResettableCancellationTokenSource.Start",
+                  "count": 70
+                },
+                {
+                  "site": "Npgsql.Internal.NpgsqlConnector.ResetCancellation",
+                  "count": 63
+                },
+                {
+                  "site": "Npgsql.Internal.NpgsqlWriteBuffer+<Flush>d__40.MoveNext",
+                  "count": 58
+                },
+                {
+                  "site": "Npgsql.Internal.MultiWriteState.Dispose",
+                  "count": 30
+                },
+                {
+                  "site": "Npgsql.Internal.Converters.PgArrayConverter.GetSize",
+                  "count": 16
+                }
+              ]
+            },
+            {
+              "group": "MongoDB",
+              "count": 245,
+              "sites": [
+                {
+                  "site": "MongoDB.Driver.Core.Misc.StreamExtensionMethods+<>c+<<ReadBytesAsync>b__4_0>d.MoveNext",
+                  "count": 63
+                },
+                {
+                  "site": "MongoDB.Driver.Core.Misc.StreamExtensionMethods+<>c+<<WriteBytesAsync>b__8_0>d.MoveNext",
+                  "count": 41
+                },
+                {
+                  "site": "MongoDB.Bson.IO.BsonChunkPool.GetChunk",
+                  "count": 24
+                },
+                {
+                  "site": "MongoDB.Driver.Core.Bindings.ReferenceCountedCoreSession.DecrementReferenceCount",
+                  "count": 21
+                },
+                {
+                  "site": "MongoDB.Driver.Core.Bindings.CoreSession.get_Id",
+                  "count": 19
+                }
+              ]
+            },
+            {
+              "group": "Postgres adapter",
+              "count": 13,
+              "sites": [
+                {
+                  "site": "Cohesive.Adapters.Postgres.PostgresRootedView`2+<BeginBuild>d__53[System.__Canon,System.__Canon].MoveNext",
+                  "count": 2
+                },
+                {
+                  "site": "Cohesive.Adapters.Postgres.PostgresRootedView`2[System.__Canon,System.__Canon].AcquireOperator",
+                  "count": 1
+                },
+                {
+                  "site": "Cohesive.Adapters.Postgres.PostgresRootedView`2+<AcquireOperator>d__44[System.__Canon,System.__Canon].MoveNext",
+                  "count": 1
+                },
+                {
+                  "site": "Cohesive.Adapters.Postgres.PostgresRootedView`2[System.__Canon,System.__Canon].BeginBuild",
+                  "count": 1
+                },
+                {
+                  "site": "Cohesive.Adapters.Postgres.PostgresRootedView`2[System.__Canon,System.__Canon].Gate",
+                  "count": 1
+                }
+              ]
+            },
+            {
+              "group": "JSON",
+              "count": 3,
+              "sites": [
+                {
+                  "site": "System.Text.Json.Utf8JsonWriterCache.RentWriterAndBuffer",
+                  "count": 2
+                },
+                {
+                  "site": "System.Text.Json.Serialization.Converters.IEnumerableDefaultConverter`2[System.__Canon,System.__Canon].OnWriteResume",
+                  "count": 1
+                }
+              ]
+            },
+            {
+              "group": "Reference",
+              "count": 3,
+              "sites": [
+                {
+                  "site": "Search+<>c__DisplayClass2_1`1+<<-ctor>b__11>d[System.__Canon].MoveNext",
+                  "count": 3
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "ms": 9713.610959000001,
+          "external": 93480,
+          "managed": 8216,
+          "groups": [
+            {
+              "group": "Wait or event loop",
+              "count": 5662,
+              "sites": [
+                {
+                  "site": "System.Threading.LowLevelLifoSemaphore.Wait",
+                  "count": 3328
+                },
+                {
+                  "site": "System.Net.Sockets.SocketAsyncEngine.EventLoop",
+                  "count": 1870
+                },
+                {
+                  "site": "System.Threading.LowLevelLifoSemaphore.WaitForSignal",
+                  "count": 459
+                },
+                {
+                  "site": "System.Threading.WaitHandle.WaitOneNoCheck",
+                  "count": 5
+                }
+              ]
+            },
+            {
+              "group": "GC poll",
+              "count": 1636,
+              "sites": [
+                {
+                  "site": "System.Threading.Thread.<PollGC>g__PollGCWorker|67_0",
+                  "count": 1636
+                }
+              ]
+            },
+            {
+              "group": "Other",
+              "count": 398,
+              "sites": [
+                {
+                  "site": "System.Threading.PortableThreadPool+WorkerThread.WorkerThreadStart",
+                  "count": 182
+                },
+                {
+                  "site": "System.Net.Sockets.SocketPal.TryCompleteReceive",
+                  "count": 108
+                },
+                {
+                  "site": "System.Threading.PortableThreadPool+WorkerThread.MaybeAddWorkingWorker",
+                  "count": 101
+                },
+                {
+                  "site": "System.Threading.Monitor.Enter_Slowpath",
+                  "count": 7
+                }
+              ]
+            },
+            {
+              "group": "Other SDK",
+              "count": 219,
+              "sites": [
+                {
+                  "site": "Cohesive.Relations.Authoring.RootedRelation`1+TypedPlan[System.__Canon].Project",
+                  "count": 208
+                },
+                {
+                  "site": "Cohesive.Relations.Execution.RelationQueryInMemorySources.PrepareEvaluation",
+                  "count": 11
+                }
+              ]
+            },
+            {
+              "group": "Npgsql",
+              "count": 165,
+              "sites": [
+                {
+                  "site": "Npgsql.Util.ResettableCancellationTokenSource.Start",
+                  "count": 59
+                },
+                {
+                  "site": "Npgsql.Internal.NpgsqlWriteBuffer+<Flush>d__40.MoveNext",
+                  "count": 43
+                },
+                {
+                  "site": "Npgsql.Internal.NpgsqlConnector.ResetCancellation",
+                  "count": 33
+                },
+                {
+                  "site": "Npgsql.Internal.NpgsqlReadBuffer+<<Ensure>g__EnsureLong|54_0>d.MoveNext",
+                  "count": 11
+                },
+                {
+                  "site": "Npgsql.Util.ResettableCancellationTokenSource.Stop",
+                  "count": 9
+                }
+              ]
+            },
+            {
+              "group": "MongoDB",
+              "count": 136,
+              "sites": [
+                {
+                  "site": "MongoDB.Driver.Core.Misc.StreamExtensionMethods+<>c+<<ReadBytesAsync>b__4_0>d.MoveNext",
+                  "count": 50
+                },
+                {
+                  "site": "MongoDB.Driver.Core.Misc.StreamExtensionMethods+<>c+<<WriteBytesAsync>b__8_0>d.MoveNext",
+                  "count": 27
+                },
+                {
+                  "site": "MongoDB.Bson.IO.BsonChunkPool.GetChunk",
+                  "count": 12
+                },
+                {
+                  "site": "MongoDB.Driver.Core.Bindings.CoreSession.get_Id",
+                  "count": 10
+                },
+                {
+                  "site": "MongoDB.Driver.Core.ChannelPinningHelper.CreateGetMoreChannelSource",
+                  "count": 7
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "ms": 9773.364957999998,
+          "external": 94608,
+          "managed": 8278,
+          "groups": [
+            {
+              "group": "Wait or event loop",
+              "count": 5838,
+              "sites": [
+                {
+                  "site": "System.Threading.LowLevelLifoSemaphore.Wait",
+                  "count": 3538
+                },
+                {
+                  "site": "System.Net.Sockets.SocketAsyncEngine.EventLoop",
+                  "count": 1829
+                },
+                {
+                  "site": "System.Threading.LowLevelLifoSemaphore.WaitForSignal",
+                  "count": 466
+                },
+                {
+                  "site": "System.Threading.WaitHandle.WaitOneNoCheck",
+                  "count": 5
+                }
+              ]
+            },
+            {
+              "group": "GC poll",
+              "count": 1599,
+              "sites": [
+                {
+                  "site": "System.Threading.Thread.<PollGC>g__PollGCWorker|67_0",
+                  "count": 1599
+                }
+              ]
+            },
+            {
+              "group": "Other",
+              "count": 411,
+              "sites": [
+                {
+                  "site": "System.Threading.PortableThreadPool+WorkerThread.WorkerThreadStart",
+                  "count": 181
+                },
+                {
+                  "site": "System.Net.Sockets.SocketPal.TryCompleteReceive",
+                  "count": 120
+                },
+                {
+                  "site": "System.Threading.PortableThreadPool+WorkerThread.MaybeAddWorkingWorker",
+                  "count": 105
+                },
+                {
+                  "site": "System.Threading.Monitor.Enter_Slowpath",
+                  "count": 5
+                }
+              ]
+            },
+            {
+              "group": "Other SDK",
+              "count": 167,
+              "sites": [
+                {
+                  "site": "Cohesive.Relations.Authoring.RootedRelation`1+TypedPlan[System.__Canon].Project",
+                  "count": 163
+                },
+                {
+                  "site": "Cohesive.Relations.Execution.RelationQueryInMemorySources.PrepareEvaluation",
+                  "count": 4
+                }
+              ]
+            },
+            {
+              "group": "Npgsql",
+              "count": 150,
+              "sites": [
+                {
+                  "site": "Npgsql.Util.ResettableCancellationTokenSource.Start",
+                  "count": 48
+                },
+                {
+                  "site": "Npgsql.Internal.NpgsqlWriteBuffer+<Flush>d__40.MoveNext",
+                  "count": 42
+                },
+                {
+                  "site": "Npgsql.Internal.NpgsqlConnector.ResetCancellation",
+                  "count": 29
+                },
+                {
+                  "site": "Npgsql.Util.ResettableCancellationTokenSource.Stop",
+                  "count": 10
+                },
+                {
+                  "site": "Npgsql.Internal.NpgsqlReadBuffer+<<Ensure>g__EnsureLong|54_0>d.MoveNext",
+                  "count": 9
+                }
+              ]
+            },
+            {
+              "group": "MongoDB",
+              "count": 113,
+              "sites": [
+                {
+                  "site": "MongoDB.Driver.Core.Misc.StreamExtensionMethods+<>c+<<ReadBytesAsync>b__4_0>d.MoveNext",
+                  "count": 36
+                },
+                {
+                  "site": "MongoDB.Driver.Core.Misc.StreamExtensionMethods+<>c+<<WriteBytesAsync>b__8_0>d.MoveNext",
+                  "count": 21
+                },
+                {
+                  "site": "MongoDB.Driver.Core.Bindings.ReferenceCountedCoreSession.DecrementReferenceCount",
+                  "count": 10
+                },
+                {
+                  "site": "MongoDB.Driver.Core.ChannelPinningHelper.CreateGetMoreChannelSource",
+                  "count": 8
+                },
+                {
+                  "site": "MongoDB.Bson.IO.SingleChunkBuffer.Dispose",
+                  "count": 8
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "lost": 0
+    }
+  },
+  "native": {
+    "flatdefault": [
+      {
+        "samples": 3339,
+        "firstMs": 718.458666,
+        "lastMs": 6713.458833,
+        "yieldCount": 1220,
+        "spinCount": 540,
+        "threads": {
+          ".NET TP Worker": 3196,
+          ".NET Sockets": 131,
+          "dotnet": 12
+        },
+        "topLeaves": {
+          "swtch_pri": 1188,
+          "unresolved": 1030,
+          "ThreadNative_SpinWait": 483,
+          "kevent": 92,
+          "__recvfrom_nocancel": 67,
+          "__psynch_cvwait": 67,
+          "__sendto_nocancel": 63,
+          "mach_absolute_time": 57,
+          "__psynch_cvsignal": 48,
+          "__gettimeofday": 14,
+          "SwitchToThread": 14,
+          "mach_msg2_trap": 10
+        }
+      },
+      {
+        "samples": 3540,
+        "firstMs": 686.184375,
+        "lastMs": 6646.185,
+        "yieldCount": 1307,
+        "spinCount": 611,
+        "threads": {
+          ".NET TP Worker": 3402,
+          "dotnet": 19,
+          ".NET Sockets": 119
+        },
+        "topLeaves": {
+          "swtch_pri": 1281,
+          "unresolved": 1058,
+          "ThreadNative_SpinWait": 569,
+          "kevent": 83,
+          "__recvfrom_nocancel": 79,
+          "__sendto_nocancel": 66,
+          "__psynch_cvwait": 56,
+          "mach_absolute_time": 53,
+          "__psynch_cvsignal": 39,
+          "WKS::gc_heap::relocate_survivor_helper(unsigned char*, unsigned char*)": 14,
+          "SwitchToThread": 14,
+          "mach_msg2_trap": 11
+        }
+      }
+    ],
+    "flatzero": [
+      {
+        "samples": 2234,
+        "firstMs": 671.220666,
+        "lastMs": 6648.221166,
+        "yieldCount": 40,
+        "spinCount": 3,
+        "threads": {
+          ".NET TP Worker": 2046,
+          ".NET Sockets": 180,
+          "dotnet": 8
+        },
+        "topLeaves": {
+          "unresolved": 1348,
+          "__psynch_cvwait": 185,
+          "__psynch_cvsignal": 101,
+          "kevent": 90,
+          "__recvfrom_nocancel": 77,
+          "__sendto_nocancel": 59,
+          "swtch_pri": 38,
+          "__gettimeofday": 26,
+          "mach_absolute_time": 20,
+          "_platform_memset": 17,
+          "GetThreadEEAllocContext": 14,
+          "mach_msg2_trap": 13
+        }
+      },
+      {
+        "samples": 1864,
+        "firstMs": 702.506,
+        "lastMs": 6647.506875,
+        "yieldCount": 30,
+        "spinCount": 5,
+        "threads": {
+          "dotnet": 20,
+          ".NET TP Worker": 1649,
+          ".NET Sockets": 195
+        },
+        "topLeaves": {
+          "unresolved": 1094,
+          "__psynch_cvwait": 132,
+          "kevent": 111,
+          "__psynch_cvsignal": 90,
+          "__recvfrom_nocancel": 68,
+          "__sendto_nocancel": 48,
+          "mach_absolute_time": 26,
+          "swtch_pri": 24,
+          "__gettimeofday": 16,
+          "_platform_memset": 12,
+          "InlinedMemmoveGCRefsHelper(void*, void const*, unsigned long)": 11,
+          "CorUnix::CPalSynchronizationManager::InterlockedAwaken(unsigned int*, bool)": 10
+        }
+      }
+    ],
+    "skewzero": [
+      {
+        "samples": 1843,
+        "firstMs": 677.664,
+        "lastMs": 6648.665083,
+        "yieldCount": 29,
+        "spinCount": 2,
+        "threads": {
+          ".NET TP Worker": 1658,
+          ".NET Sockets": 170,
+          "dotnet": 14,
+          ".NET TP Gate": 1
+        },
+        "topLeaves": {
+          "unresolved": 1069,
+          "__psynch_cvwait": 122,
+          "__psynch_cvsignal": 86,
+          "kevent": 83,
+          "__recvfrom_nocancel": 81,
+          "__sendto_nocancel": 67,
+          "swtch_pri": 27,
+          "mach_absolute_time": 22,
+          "__gettimeofday": 22,
+          "__psynch_mutexwait": 17,
+          "InlinedMemmoveGCRefsHelper(void*, void const*, unsigned long)": 13,
+          "mach_msg2_trap": 11
+        }
+      },
+      {
+        "samples": 1380,
+        "firstMs": 655.468875,
+        "lastMs": 6645.468083,
+        "yieldCount": 16,
+        "spinCount": 2,
+        "threads": {
+          ".NET TP Worker": 1251,
+          "dotnet": 20,
+          ".NET Sockets": 109
+        },
+        "topLeaves": {
+          "unresolved": 834,
+          "__psynch_cvwait": 99,
+          "__recvfrom_nocancel": 56,
+          "__sendto_nocancel": 48,
+          "__psynch_cvsignal": 46,
+          "kevent": 46,
+          "mach_absolute_time": 21,
+          "swtch_pri": 15,
+          "__gettimeofday": 13,
+          "_platform_memset": 12,
+          "_tlv_get_addr": 10,
+          "mach_msg2_trap": 7
+        }
+      }
+    ],
+    "skewdefault": [
+      {
+        "samples": 1801,
+        "firstMs": 822.426541,
+        "lastMs": 6794.423583,
+        "yieldCount": 544,
+        "spinCount": 249,
+        "threads": {
+          ".NET TP Worker": 1719,
+          ".NET Sockets": 70,
+          "dotnet": 11,
+          ".NET TP Gate": 1
+        },
+        "topLeaves": {
+          "unresolved": 663,
+          "swtch_pri": 533,
+          "ThreadNative_SpinWait": 226,
+          "__recvfrom_nocancel": 49,
+          "__sendto_nocancel": 48,
+          "kevent": 42,
+          "__psynch_cvwait": 40,
+          "__psynch_cvsignal": 30,
+          "mach_absolute_time": 23,
+          "mach_timebase_info": 7,
+          "mach_msg2_trap": 7,
+          "_tlv_get_addr": 7
+        }
+      },
+      {
+        "samples": 3521,
+        "firstMs": 675.84325,
+        "lastMs": 6643.843333,
+        "yieldCount": 1351,
+        "spinCount": 574,
+        "threads": {
+          ".NET TP Worker": 3357,
+          "dotnet": 16,
+          ".NET Sockets": 147,
+          ".NET TP Gate": 1
+        },
+        "topLeaves": {
+          "swtch_pri": 1309,
+          "unresolved": 1019,
+          "ThreadNative_SpinWait": 520,
+          "kevent": 109,
+          "__psynch_cvwait": 82,
+          "mach_absolute_time": 73,
+          "__recvfrom_nocancel": 59,
+          "__psynch_cvsignal": 46,
+          "__sendto_nocancel": 46,
+          "SwitchToThread": 20,
+          "InlinedMemmoveGCRefsHelper(void*, void const*, unsigned long)": 13,
+          "_platform_memset": 12
+        }
+      }
+    ]
+  }
+}
