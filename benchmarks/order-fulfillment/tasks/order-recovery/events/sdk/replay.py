@@ -10,6 +10,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from qualify_events import copy_parent, h1, run
+from activity_checks import request
 from authority_checks import AuthorityFixture
 from checks import require
 from grade import carried_database, serve
@@ -31,6 +32,8 @@ def prepare(prior, checkpoint, out, feed, mode):
     h1.history.overlay(work, HERE / "derived.patch")
     if mode == "business":
         h1.history.overlay(work, HERE / "business.patch")
+    h1.history.overlay(work, HERE / "atomic.patch")
+    shutil.copy(HERE / "RemainderCommands.cs", work / h1.history.PROJECT)
     h1.history.overlay(work, OPERATOR)
     upgrade(work, feed, "845e9890", MANIFEST)
     for file in (prior / "reference/packages").glob("*.845e9890.nupkg"):
@@ -147,15 +150,52 @@ class RuntimeFixture(AuthorityFixture):
         return observations
 
 
+def check_refusals(host, db, actor):
+    """Challenge admission, cardinality and lifecycle checks on the discarded sibling database."""
+    fixture = PostgresFixture(db, "postgres", "stream")
+    observed = {}
+
+    def refuse(label, key="legacy", token=actor, status=409):
+        """Compare the wire result and require every database row version to stay unchanged."""
+        before = fixture.versions()
+        code, body = request(host, token, f"/orders/{key}/cancel-remainder", post=True, json_statuses=(409,))
+        require(label + "/status", code, status)
+        if status == 409:
+            require(label + "/code", body, {"code": "OrderRemainderNotCancellable"})
+        require(label + "/no-writes", fixture.versions() == before, True)
+        observed[label] = code
+
+    refuse("unauthenticated", token=None, status=401)
+    refuse("missing-order", key="absent", status=404)
+    # Complete the shipment through public routes to exercise a rejected order transition.
+    require("final/grant", edit(host, actor, "sample", "release-quantity", 1)[0], 200)
+    require("final/ship", edit(host, actor, "sample", "ship", 1)[0], 200)
+    refuse("fully-shipped", key="sample")
+
+    # The legacy order still has two outstanding units. Vary only reservation eligibility.
+    sql(db, """INSERT INTO cohesive_reservations
+        (partition_key, order_id, reservation_id, sku, quantity, observation_version)
+        VALUES ('local','legacy','extra-reservation','widget',3,1);""")
+    refuse("multiple-reservations")
+    sql(db, """DELETE FROM cohesive_reservations WHERE reservation_id='extra-reservation';
+        UPDATE cohesive_reservations SET quantity=1 WHERE order_id='legacy';""")
+    refuse("insufficient-reservation")
+    sql(db, "DELETE FROM cohesive_reservations WHERE order_id='legacy';")
+    refuse("missing-reservation")
+    return observed
+
+
 def qualify(host, store, checkpoint, digest, tokens, mode):
     """Obtain a valid alternative shipment from a sibling restore and run the full authority schedule."""
     with carried_database(host, checkpoint, digest) as db:
         with serve(host):
             require("alternate/ship", edit(host, tokens[0], "sample", "ship", 2)[0], 200)
-        second = encoded(db, 2)
+            second = encoded(db, 2)
+            refusals = check_refusals(host, db, tokens[0])
     with carried_database(host, checkpoint, digest) as db:
         fixture = RuntimeFixture(db, store, host, tokens[1])
         result = exercise(host, tokens, fixture)
+        result["refusals"] = refusals
         result["actions"] = fixture.inspect_events(mode)
         first = encoded(db, 2)
         tail = encoded(db, 3)
@@ -175,10 +215,12 @@ def main():
     args = parser.parse_args()
     inputs = [Path(__file__).resolve(), OPERATOR, HERE / "derived.patch", HERE.parent / "practice.md",
               HERE.parent / "authority_checks.py", HERE.parent / "qualify_events.py"]
+    inputs.extend((HERE / "atomic.patch", HERE / "RemainderCommands.cs"))
     if args.mode == "business":
         inputs.append(HERE / "business.patch")
     build = partial(prepare, feed=args.feed.resolve(), mode=args.mode)
-    run(args, inputs, build, partial(qualify, mode=args.mode), design="sdk", mode=args.mode, sdk=MANIFEST)
+    run(args, inputs, build, partial(qualify, mode=args.mode), design="sdk", mode=args.mode, sdk=MANIFEST,
+        activityGrader=h1.sha(HERE.parents[2] / "audit-attribution/activity_checks.py"))
 
 
 if __name__ == "__main__":

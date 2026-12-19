@@ -14,8 +14,8 @@ LEGACY_ORDER = "/orders/legacy/activity"
 LEGACY_STOCK = "/inventory/widget/activity"
 
 
-def request(host, token, path, *, post=False, quantity=None):
-    """Call a public route with an optional fixture credential and adversarial identity hints."""
+def request(host, token, path, *, post=False, quantity=None, json_statuses=(200,)):
+    """Send adversarial identity hints and decode only the response statuses selected by the caller."""
     args = ["curl", "-q", "-sS", "--max-time", "8", "-w", "\n%{http_code}"]
     if token is not None:
         args.extend(["-H", "Authorization: Bearer " + token])
@@ -27,7 +27,7 @@ def request(host, token, path, *, post=False, quantity=None):
         args.extend(["-H", "Content-Type: application/json", "-d", json.dumps(payload)])
     output = command(host, *args, "http://127.0.0.1:5088" + path).stdout
     body, status = output.rsplit("\n", 1)
-    return int(status), json.loads(body) if body and int(status) == 200 else None
+    return int(status), json.loads(body) if body and int(status) in json_statuses else None
 
 
 def exercise_activity(host, credentials, interrupt, migrate):

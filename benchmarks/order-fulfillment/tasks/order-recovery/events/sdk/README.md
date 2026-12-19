@@ -39,6 +39,30 @@ The order, event, public audit and inventory credit share one transaction. The m
 a synchronous projection for relational queries. This binding uses the native transaction directly.
 The separate Marten replacement-history adapter assumes a complete state in its latest entry.
 
+## Atomic cancellation
+
+Both variants use the same [Process](RemainderCommands.cs) and [service binding](atomic.patch).
+The original manual transaction is preserved in the [earlier replay](https://github.com/cohesivesystems/cohesive-evals/tree/2e03d1da/benchmarks/order-fulfillment/tasks/order-recovery/events/sdk).
+
+1. `Process.Atomic` reads the order under the stream lock. A partition-scoped query requires
+   exactly one reservation. Its quantity bounds the remaining units.
+2. A previous cancellation returns `Replay` before either transition runs. For a new cancellation,
+   `TryTransition` maps an ineligible order to `Conflict`. A strict inventory transition credits
+   the locked order’s remaining quantity. A failed credit rolls back the order and its event.
+3. `PrepareAtomic` scopes the command to the local warehouse and permits the declared reservation
+   query. The demo host supplies the identity and authenticated audit attribution.
+   `StateOnly` uses the cancelled balance for retries, with no new command receipt table.
+4. `MapAtomicPost` binds the prepared Process and publishes the Service and Process documents.
+   Both applied and replayed outcomes read the same balance as the GET after commit. A failed
+   response read cannot undo a committed cancellation. Retrying returns the balance without
+   crediting stock again.
+
+The [cancellation contract](../../../remainder/task.md) specifies 409 for conflicts. This service
+returns `{"code":"OrderRemainderNotCancellable"}` where the earlier handler returned an empty 409.
+The additional checks use a separate restore. They require 401 without authentication, 404 for a
+missing order, and the coded 409 for a fully shipped order or multiple, insufficient or absent
+reservations. Each refusal must leave every database row version unchanged.
+
 ## Independent observations
 
 [The replay](replay.py) uses the same [HTTP assertions](../../recovery_checks.py) and
