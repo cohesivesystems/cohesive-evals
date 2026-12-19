@@ -1,8 +1,8 @@
 # Reassignment on Lean and Rust
 
-[Task](../task.md) · [Entry](Reassignment.lean) · [SDK #1174](https://github.com/cohesivesystems/cohesive/pull/1174) · [Evidence](report.json)
+[Task](../task.md) · [Entry](Reassignment.lean) · [SDK #1176](https://github.com/cohesivesystems/cohesive/pull/1176) · [Evidence](report.json)
 
-The [declaration](https://github.com/cohesivesystems/cohesive/blob/c086e284d6f2016ca17a613fd825aac933a5051d/lean/Examples/Reassignment.lean)
+The [declaration](https://github.com/cohesivesystems/cohesive/blob/ca2e33a09d105bff923220a7885b2f3cd5343ed9/lean/Examples/Reassignment.lean)
 selects a committed change of order on a line, projects three fields
 from the two row images, materializes by occurrence and binds the
 collection through a named API. The application supplies no page
@@ -15,6 +15,26 @@ location. The line review is delivered while the location collection is
 paused. A restart, resume and replay preserve the two distinct payloads
 and identities. This checks that neither capture nor delivery needs a
 publisher and that stores are matched by reference across declaration order.
+
+### Transactional event publication
+
+The same deployment also materializes `events Benchmark.StockReserved`
+and `events Benchmark.StockDepleted from Benchmark.takeStock`. Both use
+the same occurrence identity policy and asynchronous maintenance as
+the two update projections. They require no application-owned Rust worker.
+
+With two units in stock, a deferred trigger fails the first attempt to
+reserve both units at commit. The HTTP response is 503. A fresh read sees
+both units, and independent SQL finds no receipt, pending entry or retained
+publication. After removing the fault, two separate one-unit commands
+succeed. A third returns 409. Depletion is delivered while reservations
+are paused. Restart preserves the pause. Resume and replay preserve two
+distinct IDs for the equal reservation payloads and one depletion.
+
+These are fresh HTTP commands. The SDK directly exercises retry with a
+stable receipt identity and rollback of an enclosing workflow transaction.
+This probe covers the local PostgreSQL outbox and delivered collection.
+It makes no external broker delivery claim.
 
 ## Carry and upgrade
 
@@ -31,10 +51,10 @@ on a disposable database containing the original warehouse schema. Check
 that only `changeStreams` and `pageImpact` are added. Check the exact
 physical routes against the expected direct, through-parent and full
 refresh strategies. Run the ranked offline pin migration, then apply
-[changes.sql](https://github.com/cohesivesystems/cohesive/blob/c086e284d6f2016ca17a613fd825aac933a5051d/rust/src/host/postgres/changes.sql)
-and [impact.sql](https://github.com/cohesivesystems/cohesive/blob/c086e284d6f2016ca17a613fd825aac933a5051d/rust/src/host/postgres/impact.sql).
+[changes.sql](https://github.com/cohesivesystems/cohesive/blob/ca2e33a09d105bff923220a7885b2f3cd5343ed9/rust/src/host/postgres/changes.sql)
+and [impact.sql](https://github.com/cohesivesystems/cohesive/blob/ca2e33a09d105bff923220a7885b2f3cd5343ed9/rust/src/host/postgres/impact.sql).
 The probe runs each step twice and checks the existing ledgers. The
-[adapter notes](https://github.com/cohesivesystems/cohesive/blob/c086e284d6f2016ca17a613fd825aac933a5051d/rust/PUBLICATION.md)
+[adapter notes](https://github.com/cohesivesystems/cohesive/blob/ca2e33a09d105bff923220a7885b2f3cd5343ed9/rust/PUBLICATION.md)
 describe writer privileges, recovery and the serial-writer constraint.
 This upgrade starts at cutover. Conversion of an existing experimental
 review ledger from SDK #1171 is outside this test.
@@ -52,9 +72,9 @@ no review. A paused replay queued 69 occurrences and drained across the
 pause returned.
 
 After those checks, a stock change at B advanced only its version from
-7 to 8. A and H stayed at 7 and 3. With search paused, an assignment
+8 to 9. A and H stayed at 8 and 3. With search paused, an assignment
 update followed by a stock edit retained the broader pending work. All
-three documents advanced to version 9 on resume. The exact version numbers
+three documents advanced to version 10 on resume. The exact version numbers
 may vary. The independent test checks which documents changed.
 
 A second restore exercised the [deferred failure](../commit_fault.py)

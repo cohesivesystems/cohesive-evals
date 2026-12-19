@@ -53,6 +53,24 @@ class Reassignment(unittest.TestCase):
         self.assertEqual(observed["lines"][0], dict(id=observed["lines"][0]["id"], lineId="line",
                                                     previousOrderId="left", orderId="right"))
 
+    def test_publications(self):
+        """The failed commit left no prefix and the two equal reservations stayed distinct."""
+        events = self.data["independent"]["events"]
+        self.assertEqual(events["rollbackStatus"], 503)
+        self.assertTrue(events["noPartialPublication"])
+        reserved = events["reserved"]
+        self.assertEqual(len(reserved), 2)
+        self.assertEqual(len({row["id"] for row in reserved}), 2)
+        for row in reserved:
+            self.assertRegex(row["id"], r"^[1-9][0-9]*$")
+            self.assertEqual(row, dict(id=row["id"], type="fulfillment/stock-reserved",
+                                       revision=1, payload=dict(sku="sku", quantity=1)))
+        depleted = events["depleted"]
+        self.assertEqual(len(depleted), 1)
+        self.assertRegex(depleted[0]["id"], r"^[1-9][0-9]*$")
+        self.assertEqual(depleted[0], dict(id=depleted[0]["id"], type="fulfillment/stock-depleted",
+                                           revision=1, payload=dict(sku="sku")))
+
     def test_page_impact(self):
         """The stock update visits B alone and the pending broad update survives a newer write."""
         self.assertEqual(self.data["impact"], {
