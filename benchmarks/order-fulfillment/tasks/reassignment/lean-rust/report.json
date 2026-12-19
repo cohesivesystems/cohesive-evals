@@ -4,9 +4,9 @@
   "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
   "conditions": {
     "build": {
-      "sdk": "c086e284d6f2016ca17a613fd825aac933a5051d",
-      "archive": "9a6e323f5828f9bb5ec01696d5fe019660bac53df16380a65e31e860c444a292",
-      "host": "03878f1f9cfc5217955564b35bdc14a8ee88a621ebacf1721fd969a75f09ceac",
+      "sdk": "ca2e33a09d105bff923220a7885b2f3cd5343ed9",
+      "archive": "850b61c48a774e815584b50e95cd1b8eb7bc4909617006b1e257270551e4259b",
+      "host": "d0a1c63407351411c296d705c772c51d22849402be8dee6add7cc74bccf98ed0",
       "lean": "Lean (version 4.36.0, arm64-apple-darwin24.6.0, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
       "rust": "rustc 1.98.1 (48a229cea 2026-09-01)",
       "models": {
@@ -18,7 +18,7 @@
         "Parent.lean": "ca8f4da715ed46599f8ae7c3b921d54515c941c0a66626f2ae77f367d71e7994",
         "Shipping.lean": "e63339e9d0c904993afd986f3aa5bf44dbaedbc5047a4b87bdcfb720ea466dba"
       },
-      "compiler": "0e94a687ced7a43189c74edf5d0d4716dac381b554125dc1d3aa854de8f6054a"
+      "compiler": "28eacd9dba1778078ceb52f98a39caa6585eae5e8123ab1dfcb6e39013436178"
     },
     "predecessor": "8f398663daf8393a5db6e8b49ee5b1845b16153a",
     "stores": {
@@ -33,7 +33,7 @@
     "image": "docker.elastic.co/elasticsearch/elasticsearch@sha256:b21843a4a2efafcb0475ead137ce0a669fca412739694de833a2697f121a87b9",
     "entry": "7fe35cecd111f2d9cdf48afdbb7793edc9f4357f46e8067b06e4342af9e5ae64",
     "migrations": {
-      "changes.sql": "8e8ebc2a7924627a934d4a8fb5e8d7850c8b29db918a309c6578f8d9255625f5",
+      "changes.sql": "373ef15ec589817f61fe7be27b2c8e659c693947773d90192d11509be5626c86",
       "impact.sql": "4a08f6dc0b31b6ca79b445f2fc20d1c3911f14ba529ff5b1f93fa3c7b0f0069a"
     },
     "independent": {
@@ -53,11 +53,45 @@
         }
       ],
       "search": false,
-      "artifact": "a476b495bd9bcac307317f10ae7b0de2a5b440d8d47d2da9e78faaefbb69e5ba"
+      "artifact": "4d37832926d68f0c9e23c1e7f695d558b888b5eb299ded9bf48b0414c6ebfb85",
+      "events": {
+        "rollbackStatus": 503,
+        "noPartialPublication": true,
+        "reserved": [
+          {
+            "id": "5",
+            "payload": {
+              "quantity": 1,
+              "sku": "sku"
+            },
+            "revision": 1,
+            "type": "fulfillment/stock-reserved"
+          },
+          {
+            "id": "6",
+            "payload": {
+              "quantity": 1,
+              "sku": "sku"
+            },
+            "revision": 1,
+            "type": "fulfillment/stock-reserved"
+          }
+        ],
+        "depleted": [
+          {
+            "id": "7",
+            "payload": {
+              "sku": "sku"
+            },
+            "revision": 1,
+            "type": "fulfillment/stock-depleted"
+          }
+        ]
+      }
     },
-    "streamEntry": "b79d659545a800bc833faea6b9e129fadee17f9f36008c74a4f4f8b78ca65f5d",
+    "streamEntry": "9659dca2dd673435e39666197b6b4616776e0d7ef6fcd17648487434d8375326",
     "grader": "22db083d2e8e442599fd72a9310cb7d748f4baf9c145b2d2cd28561ac6623717",
-    "artifact": "3c23bc982fdf0b77f95af901fc8189bc6fa7622e7c5cd02dfb695e1db8d056ff",
+    "artifact": "f4717682ae6fe055357ba2605c2c6d41fb600ad8c2d3900f02efec92e4d773a6",
     "priorArtifact": "470c38341150da871e8da8da75cffebcfe0e7c0a00a490d643be21f6ec911c99",
     "fault": {
       "pendingAfterAbort": 1,
@@ -132,19 +166,19 @@
     },
     "versions": {
       "before": {
-        "A": 7,
-        "B": 7,
-        "H": 3
-      },
-      "direct": {
-        "A": 7,
+        "A": 8,
         "B": 8,
         "H": 3
       },
-      "broad": {
-        "A": 9,
+      "direct": {
+        "A": 8,
         "B": 9,
-        "H": 9
+        "H": 3
+      },
+      "broad": {
+        "A": 10,
+        "B": 10,
+        "H": 10
       }
     }
   }
