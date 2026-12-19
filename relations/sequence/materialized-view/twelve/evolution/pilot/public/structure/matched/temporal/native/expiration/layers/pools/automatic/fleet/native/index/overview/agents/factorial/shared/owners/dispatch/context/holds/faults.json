@@ -1,0 +1,30 @@
+[
+  {
+    "name": "inclusive-end",
+    "arm": "Conventional",
+    "source": "1c6b89310093dbf4952dfb60c143d932bc539defb5718e8a88d713c66f579620",
+    "failed": "EV-27-1",
+    "reason": "document A expected {\n  \"Id\": \"A\",\n  \"Reference\": \"ref-A\",\n  \"CarrierName\": null,\n  \"CustomerName\": null,\n  \"EquipmentType\": null,\n  \"Preferences\": null,\n  \"Profile\": null,\n  \"Stops\": [\n    {\n      \"Id\": \"A1\",\n      \"Sequence\": 1,\n      \"FacilityName\": null\n    },\n    {\n      \"Id\": \"A2\",\n      \"Sequence\": 2,\n      \"FacilityName\": null\n    }\n  ],\n  \"Shipments\": [],\n  \"Events\": [],\n  \"Notes\": [],\n  \"CustomerReference\": null,\n  \"AccountManagerName\": null,\n  \"AdditionalEquipment\": [\n    {\n      \"AssignmentId\": \"a\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": null,\n      \"Pool\": \"P\",\n      \"HoldReason\": \"\"\n    },\n    {\n      \"AssignmentId\": \"b\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": null,\n      \"Pool\": \"P\",\n      \"HoldReason\": null\n    },\n    {\n      \"AssignmentId\": \"c\",\n      \"EquipmentId\": \"f\",\n      \"TypeName\": null,\n      \"Pool\": \"P\",\n      \"HoldReason\": null\n    }\n  ],\n  \"EquipmentPools\": [\n    {\n      \"Pool\": \"P\",\n      \"Assignments\": 3,\n      \"Units\": 2,\n      \"NamedTypes\": 0,\n      \"Unnamed\": 3\n    }\n  ]\n} got {\n  \"Id\": \"A\",\n  \"Reference\": \"ref-A\",\n  \"CarrierName\": null,\n  \"CustomerName\": null,\n  \"EquipmentType\": null,\n  \"Preferences\": null,\n  \"Profile\": null,\n  \"Stops\": [\n    {\n      \"Id\": \"A1\",\n      \"Sequence\": 1,\n      \"FacilityName\": null\n    },\n    {\n      \"Id\": \"A2\",\n      \"Sequence\": 2,\n      \"FacilityName\": null\n    }\n  ],\n  \"Shipments\": [],\n  \"Events\": [],\n  \"Notes\": [],\n  \"CustomerReference\": null,\n  \"AccountManagerName\": null,\n  \"AdditionalEquipment\": [\n    {\n      \"AssignmentId\": \"a\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": null,\n      \"Pool\": \"P\",\n      \"HoldReason\": \"\"\n    },\n    {\n      \"AssignmentId\": \"b\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": null,\n      \"Pool\": \"P\",\n      \"HoldReason\": \"\"\n    },\n    {\n      \"AssignmentId\": \"c\",\n      \"EquipmentId\": \"f\",\n      \"TypeName\": null,\n      \"Pool\": \"P\",\n      \"HoldReason\": null\n    }\n  ],\n  \"EquipmentPools\": [\n    {\n      \"Pool\": \"P\",\n      \"Assignments\": 3,\n      \"Units\": 2,\n      \"NamedTypes\": 0,\n      \"Unnamed\": 3\n    }\n  ]\n}"
+  },
+  {
+    "name": "empty-reason",
+    "arm": "Cohesive",
+    "source": "1935f280090863a4a300b3bc41d66e53502cb3627fadbcc4e0fc9fb3c984f1c6",
+    "failed": "EV-27-2",
+    "reason": "dispatch hold eligibility"
+  },
+  {
+    "name": "held-first",
+    "arm": "Conventional",
+    "source": "701d82876130912e718683c158116f3141be8cfd6ff4d3e1ae8a5b9ba92b9da7",
+    "failed": "EV-27-2",
+    "reason": "dispatch hold eligibility"
+  },
+  {
+    "name": "skip-correction",
+    "arm": "Cohesive",
+    "source": "49724b5fa14e9aa42321bdd35866e0f4fe196191b5fcfa3ccdca7e5444169f0d",
+    "failed": "EV-27-3",
+    "reason": "missed hold rollback"
+  }
+]
