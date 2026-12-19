@@ -5,7 +5,7 @@
              [Token("Bot")] = ("auto-ship", "integration")
          };
 +        foreach (var source in new[] { "partner-a", "partner-b" })
-+            if (app.Configuration[source] is string token)
++            if (app.Configuration[source.Replace('-', '_')] is string token)
 +                identities.Add("Bearer " + token, (source, "partner"));
          app.UseRouting();
          app.Use(async (http, next) =>
