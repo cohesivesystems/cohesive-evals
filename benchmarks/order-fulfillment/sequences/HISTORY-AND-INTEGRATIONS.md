@@ -23,7 +23,7 @@ Start from [A2](../tasks/audit-attribution/README.md). [H1 qualification](../tas
 |---|---|---|
 | H1 | Show order state at a selected revision. | Compare held, released, shipped and cancelled quantities to a ledger captured at each revision. Distinguish an unknown revision from the latest one. |
 | H2 | Recover orders after losing current order rows. | Remove only the agreed disposable rows in a fixture copy. Rebuild twice and compare current state, balances and retry results. No new stock credits or external calls. |
-| H3 | Add a daily shipped-units report covering earlier revisions. | Compare a clean rebuild with incremental updates across a day boundary, including a shipment during rebuild. |
+| [H3](../tasks/daily-shipped-units/README.md) | Add a daily shipped-units report covering earlier revisions. | Compare a clean rebuild with incremental updates across a day boundary, including a shipment during rebuild. |
 | H4 | Add a reason to future holds while keeping old history readable. | Mix revisions from before and after the upgrade. Preserve an unknown reason for old holds and recover the same report. |
 | H5 | Preview an alternative release and shipment from a past revision. | Compare against a disposable fork. Assert zero live writes, audit entries or outgoing calls from the preview. |
 

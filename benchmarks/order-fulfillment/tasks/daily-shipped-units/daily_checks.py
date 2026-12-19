@@ -25,10 +25,11 @@ def check_report(host, reader, label, expected):
     require(label, request(host, reader, ROUTE), (200, expected))
 
 
-def exercise_daily(host, tokens, fixture):
+def exercise_daily(host, tokens, fixture, *, cross_midnight=False):
     """Verify independent facts before and after a witnessed commit during an empty rebuild."""
     operator, reader, integration = tokens
     stages = []
+    final = LIVE + [{"day": "2027-04-02", "units": 1}] if cross_midnight else FINAL
 
     def observe(label, expected):
         """Record only a completed exact HTTP comparison."""
@@ -49,22 +50,24 @@ def exercise_daily(host, tokens, fixture):
         fixture.clean_rebuild()
         observe("clean", LIVE)
         with fixture.overlap():
+            if cross_midnight:
+                fixture.set_time("2027-04-02 00:00:00+00")
             require("overlap/ship", edit(host, operator, "sample", "ship", 1)[0], 200)
-        observe("concurrent", FINAL)
+        observe("concurrent", final)
         for attempt in ("cancel", "retry"):
             require(attempt, edit(host, operator, "sample"),
                     (200, dict(id="sample", status="Cancelled", outstanding=0, shipped=2, cancelled=1)))
-            observe(attempt + "/report", FINAL)
+            observe(attempt + "/report", final)
         fixture.replay()
-        observe("redelivery", FINAL)
+        observe("redelivery", final)
         fixture.clean_rebuild()
-        observe("rebuilt", FINAL)
+        observe("rebuilt", final)
 
     with serve(host):
-        observe("restart", FINAL)
+        observe("restart", final)
         require("opening/unchanged", request(host, reader, "/orders/legacy/revisions/0"),
                 (200, dict(id="legacy", revision=0, status="Packed", held=True, remaining=2,
                            released=1, shipped=1, cancelled=0)))
         require("legacy/balance", request(host, reader, "/orders/legacy/reservation-balance"),
                 (200, dict(id="legacy", status="Shipped", outstanding=0, shipped=3, cancelled=0)))
-    return dict(stages=stages, totals=FINAL, faultStatus=status)
+    return dict(stages=stages, totals=final, faultStatus=status)
