@@ -14,6 +14,8 @@ TABLES = {"conventional": ("orders", "id", "inventory"), "postgres": ("cohesive_
 class PostgresFixture:
     """Measure complete rows separately from the immutable remainder of the store."""
 
+    repair_before_defect = REPAIR
+
     def __init__(self, db, store, design):
         """Bind an already restored database and the original commit-fault witness."""
         self.db = db
@@ -48,7 +50,7 @@ class PostgresFixture:
             """
         if defect is None:
             return scalar(self.db, inspect).splitlines()
-        raw = scalar(self.db, f"BEGIN; {REPAIR} {defect} {inspect}; ROLLBACK;").splitlines()
+        raw = scalar(self.db, f"BEGIN; {self.repair_before_defect} {defect} {inspect}; ROLLBACK;").splitlines()
         if raw[-1:] != ["ROLLBACK"] or len(raw) < 5 or any(len(x) != 32 for x in raw[-3:-1]):
             raise RuntimeError("Invalid control execution")
         return raw[-3:-1]
@@ -131,6 +133,10 @@ class PostgresFixture:
             ROLLBACK;
         """)
 
+    def restore(self, *, repeat):
+        """Run the reference operator, including a second invocation after successful repair."""
+        sql(self.db, REPAIR)
+
     def lose_and_repair(self, cycle):
         """Prove physical loss, recovery, unchanged neighboring data and a write-free second repair."""
         expected = self.state()
@@ -148,6 +154,9 @@ class PostgresFixture:
         else:
             rows = scalar(self.db, f"SELECT count(*) FROM order_recovery WHERE subject IN {TARGETS}")
             require(cycle + "/one-copy", rows, "2")
+        if not self.repair_before_defect:
+            # An external operator cannot share the rollback-only SQL control transaction.
+            self.restore(repeat=False)
         if cycle == "first":
             # Corrupt only the recreated value, suppressing capture to isolate the private-state check.
             self.broken(expected, "omit-private", f"""
@@ -158,8 +167,9 @@ class PostgresFixture:
             self.broken(expected, "credit-again", f"""
                 UPDATE {self.stock} SET available=available+2 WHERE sku='sample-stock';
                 """, "other-rows")
-        sql(self.db, REPAIR)
+        if self.repair_before_defect:
+            self.restore(repeat=False)
         self.compare(expected, cycle)
         restored = self.versions()
-        sql(self.db, REPAIR)
+        self.restore(repeat=True)
         require(cycle + "/second-repair", self.versions() == restored, True)

@@ -63,7 +63,8 @@ def retained_database(host, prior, store, design, *, opening=False):
                 sql(db, (h1.activity.SOURCE / "migrate.sql").read_text())
 
         migrate()
-        sql(db, installation(store, design))
+        if design != "sdk":  # The bound runtime installs its own stream on host startup.
+            sql(db, installation(store, design))
         yield PostgresFixture(db, store, design), migrate
 
 

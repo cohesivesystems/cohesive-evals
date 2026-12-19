@@ -29,6 +29,8 @@ Start from [A2](../tasks/audit-attribution/README.md). [H1 qualification](../tas
 
 At [H2](../tasks/order-recovery/README.md) ([#446](https://github.com/cohesivesystems/cohesive-evals/issues/446)), first allow any design that meets recovery requirements. For a separate practice comparison, restore the same H1 checkpoint and require an ordered event stream to be authoritative. Test reconstruction from that stream with current rows absent. Record whether entries carry state replacements, patches or business events. Keep workload and product checks fixed. A redacted timeline alone cannot establish recoverability.
 
+[Stream authority follow-up](../tasks/order-recovery/events/README.md) · [#457](https://github.com/cohesivesystems/cohesive-evals/issues/457). Keep shipping reads available during repair. Hold the current order and public timeline fixed and vary only the shipment event to verify which source determines the answer.
+
 ## I · Partner ingestion
 
 Start from A2, independently of H1. [First qualification PR scope](https://github.com/cohesivesystems/cohesive-evals/issues/403). This source supplies orders and amendments. The v1 historical import supplies picking data.
