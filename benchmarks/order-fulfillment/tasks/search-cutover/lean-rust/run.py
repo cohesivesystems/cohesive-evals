@@ -40,7 +40,7 @@ def cluster():
     """Expose the original pinned Elasticsearch image on a disposable loopback port."""
     node = capture("docker", "run", "-d", "--cpus", "2", "--memory", "2g", "--memory-swap", "2g",
                    "-p", "127.0.0.1::9200", "-e", "discovery.type=single-node",
-                   "-e", "xpack.security.enabled=false", "-e", "ES_JAVA_OPTS=-Xms1g -Xmx1g",
+                   "-e", "path.repo=/tmp/warehouse-backup", "-e", "xpack.security.enabled=false", "-e", "ES_JAVA_OPTS=-Xms1g -Xmx1g",
                    warehouse_search.IMAGE)
     try:
         port = capture("docker", "port", node, "9200/tcp").rsplit(":", 1)[1]
@@ -110,7 +110,7 @@ def replay(app, node):
     return dict(versions=versions, dirtyAfterAbort=True, settledAfterRestart=True, sameDocument=True)
 
 
-def qualify(session, sdk, checkpoint, info):
+def qualify(session, sdk, checkpoint, info, *, carry=False):
     """Migrate the verified predecessor twice, then use the unchanged HTTP and document assertions."""
     report = read_json(checkpoint / "report.json")["conditions"]
     dump = checkpoint / "completed.dump"
@@ -141,13 +141,25 @@ def qualify(session, sdk, checkpoint, info):
               patch.object(oracle, "URL", "http://127.0.0.1:" + port),
               patch.object(oracle, "request", lambda host, path: warehouse_search.request(node, path))):
             result = oracle.exercise(app, session.container)
+            # The fault below changes stock. Capture the quiescent oracle state first.
+            retained = {}
+            if carry:
+                session.condition = "two-store-checkpoint"
+                database = session.output / "database.dump"
+                search = session.output / "search.tar.gz"
+                app.pg("pg_dump", "-Fc", "-d", app.name, "-f", "/tmp/pages.dump")
+                run("docker", "cp", session.container + ":/tmp/pages.dump", database)
+                warehouse_search.save(node, search)
+                retained["stores"] = dict(database=sha(database), search=sha(search),
+                    versions={k: warehouse_search.request(node, "/warehouse-pick-pages/_doc/" + k)[1]["_version"]
+                              for k in ("A", "B", "H")})
             session.condition = "acknowledged-then-aborted"
             fault = replay(app, node)
         return dict(build=info, predecessor=report["history"], checkpoint=sha(dump),
                     image=warehouse_search.IMAGE, entry=sha(HERE / "Cutover.lean"),
                     migration=sha(schema), grader=sha(HERE.parent / "verify.py"),
                     oracle=sha(HERE.parent / "cutover_pages.py"), artifact=sha(app.model),
-                    previousStatus=404, observations=result, replay=fault)
+                    previousStatus=404, observations=result, replay=fault, **retained)
 
 
 def main():
@@ -157,6 +169,7 @@ def main():
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--prepare", type=Path)
+    parser.add_argument("--carry", action="store_true", help="retain both stores for reassignment")
     args = parser.parse_args()
     sdk = args.sdk.resolve()
     if args.prepare:
@@ -167,7 +180,7 @@ def main():
         export_model(sdk, entry)
     info = builder.checked(sdk)
     with verification_run(args.output.resolve(), "lean-cutover", oracle.WrongObservation) as session:
-        evidence = qualify(session, sdk, args.checkpoint.resolve(), info)
+        evidence = qualify(session, sdk, args.checkpoint.resolve(), info, carry=args.carry)
         oracle.equal("stable-build", info, builder.checked(sdk))
         session.report(evidence)
 
