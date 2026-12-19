@@ -13,8 +13,12 @@ sys.path.insert(0, str(H3))
 from qualify_daily import h1, WrongObservation, carried_database, compiled_host, grade as grade_daily
 from daily_fixture import DailyFixture, SdkDailyFixture, EARLIER_DAY
 from rollback import sql, scalar
+from sdk_release import upgrade
 from checks import require
 from hold_checks import close_order, exercise, old_host, retained, MIXED, REPORT
+
+
+MANIFEST = "cb90cd7bbd870839236556a1196c5acc49f44cbf3d35702f9cb61eec9218de41"
 
 
 def validate(prior):
@@ -35,13 +39,15 @@ def validate(prior):
     return arm, evidence
 
 
-def stage(prior, work, arm):
+def stage(prior, work, arm, feed):
     """Apply just this evolution to a disposable copy of the sealed H3 reference."""
     shutil.copytree(prior / "reference", work)
     source = HERE / arm
     h1.history.overlay(work, source / "holds.patch")
     project = work / h1.history.PROJECT
     shutil.copy(source / "HoldHistory.cs", project)
+    if arm == "cohesive":
+        upgrade(work, feed, "d2c53226", MANIFEST)
     return h1.files(project)
 
 
@@ -140,7 +146,10 @@ def qualify(args, out, report):
     """Verify provenance before compiling. Never count a setup failure as a detected defect."""
     prior = args.prior.resolve()
     arm, parent = validate(prior)
-    report.update(store=parent["store"], sdk=parent["sdk"], parent=h1.sha(prior / "results.json"))
+    if arm == "cohesive" and args.sdk is None:
+        raise ValueError("Supply the attributed history SDK with --sdk")
+    report.update(store=parent["store"], parentSdk=parent["sdk"], parent=h1.sha(prior / "results.json"),
+                  sdk=MANIFEST if arm == "cohesive" else parent["sdk"])
     report["inputs"] = {path: digest for path, digest in h1.files(HERE).items()
                         if path.endswith((".py", ".sql", ".patch", ".cs", "task.md"))}
     tokens = [secrets.token_hex(20) for _ in range(3)]
@@ -148,7 +157,7 @@ def qualify(args, out, report):
     env["CertifiedShipmentDay"] = EARLIER_DAY
     snapshot = out / "mixed.dump"
     work = out / "reference"
-    report["application"] = stage(prior, work, arm)
+    report["application"] = stage(prior, work, arm, args.sdk)
     prepare(prior, parent, env, tokens, snapshot)
     report["checkpoint"] = h1.sha(snapshot)
     with compiled_host(work, environment=env) as (host, build):
@@ -169,6 +178,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("prior", type=Path, help="Qualified H3 output directory")
     parser.add_argument("output", type=Path)
+    parser.add_argument("--sdk", type=Path, help="Downloaded H4 packages and manifest")
     args = parser.parse_args()
     out = args.output.resolve()
     out.mkdir(parents=True)
