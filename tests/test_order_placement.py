@@ -18,8 +18,10 @@ from cohesive_evals import (
     order_handoff,
     order_insert_dispatch,
     order_inserts,
+    order_isolation,
     order_multi,
     order_placement,
+    order_pool,
     order_races,
     order_read_write,
     order_reduction,
@@ -426,6 +428,379 @@ class PlacementTests(unittest.TestCase):
         """Apply identical thresholds to the supplemental rates around the capacity boundary."""
         self.check_sweep(
             order_batching.SATURATION_FINE, (4000, 6000, 10000, 14000, 18000)
+        )
+
+    def test_saturation_isolated_replay(self):
+        """Recheck all clocks and independently apply the 3/3 rule at each offered rate."""
+        self.check_sustained(
+            order_batching.ISOLATED, (8000, 14000, 20000, 25000, 32000)
+        )
+
+    def test_saturation_narrow_replay(self):
+        """Independently verify the five narrower rates and physical host load."""
+        self.check_quiet_sweep(order_batching.NARROW, (6000, 8000, 10000, 12000, 14000))
+
+    def test_saturation_upper_replay(self):
+        """Recheck the higher offered rates against the same host and backlog limits."""
+        self.check_quiet_sweep(
+            order_batching.UPPER, (16000, 18000, 20000, 22000, 24000)
+        )
+
+    def test_stockout_command_intervals(self):
+        """Only include contention on the same confirmed key before the winner commits."""
+        shared = {
+            "beforeFirst": 1000,
+            "first": 2000,
+            "later": 4000,
+            "commands": 3,
+            "completion": 1000,
+            "afterCompletion": 1000,
+            "committed": True,
+        }
+        loss = shared | {"commands": 1, "committed": False, "first": 5000, "later": 0}
+        row = {
+            "keys": [["a", "b"], ["a", "c"], ["b", "d"]],
+            "placed": [True, False, False],
+            "orders": {
+                "before": [0] * 3,
+                "open": [10] * 3,
+                "held": [10000, 9000, 9000],
+            },
+            "reads": {"durations": [1000]},
+            "starts": [0, 1000, 1000],
+            "commands": [shared, loss, loss],
+        }
+        result = order_pool.order_costs(row)
+        self.assertEqual(result["overlapCalls"], 1)
+        self.assertEqual(result["overlapUsPerMixedCall"], 1)
+        self.assertEqual(result["rejected"]["usPerMixedCall"]["between"], 0.5)
+        for change in (
+            {"first": 7000},
+            {"commands": 2},
+            {"committed": True},
+            {"completion": 0},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                order_pool.order_costs(
+                    row | {"commands": [shared, loss | change, loss]}
+                )
+
+    def check_stockouts(self, study):
+        """Reconcile each trial's command costs to the independently measured hold clocks."""
+        report = order_batching.replay(PROBE, study)["validated"]
+        self.assertEqual(report["reads"], 5_184_000)
+        self.assertEqual(report["placed"] + report["rejected"], 576000)
+        self.assertEqual(set(report["blocks"]), {"plain12", "trace12"})
+        trace = report["blocks"]["trace12"]
+        for arm in ("sdk", "ef", "csharp"):
+            self.assertEqual(len(trace["connections"][arm]), 3)
+            for profile in trace["connections"][arm]:
+                stages = profile["orders"]
+                self.assertLessEqual(
+                    stages["overlapCalls"], profile["rejected"]["count"]
+                )
+                self.assertLessEqual(
+                    stages["overlapUsPerMixedCall"],
+                    stages["rejected"]["usPerMixedCall"]["first"],
+                )
+                for role in ("placed", "rejected"):
+                    self.assertEqual(stages[role]["count"], profile[role]["count"])
+                    costs = stages[role]["usPerMixedCall"]
+                    self.assertAlmostEqual(
+                        costs["held"], profile[role]["heldUsPerMixedCall"]
+                    )
+                    self.assertAlmostEqual(
+                        sum(v for k, v in costs.items() if k != "held"), costs["held"]
+                    )
+        return report
+
+    def test_stockout_base(self):
+        """Replay the original twelve-connection transaction profile."""
+        self.check_stockouts(order_batching.REJECTIONS)
+
+    def test_stockout_grouped(self):
+        """Confirm the saved round trips without changing the number of writes or commits."""
+        report = self.check_stockouts(order_batching.GROUPED)
+        for block in report["blocks"].values():
+            for width, case in block["wire"].items():
+                self.assertEqual(case["sdk"]["roundTrips"], 4 if width == "2" else 5)
+                self.assertEqual(case["csharp"]["roundTrips"], int(width) + 2)
+                self.assertEqual(case["sdk"]["writeTrips"], 1)
+
+    def test_pool_pressure_accounting(self):
+        """Separate connection use from waiting and charge each role to the whole mix."""
+        row = {
+            "elapsed": 12000,
+            "keys": [["a", "b"], ["b"]],
+            "placed": [True, False],
+            "orders": {
+                "before": [100, 100],
+                "open": [500, 500],
+                "held": [6000, 2000],
+                "close": [300, 300],
+            },
+            "stocks": {
+                "before": [100, 100],
+                "open": [1500, 1500],
+                "held": [1000, 3000],
+                "close": [100, 100],
+            },
+            "ticks": [7000, 3000],
+            "reads": {"durations": [3000, 5000]},
+        }
+        profile = order_pool.costs(row, 2)
+        self.assertEqual(profile["averageHeldConnections"], 1)
+        self.assertEqual(profile["heldUsPerCall"], 3)
+        self.assertEqual(profile["openUsPerCall"], 1)
+        self.assertEqual(profile["placed"]["heldShare"], 0.5)
+        self.assertEqual(profile["orderWidths"]["2-placed"]["heldUsPerMixedCall"], 1.5)
+        self.assertEqual(profile["rejected"]["meanUs"]["after"], 0.1)
+        self.assertEqual(profile["read"]["heldP99Us"], 3)
+        self.assertEqual(profile["read"]["meanUs"]["after"], 0.3)
+        with self.assertRaisesRegex(ValueError, "occupancy"):
+            order_pool.costs(row | {"elapsed": 11000}, 1)
+
+    def test_pool_pressure_clocks(self):
+        """Reject missing, malformed or overlapping stage budgets and mislabeled controls."""
+        good = {"before": [1], "open": [2], "held": [3], "close": [4]}
+        for change in (
+            {"held": [0]},
+            {"open": []},
+            {"close": [5]},
+            {"before": [-1]},
+            {"open": [True]},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                list(order_pool.checked_intervals(good | change, [10]))
+        block = {
+            "traced": False,
+            "pool": 8,
+            "samples": [{"orders": None, "stocks": good}],
+        }
+        with self.assertRaisesRegex(ValueError, "logging"):
+            order_pool.verify_block(block, "plain8")
+        for expected in ("trace8", "plain12"):
+            with self.assertRaisesRegex(ValueError, "rotation"):
+                order_pool.verify_block(block, expected)
+
+    def test_pool_pressure_replay(self):
+        """Recompute paired effects and reconcile all five stages to native durations."""
+        report = order_batching.replay(PROBE, order_batching.PRESSURE)["validated"]
+        self.assertEqual(report["reads"], 10_368_000)
+        self.assertEqual(report["placed"] + report["rejected"], 1_152_000)
+        self.assertEqual(len(report["resources"]), 3)
+        blocks = report["blocks"]
+        for arm in ("sdk", "ef", "csharp"):
+            for effect, numerator, denominator in (
+                ("plain12Over8", "plain12", "plain8"),
+                ("trace12Over8", "trace12", "trace8"),
+                ("traceOverPlain8", "trace8", "plain8"),
+                ("traceOverPlain12", "trace12", "plain12"),
+            ):
+                paired = zip(
+                    blocks[numerator]["cases"]["20000"][arm]["runs"],
+                    blocks[denominator]["cases"]["20000"][arm]["runs"],
+                    strict=True,
+                )
+                self.assertAlmostEqual(
+                    report["throughputRatios"][arm][effect],
+                    median(
+                        a["windowCompletions"] / b["windowCompletions"]
+                        for a, b in paired
+                    ),
+                )
+            for pool in (8, 12):
+                self.assertNotIn("connections", blocks[f"plain{pool}"])
+                block = blocks[f"trace{pool}"]
+                profiles = block["connections"][arm]
+                self.assertEqual(len(profiles), 3)
+                for cost, latency, run in zip(
+                    profiles,
+                    block["latencyUs"][arm],
+                    block["cases"]["20000"][arm]["runs"],
+                    strict=True,
+                ):
+                    roles = [cost[k] for k in ("read", "placed", "rejected")]
+                    self.assertEqual(cost["read"]["count"], 288000)
+                    self.assertEqual(cost["placed"]["count"], run["placed"])
+                    self.assertEqual(sum(r["count"] for r in roles), 320000)
+                    self.assertLessEqual(cost["averageHeldConnections"], pool)
+                    self.assertAlmostEqual(sum(r["heldShare"] for r in roles), 1)
+                    self.assertAlmostEqual(
+                        sum(r["heldUsPerMixedCall"] for r in roles),
+                        cost["heldUsPerCall"],
+                    )
+                    self.assertAlmostEqual(
+                        sum(r["count"] * sum(r["meanUs"].values()) for r in roles)
+                        / 320000,
+                        latency["meanCall"],
+                    )
+
+    def test_saturation_upper_exclusions(self):
+        """Verify that every omitted attempt failed the physical CPU check alone."""
+        self.check_exclusions(order_batching.UPPER, 8)
+
+    def test_pool_pressure_exclusions(self):
+        """Keep busy-host attempts distinct from all qualifying connection profiles."""
+        self.check_exclusions(order_batching.PRESSURE, 3)
+
+    def check_exclusions(self, study, count):
+        """Check the host-only failure and ensure no excluded digest was used."""
+        folder = PROBE / study.folder
+        excluded = read_json(folder / "excluded.json")
+        accepted = read_json(folder / "validated/inputs.json")["trials"]
+        self.assertEqual(len(excluded), count)
+        for name, record in excluded.items():
+            with self.subTest(attempt=name):
+                self.assertRegex(record["sha256"], r"^[0-9a-f]{64}$")
+                self.assertNotIn(record["sha256"], accepted.values())
+                order_isolation.verified(record["resources"])
+                with self.assertRaisesRegex(
+                    ValueError, "Competing physical host activity"
+                ):
+                    order_isolation.check_host(record["resources"])
+
+    def check_quiet_sweep(self, study, rates):
+        """Independently recompute physical CPU limits on each archived trial."""
+        report = self.check_sustained(study, rates)
+        self.assertEqual(len(report["resources"]), 3)
+        for trial in report["resources"].values():
+            host = trial["physicalHost"]
+            for key in ("baseline", "during"):
+                cpu = [p["otherTenths"] for p in host[key]]
+                self.assertLessEqual(sum(cpu), 100 * host["cores"] * len(cpu))
+                for i in range(5, len(cpu)):
+                    self.assertLessEqual(
+                        sum(cpu[i - 5 : i + 1]), 150 * host["cores"] * 6
+                    )
+
+    def check_sustained(self, study, rates):
+        """Count calls and recover the contiguous passing range from individual windows."""
+        report = order_batching.replay(PROBE, study)["validated"]
+        self.assertEqual(set(report["cases"]), set(map(str, rates)))
+        calls = 16 * sum(rates) * 3 * 3
+        self.assertEqual(report["reads"], calls * 9 // 10)
+        self.assertEqual(report["placed"] + report["rejected"], calls // 10)
+        for arm in ("sdk", "ef", "csharp"):
+            best = None
+            contiguous = True
+            for rate in rates:
+                case = report["cases"][str(rate)][arm]
+                self.assertEqual(len(case["runs"]), 3)
+                passed = 0
+                for run in case["runs"]:
+                    waiting = run["inFlight"] + run["unlaunched"]
+                    self.assertEqual(waiting, run["unfinished"])
+                    self.assertEqual(len(run["backlogBySecond"]), 16)
+                    kept = (
+                        run["windowCompletions"] / run["windowArrivals"] >= 0.98
+                        and waiting / (rate * 16) <= 0.02
+                    )
+                    self.assertEqual(run["keptPace"], kept)
+                    passed += kept
+                self.assertEqual(case["passes"], passed)
+                contiguous = contiguous and passed == 3
+                if contiguous:
+                    best = rate
+            self.assertEqual(report["highestPassingCallsPerSecond"][arm], best)
+
+        return report
+
+    def test_saturation_physical_host(self):
+        """Catch stale samples, missed coverage, sustained contention and short busy periods."""
+        points = [
+            {"timeNs": i * 5_000_000_000, "otherTenths": 900, "guestTenths": 5000}
+            for i in range(40)
+        ]
+        data = {
+            "before": {"timeNs": 60_000_000_000},
+            "after": {"timeNs": 193_000_000_000},
+        }
+        host = {"cores": 18, "baseline": points[:13], "during": points[12:]}
+        order_isolation.check_host(data | {"physicalHost": host})
+        noisy = [p | {"otherTenths": 2880} for p in points[20:26]]
+        for change in (
+            {"baseline": points[1:13]},
+            {
+                "baseline": [p | {"otherTenths": 1980} for p in points[:12]]
+                + [points[12]]
+            },
+            {"during": points[12:-1]},
+            {"during": points[12:18] + points[19:]},
+            {"during": points[12:20] + noisy + points[26:]},
+            {"during": [points[12]] + [p | {"otherTenths": 1980} for p in points[13:]]},
+            {"during": [p | {"guestTenths": 0} for p in points[12:]]},
+        ):
+            with self.assertRaises(ValueError):
+                order_isolation.check_host(data | {"physicalHost": host | change})
+
+    def test_saturation_isolation(self):
+        """Reject shared cores, swap, OOMs and short-lived competing workloads."""
+        settings = {
+            "memory": 3 * 1024**3,
+            "swap": 0,
+            "nr_throttled": 0,
+            "oom": 0,
+            "oom_kill": 0,
+        }
+
+        def snapshot(t):
+            """Return a pair of healthy fixture counters increasing with time."""
+            return {
+                "timeNs": t,
+                "otherContainers": 0,
+                "client": settings | {"cpus": "2-9", "usage_usec": t},
+                "server": settings | {"cpus": "10-17", "usage_usec": t},
+            }
+
+        record = {"before": snapshot(1), "after": snapshot(2), "otherStarts": 0}
+        self.assertEqual(order_isolation.verified(record), record)
+        for change in (
+            {"cpus": "2-9"},
+            {"swap": 1024},
+            {"oom": 1},
+            {"nr_throttled": 1},
+        ):
+            after = snapshot(2)
+            after["server"].update(change)
+            with self.assertRaises(ValueError):
+                order_isolation.verified(record | {"after": after})
+        with self.assertRaises(ValueError):
+            order_isolation.verified(record | {"otherStarts": 1})
+
+    def test_saturation_compact_reads(self):
+        """Detect altered plans, truncated buffers, invalid revisions and backwards clocks."""
+        plan = order_read_write.compact_plan(0, 0, 8, 8000)
+        raw = {
+            "plan": plan.digest,
+            "deltas": [2] * 72,
+            "durations": [4] * 72,
+            "revisions": [0] * 72,
+        }
+        reads = order_read_write.expand_reads(raw, plan)
+        self.assertEqual(reads["starts"], list(range(2, 145, 2)))
+        for change in ({"plan": "wrong"}, {"revisions": [1]}, {"deltas": [-1] * 72}):
+            with self.assertRaises(ValueError):
+                order_read_write.expand_reads(raw | change, plan)
+        for revision in (-1, 3, True):
+            with self.assertRaises(ValueError):
+                order_read_write.constrain_revision(revision, 0, 2, [[0, 5], [0, 5]])
+
+    def test_saturation_launch_limit(self):
+        """Any request still using its slot must delay the corresponding later launch."""
+        row = {"horizon": 8192, "stalls": 1}
+        times = list(range(8193))
+        ends = [t + 1 for t in times]
+        ends[0] = 8192
+        order_saturation.check_horizon(row, times, times, ends)
+        ends[0] += 1
+        with self.assertRaises(ValueError):
+            order_saturation.check_horizon(row, times, times, ends)
+        self.assertEqual(
+            order_saturation.backlog(
+                [0, 500_000_000, 1_000_000_000], [1, 2_000_000_000, 1_200_000_000]
+            ),
+            [1, 1] + [0] * 14,
         )
 
     def check_sweep(self, study, rates):
