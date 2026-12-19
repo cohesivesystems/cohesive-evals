@@ -1,0 +1,44 @@
+[
+  {
+    "name": "repeat-units",
+    "arm": "Cohesive",
+    "source": "ef1a25d20cdd1f181b269d427f0bb3f9522c7410344f1f20171ae685659faae4",
+    "failed": "EV-23-1",
+    "reason": "pool summary A"
+  },
+  {
+    "name": "empty-type",
+    "arm": "Conventional",
+    "source": "1436dc6a219f66a2711d0a62393457b3b5cb833913f482c7344ea1121f84544f",
+    "failed": "EV-23-1",
+    "reason": "pool summary A"
+  },
+  {
+    "name": "case-fold",
+    "arm": "Conventional",
+    "source": "2889da0cd83c4b04e3fe9cc73eba89ddae0eef5efb3e6ff6bc1a52a26310450e",
+    "failed": "EV-23-1",
+    "reason": "pool summary A"
+  },
+  {
+    "name": "ignore-end",
+    "arm": "Cohesive",
+    "source": "e0f4bd284a9a4ec5bddc4e14adcb2b003a817e9688109e3b5086b2336fae90cc",
+    "failed": "EV-23-1",
+    "reason": "document B expected {\n  \"Id\": \"B\",\n  \"Reference\": \"ref-B\",\n  \"CarrierName\": null,\n  \"CustomerName\": null,\n  \"EquipmentType\": null,\n  \"Preferences\": null,\n  \"Profile\": null,\n  \"Stops\": [],\n  \"Shipments\": [],\n  \"Events\": [],\n  \"Notes\": [],\n  \"CustomerReference\": null,\n  \"AccountManagerName\": null,\n  \"AdditionalEquipment\": [\n    {\n      \"AssignmentId\": \"i\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": \"Box\",\n      \"Pool\": null\n    }\n  ],\n  \"EquipmentPools\": [\n    {\n      \"Pool\": null,\n      \"Assignments\": 1,\n      \"Units\": 1,\n      \"NamedTypes\": 1,\n      \"Unnamed\": 0\n    }\n  ]\n} got {\n  \"Id\": \"B\",\n  \"Reference\": \"ref-B\",\n  \"CarrierName\": null,\n  \"CustomerName\": null,\n  \"EquipmentType\": null,\n  \"Preferences\": null,\n  \"Profile\": null,\n  \"Stops\": [],\n  \"Shipments\": [],\n  \"Events\": [],\n  \"Notes\": [],\n  \"CustomerReference\": null,\n  \"AccountManagerName\": null,\n  \"AdditionalEquipment\": [\n    {\n      \"AssignmentId\": \"i\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": \"Box\",\n      \"Pool\": \"Red\"\n    }\n  ],\n  \"EquipmentPools\": [\n    {\n      \"Pool\": \"Red\",\n      \"Assignments\": 1,\n      \"Units\": 1,\n      \"NamedTypes\": 1,\n      \"Unnamed\": 0\n    }\n  ]\n}"
+  },
+  {
+    "name": "skip-refresh",
+    "arm": "Conventional",
+    "source": "e1bd4665d96bbc600cce30850049d266c813f3a7266b11ea0e462bac502c6207",
+    "failed": "EV-23-2",
+    "reason": "later pool page omitted"
+  },
+  {
+    "name": "after-only",
+    "arm": "Conventional",
+    "source": "a8e8fd2978e7999bca04445dcdee3c44fee7e2f2e49ec4cadb5baf8d94bfb641",
+    "failed": "EV-23-6",
+    "reason": "affected roots expected [A,B,D] got [B,D]"
+  }
+]

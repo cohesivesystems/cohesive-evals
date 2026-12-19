@@ -1,0 +1,41 @@
+    readonly Dictionary<string, (string? Pool, string EquipmentId)[]> byLoad = new();
+    readonly Dictionary<ValueTuple<string?>, Sharing> sharing = new();
+
+    sealed class Sharing
+    {
+        public int Loads;
+        public int Shared;
+        public readonly Dictionary<string, int> Owners = new();
+    }
+
+    void UpdateSharing(string id, Document? current)
+    {
+        if (byLoad.Remove(id, out var previous)) AdjustSharing(previous, -1);
+        if (current is null || current.AdditionalEquipment.Count == 0) return;
+        var pairs = current.AdditionalEquipment.Select(a => (a.Pool, a.EquipmentId)).Distinct().ToArray();
+        byLoad.Add(id, pairs);
+        AdjustSharing(pairs, 1);
+    }
+
+    void AdjustSharing((string? Pool, string EquipmentId)[] pairs, int delta)
+    {
+        foreach (var group in pairs.GroupBy(p => ValueTuple.Create(p.Pool)))
+        {
+            if (!sharing.TryGetValue(group.Key, out var bucket))
+                sharing.Add(group.Key, bucket = new Sharing());
+            bucket.Loads += delta;
+            foreach (var pair in group)
+            {
+                var count = bucket.Owners.GetValueOrDefault(pair.EquipmentId) + delta;
+                if (delta > 0 && count == 2) bucket.Shared++;
+                if (delta < 0 && count == 1) bucket.Shared--;
+                if (count == 0) bucket.Owners.Remove(pair.EquipmentId);
+                else bucket.Owners[pair.EquipmentId] = count;
+            }
+            if (bucket.Loads == 0) sharing.Remove(group.Key);
+        }
+    }
+
+    public IReadOnlyList<(string? Pool, int Loads, int SharedUnits)> Contention() =>
+        sharing.OrderBy(p => p.Key.Item1 is null).ThenBy(p => p.Key.Item1, StringComparer.Ordinal)
+            .Select(p => (p.Key.Item1, p.Value.Loads, p.Value.Shared)).ToArray();

@@ -1,0 +1,161 @@
+    Next("EV-14-1");
+    mainName = "main";
+    RouteSearch Route(NpgsqlConnection sql) => new(sql, db, "routes", 2, operators);
+    void RouteInputs()
+    {
+        CheckProbe();
+        string[] unrelated = ["carriers", "equipment", "equipment_types", "equipment_assignments", "shipments",
+            "dispatch_notes", "tracking_events", "account_managers"];
+        Require(probe.Collections.All(c => c == "facilities") && probe.Queries.All(q =>
+            unrelated.All(t => !q.Sql.Contains("from " + t + " ") && !q.Sql.Contains("join " + t + " "))),
+            "route consulted unrelated sources");
+    }
+    async Task VerifyRoutes()
+    {
+        await using var sql = await live.OpenConnectionAsync();
+        Require((await Keys("select root from observed where name='routes' and last_root is null"))
+            .SequenceEqual(expected.Keys.Order(StringComparer.Ordinal)), "route keys");
+        foreach (var (key, value) in expected)
+        {
+            var wanted = new RouteDocument(key,value.Reference,value.CustomerName,value.Stops);
+            var actual = await Route(sql).GetAsync(key);
+            Equal(wanted, actual, $"route {key}");
+            await Persisted("routes",key,wanted);
+        }
+        Require(await Route(sql).GetAsync("missing") == null, "absent route");
+    }
+    async Task RouteBuild()
+    {
+        probe.Reset();
+        await using var sql = await live.OpenConnectionAsync();
+        await Route(sql).BackfillAsync();
+        RouteInputs();
+    }
+    async Task RouteChange<T>(T? before, T? after, params string[] owners) where T : class
+    {
+        await Sql("truncate writes");
+        probe.Reset();
+        await using var sql = await live.OpenConnectionAsync();
+        await Route(sql).ApplyAsync(before,after);
+        RouteInputs();
+        await CheckRefresh(owners);
+        if (owners.Length == 0)
+            Require(probe.Stops.Count == 0 && probe.Collections.Count == 0, "unrelated route lookup");
+        await VerifyRoutes();
+    }
+    await Reset("""
+        insert into customers(id,name) values ('c','Buyer');
+        update loads set customer_id='c';
+        insert into stops values ('s','A',1,'X',false),('b','B',1,'X',false),('d','D',1,'X',true);
+        """);
+    foreach (var id in expected.Keys) expected[id] = expected[id] with { CustomerName = "Buyer" };
+    Stops("A",new Visit("s",1,"Current"));
+    Stops("B",new Visit("b",1,"Current"));
+    await using (var sql = await live.OpenConnectionAsync())
+    {
+        await Route(sql).InitializeAsync();
+        await Route(sql).InitializeAsync();
+        await Unpublished(() => Route(sql).GetAsync("A"));
+        await Unpublished(() => Route(sql).ApplyAsync(null,buyer));
+        await RouteBuild();
+        CheckPages("",["A","B","C","D"],"route page");
+        await VerifyRoutes();
+        await Unpublished(() => Open(sql).GetAsync("A"));
+    }
+    await Publish();
+
+    Next("EV-14-2");
+    async Task Both<T>(T? before, T? after, params string[] owners) where T : class
+    {
+        await Change(before,after,owners);
+        await RouteChange(before,after,owners);
+    }
+    await Sql("update stops set load_id='C' where id='s'");
+    Stops("A");
+    Stops("C",new Visit("s",1,"Current"));
+    var nowC = s1 with { LoadId = "C" };
+    await Both(s1,nowC,"A","C");
+    await Sql("insert into facility_aliases values('a','c','X','Old')");
+    Stops("B",new Visit("b",1,"Old"));
+    Stops("C",new Visit("s",1,"Old"));
+    await Both(null,masked,"B","C");
+    var updated = buyer with { Name = "Renamed" };
+    await Sql("update customers set name='Renamed'");
+    foreach (var id in expected.Keys) expected[id] = expected[id] with { CustomerName = "Renamed" };
+    await Both(buyer,updated,"A","B","C","D");
+    await Sql("update stops set cancelled=true where id='s'");
+    Stops("C");
+    await Both(nowC,nowC with { Cancelled = true },"C");
+    await facilities.ReplaceOneAsync(f => f.Id == "X",new Facility("X","Masked"));
+    await Both(new Facility("X","Current"),new Facility("X","Masked"),"B");
+    await Sql("update customers set external_reference='ext'");
+    foreach (var id in expected.Keys) expected[id] = expected[id] with { CustomerReference = "ext" };
+    await Both(updated,updated with { ExternalReference = "ext" },"A","B","C","D");
+    await RouteChange<Carrier>(null,new("x","Sea"));
+    await RouteChange<Equipment>(null,new("e","t"));
+    await RouteChange<EquipmentType>(null,new("t","Box"));
+    await RouteChange<EquipmentAssignment>(null,new("u","A","e"));
+    await RouteChange<AccountManager>(null,new("m","name"));
+    await RouteChange<Profile>(null,new("x","profile"));
+    await RouteChange<Preferences>(null,new("c","prefs"));
+    await RouteChange<Shipment>(null,new("sh","A","shipment"));
+    await RouteChange<TrackingEvent>(null,new("t","A","event"));
+    await RouteChange<DispatchNote>(null,new("n","sh","memo"));
+
+    Next("EV-14-3");
+    var earlier = updated with { ExternalReference = "ext" };
+    foreach (var routeFirst in new[] { true,false })
+    {
+        var later = earlier with { Name = earlier.Name + "!" };
+        await Sql("update customers set name=name||'!'");
+        void Expect(Customer c)
+        {
+            foreach (var id in expected.Keys) expected[id] = expected[id] with { CustomerName = c.Name };
+        }
+        Expect(later);
+        if (routeFirst) await RouteChange(earlier,later,"A","B","C","D");
+        else await Change(earlier,later,"A","B","C","D");
+        await Sql("truncate writes; insert into faults values('D')");
+        try
+        {
+            await using var sql = await live.OpenConnectionAsync();
+            if (routeFirst) await Open(sql).ApplyAsync(earlier,later);
+            else await Route(sql).ApplyAsync(earlier,later);
+            throw new Mismatch("second delivery did not fail");
+        }
+        catch (PostgresException e) when (e.SqlState == "P0166") { }
+        Require((await Keys("select root from writes")).Length == 0, "partial second output");
+        if (routeFirst) await VerifyRoutes();
+        else await Verify();
+        Expect(earlier);
+        if (routeFirst) await Verify();
+        else await VerifyRoutes();
+        await Sql("truncate faults");
+        Expect(later);
+        if (routeFirst) await Change(earlier,later,"A","B","C","D");
+        else await RouteChange(earlier,later,"A","B","C","D");
+        await Verify();
+        await VerifyRoutes();
+        earlier = later;
+    }
+
+    Next("EV-14-4");
+    await Sql("insert into faults values('D'); update loads set reference='next' where id='A'");
+    try
+    {
+        await RouteBuild();
+        throw new Mismatch("route replacement did not fail");
+    }
+    catch (PostgresException e) when (e.SqlState == "P0166") { }
+    await Sql("truncate faults");
+    await VerifyRoutes();
+    var previousA = expected["A"];
+    expected["A"] = previousA with { Reference = "next" };
+    await Publish();
+    expected["A"] = previousA;
+    await VerifyRoutes();
+    await RouteBuild();
+    CheckPages("B",["C","D"],"route resume");
+    expected["A"] = previousA with { Reference = "next" };
+    await VerifyRoutes();
+    await Verify();

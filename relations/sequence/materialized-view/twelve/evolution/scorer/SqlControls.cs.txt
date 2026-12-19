@@ -1,0 +1,43 @@
+// Additional controls use a different join order, aliases and parameter positions.
+const string joined = """
+    SELECT f.name FROM jsonb_to_recordset($1::jsonb) AS k("CustomerId" text, "FacilityId" text)
+    JOIN public."facility_aliases" f ON f.customer_id=k."CustomerId" AND f.facility_id=k."FacilityId"
+    """;
+Check(Accepted(Quoted(exact), " LIMIT 101;", joined), "recordset first");
+Check(!Accepted(Quoted(crossed), " LIMIT 101", joined), "recordset first, crossed");
+foreach (var invalid in new[] { "{}", "[1]", "[{}]", "not json", exact, """[{"CustomerId":1,"FacilityId":"X"}]""" })
+{
+    Observe(joined + " limit 101", invalid);
+    Check(probe.Unknown.Count == 1 && !probe.HasAliasPairs(("c", "X")), "unsupported record shape");
+}
+Observe(joined + " limit $2", Quoted(exact), 101);
+Check(probe.HasAliasPairs(("c","X"), ("d","Y")), "parameterized recordset bound");
+const string zipped = """
+    select f.name from unnest($1::text[], $2::text[]) as keys(c,fid)
+    join facility_aliases f on f.customer_id=keys.c and f.facility_id=keys.fid
+    """;
+string[] customers = ["d", "c"], sites = ["Y", "X"];
+Observe(zipped + " limit $3", customers, sites, 101);
+Check(probe.HasAliasPairs(("c","X"), ("d","Y")), "zipped arrays");
+Check(probe.Queries.Single().Sql.Contains("join facility_aliases"), "retain raw join direction");
+Observe(zipped + " limit $3", customers, sites, 100);
+Check(probe.Unknown.Count == 1, "array bound misses overflow");
+Observe(zipped + " limit 101", customers, new[] { "Y" });
+Check(probe.Unknown.Count == 1, "unequal hydration arrays");
+Observe(zipped + " limit 101", customers, sites.Reverse().ToArray());
+Check(!probe.HasAliasPairs(("c","X"), ("d","Y")), "zipped arrays crossed");
+Observe(zipped + " limit 101", new[] { "c", "c" }, new[] { "X", "X" });
+Check(!probe.HasAliasPairs(("c","X")), "duplicate pairs retained");
+const string shifted = """
+    select distinct r.id from loads r join stops z on z.load_id=r.id
+    join unnest($1::text[], $4::text[]) inputs(c,f) on (r.customer_id,z.facility_id)=(inputs.c,inputs.f)
+    where r.id > $2 order by r.id collate "C" limit $3
+    """;
+Observe(shifted, customers, "K", 7, sites);
+Check(probe.ReverseLimits.SequenceEqual([7]) && probe.Unknown.Count == 0, "nonterminal bound");
+foreach (var invalid in new[] { shifted.Replace("limit $3","limit $2"), shifted.Replace("> $2","> $3"),
+    shifted.Replace("$4","$2"), shifted.Replace("order by r.id","order by z.id") })
+{
+    Observe(invalid, customers, "K", 2, sites);
+    Check(probe.Unknown.Count == 1 && probe.ReverseLimits.Count == 0, "wrong reverse parameter or order");
+}

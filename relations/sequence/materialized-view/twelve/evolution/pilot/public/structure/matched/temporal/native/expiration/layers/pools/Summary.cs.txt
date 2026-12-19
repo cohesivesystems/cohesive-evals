@@ -1,0 +1,35 @@
+bool verifyPools = false;
+async Task VerifySummary(string viewName, string id, Document detail, Document observed)
+{
+    // Use only fixture-owned assignment rows. Never invoke the application's summary on expected data.
+    var buckets = new List<PoolSummary>();
+    var pools = new SortedSet<string>(StringComparer.Ordinal);
+    foreach (var row in detail.AdditionalEquipment)
+        if (row.Pool is string key) pools.Add(key);
+    foreach (var pool in pools.Cast<string?>().Append(null))
+    {
+        var units = new HashSet<string>(StringComparer.Ordinal);
+        var types = new HashSet<string>(StringComparer.Ordinal);
+        int count = 0, missing = 0;
+        foreach (var row in detail.AdditionalEquipment)
+        {
+            if (row.Pool != pool) continue;
+            count++;
+            units.Add(row.EquipmentId);
+            if (row.TypeName == null) missing++;
+            else types.Add(row.TypeName);
+        }
+        if (count != 0) buckets.Add(new(pool, count, units.Count, types.Count, missing));
+    }
+    var property = typeof(Document).GetProperty("EquipmentPools");
+    Require(property?.PropertyType == typeof(IReadOnlyList<PoolSummary>), "EquipmentPools contract");
+    var wanted = JsonSerializer.SerializeToNode(buckets);
+    var actual = JsonSerializer.SerializeToNode(observed);
+    Require(JsonNode.DeepEquals(wanted, actual?["EquipmentPools"]), $"pool summary {id}");
+    await using var cmd = new NpgsqlCommand(
+        "select (body->'EquipmentPools')::text from observed where name=$1 and root=$2 and last_root is null", admin);
+    cmd.Parameters.AddWithValue(viewName);
+    cmd.Parameters.AddWithValue(id);
+    Require(await cmd.ExecuteScalarAsync() is string json && JsonNode.DeepEquals(wanted, JsonNode.Parse(json)),
+        $"stored pool summary {id}");
+}

@@ -1,0 +1,99 @@
+
+    Next("EV-22-1");
+    await Reset("""
+        truncate equipment_names,unit_names,market_names;
+        insert into equipment values ('e','t');
+        insert into equipment_types values ('t','Live');
+        insert into equipment_names values ('pair','e','w',15,'Pair',25);
+        insert into unit_names values ('early','e',5,'Old',null),('unit','e',10,'Unit',30),('late','e',35,'',null);
+        insert into market_names values ('west','w',10,'West',40);
+        insert into equipment_assignments values
+            ('a','A','e','w',20),('aa','A','g','w',20),
+            ('b','B','e','w',25),('bb','B','e',null,25),
+            ('c','C','e','w',30),('cc','C','e','w',null),
+            ('d','D','e','w',35),('dd','D','g','w',35),('gone','none','e','w',24);
+        """);
+    void LayerA(string? first,string? second) => Extra("A",new("a","e",first),new("aa","g",second));
+    void LayerB(string? first,string? second) => Extra("B",new("b","e",first),new("bb","e",second));
+    void LayerC(string? first) => Extra("C",new("c","e",first),new("cc","e","Live"));
+    void LayerD(string? second) => Extra("D",new("d","e",""),new("dd","g",second));
+    LayerA("Pair","West");
+    LayerB("Unit","Unit");
+    LayerC("West");
+    LayerD("West");
+    await Publish();
+    await RouteBuild();
+    await VerifyRoutes();
+
+    Next("EV-22-2");
+    var unit22 = new UnitName("unit","e",10,"Unit",30);
+    var fixed22 = unit22 with { Name="Fixed" };
+    await Sql("update unit_names set name='Fixed' where id='unit'");
+    LayerB("Fixed","Fixed");
+    await Change(unit22,fixed22,"A","B");
+    await RouteChange(unit22,fixed22);
+    var pair22 = new EquipmentName("pair","e","w",15,"Pair",25);
+    await Sql("delete from equipment_names where id='pair'");
+    LayerA("Fixed","West");
+    await Change(pair22,null,"A","B","C","D");
+
+    Next("EV-22-3");
+    var west22 = new MarketName("west","w",10,"West",40);
+    var updated22 = west22 with { Name="Updated" };
+    await Sql("update market_names set name='Updated'; truncate writes; insert into faults values ('D')");
+    await using (var sql22 = await live.OpenConnectionAsync())
+    {
+        try
+        {
+            await Open(sql22).ApplyAsync(west22,updated22);
+            throw new Mismatch("market owner page omitted");
+        }
+        catch (PostgresException error) when (error.SqlState == "P0166") { }
+    }
+    Require((await Keys("select root from writes")).Length == 0,"partial market correction");
+    await Verify();
+    await Sql("truncate faults");
+    LayerA("Fixed","Updated");
+    LayerC("Updated");
+    LayerD("Updated");
+    await Change(west22,updated22,"A","B","C","D");
+    await RouteChange(west22,updated22);
+
+    Next("EV-22-4");
+    var short22 = fixed22 with { ExpiresAt=20 };
+    await Sql("update unit_names set expires_at=20 where id='unit'");
+    LayerA("Updated","Updated");
+    LayerB("Updated","Live");
+    await Change(fixed22,short22,"A","B");
+    await Change(short22,short22);
+
+    Next("EV-22-5");
+    await Sql("delete from unit_names where id='unit'");
+    LayerA("Old","Updated");
+    LayerB("Old","Old");
+    LayerC("Old");
+    await Change(short22,null,"A","B","C");
+
+    Next("EV-22-6");
+    var transfer22 = short22 with { EquipmentId="g",EffectiveFrom=25,ExpiresAt=38 };
+    await Sql("insert into unit_names values ('unit','g',25,'Fixed',38)");
+    LayerD("Fixed");
+    await Change(null,transfer22,"D");
+    await Sql("update unit_names set equipment_id='e',effective_from=10,expires_at=20 where id='unit'");
+    LayerA("Updated","Updated");
+    LayerB("Updated","Live");
+    LayerC("Updated");
+    LayerD("Updated");
+    await Change(transfer22,short22,"A","B","C","D");
+
+    Next("EV-22-7");
+    var narrow22 = updated22 with { ExpiresAt=25 };
+    await Sql("update market_names set expires_at=25");
+    LayerB("Live","Live");
+    LayerC("Live");
+    LayerD(null);
+    await Change(updated22,narrow22,"A","B","C","D");
+    await Change(narrow22,narrow22,"A");
+    await Publish();
+    await RouteBuild();
+    await VerifyRoutes();

@@ -1,0 +1,136 @@
+{
+  "sdk": "80ee8a5ab4aa62437b3a6f1ebec101963ce38f20",
+  "baseline": "3b9712a1e0905b549fad138b19624a900c5c0f8dc2e01cc6e350b4bacde8844a",
+  "replacements": {
+    "lib/Cohesive.Adapters.Postgres.dll": "355bf5b4c52d0866474ae8c9507325a53fd9f530d7281bce8759dc08e9c6d7cc",
+    "lib/Cohesive.Relations.dll": "38d0b465b329a8abf9ac208b5bbe5015ade29cc60be5a0fa8dda78d0e128791b",
+    "lib/Cohesive.Relations.xml": "8c2ed94cbe9d6ced40133e23d2910e2d0251495523bd22a0118432ea0a5a2724"
+  },
+  "scorer": "395d40995ffcc0d9223fa5f6574bab02fb4d2eae3c41006056fbdb79cafe387b",
+  "images": {
+    "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+    "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+    "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+  },
+  "references": {
+    "Conventional": {
+      "source": "bbbadc3f37b6098bce7fd5a4d74e2927a4a646ff4849bae5811366889943be0c",
+      "kind": "passed",
+      "passed": 65,
+      "failed": null,
+      "reopened": true
+    },
+    "Cohesive": {
+      "source": "2e8388a8ace8a959f5256db6ba5f94d1f9471ff629d9572c00032bf8329481e3",
+      "kind": "passed",
+      "passed": 65,
+      "failed": null,
+      "reopened": true
+    }
+  },
+  "controls": {
+    "Conventional-2-1": {
+      "source": "75cd3c8f452119e8e25cbfa0b29aea92759eb05208b6d80ff49332f17da0cced",
+      "kind": "behavior",
+      "passed": 58,
+      "failed": "EV-19-1",
+      "reopened": null
+    },
+    "Cohesive-2-1": {
+      "source": "88c2bde84cf4a4d22427b4fe80c03ef9cc33170c82c8a4ad20208acf7afe9155",
+      "kind": "behavior",
+      "passed": 58,
+      "failed": "EV-19-1",
+      "reopened": null
+    },
+    "Cohesive-3-1": {
+      "source": "b54beb66f53bf6baa0eb630567c90bbf5a75f4d8e3be25eb08f9dbc90d10b275",
+      "kind": "behavior",
+      "passed": 58,
+      "failed": "EV-19-1",
+      "reopened": null
+    },
+    "Conventional-3-1": {
+      "source": "aa3884a428abda1d00f6e80f0cbf2ad70c299a3e64d41d1ee912a3a2d098079f",
+      "kind": "behavior",
+      "passed": 58,
+      "failed": "EV-19-1",
+      "reopened": null
+    },
+    "Cohesive-1-1": {
+      "source": "8779e2d9e02c53c5edee76278e918a242d0d107a2aec4ca56fcd833fca10e5e0",
+      "kind": "behavior",
+      "passed": 58,
+      "failed": "EV-19-1",
+      "reopened": null
+    },
+    "Conventional-1-1": {
+      "source": "113b698a4a6f8ad97c76f4346b0dae47cd62f764e2d0b4f3fdbb15f821524480",
+      "kind": "behavior",
+      "passed": 58,
+      "failed": "EV-19-1",
+      "reopened": null
+    },
+    "Conventional-4-1": {
+      "source": "f249e4f4fefdee0bd6b191b9f387f931bc95675e7656c967c9d7d59e78e92382",
+      "kind": "behavior",
+      "passed": 58,
+      "failed": "EV-19-1",
+      "reopened": null
+    },
+    "Cohesive-4-1": {
+      "source": "90615746cef96a68a4dff195a6f92970c9af18bb1dcb95df2354247d206f42f9",
+      "kind": "behavior",
+      "passed": 58,
+      "failed": "EV-19-1",
+      "reopened": null
+    }
+  },
+  "faults": [
+    {
+      "name": "exclusive-start",
+      "arm": "Conventional",
+      "source": "c55e016fe4014b310497265cd9d948ac7367113835d612c7547169beef39ac96",
+      "kind": "behavior",
+      "passed": 58,
+      "failed": "EV-19-1",
+      "reopened": null
+    },
+    {
+      "name": "unbounded-end",
+      "arm": "Conventional",
+      "source": "51d7ef803c90c3e8f2687fe812393f2c71a21ecae16ad2214d57d185dfbd892c",
+      "kind": "behavior",
+      "passed": 59,
+      "failed": "EV-19-2",
+      "reopened": null
+    },
+    {
+      "name": "after-only",
+      "arm": "Conventional",
+      "source": "a3576e8b824c831a4fcc131145c17cad9148a64653906b61c71bac8bc363aaf3",
+      "kind": "behavior",
+      "passed": 60,
+      "failed": "EV-19-3",
+      "reopened": null
+    },
+    {
+      "name": "ignore-delete",
+      "arm": "Cohesive",
+      "source": "1dd287f87a972797c83cf37baeec133fe9bf50d16225a0b99352816504343207",
+      "kind": "behavior",
+      "passed": 61,
+      "failed": "EV-19-4",
+      "reopened": null
+    },
+    {
+      "name": "edition-first",
+      "arm": "Cohesive",
+      "source": "1a887e99985f26d90d6e2b42636c80ddb3f309172543ff9c992999779aef615d",
+      "kind": "behavior",
+      "passed": 58,
+      "failed": "EV-19-1",
+      "reopened": null
+    }
+  ]
+}

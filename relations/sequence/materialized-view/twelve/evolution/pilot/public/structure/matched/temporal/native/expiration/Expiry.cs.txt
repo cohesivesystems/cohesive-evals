@@ -1,0 +1,99 @@
+
+    Next("EV-21-1");
+    await Reset("""
+        truncate equipment_names;
+        insert into equipment values ('e','t');
+        insert into equipment_types values ('t','Live');
+        insert into equipment_names values ('old','e','w',10,'Old',null),('mid','e','w',20,'New',30),
+            ('last','e','w',40,'',50),('ghost','g','x',10,'Missing',20);
+        insert into equipment_assignments values
+            ('a','A','e','w',30),('aa','A','g','x',20),('ab','A','e','w',50),
+            ('b','B','e','w',20),('bb','B','e','w',40),
+            ('c','C','e','w',29),('d','D','e','w',35);
+        """);
+    void GapA(string value,string live="Live") =>
+        Extra("A",new("a","e",value),new("aa","g",null),new("ab","e",live));
+    void GapB(string value) => Extra("B",new("b","e",value),new("bb","e",""));
+    void GapC(string value) => Extra("C",new AssignedUnit("c","e",value));
+    void GapD(string value) => Extra("D",new AssignedUnit("d","e",value));
+    GapA("Live");
+    GapB("New");
+    GapC("New");
+    GapD("Live");
+    await Publish();
+    await RouteBuild();
+    await VerifyRoutes();
+
+    Next("EV-21-2");
+    var middle = new EquipmentName("mid","e","w",20,"New",30);
+    var renamedOffer = middle with { Name="Renamed" };
+    await Sql("update equipment_names set name='Renamed' where id='mid'");
+    GapB("Renamed");
+    GapC("Renamed");
+    await Change(middle,renamedOffer,"B","C");
+    await RouteChange(middle,renamedOffer);
+
+    Next("EV-21-3");
+    var longer = renamedOffer with { ExpiresAt=35 };
+    await Sql("update equipment_names set expires_at=35 where id='mid'");
+    GapA("Renamed");
+    await Change(renamedOffer,longer,"A","B","C");
+    var shorter = longer with { ExpiresAt=25 };
+    await Sql("update equipment_names set expires_at=25 where id='mid'");
+    GapA("Live");
+    GapC("Live");
+    await Change(longer,shorter,"A","B","C");
+    await Change(shorter,shorter,"B");
+
+    Next("EV-21-4");
+    await Sql("delete from equipment_names where id='mid'; truncate writes; insert into faults values ('D')");
+    await using (var sql = await live.OpenConnectionAsync())
+    {
+        try
+        {
+            await Open(sql).ApplyAsync<EquipmentName>(shorter,null);
+            throw new Mismatch("expired gap not visited on last page");
+        }
+        catch (PostgresException error) when (error.SqlState == "P0166") { }
+    }
+    Require((await Keys("select root from writes")).Length == 0,"partial expiry correction");
+    await Verify();
+    await Sql("truncate faults");
+    GapA("Old");
+    GapB("Old");
+    GapC("Old");
+    GapD("Old");
+    await Change(shorter,null,"A","B","C","D");
+    await Sql("insert into equipment_names values ('mid','e','w',20,'New',30)");
+    GapA("Live");
+    GapB("New");
+    GapC("New");
+    GapD("Live");
+    await Change(null,middle,"A","B","C","D");
+
+    Next("EV-21-5");
+    var openName = middle with { ExpiresAt=null };
+    await Sql("update equipment_names set expires_at=null where id='mid'");
+    GapA("New");
+    GapD("New");
+    await Change(middle,openName,"A","B","C","D");
+    await Sql("update equipment_names set expires_at=30 where id='mid'");
+    GapA("Live");
+    GapD("Live");
+    await Change(openName,middle,"A","B","C","D");
+    await Sql("update equipment_types set name='Now' where id='t'");
+    GapA("Now","Now");
+    GapD("Now");
+    await Change(new EquipmentType("t","Live"),new EquipmentType("t","Now"),"A","B","C","D");
+
+    Next("EV-21-6");
+    var movedName = middle with { EffectiveFrom=31, ExpiresAt=33 };
+    await Sql("update equipment_names set effective_from=31,expires_at=33 where id='mid'");
+    GapA("Old","Now");
+    GapB("Old");
+    GapC("Old");
+    await Change(middle,movedName,"A","B","C","D");
+    await Change(middle,null,"A","B","C");
+    await Publish();
+    await RouteBuild();
+    await VerifyRoutes();

@@ -1,0 +1,18 @@
+using Cohesive.Relations.Authoring;
+var samples = new RootedSamples().EmptyRemaining();
+foreach (var count in new[] { 100_001 })
+{
+    var loads = Enumerable.Range(1,count).Select(i => new Load(i.ToString(),"ref",null,null,null)).ToArray();
+    var limits = new RootedPageLimits(count,100,checked(32*count),ConcurrentReads:4);
+    await Run(LoadSearch.Plan);
+    await Run(LoadSearch.RoutePlan);
+    async Task Run<T>(RootedRelation<T> plan) where T:class
+    {
+        try
+        {
+            var page = await plan.PreviewAsync(loads,samples,limits);
+            Console.WriteLine($"{typeof(T).Name} {count} projected {page.Rows.Count}");
+        }
+        catch (Exception ex) { Console.WriteLine($"{typeof(T).Name} {count} {ex.Message}"); }
+    }
+}

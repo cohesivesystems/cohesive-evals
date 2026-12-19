@@ -1,0 +1,31 @@
+using Npgsql;
+using var probe = new Probe();
+const string statement = "select root from (select distinct a.load_id as root from equipment_assignments a join unnest($1::text[], $4::text[], $5::bigint[]) p(u,m,t) on a.equipment_id=p.u where (not $6 or a.assigned_at<$7)) owners where root>$2 order by root limit $3";
+void Check(string sql, string[] units, string[] markets, long[] times, int? expected, int take=2)
+{
+    probe.Reset();
+    using var cmd = new NpgsqlCommand(sql);
+    cmd.Parameters.AddWithValue(units);
+    cmd.Parameters.AddWithValue("");
+    cmd.Parameters.AddWithValue(take);
+    cmd.Parameters.AddWithValue(markets);
+    cmd.Parameters.AddWithValue(times);
+    cmd.Parameters.AddWithValue(true);
+    cmd.Parameters.AddWithValue(30L);
+    probe.Observe(sql,cmd.Parameters);
+    if (probe.AssignmentPages.Count != 0 || (expected is int n
+        ? probe.Unknown.Count != 0 || !probe.ReverseLimits.SequenceEqual(new[]{n})
+        : probe.Unknown.Count != 1 || probe.ReverseLimits.Count != 0))
+        throw new Exception(sql);
+}
+Check(statement,["e"],["w"],[1],2);
+Check(statement,["e","g"],["w","x"],[1,2],2);
+Check(statement,["e"],["w"],[1],3,3);
+Check(statement,["e"],["w","x"],[1],null);
+Check(statement,["e"],["w"],[1,2],null);
+Check(statement,["e","g","h"],["w","x","y"],[1,2,3],null);
+Check(statement.Replace("root>$2","root>=$2"),["e"],["w"],[1],null);
+Check(statement.Replace("order by root","order by other"),["e"],["w"],[1],null);
+Check(statement.Replace("limit $3","limit 2"),["e"],["w"],[1],null);
+Check(statement.Replace("assigned_at<$7","assigned_at<=$7"),["e"],["w"],[1],null);
+Console.WriteLine("10 flagged observer checks passed");

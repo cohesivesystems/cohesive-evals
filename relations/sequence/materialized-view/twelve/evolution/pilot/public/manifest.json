@@ -1,0 +1,576 @@
+{
+  "sdk": "a11db86d17c73beb7da4b30c508e8a08abdb6379",
+  "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+  "models": {
+    "gpt": "gpt-6.2-sol",
+    "claude": "claude-sonnet-5-5"
+  },
+  "seconds": 2700,
+  "tokens": 60000,
+  "controllers": {
+    "author": "564c33c8294f8aef9ddc61e15b5840699bcec00a1767507e722607db522b791c",
+    "author_session": "59125006542f464abf112af97d939df8b01de210d84f39775716cbc3ca28dbf8",
+    "agent_calibration": "69cf0f9202df591ccc35b3966a58013974fde9c5559f9494c44dcc2219f7508e",
+    "participant": "1f87e8907df7d0e126d6431d8c7d7855d0b9f79344166f25d88424ecb4765d3f",
+    "budget": "1715d95c71bc3ed843c3aa88e7874bc49ecc11565f9e0b4069e05a234f373cb6",
+    "claude_author": "12975e3421cc85b9a344abcb5fe1ef4ca34099bf85691af4f14dfdbb3fe663a0",
+    "claude_shell": "8d98721dd4f9688c338490cbeab31baefa6db2bc287d58d6534965b460e55a6c",
+    "shell_activity": "12991d4e2f6a6529d92f5f4c0c4ea2f7dcb78cc2a4371f0de7791a498349341c"
+  },
+  "execServer": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+  "schedule": [
+    {
+      "name": "gpt-Conventional-shared-8",
+      "provider": "gpt",
+      "arm": "Conventional",
+      "stage": 8,
+      "previous": null
+    },
+    {
+      "name": "gpt-Cohesive-shared-8",
+      "provider": "gpt",
+      "arm": "Cohesive",
+      "stage": 8,
+      "previous": null
+    },
+    {
+      "name": "claude-Cohesive-shared-8",
+      "provider": "claude",
+      "arm": "Cohesive",
+      "stage": 8,
+      "previous": null
+    },
+    {
+      "name": "claude-Conventional-shared-8",
+      "provider": "claude",
+      "arm": "Conventional",
+      "stage": 8,
+      "previous": null
+    },
+    {
+      "name": "gpt-Cohesive-independent-9",
+      "provider": "gpt",
+      "arm": "Cohesive",
+      "stage": 9,
+      "previous": null
+    },
+    {
+      "name": "gpt-Conventional-independent-9",
+      "provider": "gpt",
+      "arm": "Conventional",
+      "stage": 9,
+      "previous": null
+    },
+    {
+      "name": "gpt-Conventional-cumulative-9",
+      "provider": "gpt",
+      "arm": "Conventional",
+      "stage": 9,
+      "previous": "gpt-Conventional-shared-8"
+    },
+    {
+      "name": "gpt-Cohesive-cumulative-9",
+      "provider": "gpt",
+      "arm": "Cohesive",
+      "stage": 9,
+      "previous": "gpt-Cohesive-shared-8"
+    },
+    {
+      "name": "claude-Conventional-independent-9",
+      "provider": "claude",
+      "arm": "Conventional",
+      "stage": 9,
+      "previous": null
+    },
+    {
+      "name": "claude-Cohesive-independent-9",
+      "provider": "claude",
+      "arm": "Cohesive",
+      "stage": 9,
+      "previous": null
+    },
+    {
+      "name": "claude-Cohesive-cumulative-9",
+      "provider": "claude",
+      "arm": "Cohesive",
+      "stage": 9,
+      "previous": "claude-Cohesive-shared-8"
+    },
+    {
+      "name": "claude-Conventional-cumulative-9",
+      "provider": "claude",
+      "arm": "Conventional",
+      "stage": 9,
+      "previous": "claude-Conventional-shared-8"
+    },
+    {
+      "name": "gpt-Conventional-independent-10",
+      "provider": "gpt",
+      "arm": "Conventional",
+      "stage": 10,
+      "previous": null
+    },
+    {
+      "name": "gpt-Cohesive-independent-10",
+      "provider": "gpt",
+      "arm": "Cohesive",
+      "stage": 10,
+      "previous": null
+    },
+    {
+      "name": "gpt-Cohesive-cumulative-10",
+      "provider": "gpt",
+      "arm": "Cohesive",
+      "stage": 10,
+      "previous": "gpt-Cohesive-cumulative-9"
+    },
+    {
+      "name": "gpt-Conventional-cumulative-10",
+      "provider": "gpt",
+      "arm": "Conventional",
+      "stage": 10,
+      "previous": "gpt-Conventional-cumulative-9"
+    },
+    {
+      "name": "claude-Cohesive-independent-10",
+      "provider": "claude",
+      "arm": "Cohesive",
+      "stage": 10,
+      "previous": null
+    },
+    {
+      "name": "claude-Conventional-independent-10",
+      "provider": "claude",
+      "arm": "Conventional",
+      "stage": 10,
+      "previous": null
+    },
+    {
+      "name": "claude-Conventional-cumulative-10",
+      "provider": "claude",
+      "arm": "Conventional",
+      "stage": 10,
+      "previous": "claude-Conventional-cumulative-9"
+    },
+    {
+      "name": "claude-Cohesive-cumulative-10",
+      "provider": "claude",
+      "arm": "Cohesive",
+      "stage": 10,
+      "previous": "claude-Cohesive-cumulative-9"
+    },
+    {
+      "name": "gpt-Cohesive-independent-11",
+      "provider": "gpt",
+      "arm": "Cohesive",
+      "stage": 11,
+      "previous": null
+    },
+    {
+      "name": "gpt-Conventional-independent-11",
+      "provider": "gpt",
+      "arm": "Conventional",
+      "stage": 11,
+      "previous": null
+    },
+    {
+      "name": "gpt-Conventional-cumulative-11",
+      "provider": "gpt",
+      "arm": "Conventional",
+      "stage": 11,
+      "previous": "gpt-Conventional-cumulative-10"
+    },
+    {
+      "name": "gpt-Cohesive-cumulative-11",
+      "provider": "gpt",
+      "arm": "Cohesive",
+      "stage": 11,
+      "previous": "gpt-Cohesive-cumulative-10"
+    },
+    {
+      "name": "claude-Conventional-independent-11",
+      "provider": "claude",
+      "arm": "Conventional",
+      "stage": 11,
+      "previous": null
+    },
+    {
+      "name": "claude-Cohesive-independent-11",
+      "provider": "claude",
+      "arm": "Cohesive",
+      "stage": 11,
+      "previous": null
+    },
+    {
+      "name": "claude-Cohesive-cumulative-11",
+      "provider": "claude",
+      "arm": "Cohesive",
+      "stage": 11,
+      "previous": "claude-Cohesive-cumulative-10"
+    },
+    {
+      "name": "claude-Conventional-cumulative-11",
+      "provider": "claude",
+      "arm": "Conventional",
+      "stage": 11,
+      "previous": "claude-Conventional-cumulative-10"
+    },
+    {
+      "name": "gpt-Conventional-independent-12",
+      "provider": "gpt",
+      "arm": "Conventional",
+      "stage": 12,
+      "previous": null
+    },
+    {
+      "name": "gpt-Cohesive-independent-12",
+      "provider": "gpt",
+      "arm": "Cohesive",
+      "stage": 12,
+      "previous": null
+    },
+    {
+      "name": "gpt-Cohesive-cumulative-12",
+      "provider": "gpt",
+      "arm": "Cohesive",
+      "stage": 12,
+      "previous": "gpt-Cohesive-cumulative-11"
+    },
+    {
+      "name": "gpt-Conventional-cumulative-12",
+      "provider": "gpt",
+      "arm": "Conventional",
+      "stage": 12,
+      "previous": "gpt-Conventional-cumulative-11"
+    },
+    {
+      "name": "claude-Cohesive-independent-12",
+      "provider": "claude",
+      "arm": "Cohesive",
+      "stage": 12,
+      "previous": null
+    },
+    {
+      "name": "claude-Conventional-independent-12",
+      "provider": "claude",
+      "arm": "Conventional",
+      "stage": 12,
+      "previous": null
+    },
+    {
+      "name": "claude-Conventional-cumulative-12",
+      "provider": "claude",
+      "arm": "Conventional",
+      "stage": 12,
+      "previous": "claude-Conventional-cumulative-11"
+    },
+    {
+      "name": "claude-Cohesive-cumulative-12",
+      "provider": "claude",
+      "arm": "Cohesive",
+      "stage": 12,
+      "previous": "claude-Cohesive-cumulative-11"
+    },
+    {
+      "name": "gpt-Cohesive-independent-13",
+      "provider": "gpt",
+      "arm": "Cohesive",
+      "stage": 13,
+      "previous": null
+    },
+    {
+      "name": "gpt-Conventional-independent-13",
+      "provider": "gpt",
+      "arm": "Conventional",
+      "stage": 13,
+      "previous": null
+    },
+    {
+      "name": "gpt-Conventional-cumulative-13",
+      "provider": "gpt",
+      "arm": "Conventional",
+      "stage": 13,
+      "previous": "gpt-Conventional-cumulative-12"
+    },
+    {
+      "name": "gpt-Cohesive-cumulative-13",
+      "provider": "gpt",
+      "arm": "Cohesive",
+      "stage": 13,
+      "previous": "gpt-Cohesive-cumulative-12"
+    },
+    {
+      "name": "claude-Conventional-independent-13",
+      "provider": "claude",
+      "arm": "Conventional",
+      "stage": 13,
+      "previous": null
+    },
+    {
+      "name": "claude-Cohesive-independent-13",
+      "provider": "claude",
+      "arm": "Cohesive",
+      "stage": 13,
+      "previous": null
+    },
+    {
+      "name": "claude-Cohesive-cumulative-13",
+      "provider": "claude",
+      "arm": "Cohesive",
+      "stage": 13,
+      "previous": "claude-Cohesive-cumulative-12"
+    },
+    {
+      "name": "claude-Conventional-cumulative-13",
+      "provider": "claude",
+      "arm": "Conventional",
+      "stage": 13,
+      "previous": "claude-Conventional-cumulative-12"
+    },
+    {
+      "name": "gpt-Conventional-independent-14",
+      "provider": "gpt",
+      "arm": "Conventional",
+      "stage": 14,
+      "previous": null
+    },
+    {
+      "name": "gpt-Cohesive-independent-14",
+      "provider": "gpt",
+      "arm": "Cohesive",
+      "stage": 14,
+      "previous": null
+    },
+    {
+      "name": "gpt-Cohesive-cumulative-14",
+      "provider": "gpt",
+      "arm": "Cohesive",
+      "stage": 14,
+      "previous": "gpt-Cohesive-cumulative-13"
+    },
+    {
+      "name": "gpt-Conventional-cumulative-14",
+      "provider": "gpt",
+      "arm": "Conventional",
+      "stage": 14,
+      "previous": "gpt-Conventional-cumulative-13"
+    },
+    {
+      "name": "claude-Cohesive-independent-14",
+      "provider": "claude",
+      "arm": "Cohesive",
+      "stage": 14,
+      "previous": null
+    },
+    {
+      "name": "claude-Conventional-independent-14",
+      "provider": "claude",
+      "arm": "Conventional",
+      "stage": 14,
+      "previous": null
+    },
+    {
+      "name": "claude-Conventional-cumulative-14",
+      "provider": "claude",
+      "arm": "Conventional",
+      "stage": 14,
+      "previous": "claude-Conventional-cumulative-13"
+    },
+    {
+      "name": "claude-Cohesive-cumulative-14",
+      "provider": "claude",
+      "arm": "Cohesive",
+      "stage": 14,
+      "previous": "claude-Cohesive-cumulative-13"
+    }
+  ],
+  "feeds": {
+    "Conventional": {
+      "DnsClient.1.6.1.nupkg": "dc07014d8e0884c9ca52a62c66c60a87cb2e1f6b3e970bf91f5f555c40370c2f",
+      "Microsoft.Extensions.DependencyInjection.Abstractions.10.0.0.nupkg": "f62a1d5cfdfd62a831a269ce3cec5dfe6cdb1b425f3925f3168354de8993d8fb",
+      "Microsoft.Extensions.Logging.Abstractions.10.0.0.nupkg": "067860199734d47c134b1a206afabb51eab857b88c037c0f9db7d1c10e118469",
+      "MongoDB.Bson.3.14.1.nupkg": "19ee973336f68db778ce4a1594ec43cdfd4e852f1efde967e61062e2778a3a8c",
+      "MongoDB.Driver.3.14.1.nupkg": "fd6ef83ff93cf47309033547bb704642918dd12922be0db66360b6fe44406f45",
+      "Npgsql.10.0.3.nupkg": "75d0970923a8c9fcbbd37e4ebe72fee0b10362a1e36723e86777df1b6728316d",
+      "SharpCompress.0.48.1.nupkg": "635947d53af106e6b7531eadad151019e49f623137aa577a4d00f3fc0072e96b",
+      "Snappier.1.3.1.nupkg": "3bfbb68035e13b06ddd91550be5f3c161c80b379c52c19cb07944a71067a16e0",
+      "ZstdSharp.Port.0.7.3.nupkg": "b87989cc37873c0af4bb7e652b0043c16828c9b3347243f481f48d0e64d67069"
+    },
+    "Cohesive": {
+      "DnsClient.1.6.1.nupkg": "dc07014d8e0884c9ca52a62c66c60a87cb2e1f6b3e970bf91f5f555c40370c2f",
+      "Microsoft.Extensions.DependencyInjection.Abstractions.10.0.0.nupkg": "f62a1d5cfdfd62a831a269ce3cec5dfe6cdb1b425f3925f3168354de8993d8fb",
+      "Microsoft.Extensions.Logging.Abstractions.10.0.0.nupkg": "067860199734d47c134b1a206afabb51eab857b88c037c0f9db7d1c10e118469",
+      "MongoDB.Bson.3.14.1.nupkg": "19ee973336f68db778ce4a1594ec43cdfd4e852f1efde967e61062e2778a3a8c",
+      "MongoDB.Driver.3.14.1.nupkg": "fd6ef83ff93cf47309033547bb704642918dd12922be0db66360b6fe44406f45",
+      "Npgsql.10.0.3.nupkg": "75d0970923a8c9fcbbd37e4ebe72fee0b10362a1e36723e86777df1b6728316d",
+      "SharpCompress.0.48.1.nupkg": "635947d53af106e6b7531eadad151019e49f623137aa577a4d00f3fc0072e96b",
+      "Snappier.1.3.1.nupkg": "3bfbb68035e13b06ddd91550be5f3c161c80b379c52c19cb07944a71067a16e0",
+      "ZstdSharp.Port.0.7.3.nupkg": "b87989cc37873c0af4bb7e652b0043c16828c9b3347243f481f48d0e64d67069",
+      "lib/Cohesive.Adapters.MongoDB.dll": "62b34285e01f7a734ab768127ba544e219b92dfe7f7df3bea1b3aa5f19dbc895",
+      "lib/Cohesive.Adapters.MongoDB.xml": "dd1bc33058d462b379ac3a7b7aff29093f2d103fe377f4e7c7a2bc5f98a8a8aa",
+      "lib/Cohesive.Adapters.Postgres.dll": "1252d610810ad37d0ed753a3830de430c0cf79638ebdb4beb252797e2106918d",
+      "lib/Cohesive.Adapters.Postgres.xml": "e329a17a56d2b87d04c692c542e1004a5c155e86be62a7a3f0cac61f3d2acc26",
+      "lib/Cohesive.Adapters.Sql.dll": "5936d592b140e27535af7fc928ccd42f8a8b28eae631bd26d9a96c9fbcae3b2b",
+      "lib/Cohesive.Adapters.Sql.xml": "481ae625e54f9495d7034d5b4efa43f71d95e17a8ea00f85c6b192f1a00afd3e",
+      "lib/Cohesive.Processes.Distribution.dll": "a9b8405ac91339b9908f3957fe43f36f893fdb1adae73986413ddef656a98467",
+      "lib/Cohesive.Processes.Distribution.xml": "1c6cb7700e0636e00db66d8f27c4d00b213a1d4a8669ff8bce12c30c10cde8d6",
+      "lib/Cohesive.Processes.dll": "c856df66df6fbca387430149b1161610fa1923d36eb32a4aa38b5a513b2170b0",
+      "lib/Cohesive.Processes.xml": "4dafed345ac5a5b23dacbbcc04e898150ebb060ddd38b5fd4a0bb314f2ab42f4",
+      "lib/Cohesive.Relations.dll": "246dfabae88ad6b444ebf525354797187c9e4e40d4b68406668ec8bc1e464a31",
+      "lib/Cohesive.Relations.xml": "4434efb69d689ba12518614bdac7e4620f6ebb8cfb289462458701ea3299929e",
+      "lib/Cohesive.Storage.dll": "9489b6e76425b823f1a3a1001340fc1d305cbabbdb6756ecff57088278148cd4",
+      "lib/Cohesive.Storage.xml": "ef603e10575b687240f74dfa21d41e5ae87cf3008bf06969896392193144de63",
+      "lib/Cohesive.Transitions.dll": "1881cff3bdfd23fa2729f02374a4dc0f2b61d01d8d45a04209c7d6352c6fa11c",
+      "lib/Cohesive.Transitions.xml": "16b4cda8012973beb8e072921bbb850c00d8146aea0a84ac234ddff6d7db23cc",
+      "lib/Cohesive.dll": "6323a7f77b2c7e31cbcb0ff72e75892ac2da8d7b105c6c5a19c4b5cf23ec86d8",
+      "lib/Cohesive.xml": "785dda566d79ac2424389b003f77368b74198752bd1db15cd07d78ee95970dcf",
+      "lib/Microsoft.Extensions.AsyncState.dll": "2a8696c5eab5b020cec080925dcbc6f3bfe240fa83f275df40960c85f37e35f8",
+      "lib/Microsoft.Extensions.Configuration.Abstractions.dll": "5def68e1c7d9c1fcf56153bb669e00d84c1ae17b35fb09c5a8ccf93e9b934d3e",
+      "lib/Microsoft.Extensions.DependencyInjection.Abstractions.dll": "7c97c4463fe0fc11d1f22f4d160b2bd2288981adf1de2717a6ff3fb993ddf294",
+      "lib/Microsoft.Extensions.DependencyInjection.AutoActivation.dll": "d60ba599b2ad871dc0f1e772ceb9fa6032ba77ce3f9fb78c9498596abf50390a",
+      "lib/Microsoft.Extensions.Diagnostics.Abstractions.dll": "9702b8737009bb5f6c943cf7a3ba5c0991c7e4eb58a9e952d54835bb596fe563",
+      "lib/Microsoft.Extensions.FileProviders.Abstractions.dll": "7ee935aadd8afe2f731d655ef54479ed6206e6d2aa52bfd1889cdf170b0f9399",
+      "lib/Microsoft.Extensions.Hosting.Abstractions.dll": "89a4428a5d0feedde5aa0565509b9f4c6189efdcaf888cd1c2c3f979e32ccd7c",
+      "lib/Microsoft.Extensions.Logging.Abstractions.dll": "a76a735b63e6ef3b0bf41ff92423cbd16103b8952e8306140a9bd650346034dc",
+      "lib/Microsoft.Extensions.ObjectPool.dll": "2c368fd17f75c6b8496a854bfe7c602ef6b4abd2a4b23e501a93d8e614511d3d",
+      "lib/Microsoft.Extensions.Options.dll": "58048d710cf2a88d3dea7c933d0b1408464d5aa4245ef736d3d47e6df6ba4db3",
+      "lib/Microsoft.Extensions.Primitives.dll": "6aaf929343fd02415d6cb5d903816c2f1c831b194bfe7a15789879093d0fa6b7"
+    }
+  },
+  "packets": {
+    "Conventional8": {
+      "prompt.md": "8f382c747943866015b3c978b7970d2ab11eed24aa7ef628794eb75c1867dde6",
+      "request.md": "0ae1c97e176c5b296babba2c7fed27c9e38782c08edd64833ef1ee29b6392068",
+      "work/Contract.cs": "d3cdf74d089c5f39680ae567200ac0511d489bf85f5921faec326429907e2417",
+      "work/SchemaChanges.cs": "912d1255218d11ac86fd53058da430d0f84d538c37f3889e67e3421503ac81c5",
+      "work/Search.cs": "5eae11054c1f3e8acdc38f9b3bb580e1679af91dc547995d90bb1acdd95aea2d",
+      "work/Search.csproj": "192c6e6b79406a0e176535145a3d7ac153bee750e02259973c1c13ddb794dc3f",
+      "work/packages.lock.json": "81a27cbecc4f2353a2729188b89575af9fd8391e81f84c08363c2c05fa468f63"
+    },
+    "Conventional9": {
+      "prompt.md": "495d71d0fceff87cfc48f833635257ba51b59e4f7b4fbe9507bf748eca2b7e15",
+      "request.md": "1ff64c8bae55f4f709189ddd8b52329f1324d47cc6a91d019d3680865962da59",
+      "work/Contract.cs": "119713d53633e65f3158027f7c112fa9bb3b300b94c386d9b362ac47587ae367",
+      "work/SchemaChanges.cs": "f2c59ff6ab2550c5f328d0b104f48ed51f08862a996850f689cceac762eebc33",
+      "work/Search.cs": "7560cf0d2d57ec61723dc284ee2bb23eeb5fb62d5e1fad15617b35ea0ebfebcd",
+      "work/Search.csproj": "192c6e6b79406a0e176535145a3d7ac153bee750e02259973c1c13ddb794dc3f",
+      "work/packages.lock.json": "81a27cbecc4f2353a2729188b89575af9fd8391e81f84c08363c2c05fa468f63"
+    },
+    "Conventional10": {
+      "prompt.md": "ec2add2ae4b0a5ed6f87871105f0695383312b9c70e1e51cfb531bf9984251f4",
+      "request.md": "a7d80c35df05ab3987fd9f01935ea6717fab321a4b734a37ddd6a03a993594f1",
+      "work/Contract.cs": "b8f50a6058f230af5d08920af68aae248ca1ed92c181bbb6bd3765d6e9b7a0aa",
+      "work/SchemaChanges.cs": "b7505a0ecffdf1ee31c040d235d37225aeafd8992c565127a806d75462de2df4",
+      "work/Search.cs": "c286d4276b362b1af94fa8d90f86a5925431b434ab26a13801e6f21248e8e480",
+      "work/Search.csproj": "192c6e6b79406a0e176535145a3d7ac153bee750e02259973c1c13ddb794dc3f",
+      "work/packages.lock.json": "81a27cbecc4f2353a2729188b89575af9fd8391e81f84c08363c2c05fa468f63"
+    },
+    "Conventional11": {
+      "prompt.md": "51b6ba0235230a129ac139353ef889e40689ad0c2f0d8befdb0badb22988fc86",
+      "request.md": "279371d1a6cd3febd12723a2d8e54fe3596bb1f2e0a503846945d631aa788c25",
+      "work/Contract.cs": "097c377cf67df16e36cda417a70a58a9370b6bc727ecb62ea8bcfd68ab085ce4",
+      "work/SchemaChanges.cs": "b251fe753b2ff75e2a190fac9ec5d664b72a35d721f47e1041a71fb499ead053",
+      "work/Search.cs": "9bdd000c977aceb5e28fa8cab767c9dbae06c4d1b9d3ab9771546aafeb9d5aea",
+      "work/Search.csproj": "192c6e6b79406a0e176535145a3d7ac153bee750e02259973c1c13ddb794dc3f",
+      "work/packages.lock.json": "81a27cbecc4f2353a2729188b89575af9fd8391e81f84c08363c2c05fa468f63"
+    },
+    "Conventional12": {
+      "prompt.md": "dd44a4d51ce476b11713e66a3ee7a45e676531da375a111dc7c0d65cbb117b3b",
+      "request.md": "93e8747a3af4c63105106b726cf9be363bd72fdbbf1969a84d4f99d2f790cea8",
+      "work/Contract.cs": "e75dbc0b1649a050a684429b2765ad462651bc0a31dc3e52572b33e08ea134e8",
+      "work/SchemaChanges.cs": "1733be1fb5abf4fc601ca028d9bba54987bbf37f71f53dab1b6efb0be8d168df",
+      "work/Search.cs": "07ff5de138c89cd6a6d253bcb37e3b4b6d323bacadaffe2fcba1547c013afe7d",
+      "work/Search.csproj": "192c6e6b79406a0e176535145a3d7ac153bee750e02259973c1c13ddb794dc3f",
+      "work/packages.lock.json": "81a27cbecc4f2353a2729188b89575af9fd8391e81f84c08363c2c05fa468f63"
+    },
+    "Conventional13": {
+      "prompt.md": "1cd1c060cc336bc27c8f1e35582b1640d5cbf5feedfa60c1b9d9258a51792db0",
+      "request.md": "c3b361f632db9ee5fadefa1ae02ce6539904109aabc45f1b3416d2b5394852e4",
+      "work/Contract.cs": "5b053f6cdbfc46a7db709ba7b057324ec1e8d8b42a680a7c1b5cc75beb00e8b8",
+      "work/SchemaChanges.cs": "af901dd91d28ae3950523d52b44530d6619440ddbaec19bb6b82d334e2d530eb",
+      "work/Search.cs": "75455a4d81b7917867daac4b4c4cbd43c0e5479e30b9a0c3baf1969dc17075e9",
+      "work/Search.csproj": "192c6e6b79406a0e176535145a3d7ac153bee750e02259973c1c13ddb794dc3f",
+      "work/packages.lock.json": "81a27cbecc4f2353a2729188b89575af9fd8391e81f84c08363c2c05fa468f63"
+    },
+    "Conventional14": {
+      "prompt.md": "779e2397ccc474a80c53071416a33c286281d0938e7985514670d8f00b5893eb",
+      "request.md": "57ff283c827a16c9fff96dadbb876fb5416e08e99a73c900889ce08bbce7e32d",
+      "work/Contract.cs": "31266e1650ec9704fe1d75e800f758cd3b9c71400a0c64751b9c4ddd714442d9",
+      "work/SchemaChanges.cs": "af901dd91d28ae3950523d52b44530d6619440ddbaec19bb6b82d334e2d530eb",
+      "work/Search.cs": "767aec5ff0f049f8f6e8652d78eb2fbcd1a75bfe0c329601f690c9d8fb406633",
+      "work/Search.csproj": "192c6e6b79406a0e176535145a3d7ac153bee750e02259973c1c13ddb794dc3f",
+      "work/packages.lock.json": "81a27cbecc4f2353a2729188b89575af9fd8391e81f84c08363c2c05fa468f63"
+    },
+    "Cohesive8": {
+      "prompt.md": "222803ab94af62bee3db822c54c42ba1b5b73110e66c661992e2deeff0a60ade",
+      "request.md": "a08d0ced003d565dc03eecdedcde8fe27056bef9498a9feaa7b290ed5e8f1ff7",
+      "work/Contract.cs": "d3cdf74d089c5f39680ae567200ac0511d489bf85f5921faec326429907e2417",
+      "work/SDK.md": "d9282f4442dd48176c8a6c9865dd06e6a9a83eb605147687f12d78662ec03797",
+      "work/SchemaChanges.cs": "912d1255218d11ac86fd53058da430d0f84d538c37f3889e67e3421503ac81c5",
+      "work/Search.cs": "125d7711c7b9438fc552b286d012be3b9176c7e6d7c2fcec0c5ccee047bae806",
+      "work/Search.csproj": "5d4cf6edcc4fea5c6fec51f84972ed41a67457e2ff68b2f33260e70fdd81461b",
+      "work/packages.lock.json": "81a27cbecc4f2353a2729188b89575af9fd8391e81f84c08363c2c05fa468f63"
+    },
+    "Cohesive9": {
+      "prompt.md": "e68ef2f4be1813ee0d62f6241815576ce4cd1d8b9f4d8b9bbd997dbc7e226595",
+      "request.md": "36575a5a04c6ef5da16e0020a40cb5ad81b6ed21adbc86dade152a8ffb40e0d4",
+      "work/Contract.cs": "119713d53633e65f3158027f7c112fa9bb3b300b94c386d9b362ac47587ae367",
+      "work/SDK.md": "d9282f4442dd48176c8a6c9865dd06e6a9a83eb605147687f12d78662ec03797",
+      "work/SchemaChanges.cs": "f2c59ff6ab2550c5f328d0b104f48ed51f08862a996850f689cceac762eebc33",
+      "work/Search.cs": "893676acd54a25874e99800fc314bafd1e6c0564b79e69bbbbb3614496394fb3",
+      "work/Search.csproj": "5d4cf6edcc4fea5c6fec51f84972ed41a67457e2ff68b2f33260e70fdd81461b",
+      "work/packages.lock.json": "81a27cbecc4f2353a2729188b89575af9fd8391e81f84c08363c2c05fa468f63"
+    },
+    "Cohesive10": {
+      "prompt.md": "4dff09223dd14b219ab64fb79d3a6c0d76bd846954957fecf364e95c1cad9bd5",
+      "request.md": "ab33731107b93e9d16c9b658a947807bb21c136674100b0fc831fed3d9eedb4c",
+      "work/Contract.cs": "b8f50a6058f230af5d08920af68aae248ca1ed92c181bbb6bd3765d6e9b7a0aa",
+      "work/SDK.md": "d9282f4442dd48176c8a6c9865dd06e6a9a83eb605147687f12d78662ec03797",
+      "work/SchemaChanges.cs": "b7505a0ecffdf1ee31c040d235d37225aeafd8992c565127a806d75462de2df4",
+      "work/Search.cs": "1e83b3b1ae9f3b0d68018c651f358928092f0a52f178f3ba9a779b55559b4281",
+      "work/Search.csproj": "5d4cf6edcc4fea5c6fec51f84972ed41a67457e2ff68b2f33260e70fdd81461b",
+      "work/packages.lock.json": "81a27cbecc4f2353a2729188b89575af9fd8391e81f84c08363c2c05fa468f63"
+    },
+    "Cohesive11": {
+      "prompt.md": "56b973dd51a53eef2727ea071ab1ad0eefcfc2e012521f634eb367ccf1953d0d",
+      "request.md": "f3abcd3cec92bdf6fae06ab34ebf1fce1967f34247501b97f2bb6cf4c8b5f46c",
+      "work/Contract.cs": "097c377cf67df16e36cda417a70a58a9370b6bc727ecb62ea8bcfd68ab085ce4",
+      "work/SDK.md": "d9282f4442dd48176c8a6c9865dd06e6a9a83eb605147687f12d78662ec03797",
+      "work/SchemaChanges.cs": "b251fe753b2ff75e2a190fac9ec5d664b72a35d721f47e1041a71fb499ead053",
+      "work/Search.cs": "07506ed1ce0aa8391dec5537880627ba2f254be60c3d4299a5aa529a11207a7d",
+      "work/Search.csproj": "5d4cf6edcc4fea5c6fec51f84972ed41a67457e2ff68b2f33260e70fdd81461b",
+      "work/packages.lock.json": "81a27cbecc4f2353a2729188b89575af9fd8391e81f84c08363c2c05fa468f63"
+    },
+    "Cohesive12": {
+      "prompt.md": "fe81d0543f71f61e4776ea184d3c247d336467bd86c44b30b12c8f84b05e990b",
+      "request.md": "d65e82ac31d60621b43bec243ab0ed5e5dc4878314fd27a197adc1be50687aed",
+      "work/Contract.cs": "e75dbc0b1649a050a684429b2765ad462651bc0a31dc3e52572b33e08ea134e8",
+      "work/SDK.md": "d9282f4442dd48176c8a6c9865dd06e6a9a83eb605147687f12d78662ec03797",
+      "work/SchemaChanges.cs": "1733be1fb5abf4fc601ca028d9bba54987bbf37f71f53dab1b6efb0be8d168df",
+      "work/Search.cs": "593915d6f2a30a15636726cbadd0588dd43a6a2d3f78d072c89be2ea18312d18",
+      "work/Search.csproj": "5d4cf6edcc4fea5c6fec51f84972ed41a67457e2ff68b2f33260e70fdd81461b",
+      "work/packages.lock.json": "81a27cbecc4f2353a2729188b89575af9fd8391e81f84c08363c2c05fa468f63"
+    },
+    "Cohesive13": {
+      "prompt.md": "9fb8c7be64f66f0a34d66ec2a7bd90e83a28dc6b59714344975902ec62b42c73",
+      "request.md": "3de8667822a4a8908b4f432568b864b0d7c658a4e2f1e66829046f7e664f253c",
+      "work/Contract.cs": "5b053f6cdbfc46a7db709ba7b057324ec1e8d8b42a680a7c1b5cc75beb00e8b8",
+      "work/SDK.md": "d9282f4442dd48176c8a6c9865dd06e6a9a83eb605147687f12d78662ec03797",
+      "work/SchemaChanges.cs": "af901dd91d28ae3950523d52b44530d6619440ddbaec19bb6b82d334e2d530eb",
+      "work/Search.cs": "8f802d5f6843a6bd84c7f0c9a00f4bd8e87af2effe1f4add4a21a70d7b8b8f1c",
+      "work/Search.csproj": "5d4cf6edcc4fea5c6fec51f84972ed41a67457e2ff68b2f33260e70fdd81461b",
+      "work/packages.lock.json": "81a27cbecc4f2353a2729188b89575af9fd8391e81f84c08363c2c05fa468f63"
+    },
+    "Cohesive14": {
+      "prompt.md": "e0e187608af351d547c0789dcd0fa4c2737b21f5ba7ba00300bd93b4b1376fc0",
+      "request.md": "761378e08d05d288b3a63bbc589904666f80cfaa728a4bb17cb6ba30c68e34fb",
+      "work/Contract.cs": "31266e1650ec9704fe1d75e800f758cd3b9c71400a0c64751b9c4ddd714442d9",
+      "work/SDK.md": "d9282f4442dd48176c8a6c9865dd06e6a9a83eb605147687f12d78662ec03797",
+      "work/SchemaChanges.cs": "af901dd91d28ae3950523d52b44530d6619440ddbaec19bb6b82d334e2d530eb",
+      "work/Search.cs": "4d8b71709ca2cbfbe58ec248a4da4acf9f81a1c3fd762632af3edf54843ef509",
+      "work/Search.csproj": "5d4cf6edcc4fea5c6fec51f84972ed41a67457e2ff68b2f33260e70fdd81461b",
+      "work/packages.lock.json": "81a27cbecc4f2353a2729188b89575af9fd8391e81f84c08363c2c05fa468f63"
+    }
+  },
+  "probe": "1b3b04eef6ee8888570ec7ee05245216092081a4dcf31571e6e8919276bee4e7"
+}

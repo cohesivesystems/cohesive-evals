@@ -1,0 +1,77 @@
+    Next("EV-15-1");
+    await Reset("""
+        insert into customers(id,name) values ('c','Dispatch');
+        update loads set customer_id='c';
+        insert into stops values ('a','A',1,'X',false,true), ('b','B',1,'X',true,false),
+            ('c','C',2,'X',false,false), ('d','D',1,'X',true,true);
+        """);
+    foreach (var id in expected.Keys) expected[id] = expected[id] with { CustomerName = "Dispatch" };
+    manifestStops = expected.Keys.ToDictionary(k => k, _ => Array.Empty<Visit>());
+    void Manifest(string id, params Visit[] visits) => manifestStops[id] = visits;
+    Visit V(string id, string label) => new(id,id == "c" ? 2 : 1,label);
+    Stops("A",V("a","Masked"));
+    Stops("C",V("c","Masked"));
+    Manifest("B",V("b","Masked"));
+    Manifest("C",V("c","Masked"));
+    await Publish();
+    await RouteBuild();
+    await VerifyRoutes();
+
+    Next("EV-15-2");
+    await facilities.ReplaceOneAsync(f => f.Id == "X",new Facility("X","Depot"));
+    Stops("A",V("a","Depot"));
+    Stops("C",V("c","Depot"));
+    Manifest("B",V("b","Depot"));
+    Manifest("C",V("c","Depot"));
+    await Change(new Facility("X","Masked"),new Facility("X","Depot"),"A","C");
+    await RouteChange(new Facility("X","Masked"),new Facility("X","Depot"),"B","C");
+    await Sql("insert into facility_aliases values('a','c','X','Dock')");
+    Stops("A",V("a","Dock"));
+    Stops("C",V("c","Dock"));
+    Manifest("B",V("b","Dock"));
+    Manifest("C",V("c","Dock"));
+    var dock = new FacilityAlias("a","c","X","Dock");
+    await RouteChange(null,dock,"B","C");
+    await Change(null,dock,"A","C");
+
+    Next("EV-15-3");
+    var pending = new Stop("b","B",1,"X",true,false);
+    var acknowledged = pending with { RouteHidden = true };
+    await Sql("update stops set route_hidden=true where id='b'");
+    Manifest("B");
+    await Change(pending,acknowledged);
+    await RouteChange(pending,acknowledged,"B");
+    var held = new Stop("a","A",1,"X",false,true);
+    var handedOff = new Stop("a","B",1,"X",true,false);
+    await Sql("update stops set load_id='B', cancelled=true, route_hidden=false where id='a'");
+    Stops("A");
+    Manifest("B",V("a","Dock"));
+    await RouteChange(held,handedOff,"B");
+    await Change(held,handedOff,"A");
+    await Sql("update stops set route_hidden=false where id='d'");
+    var neither = new Stop("d","D",1,"X",true,true);
+    Manifest("D",V("d","Dock"));
+    await Change(neither,neither with { RouteHidden=false });
+    await RouteChange(neither,neither with { RouteHidden=false },"D");
+
+    Next("EV-15-4");
+    await Sql("""
+        truncate stops;
+        insert into stops select 'm'||i,'A',i,'mainOnly',false,true from generate_series(1,100) i;
+        insert into stops select 'r'||i,'A',i,'routeOnly',true,false from generate_series(1,100) i;
+        """);
+    foreach (var id in expected.Keys) { Stops(id); Manifest(id); }
+    Stops("A",Enumerable.Range(1,100).Select(i => new Visit("m"+i,i,null)).ToArray());
+    Manifest("A",Enumerable.Range(1,100).Select(i => new Visit("r"+i,i,null)).ToArray());
+    await Publish();
+    Require(!probe.Facilities.SelectMany(p => p).Contains("routeOnly"), "main requested route-only facility");
+    await RouteBuild();
+    Require(!probe.Facilities.SelectMany(p => p).Contains("mainOnly"), "route requested main-only facility");
+    await VerifyRoutes();
+    await Sql("update stops set route_hidden=false where id='m1'");
+    await Overflow(() => RouteBuild());
+    await VerifyRoutes();
+    await Verify();
+    await Sql("update stops set route_hidden=true where id='m1'");
+    await RouteBuild();
+    await VerifyRoutes();

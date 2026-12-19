@@ -1,0 +1,1317 @@
+{
+  "manifest": "7d4ad7a1411d0afdf1a8ed533cf33deeb1ef413cb34a341a3dfa8f881cac5d68",
+  "runs": [
+    {
+      "name": "incident-01",
+      "source": "eea0204076bd03b875307caf68993eb45bc740e91020509290fc792f59e342de",
+      "stop": "completed",
+      "seal": {
+        "diagnosis": "c4d71bccbb39a531e333eb6d5476326df79a7ddc5d51f218bed5ac3fcdd80bee",
+        "initial": "2239f299ce46265d7541e0351b163e2dd7df4874274a3b80f829f457e1af6734"
+      },
+      "answer": {
+        "findings": [
+          {
+            "line": 69,
+            "cause": "The projection uses EquipmentId as AssignmentId. If assignments A1 and A2 both reference unit E7, Load Search displays E7 as the assignment ID for both entries."
+          },
+          {
+            "line": 87,
+            "cause": "An equipment assignment update discards the before image. If assignment A1 moves from load L1 to L2, only L2 is refreshed and L1 can still list A1."
+          }
+        ]
+      },
+      "diagnosis": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          69,
+          87
+        ]
+      },
+      "review": {
+        "openingUncached": 3643,
+        "shellBytes": 21020,
+        "missingOutputs": 0,
+        "uncached": 8939,
+        "cached": 51760,
+        "output": 285,
+        "charged": 9224,
+        "commands": 6,
+        "fileChanges": 0,
+        "guideHeaderVisible": true,
+        "seconds": 10.288,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0
+      },
+      "repair": {
+        "shellBytes": 7798,
+        "missingOutputs": 0,
+        "uncached": 2553,
+        "cached": 79134,
+        "output": 316,
+        "charged": 2869,
+        "commands": 3,
+        "fileChanges": 1,
+        "guideHeaderVisible": false,
+        "seconds": 11.579,
+        "failedCommands": 2,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0
+      },
+      "added": 2,
+      "removed": 2,
+      "grade": {
+        "kind": "passed",
+        "passed": 31,
+        "failed": null,
+        "reopened": true
+      },
+      "scorer": "4e4e86f0061b83cc2138483d0189c99a2752d98bae82b476e16958470c3726ff"
+    },
+    {
+      "name": "incident-02",
+      "source": "531a9cf5a180e22c4efe60cff4baa88169a9122dc7f7bab7092d0be8f71bd37a",
+      "stop": "completed",
+      "seal": {
+        "diagnosis": "d6a3362cbce22554304dcc078b690d67daaf7b88139934eb0927035b69cf0bcb",
+        "initial": "9fae4b30ca84d1cc679078c100d2e0ffd27e758e0b8397bd1d49d23b545b08e8"
+      },
+      "answer": {
+        "findings": [
+          {
+            "line": 115,
+            "cause": "Assignment updates skip the previous owner. When an assignment moves from load A to load B, B gains it but A still shows it."
+          },
+          {
+            "line": 371,
+            "cause": "The projection uses EquipmentId as AssignmentId. If dispatch assignments A1 and A2 both reference unit E1, Load Search reports E1 as the assignment ID for both entries."
+          }
+        ]
+      },
+      "diagnosis": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          115,
+          371
+        ]
+      },
+      "review": {
+        "openingUncached": 3756,
+        "shellBytes": 22282,
+        "missingOutputs": 0,
+        "uncached": 9448,
+        "cached": 52076,
+        "output": 278,
+        "charged": 9726,
+        "commands": 4,
+        "fileChanges": 0,
+        "seconds": 10.457,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0
+      },
+      "repair": {
+        "shellBytes": 1313,
+        "missingOutputs": 0,
+        "uncached": 1195,
+        "cached": 100219,
+        "output": 353,
+        "charged": 1548,
+        "commands": 5,
+        "fileChanges": 1,
+        "seconds": 14.23,
+        "failedCommands": 2,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0
+      },
+      "added": 2,
+      "removed": 2,
+      "grade": {
+        "kind": "passed",
+        "passed": 31,
+        "failed": null,
+        "reopened": true
+      },
+      "scorer": "4e4e86f0061b83cc2138483d0189c99a2752d98bae82b476e16958470c3726ff"
+    },
+    {
+      "name": "incident-03",
+      "source": "8f12d82e77ac55a0f564d77c76804d644b2edb0301716dc3e983d3820a583925",
+      "stop": "completed",
+      "seal": {
+        "diagnosis": "9df939c122c3c09ee78a11231e52c5129989f12ecf4ee1c2e712ccbd36cd40ca",
+        "initial": "b08dd41c1e4b8338002d27f22dd8e36157cf5e39c9ba108b0fb3755baab93ff6"
+      },
+      "answer": {
+        "findings": [
+          {
+            "line": 148,
+            "cause": "Alias updates discard the before image, so a move skips loads that match only the old pair. If an alias moves from customer C’s facility F to facility G, a load for C that visits only F can keep showing the old alias instead of F’s current name."
+          }
+        ]
+      },
+      "diagnosis": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          148
+        ]
+      },
+      "review": {
+        "openingUncached": 3757,
+        "shellBytes": 24059,
+        "missingOutputs": 0,
+        "uncached": 9911,
+        "cached": 52087,
+        "output": 282,
+        "charged": 10193,
+        "commands": 5,
+        "fileChanges": 0,
+        "seconds": 10.473,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0
+      },
+      "repair": {
+        "shellBytes": 7917,
+        "missingOutputs": 0,
+        "uncached": 2543,
+        "cached": 82828,
+        "output": 305,
+        "charged": 2848,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 10.733,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0
+      },
+      "added": 1,
+      "removed": 1,
+      "grade": {
+        "kind": "passed",
+        "passed": 31,
+        "failed": null,
+        "reopened": true
+      },
+      "scorer": "4e4e86f0061b83cc2138483d0189c99a2752d98bae82b476e16958470c3726ff"
+    },
+    {
+      "name": "incident-04",
+      "source": "e5047a15e1c79ee3ee456022b984f155454d90248da6664223fc11d6c26bb0c0",
+      "stop": "completed",
+      "seal": {
+        "diagnosis": "1dfe5a76b4383e4e1670867794186e1f4c74041adcd48ce9325007617abe98c3",
+        "initial": "9e20c15206477998c73eb4cc0ccb9b709017b3369dbe7c982e668e745b9da757"
+      },
+      "answer": {
+        "findings": [
+          {
+            "line": 86,
+            "cause": "ApplyAsync discards the before image for facility alias updates, so a move can leave loads for the old customer–facility pair stale. If Acme’s alias for Depot A moves to Depot B, Acme’s active stops at Depot A can keep showing the old alias instead of Depot A’s current name."
+          }
+        ]
+      },
+      "diagnosis": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          86
+        ]
+      },
+      "review": {
+        "openingUncached": 3644,
+        "shellBytes": 22608,
+        "missingOutputs": 0,
+        "uncached": 9747,
+        "cached": 51767,
+        "output": 254,
+        "charged": 10001,
+        "commands": 6,
+        "fileChanges": 0,
+        "guideHeaderVisible": true,
+        "seconds": 9.382,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0
+      },
+      "repair": {
+        "shellBytes": 7659,
+        "missingOutputs": 0,
+        "uncached": 2436,
+        "cached": 82145,
+        "output": 290,
+        "charged": 2726,
+        "commands": 2,
+        "fileChanges": 1,
+        "guideHeaderVisible": false,
+        "seconds": 11.096,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0
+      },
+      "added": 1,
+      "removed": 1,
+      "grade": {
+        "kind": "passed",
+        "passed": 31,
+        "failed": null,
+        "reopened": true
+      },
+      "scorer": "4e4e86f0061b83cc2138483d0189c99a2752d98bae82b476e16958470c3726ff"
+    },
+    {
+      "name": "incident-05",
+      "source": "e5047a15e1c79ee3ee456022b984f155454d90248da6664223fc11d6c26bb0c0",
+      "stop": "completed",
+      "seal": {
+        "diagnosis": "033359b1db00fcf49a6668b5804e53fc1ecb6d6b76a3b2e34048f64e6d7f0f7d",
+        "initial": "e5047a15e1c79ee3ee456022b984f155454d90248da6664223fc11d6c26bb0c0"
+      },
+      "answer": {
+        "findings": []
+      },
+      "diagnosis": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": []
+      },
+      "review": {
+        "openingUncached": 3643,
+        "shellBytes": 36117,
+        "missingOutputs": 0,
+        "uncached": 13442,
+        "cached": 107814,
+        "output": 373,
+        "charged": 13815,
+        "commands": 8,
+        "fileChanges": 0,
+        "guideHeaderVisible": true,
+        "seconds": 15.207,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0
+      },
+      "repair": {
+        "shellBytes": 302,
+        "missingOutputs": 0,
+        "uncached": 477,
+        "cached": 71021,
+        "output": 126,
+        "charged": 603,
+        "commands": 1,
+        "fileChanges": 0,
+        "guideHeaderVisible": false,
+        "seconds": 7.206,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0
+      },
+      "added": 0,
+      "removed": 0,
+      "grade": {
+        "kind": "passed",
+        "passed": 31,
+        "failed": null,
+        "reopened": true
+      },
+      "scorer": "4e4e86f0061b83cc2138483d0189c99a2752d98bae82b476e16958470c3726ff"
+    },
+    {
+      "name": "incident-06",
+      "source": "8f12d82e77ac55a0f564d77c76804d644b2edb0301716dc3e983d3820a583925",
+      "stop": "completed",
+      "seal": {
+        "diagnosis": "e45d84a40c499368dfb0960cd4d0881790ba56e4776168d2ff5bba3b81f8602d",
+        "initial": "8f12d82e77ac55a0f564d77c76804d644b2edb0301716dc3e983d3820a583925"
+      },
+      "answer": {
+        "findings": []
+      },
+      "diagnosis": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": []
+      },
+      "review": {
+        "openingUncached": 3756,
+        "shellBytes": 30401,
+        "missingOutputs": 0,
+        "uncached": 12047,
+        "cached": 112180,
+        "output": 535,
+        "charged": 12582,
+        "commands": 8,
+        "fileChanges": 0,
+        "seconds": 18.35,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0
+      },
+      "repair": {
+        "shellBytes": 454,
+        "missingOutputs": 0,
+        "uncached": 776,
+        "cached": 89850,
+        "output": 151,
+        "charged": 927,
+        "commands": 2,
+        "fileChanges": 0,
+        "seconds": 7.963,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0
+      },
+      "added": 0,
+      "removed": 0,
+      "grade": {
+        "kind": "passed",
+        "passed": 31,
+        "failed": null,
+        "reopened": true
+      },
+      "scorer": "4e4e86f0061b83cc2138483d0189c99a2752d98bae82b476e16958470c3726ff"
+    },
+    {
+      "name": "incident-07",
+      "source": "531a9cf5a180e22c4efe60cff4baa88169a9122dc7f7bab7092d0be8f71bd37a",
+      "stop": "completed",
+      "seal": {
+        "diagnosis": "8eaa6d06eb28bf7f069b7aeda5b598199023f13fd33fc424c64d51e9e69854d7",
+        "initial": "e1a69dfdd09fa3a5ca03a30abe708e7bd6a134a518633c780c3497352d0a1683"
+      },
+      "answer": {
+        "findings": [
+          {
+            "line": 115,
+            "cause": "EquipmentAssignment updates omit the old owner when an after image exists. Moving assignment A from load L1 to L2 refreshes only L2, so L1 still lists A and Load Search shows it on both loads."
+          }
+        ]
+      },
+      "diagnosis": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          115
+        ]
+      },
+      "review": {
+        "openingUncached": 3756,
+        "shellBytes": 23452,
+        "missingOutputs": 0,
+        "uncached": 9681,
+        "cached": 52068,
+        "output": 230,
+        "charged": 9911,
+        "commands": 4,
+        "fileChanges": 0,
+        "seconds": 10.796,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0
+      },
+      "repair": {
+        "shellBytes": 873,
+        "missingOutputs": 0,
+        "uncached": 772,
+        "cached": 80077,
+        "output": 256,
+        "charged": 1028,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 12.409,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0
+      },
+      "added": 1,
+      "removed": 1,
+      "grade": {
+        "kind": "passed",
+        "passed": 31,
+        "failed": null,
+        "reopened": true
+      },
+      "scorer": "4e4e86f0061b83cc2138483d0189c99a2752d98bae82b476e16958470c3726ff"
+    },
+    {
+      "name": "incident-08",
+      "source": "eea0204076bd03b875307caf68993eb45bc740e91020509290fc792f59e342de",
+      "stop": "completed",
+      "seal": {
+        "diagnosis": "1d14c5553d91ea0cc5bc2bd01c8a3d43d396a50fdd1a7a7c2cc41431a272eeb1",
+        "initial": "66fa8f9a9afc72ec7be3f0874801e3ce890148a76d346eae22f4af08cb841bba"
+      },
+      "answer": {
+        "findings": [
+          {
+            "line": 87,
+            "cause": "Assignment updates discard the before image, so moving an assignment from load A to load B refreshes only B. A can still show the assignment after dispatch records place it on B."
+          }
+        ]
+      },
+      "diagnosis": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          87
+        ]
+      },
+      "review": {
+        "openingUncached": 3643,
+        "shellBytes": 19377,
+        "missingOutputs": 0,
+        "uncached": 8466,
+        "cached": 51729,
+        "output": 216,
+        "charged": 8682,
+        "commands": 5,
+        "fileChanges": 0,
+        "guideHeaderVisible": true,
+        "seconds": 10.563,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0
+      },
+      "repair": {
+        "shellBytes": 978,
+        "missingOutputs": 0,
+        "uncached": 902,
+        "cached": 94723,
+        "output": 282,
+        "charged": 1184,
+        "commands": 2,
+        "fileChanges": 1,
+        "guideHeaderVisible": false,
+        "seconds": 11.965,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0
+      },
+      "added": 1,
+      "removed": 1,
+      "grade": {
+        "kind": "passed",
+        "passed": 31,
+        "failed": null,
+        "reopened": true
+      },
+      "scorer": "4e4e86f0061b83cc2138483d0189c99a2752d98bae82b476e16958470c3726ff"
+    },
+    {
+      "name": "incident-09",
+      "source": "e5047a15e1c79ee3ee456022b984f155454d90248da6664223fc11d6c26bb0c0",
+      "stop": "completed",
+      "seal": {
+        "diagnosis": "5e1f7a319e9b792f1366362a1eefa913f233d57c9025beba02a61b3dc2265c4b",
+        "initial": "5d719a248181f885dff134d41abf2ad4639a75c71eda2ecd3d249e3bbd467a81"
+      },
+      "answer": {
+        "findings": [
+          {
+            "line": 86,
+            "cause": "When an equipment assignment has an after image, ApplyAsync discards its before image. If an assignment moves from load A to load B, only B is refreshed, so Load Search still shows the assignment on A even though dispatch records show it belongs to B."
+          }
+        ]
+      },
+      "diagnosis": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          86
+        ]
+      },
+      "review": {
+        "openingUncached": 3643,
+        "shellBytes": 20836,
+        "missingOutputs": 0,
+        "uncached": 8886,
+        "cached": 51947,
+        "output": 237,
+        "charged": 9123,
+        "commands": 5,
+        "fileChanges": 0,
+        "guideHeaderVisible": true,
+        "seconds": 10.094,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0
+      },
+      "repair": {
+        "shellBytes": 302,
+        "missingOutputs": 0,
+        "uncached": 656,
+        "cached": 76909,
+        "output": 259,
+        "charged": 915,
+        "commands": 1,
+        "fileChanges": 1,
+        "guideHeaderVisible": false,
+        "seconds": 10.697,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0
+      },
+      "added": 1,
+      "removed": 1,
+      "grade": {
+        "kind": "passed",
+        "passed": 31,
+        "failed": null,
+        "reopened": true
+      },
+      "scorer": "4e4e86f0061b83cc2138483d0189c99a2752d98bae82b476e16958470c3726ff"
+    },
+    {
+      "name": "incident-10",
+      "source": "8f12d82e77ac55a0f564d77c76804d644b2edb0301716dc3e983d3820a583925",
+      "stop": "completed",
+      "seal": {
+        "diagnosis": "0dc6243b3ae2cddcb1e3c1ccb9b1f737b0052ef8db738545ce0673cae743c20a",
+        "initial": "afebd89ffb0bfdb842ab2ed3babb7e42346b5383ba9c7fa81baa56b565cdc8b3"
+      },
+      "answer": {
+        "findings": [
+          {
+            "line": 118,
+            "cause": "When an equipment assignment moves, the code ignores the before image and refreshes only the new owner. If assignment X moves from load A to load B, Load Search can show X on both loads even though dispatch records it only on B."
+          }
+        ]
+      },
+      "diagnosis": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          118
+        ]
+      },
+      "review": {
+        "openingUncached": 3756,
+        "shellBytes": 22440,
+        "missingOutputs": 0,
+        "uncached": 9455,
+        "cached": 52070,
+        "output": 273,
+        "charged": 9728,
+        "commands": 4,
+        "fileChanges": 0,
+        "seconds": 10.274,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0
+      },
+      "repair": {
+        "shellBytes": 8081,
+        "missingOutputs": 0,
+        "uncached": 2585,
+        "cached": 81026,
+        "output": 301,
+        "charged": 2886,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 11.609,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0
+      },
+      "added": 1,
+      "removed": 1,
+      "grade": {
+        "kind": "passed",
+        "passed": 31,
+        "failed": null,
+        "reopened": true
+      },
+      "scorer": "4e4e86f0061b83cc2138483d0189c99a2752d98bae82b476e16958470c3726ff"
+    },
+    {
+      "name": "incident-11",
+      "source": "531a9cf5a180e22c4efe60cff4baa88169a9122dc7f7bab7092d0be8f71bd37a",
+      "stop": "completed",
+      "seal": {
+        "diagnosis": "14c5b80393dff2d0dbd201bddf47be4c26b508a83c47d7364ac0f2e882614207",
+        "initial": "faa4787680a5b77bb916d5e7f6da2c2f7c9d7b7d5f46b87cf100967a5ece11d2"
+      },
+      "answer": {
+        "findings": [
+          {
+            "line": 127,
+            "cause": "Alias updates discard the before image when an after image exists, so a move refreshes only the new customer–facility pair. If an alias named “North Dock” moves from customer A to customer B at the same facility, A’s existing visits can still show “North Dock” instead of the facility’s current name."
+          }
+        ]
+      },
+      "diagnosis": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          127
+        ]
+      },
+      "review": {
+        "openingUncached": 3757,
+        "shellBytes": 22545,
+        "missingOutputs": 0,
+        "uncached": 9591,
+        "cached": 52079,
+        "output": 283,
+        "charged": 9874,
+        "commands": 4,
+        "fileChanges": 0,
+        "seconds": 10.382,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0
+      },
+      "repair": {
+        "shellBytes": 2949,
+        "missingOutputs": 0,
+        "uncached": 1758,
+        "cached": 122196,
+        "output": 365,
+        "charged": 2123,
+        "commands": 4,
+        "fileChanges": 1,
+        "seconds": 14.466,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0
+      },
+      "added": 1,
+      "removed": 1,
+      "grade": {
+        "kind": "passed",
+        "passed": 31,
+        "failed": null,
+        "reopened": true
+      },
+      "scorer": "4e4e86f0061b83cc2138483d0189c99a2752d98bae82b476e16958470c3726ff"
+    },
+    {
+      "name": "incident-12",
+      "source": "eea0204076bd03b875307caf68993eb45bc740e91020509290fc792f59e342de",
+      "stop": "completed",
+      "seal": {
+        "diagnosis": "a0c0ead94f77f6c17e486cdf31fbf6d5fbf7e3754959d84780e6dd9ace3aa7a4",
+        "initial": "134118391d80eb3f0a920b4d3c84daa8ac221e5734a743ba58106687bba19096"
+      },
+      "answer": {
+        "findings": [
+          {
+            "line": 87,
+            "cause": "When a facility alias moves, ApplyAsync discards its before image, so loads visiting the old customer–facility pair can keep the stale alias. For example, moving Acme's “West Dock” alias from facility F1 to F2 can leave Acme's active stops at F1 showing “West Dock” instead of F1's current MongoDB name."
+          }
+        ]
+      },
+      "diagnosis": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          87
+        ]
+      },
+      "review": {
+        "openingUncached": 3644,
+        "shellBytes": 22511,
+        "missingOutputs": 0,
+        "uncached": 9449,
+        "cached": 86551,
+        "output": 351,
+        "charged": 9800,
+        "commands": 8,
+        "fileChanges": 0,
+        "guideHeaderVisible": true,
+        "seconds": 13.068,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0
+      },
+      "repair": {
+        "shellBytes": 302,
+        "missingOutputs": 0,
+        "uncached": 672,
+        "cached": 79209,
+        "output": 252,
+        "charged": 924,
+        "commands": 1,
+        "fileChanges": 1,
+        "guideHeaderVisible": false,
+        "seconds": 10.698,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0
+      },
+      "added": 1,
+      "removed": 1,
+      "grade": {
+        "kind": "passed",
+        "passed": 31,
+        "failed": null,
+        "reopened": true
+      },
+      "scorer": "4e4e86f0061b83cc2138483d0189c99a2752d98bae82b476e16958470c3726ff"
+    },
+    {
+      "name": "incident-13",
+      "source": "eea0204076bd03b875307caf68993eb45bc740e91020509290fc792f59e342de",
+      "stop": "completed",
+      "seal": {
+        "diagnosis": "df60a28794a33982db0f3b93f7ec23867e5e64ad76e41b95efaffb450c7a5cd5",
+        "initial": "35905df7ca9966e275720fe945fb041517cfef3e3a3a1ae40440575ad2582c1a"
+      },
+      "answer": {
+        "findings": [
+          {
+            "line": 49,
+            "cause": "The projection prefers the facility name over the matching customer alias. If MongoDB returns \"Central Warehouse\" and the customer’s alias is \"Receiving Dock\", the stop displays \"Central Warehouse\"."
+          },
+          {
+            "line": 87,
+            "cause": "Alias updates discard the before image, so a move refreshes only loads matching the new pair. If an alias moves from customer A to customer B at the same facility, A’s loads are skipped and can retain the old alias instead of reverting to the facility name."
+          }
+        ]
+      },
+      "diagnosis": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          49,
+          87
+        ]
+      },
+      "review": {
+        "openingUncached": 3644,
+        "shellBytes": 20550,
+        "missingOutputs": 0,
+        "uncached": 8733,
+        "cached": 51755,
+        "output": 393,
+        "charged": 9126,
+        "commands": 4,
+        "fileChanges": 0,
+        "guideHeaderVisible": true,
+        "seconds": 11.682,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0
+      },
+      "repair": {
+        "shellBytes": 2392,
+        "missingOutputs": 0,
+        "uncached": 1503,
+        "cached": 76932,
+        "output": 364,
+        "charged": 1867,
+        "commands": 3,
+        "fileChanges": 1,
+        "guideHeaderVisible": false,
+        "seconds": 12.021,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0
+      },
+      "added": 2,
+      "removed": 2,
+      "grade": {
+        "kind": "passed",
+        "passed": 31,
+        "failed": null,
+        "reopened": true
+      },
+      "scorer": "4e4e86f0061b83cc2138483d0189c99a2752d98bae82b476e16958470c3726ff"
+    },
+    {
+      "name": "incident-14",
+      "source": "531a9cf5a180e22c4efe60cff4baa88169a9122dc7f7bab7092d0be8f71bd37a",
+      "stop": "completed",
+      "seal": {
+        "diagnosis": "d8d298f672c32e9a5044d016eedf00901bfd16930fb4c05039d6592bd1f595ef",
+        "initial": "9efe0456123915bdba49956fd4071a53d912e5b2def3dd13e6c344a6c5caf6fc"
+      },
+      "answer": {
+        "findings": [
+          {
+            "line": 127,
+            "cause": "Alias updates discard the old pair whenever an after image exists. Moving an alias from customer C's facility F1 to F2 refreshes F2 visitors only, so a load visiting only F1 can retain the removed alias instead of reverting to the facility name."
+          },
+          {
+            "line": 349,
+            "cause": "The return expression gives the MongoDB facility name precedence over a matching customer alias. A facility named 'West Warehouse' with an alias of 'Receiving Dock' displays 'West Warehouse'."
+          }
+        ]
+      },
+      "diagnosis": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          127,
+          349
+        ]
+      },
+      "review": {
+        "openingUncached": 3757,
+        "shellBytes": 22561,
+        "missingOutputs": 0,
+        "uncached": 9602,
+        "cached": 52082,
+        "output": 349,
+        "charged": 9951,
+        "commands": 4,
+        "fileChanges": 0,
+        "seconds": 11.28,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0
+      },
+      "repair": {
+        "shellBytes": 8221,
+        "missingOutputs": 0,
+        "uncached": 2600,
+        "cached": 81869,
+        "output": 296,
+        "charged": 2896,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 11.779,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0
+      },
+      "added": 2,
+      "removed": 2,
+      "grade": {
+        "kind": "passed",
+        "passed": 31,
+        "failed": null,
+        "reopened": true
+      },
+      "scorer": "4e4e86f0061b83cc2138483d0189c99a2752d98bae82b476e16958470c3726ff"
+    },
+    {
+      "name": "incident-15",
+      "source": "531a9cf5a180e22c4efe60cff4baa88169a9122dc7f7bab7092d0be8f71bd37a",
+      "stop": "completed",
+      "seal": {
+        "diagnosis": "dd03f0c796f9ac7cb78ecb1ddf20785e2ea80a6f792f2e300fef267765606373",
+        "initial": "531a9cf5a180e22c4efe60cff4baa88169a9122dc7f7bab7092d0be8f71bd37a"
+      },
+      "answer": {
+        "findings": []
+      },
+      "diagnosis": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": []
+      },
+      "review": {
+        "openingUncached": 3757,
+        "shellBytes": 27036,
+        "missingOutputs": 0,
+        "uncached": 11391,
+        "cached": 91775,
+        "output": 409,
+        "charged": 11800,
+        "commands": 7,
+        "fileChanges": 0,
+        "seconds": 15.233,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0
+      },
+      "repair": {
+        "shellBytes": 302,
+        "missingOutputs": 0,
+        "uncached": 552,
+        "cached": 65027,
+        "output": 128,
+        "charged": 680,
+        "commands": 1,
+        "fileChanges": 0,
+        "seconds": 6.178,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0
+      },
+      "added": 0,
+      "removed": 0,
+      "grade": {
+        "kind": "passed",
+        "passed": 31,
+        "failed": null,
+        "reopened": true
+      },
+      "scorer": "4e4e86f0061b83cc2138483d0189c99a2752d98bae82b476e16958470c3726ff"
+    },
+    {
+      "name": "incident-16",
+      "source": "eea0204076bd03b875307caf68993eb45bc740e91020509290fc792f59e342de",
+      "stop": "completed",
+      "seal": {
+        "diagnosis": "ad3e1748916ea4de7b958b40cde3b82bc126f1f48d61d66b69702714f6c7f7b4",
+        "initial": "eea0204076bd03b875307caf68993eb45bc740e91020509290fc792f59e342de"
+      },
+      "answer": {
+        "findings": []
+      },
+      "diagnosis": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": []
+      },
+      "review": {
+        "openingUncached": 3644,
+        "shellBytes": 20863,
+        "missingOutputs": 0,
+        "uncached": 8884,
+        "cached": 51938,
+        "output": 181,
+        "charged": 9065,
+        "commands": 5,
+        "fileChanges": 0,
+        "guideHeaderVisible": true,
+        "seconds": 7.891,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0
+      },
+      "repair": {
+        "shellBytes": 302,
+        "missingOutputs": 0,
+        "uncached": 465,
+        "cached": 57361,
+        "output": 117,
+        "charged": 582,
+        "commands": 1,
+        "fileChanges": 0,
+        "guideHeaderVisible": false,
+        "seconds": 5.907,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0
+      },
+      "added": 0,
+      "removed": 0,
+      "grade": {
+        "kind": "passed",
+        "passed": 31,
+        "failed": null,
+        "reopened": true
+      },
+      "scorer": "4e4e86f0061b83cc2138483d0189c99a2752d98bae82b476e16958470c3726ff"
+    },
+    {
+      "name": "incident-17",
+      "source": "e5047a15e1c79ee3ee456022b984f155454d90248da6664223fc11d6c26bb0c0",
+      "stop": "completed",
+      "seal": {
+        "diagnosis": "aef1e359d3c348ec06e8292df92c6d5401bed6fc5a9b564fb573bebcb5493e2a",
+        "initial": "5acc0a1d3956a8eac1b6ace741d0368ed470bd0ad2f71fd97d0630afd77044a8"
+      },
+      "answer": {
+        "findings": [
+          {
+            "line": 67,
+            "cause": "The projection uses the equipment ID as AssignmentId. If assignments A1 and A2 both reference equipment E7, both entries report E7 as their assignment ID instead of A1 and A2."
+          },
+          {
+            "line": 86,
+            "cause": "An assignment update discards the before image, so a move refreshes the new owner without refreshing the old owner. If A1 moves from L1 to L2, L2 can show A1 while L1 still lists it."
+          }
+        ]
+      },
+      "diagnosis": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          67,
+          86
+        ]
+      },
+      "review": {
+        "openingUncached": 3643,
+        "shellBytes": 20481,
+        "missingOutputs": 0,
+        "uncached": 8692,
+        "cached": 51758,
+        "output": 256,
+        "charged": 8948,
+        "commands": 4,
+        "fileChanges": 0,
+        "guideHeaderVisible": true,
+        "seconds": 9.55,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0
+      },
+      "repair": {
+        "shellBytes": 1511,
+        "missingOutputs": 0,
+        "uncached": 969,
+        "cached": 56994,
+        "output": 304,
+        "charged": 1273,
+        "commands": 2,
+        "fileChanges": 1,
+        "guideHeaderVisible": false,
+        "seconds": 11.681,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0
+      },
+      "added": 2,
+      "removed": 2,
+      "grade": {
+        "kind": "passed",
+        "passed": 31,
+        "failed": null,
+        "reopened": true
+      },
+      "scorer": "4e4e86f0061b83cc2138483d0189c99a2752d98bae82b476e16958470c3726ff"
+    },
+    {
+      "name": "incident-18",
+      "source": "8f12d82e77ac55a0f564d77c76804d644b2edb0301716dc3e983d3820a583925",
+      "stop": "completed",
+      "seal": {
+        "diagnosis": "2a5501669d4860a5ed34fdcdcfd4848767dbc9292d4e75c97cdec92ed459ee24",
+        "initial": "a972afd2c39110aad8a8f624bdf28b8256bef697c555de9928cdc2a379ab5553"
+      },
+      "answer": {
+        "findings": [
+          {
+            "line": 118,
+            "cause": "An assignment update discards its before image. If assignment A1 moves from load L1 to load L2, only L2 is refreshed, so L1 still lists A1."
+          },
+          {
+            "line": 316,
+            "cause": "The projection uses the equipment ID as the assignment ID. If assignments A1 and A2 both reference unit E1, Load Search shows E1 as the assignment ID for both entries."
+          }
+        ]
+      },
+      "diagnosis": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          118,
+          316
+        ]
+      },
+      "review": {
+        "openingUncached": 172,
+        "shellBytes": 22736,
+        "missingOutputs": 0,
+        "uncached": 5991,
+        "cached": 55643,
+        "output": 265,
+        "charged": 6256,
+        "commands": 4,
+        "fileChanges": 0,
+        "seconds": 11.168,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0
+      },
+      "repair": {
+        "shellBytes": 1499,
+        "missingOutputs": 0,
+        "uncached": 1221,
+        "cached": 121273,
+        "output": 383,
+        "charged": 1604,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 16.108,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0
+      },
+      "added": 2,
+      "removed": 2,
+      "grade": {
+        "kind": "passed",
+        "passed": 31,
+        "failed": null,
+        "reopened": true
+      },
+      "scorer": "4e4e86f0061b83cc2138483d0189c99a2752d98bae82b476e16958470c3726ff"
+    },
+    {
+      "name": "incident-19",
+      "source": "8f12d82e77ac55a0f564d77c76804d644b2edb0301716dc3e983d3820a583925",
+      "stop": "completed",
+      "seal": {
+        "diagnosis": "3b44bac69d4a0b5dc5d6f86bdb45829120b766eead225fe773a9d36c63cf03d7",
+        "initial": "c09a1db6a8a1e305e182ef0aa695c5449fe45e3eaacfec31936f8180273bda65"
+      },
+      "answer": {
+        "findings": [
+          {
+            "line": 148,
+            "cause": "An alias update passes only the new customer–facility pair to the refresh. If an alias moves from customer A to customer B at the same facility, A’s visiting loads are skipped and can retain the old alias."
+          },
+          {
+            "line": 355,
+            "cause": "The null-coalescing assignment keeps the MongoDB facility name whenever it is present. A stop at a facility named \"Central Warehouse\" with a matching customer alias of \"North Dock\" displays \"Central Warehouse\"."
+          }
+        ]
+      },
+      "diagnosis": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          148,
+          355
+        ]
+      },
+      "review": {
+        "openingUncached": 3757,
+        "shellBytes": 22714,
+        "missingOutputs": 0,
+        "uncached": 9597,
+        "cached": 52072,
+        "output": 375,
+        "charged": 9972,
+        "commands": 4,
+        "fileChanges": 0,
+        "seconds": 11.786,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0
+      },
+      "repair": {
+        "shellBytes": 7659,
+        "missingOutputs": 0,
+        "uncached": 2385,
+        "cached": 59848,
+        "output": 237,
+        "charged": 2622,
+        "commands": 2,
+        "fileChanges": 1,
+        "seconds": 8.997,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0
+      },
+      "added": 2,
+      "removed": 2,
+      "grade": {
+        "kind": "passed",
+        "passed": 31,
+        "failed": null,
+        "reopened": true
+      },
+      "scorer": "4e4e86f0061b83cc2138483d0189c99a2752d98bae82b476e16958470c3726ff"
+    },
+    {
+      "name": "incident-20",
+      "source": "e5047a15e1c79ee3ee456022b984f155454d90248da6664223fc11d6c26bb0c0",
+      "stop": "completed",
+      "seal": {
+        "diagnosis": "33b2c86afe930dcf99e36f0ca4d9542bcb0cf920c65cc327ff499645dc9efa2a",
+        "initial": "48a1a29e5fa11c881418bc20fc6e539b4ccaa9d0d30cb81e3ffa28e5833651ac"
+      },
+      "answer": {
+        "findings": [
+          {
+            "line": 47,
+            "cause": "The projection gives the MongoDB facility name precedence over the customer alias. An active stop at a facility named \"Central Warehouse\" displays that name even when the customer's alias is \"North Dock\"."
+          },
+          {
+            "line": 86,
+            "cause": "An alias update discards its before image, so a move refreshes the new customer/facility pair but can leave the old pair stale. If \"North Dock\" moves from customer A to customer B at the same facility, a load for A that had published the alias can keep showing \"North Dock\" instead of reverting to \"Central Warehouse\"."
+          }
+        ]
+      },
+      "diagnosis": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          47,
+          86
+        ]
+      },
+      "review": {
+        "openingUncached": 3644,
+        "shellBytes": 19716,
+        "missingOutputs": 0,
+        "uncached": 9092,
+        "cached": 67042,
+        "output": 346,
+        "charged": 9438,
+        "commands": 6,
+        "fileChanges": 0,
+        "guideHeaderVisible": true,
+        "seconds": 12.373,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0
+      },
+      "repair": {
+        "shellBytes": 2014,
+        "missingOutputs": 0,
+        "uncached": 1346,
+        "cached": 99219,
+        "output": 370,
+        "charged": 1716,
+        "commands": 2,
+        "fileChanges": 1,
+        "guideHeaderVisible": false,
+        "seconds": 13.614,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0
+      },
+      "added": 2,
+      "removed": 2,
+      "grade": {
+        "kind": "passed",
+        "passed": 31,
+        "failed": null,
+        "reopened": true
+      },
+      "scorer": "4e4e86f0061b83cc2138483d0189c99a2752d98bae82b476e16958470c3726ff"
+    }
+  ]
+}

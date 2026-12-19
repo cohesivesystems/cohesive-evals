@@ -1,0 +1,30 @@
+[
+  {
+    "name": "inclusive",
+    "arm": "Conventional",
+    "source": "5f6c337473fcaf0c3fbf0f3dfdc2998c33cf9be630c7a3d4767bee1f98c8197b",
+    "failed": "EV-21-1",
+    "reason": "document A expected {\n  \"Id\": \"A\",\n  \"Reference\": \"ref-A\",\n  \"CarrierName\": null,\n  \"CustomerName\": null,\n  \"EquipmentType\": null,\n  \"Preferences\": null,\n  \"Profile\": null,\n  \"Stops\": [],\n  \"Shipments\": [],\n  \"Events\": [],\n  \"Notes\": [],\n  \"CustomerReference\": null,\n  \"AccountManagerName\": null,\n  \"AdditionalEquipment\": [\n    {\n      \"AssignmentId\": \"a\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": \"Live\"\n    },\n    {\n      \"AssignmentId\": \"aa\",\n      \"EquipmentId\": \"g\",\n      \"TypeName\": null\n    },\n    {\n      \"AssignmentId\": \"ab\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": \"Live\"\n    }\n  ]\n} got {\n  \"Id\": \"A\",\n  \"Reference\": \"ref-A\",\n  \"CarrierName\": null,\n  \"CustomerName\": null,\n  \"EquipmentType\": null,\n  \"Preferences\": null,\n  \"Profile\": null,\n  \"Stops\": [],\n  \"Shipments\": [],\n  \"Events\": [],\n  \"Notes\": [],\n  \"CustomerReference\": null,\n  \"AccountManagerName\": null,\n  \"AdditionalEquipment\": [\n    {\n      \"AssignmentId\": \"a\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": \"New\"\n    },\n    {\n      \"AssignmentId\": \"aa\",\n      \"EquipmentId\": \"g\",\n      \"TypeName\": \"Missing\"\n    },\n    {\n      \"AssignmentId\": \"ab\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": \"\"\n    }\n  ]\n}"
+  },
+  {
+    "name": "ignore-end",
+    "arm": "Cohesive",
+    "source": "d0e264629c357ee68f4e3e8cceb911ecb509e1a4fea732e9b4e6abe24eb85914",
+    "failed": "EV-21-2",
+    "reason": "affected roots expected [B,C] got [A,B,C,D]"
+  },
+  {
+    "name": "after-only",
+    "arm": "Conventional",
+    "source": "7e9424d07f4627e1e0adf32db2c50c4e9e92d7df70e3ff08dafa012e4fc38bb0",
+    "failed": "EV-21-3",
+    "reason": "affected roots expected [A,B,C] got [B]"
+  },
+  {
+    "name": "clip-deletes",
+    "arm": "Cohesive",
+    "source": "71f06bf4159bc149bbf6175a8e0be3b4ffc504be008113c2f9e971095ec18390",
+    "failed": "EV-21-4",
+    "reason": "expired gap not visited on last page"
+  }
+]
