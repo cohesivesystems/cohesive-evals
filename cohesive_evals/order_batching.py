@@ -19,6 +19,7 @@ from cohesive_evals import (
     order_races,
     order_read_write,
     order_saturation,
+    order_tail,
     order_width,
 )
 from cohesive_evals import order_handoff as gate
@@ -852,6 +853,18 @@ GROUPED = replace(
     folder=f"{PRESSURE.folder}/rejections/after",
     overlays=(*REJECTIONS.overlays, f"{PRESSURE.folder}/rejections/grouped.patch"),
 )
+GROUPED_TAIL = replace(
+    GROUPED,
+    folder=f"{PRESSURE.folder}/rejections/tail",
+    trials=(*GROUPED.trials, "fourth", "fifth", "sixth"),
+    order_commands=False,
+    overlays=(*GROUPED.overlays, f"{PRESSURE.folder}/rejections/tail/tail.patch"),
+)
+GROUPED_WARM = replace(
+    GROUPED_TAIL,
+    folder=f"{GROUPED_TAIL.folder}/warm",
+    overlays=(*GROUPED_TAIL.overlays, f"{GROUPED_TAIL.folder}/warm/warm.patch"),
+)
 WRITE_DISPATCH = replace(
     BATCH_LIMIT,
     folder="width/limit/dispatch",
@@ -1040,6 +1053,8 @@ STUDIES = {
     "pool-pressure": PRESSURE,
     "rejections-before": REJECTIONS,
     "rejections-after": GROUPED,
+    "grouped-tail": GROUPED_TAIL,
+    "grouped-warm": GROUPED_WARM,
     "quantity-reverse": QUANTITY_REVERSE,
     "fairness-tempo": TEMPO,
     "flow-reverse": FLOW_REVERSE,
@@ -1960,6 +1975,8 @@ def verified_inputs(probe, folder, study):
 def saturation_report(probe, folder, study):
     """Discard large read arrays between trials after checking all calls and clocks."""
     trials, inputs = trial_stream(probe, folder, study)
+    if study is GROUPED_TAIL or study is GROUPED_WARM:
+        return order_tail.summary(trials, study, sustained=study is GROUPED_WARM)
     if study.two_line == order_multi.Schedule.PRESSURE:
         return order_pool.summary(trials, study)
     groups = rotation_groups(study)

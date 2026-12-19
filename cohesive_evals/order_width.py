@@ -30,8 +30,17 @@ RESET = [
 ]
 
 
-def checked(data, trial, study, *, pool=8):
-    """Reconstruct the arm rotation and verify synchronized or scheduled buyer groups."""
+def checked(
+    data,
+    trial,
+    study,
+    *,
+    pool=8,
+    reverse=False,
+    warm_count=matrix.COUNT,
+    diagnostic=None,
+):
+    """Verify the expected rotation and warmups before deriving extra metrics from expanded clocks."""
     arms = tuple(study.strategies)
     cases = study.scenarios
     arrivals = study.two_line.scheduled_arrivals
@@ -48,7 +57,7 @@ def checked(data, trial, study, *, pool=8):
         or (not isolated and data["count"] != count)
         or data["rounds"] != rounds
         or data["warmups"] != 2
-        or (saturation and data.get("warmCount") != matrix.COUNT)
+        or (saturation and data.get("warmCount") != warm_count)
         or data["frequency"] != 1_000_000_000
         or data["clients"] != 8
         or (arrivals and data.get("pool") != pool)
@@ -69,7 +78,8 @@ def checked(data, trial, study, *, pool=8):
                 compact = order_read_write.compact_plan(trial, r, count, rate)
             batch = {}
             for j in range(len(arms)):
-                offset = -j if r % 2 else j
+                position = len(arms) - 1 - j if reverse else j
+                offset = -position if r % 2 else position
                 arm = arms[(r + trial + index + offset) % len(arms)]
                 row = next(samples)
                 if isolated:
@@ -151,6 +161,8 @@ def checked(data, trial, study, *, pool=8):
                         stats["meanCallUs"] = (
                             sum(row["ticks"]) + sum(reads["ticks"])
                         ) / (1000 * calls)
+                if diagnostic is not None:
+                    stats.update(diagnostic(row))
                 batch[arm] = stats
             yield name, batch
 

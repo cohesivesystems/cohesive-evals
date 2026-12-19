@@ -1,5 +1,47 @@
 # Native order placement
 
+## Does grouped placement still have a p99 penalty?
+
+**A short warmup left real first-pass bursts. The comparison with raw Npgsql reversed after longer warmups.** The SDK stayed at [d1b21cf3](https://github.com/cohesivesystems/cohesive/commit/d1b21cf38538e03a02ef7e9fd41ebab41a356621) throughout. No change to atomicity, batching or execution evidence was needed.
+
+The original 11.43 vs 6.91 ms compared separate medians. Cohesive actually had lower scheduled order p99 in two of the three pairs. In the one loss, 313 of its 320 slowest orders were scheduled in the first second. We repeated the comparison with command tracing disabled, using 12 connections, scarce items first, 2/5/10/15-line baskets and 20,000 scheduled calls/s. Each 16-second window contains 288,000 reads and 32,000 attempts. Order p99 includes the wait to launch and both placement and stockout outcomes.
+
+### Separating first-pass bursts from sustained performance
+
+The [short-warmup study](width/mixed/traffic/saturation/isolated/upper/profile/rejections/tail/validated/summary.json) used all six implementation orders, one per fresh database. Each process ran the same schedule a second time with the implementation order reversed and a fresh pool. Each pass used two warmups of 128 attempts per implementation. The [follow-up](width/mixed/traffic/saturation/isolated/upper/profile/rejections/tail/warm/validated/summary.json) repeated the first passes on six new databases, increasing each warmup to 8,192 attempts with the same nine reads per attempt. Each cell gives **Cohesive / raw Npgsql scheduled order p99 in ms**.
+
+| First-pass order | Short warmup | Short warmup, reversed second pass | Longer warmup |
+| --- | ---: | ---: | ---: |
+| Cohesive, EF, Npgsql | 22.58 / 7.41 | 5.98 / 7.06 | 6.21 / 48.94 |
+| EF, Npgsql, Cohesive | 6.38 / 7.49 | 6.34 / 7.60 | 5.72 / 7.18 |
+| Npgsql, Cohesive, EF | 14.75 / 8.21 | 5.85 / 7.38 | 6.04 / 7.49 |
+| Npgsql, EF, Cohesive | 8.48 / 9.05 | 6.66 / 8.63 | 6.51 / 7.56 |
+| Cohesive, Npgsql, EF | 49.42 / 7.35 | 6.06 / 7.95 | 6.42 / 7.85 |
+| EF, Cohesive, Npgsql | 19.27 / 7.70 | 5.94 / 7.39 | 5.98 / 7.10 |
+
+Cohesive had lower p99 in 8/12 short-warmup windows. All four losses came on the first pass. In each loss the slowest 320 orders all fell in the first five seconds, and read p99 peaked in the same second as the largest concentration of slow orders. Those orders averaged 18.45–54.29 ms inside the call across the four losses, versus 0.81–12.00 ms waiting to launch. The median of the 16 one-second order p99s favored Cohesive in every window. The whole-window result was sensitive to the bursts. Taking the geometric mean of the two ratios per database favored Cohesive in only 2/6 databases (two-sided sign test p = 0.6875).
+
+With longer warmups Cohesive had lower order p99 in 6/6 databases. The median within-pair ratio was 0.812, **18.8% lower**, with a median difference of −1.44 ms. The 48.94 ms Npgsql spike is included. Omitting that pair as a sensitivity check gives 18.2% lower across the other five. The two-sided sign test gives p = 0.03125 for six pairs. Treat this as exploratory because we chose the follow-up after seeing the bursts and ran it separately. The evidence does not distinguish JIT, cache warming, managed pauses or other scheduling effects. These results describe warmed traffic on this host and leave startup latency an open concern.
+
+| Longer warmup, median per implementation | Cohesive | Raw Npgsql | EF Core |
+| --- | ---: | ---: | ---: |
+| Scheduled order p99, ms | 6.13 | 7.52 | 10,820 |
+| Scheduled read p99, ms | 2.81 | 2.75 | 10,816 |
+| Middle-window completions/s | 20,001 | 20,000 | 12,020 |
+| Windows keeping pace | 6/6 | 6/6 | 0/6 |
+| Client CPU µs/call | 145.3 | 151.7 | 272.5 |
+| Bytes/call | 6,943 | 3,560 | 37,084 |
+
+EF Core accumulated a backlog at this rate. Cohesive and Npgsql both kept pace in all 18 windows. Their longer-warmup p99s were 6.35 vs 7.81 ms on committed orders and 5.86 vs 7.26 ms on stockouts. Across both studies the harness checked 15,552,000 reads, 753,117 placements and 974,883 rejections. Both studies retain the wire, evidence, rollback and final-state checks. Three short-warmup attempts failed the [host activity checks](#host-activity-and-replay) and were repeated with the same schedule. Their [resource records and digests](width/mixed/traffic/saturation/isolated/upper/profile/rejections/tail/excluded.json) are separate. No latency threshold excluded a window.
+
+Replay both sets of raw clocks and checks from the repository root.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study grouped-tail
+python3 -m cohesive_evals.order_batching "$probe" --study grouped-warm
+```
+
 ## Stockouts and grouped inventory updates at 20,000 calls/s
 
 **Waiting for the first inventory command accounted for 89–91% of the extra connection time spent on rejected orders versus raw Npgsql.** That command can be held up by a different buyer who has already acquired the scarce SKU. Grouping the winner’s remaining independent updates shortened that interval. With the new opt-in mode, Cohesive spent less connection time per rejection than raw Npgsql in all three trials.

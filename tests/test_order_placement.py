@@ -26,6 +26,7 @@ from cohesive_evals import (
     order_read_write,
     order_reduction,
     order_saturation,
+    order_tail,
     order_width,
     order_write_plans,
     order_write_response,
@@ -517,6 +518,115 @@ class PlacementTests(unittest.TestCase):
     def test_stockout_base(self):
         """Replay the original twelve-connection transaction profile."""
         self.check_stockouts(order_batching.REJECTIONS)
+
+    def test_grouped_tail_pairing(self):
+        """Give each database one vote and cancel reciprocal order effects."""
+
+        def block(left, right):
+            """Build one matched p99 observation from two latencies."""
+            return {"sdk": {"p99": left}, "csharp": {"p99": right}}
+
+        tied = order_tail.paired([block(5, 10), block(20, 10)], "p99")
+        self.assertEqual(tied["databaseRatios"], [1])
+        self.assertEqual(tied["signTestTwoSided"], 1)
+        # Pair the windows directly, even when one control is an outlier.
+        windows = [block(1, 10), block(9, 8), block(10, 9), block(20, 100)]
+        paired = order_tail.paired(windows, "p99")
+        self.assertAlmostEqual(paired["pairedRatio"], median([0.1, 9 / 8, 10 / 9, 0.2]))
+        self.assertEqual(paired["faster"], 2)
+        unanimous = order_tail.paired([block(8, 10), block(9, 10)] * 6, "p99")
+        self.assertEqual(unanimous["signTestTwoSided"], 2 / 64)
+
+    def test_grouped_tail_burst(self):
+        """Use the same slowest orders for launch and in-call time, including the last offset."""
+        targets = [i * 1_000_000_000 for i in range(16) for _ in range(25)]
+        targets[-1] = 16_000_000_001
+        clocks = {"starts": targets.copy(), "targets": targets, "ticks": [1000] * 400}
+        row = {
+            **clocks,
+            "placed": [True, False] * 200,
+            "commands": None,
+            "pauseNs": 0,
+            "elapsed": 17_000_000_000,
+            "reads": clocks,
+            "starts": targets.copy(),
+            "ticks": [1000] * 400,
+        }
+        row["starts"][-1] += 12000
+        row["ticks"][-4:-1] = [9000] * 3
+        result = order_tail.details(row)
+        self.assertEqual(result["slowestBySecond"], [0] * 15 + [4])
+        self.assertEqual(result["slowestMeanLaunchUs"], 3)
+        self.assertEqual(result["slowestMeanCallUs"], 7)
+        self.assertEqual(result["typicalSecondUs"], 1)
+        self.assertEqual(result["orderSecondsUs"][-1], 13)
+        for change in (
+            {"commands": []},
+            {"pauseNs": -1},
+            {"pauseNs": row["elapsed"] + 1},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                order_tail.details(row | change)
+
+    def test_grouped_tail_replay(self):
+        """Reconstruct balance, matched p99 ratios and tail counts from every qualifying pair."""
+        report = order_batching.replay(PROBE, order_batching.GROUPED_TAIL)["validated"]
+        windows = report["windows"]
+        self.assertEqual(len(windows), 12)
+        self.assertEqual(len(report["resources"]), 6)
+        self.assertEqual(len({tuple(w["order"]) for w in windows[::2]}), 6)
+        for first, second in zip(windows[::2], windows[1::2], strict=True):
+            self.assertEqual(first["database"], second["database"])
+            self.assertEqual(first["order"], second["order"][::-1])
+        for arm in ("sdk", "ef", "csharp"):
+            totals = report["arms"][arm]
+            self.assertEqual(totals["reads"], 12 * 288000)
+            self.assertEqual(totals["placed"] + totals["rejected"], 12 * 32000)
+            for window in windows:
+                sample = window[arm]
+                self.assertEqual(sum(sample["slowestBySecond"]), 320)
+                self.assertEqual(len(sample["readSecondsUs"]), 16)
+                self.assertEqual(
+                    sample["typicalSecondUs"], median(sample["orderSecondsUs"])
+                )
+                self.assertGreaterEqual(
+                    sample["slowestMeanLaunchUs"] + sample["slowestMeanCallUs"],
+                    sample["p99ScheduledUs"],
+                )
+        for key, summary in report["sdkVsNpgsql"].items():
+            ratios = [w["sdk"][key] / w["csharp"][key] for w in windows]
+            self.assertEqual(summary["faster"], sum(x < 1 for x in ratios))
+            self.assertAlmostEqual(summary["pairedRatio"], median(ratios))
+            for i, ratio in enumerate(summary["databaseRatios"]):
+                self.assertAlmostEqual(ratio**2, ratios[2 * i] * ratios[2 * i + 1])
+
+    def test_grouped_warm_replay(self):
+        """Verify the longer warmup uses the exact first-pass permutations and request volume."""
+        report = order_batching.replay(PROBE, order_batching.GROUPED_WARM)["validated"]
+        prior = read_json(
+            PROBE / order_batching.GROUPED_TAIL.folder / "validated/summary.json"
+        )
+        self.assertEqual(report["sdk"], prior["sdk"])
+        self.assertEqual(report["ordersPerWarmup"], 8192)
+        self.assertEqual(prior["ordersPerWarmup"], 128)
+        self.assertEqual(len(report["windows"]), 6)
+        for warm, cold in zip(report["windows"], prior["windows"][::2], strict=True):
+            self.assertEqual(
+                (warm["database"], warm["order"]), (cold["database"], cold["order"])
+            )
+            for arm in warm["order"]:
+                r = warm[arm]
+                self.assertEqual(r["placed"] + r["rejected"], 32000)
+                self.assertEqual(r["reads"], 288000)
+                self.assertEqual(sum(r["slowestBySecond"]), 320)
+        for key, summary in report["sdkVsNpgsql"].items():
+            ratios = [w["sdk"][key] / w["csharp"][key] for w in report["windows"]]
+            self.assertEqual(ratios, summary["databaseRatios"])
+            self.assertEqual(summary["faster"], sum(x < 1 for x in ratios))
+
+    def test_grouped_tail_exclusions(self):
+        """Check physical CPU exclusions independently of the measured latency."""
+        self.check_exclusions(order_batching.GROUPED_TAIL, 3)
 
     def test_stockout_grouped(self):
         """Confirm the saved round trips without changing the number of writes or commits."""
