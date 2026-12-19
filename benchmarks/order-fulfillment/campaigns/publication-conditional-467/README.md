@@ -38,3 +38,5 @@ python3.13 "$RUNNER/evidence.py" "$ROOT" report
 ```
 
 Qualification additionally exercised private copies of the #463 slot 0 draft, the same draft with submission commands and the slot 4 broken final. The expected decisions were documentation only, preserve and repair. Keep participant code, fixture rows, logs, transcripts and private snapshots out of the published report.
+
+See [the five-pair comparison](results.md).
