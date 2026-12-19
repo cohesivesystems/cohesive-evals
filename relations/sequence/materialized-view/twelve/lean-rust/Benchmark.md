@@ -9,6 +9,9 @@ observations below describe the original baseline.
 [Dependency strategy results](strategies/README.md) compare the ordered
 layout with grouped membership and indexed source lookups.
 
+[Provider batching results](acquisition/README.md) rerun the indexed
+and grouped profiles with bounded overlap and show PostgreSQL calls and rows.
+
 ## What to investigate first
 
 1. **Index compatibility.** The unmodified schema missed the first-build
