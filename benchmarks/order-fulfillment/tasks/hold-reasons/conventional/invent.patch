@@ -1,0 +1,9 @@
+--- a/src/Fulfillment.Application/HoldHistory.cs
++++ b/src/Fulfillment.Application/HoldHistory.cs
+@@ -21,5 +21,5 @@
+                 SELECT position, held FROM changes ORDER BY position OFFSET $2 LIMIT 1
+             )
+-            SELECT s.held, CASE WHEN s.held THEN coalesce(e.hold->>'reason', 'Unknown') END
++            SELECT s.held, CASE WHEN s.held THEN coalesce(e.hold->>'reason', 'Quality') END
+             FROM selected s
+             LEFT JOIN order_recovery e ON e.subject = $1 AND e.hold->>'action' = (
