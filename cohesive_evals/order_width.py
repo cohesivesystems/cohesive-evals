@@ -493,6 +493,11 @@ def creation_groups(check, *, ordered=False, limit=CREATION_LIMIT):
     ]
 
 
+def provider(arm):
+    """Both variable and fixed process arms exercise the same SDK wire protocol."""
+    return "sdk" if arm in ("fixed", "foreach") else arm
+
+
 def preflight(data, study):
     """Check rollback at the final lock and success for every size and implementation."""
     expected = [
@@ -514,9 +519,11 @@ def preflight(data, study):
                 "width": width,
                 "arm": arm,
                 "failure": "processes.atomic.conflict"
-                if arm in ("sdk", "split")
+                if provider(arm) in ("sdk", "split")
                 else "23505",
-                "operations": 2 * width + 2 if arm in ("sdk", "split") else None,
+                "operations": 2 * width + 2
+                if provider(arm) in ("sdk", "split")
+                else None,
             }
             for width in study.two_line.widths
             for arm in study.strategies
@@ -535,13 +542,15 @@ def preflight(data, study):
         if arm == "split" and not reject:
             if traces[width] != (check["DefinitionOrder"], check["TraceOrder"]):
                 raise ValueError("Different operation order for the split control")
-        elif arm == "sdk" and not reject:
+        elif provider(arm) == "sdk" and not reject:
             traces[width] = check["DefinitionOrder"], check["TraceOrder"]
-            groups[width] = creation_groups(
+            sizes = creation_groups(
                 check,
                 ordered=study.two_line != order_multi.Schedule.WIDTH,
                 limit=study.ordered_limit,
             )
+            if groups.setdefault(width, sizes) != sizes:
+                raise ValueError("Different creation batches across SDK processes")
         elif check["TraceOrder"] is not None or check["DefinitionOrder"] is not None:
             raise ValueError("Unexpected success trace")
     return groups
@@ -598,7 +607,7 @@ def durations(sample, expected, inventory_trips):
 
 def inventory_trips(arm, width, study):
     """The grouped route uses the first lock, the remaining locks and the middle updates."""
-    if study.grouped_updates and arm == "sdk" and width >= 4:
+    if study.grouped_updates and provider(arm) == "sdk" and width >= 4:
         return 3
     return width
 
@@ -628,7 +637,7 @@ def profile(trials, study):
                 tags = commands("sdk", width, ordered_groups(width, CREATION_LIMIT))
             else:
                 tags = commands(
-                    arm, width, groups[width], grouped=study.grouped_updates
+                    provider(arm), width, groups[width], grouped=study.grouped_updates
                 )
             for sample in record["samples"]:
                 buckets[pair].append(

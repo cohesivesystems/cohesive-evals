@@ -880,6 +880,16 @@ GROUPED_WARM = replace(
     folder=f"{GROUPED_TAIL.folder}/warm",
     overlays=(*GROUPED_TAIL.overlays, f"{GROUPED_TAIL.folder}/warm/warm.patch"),
 )
+FOREACH = replace(
+    GROUPED_WARM,
+    revision="2e97007924039af147a774027a8554372fcf9c99",
+    folder="width/foreach/mixed",
+    two_line=order_multi.Schedule.FOREACH,
+    strategies={"fixed": "Fixed size", "foreach": "Variable size"},
+    trials=(*GROUPED_WARM.trials, "seventh", "eighth"),
+    sources=(*GROUPED_WARM.sources, "width/foreach/PlaceBasket.cs"),
+    overlays=(*GROUPED_WARM.overlays, "width/foreach/mixed/compare.patch"),
+)
 WRITE_DISPATCH = replace(
     BATCH_LIMIT,
     folder="width/limit/dispatch",
@@ -1071,6 +1081,7 @@ STUDIES = {
     "rejections-after": GROUPED,
     "grouped-tail": GROUPED_TAIL,
     "grouped-warm": GROUPED_WARM,
+    "foreach-mixed": FOREACH,
     "quantity-reverse": QUANTITY_REVERSE,
     "fairness-tempo": TEMPO,
     "flow-reverse": FLOW_REVERSE,
@@ -1991,6 +2002,8 @@ def verified_inputs(probe, folder, study):
 def saturation_report(probe, folder, study):
     """Discard large read arrays between trials after checking all calls and clocks."""
     trials, inputs = trial_stream(probe, folder, study)
+    if study is FOREACH:
+        return order_tail.foreach_summary(trials, study)
     if study is GROUPED_TAIL or study is GROUPED_WARM:
         return order_tail.summary(trials, study, sustained=study is GROUPED_WARM)
     if study.two_line == order_multi.Schedule.PRESSURE:

@@ -1394,6 +1394,61 @@ class PlacementTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "operation order"):
             order_width.preflight(first, study)
 
+    def test_foreach_scheduled_latency(self):
+        """The combined percentile must weight individual calls and include launch delays."""
+        row = {
+            "commands": None,
+            "pauseNs": 0,
+            "elapsed": 1000000,
+            "starts": [5000, 3000],
+            "targets": [2000, 1000],
+            "ticks": [9000, 20000],
+            "keys": [["a", "b"], ["c"] * 5],
+            "reads": {"starts": [1000] * 98, "ticks": [1000] * 98, "targets": [0] * 98},
+        }
+        stats = order_tail.basket_latencies(row)
+        self.assertEqual(stats["mixedP99Us"], 12)
+        self.assertEqual(stats["orderP99ByWidthUs"], {"2": 12, "5": 22})
+        with self.assertRaises(ValueError):
+            order_tail.basket_latencies(row | {"commands": []})
+
+    def test_foreach_mixed_replay(self):
+        """Recompute balanced fixed and variable comparisons across all offers and widths."""
+        report = order_batching.replay(PROBE, order_batching.FOREACH)["validated"]
+        self.check_exclusions(order_batching.FOREACH, 1)
+        self.assertEqual(report["reads"], 11980800)
+        self.assertEqual(report["placed"] + report["rejected"], 1331200)
+        for width, trips in (("2", 4), ("5", 5), ("8", 5), ("10", 5), ("15", 5)):
+            for arm in ("fixed", "foreach"):
+                wire = report["wire"][width][arm]
+                self.assertEqual(wire["roundTrips"], trips)
+                self.assertEqual(wire["orders"], 256)
+        for rate in (20000, 32000):
+            case = report["cases"][f"{rate}cps-first"]
+            rows = case["windows"]
+            self.assertEqual(
+                Counter(w["order"][0] for w in rows), {"fixed": 4, "foreach": 4}
+            )
+            for window in rows:
+                for arm in ("fixed", "foreach"):
+                    sample = window[arm]
+                    self.assertEqual(sample["reads"], rate * 16 * 9 // 10)
+                    self.assertEqual(
+                        {k: v["attempts"] for k, v in sample["bySize"].items()},
+                        {str(width): rate * 16 // 40 for width in (2, 5, 10, 15)},
+                    )
+            for key in (
+                "windowCallsPerSecond",
+                "mixedP99Us",
+                "p99ScheduledUs",
+                "bytesPerCall",
+            ):
+                ratios = [w["foreach"][key] / w["fixed"][key] for w in rows]
+                paired = case["foreachVsFixed"][key]
+                self.assertEqual(paired["databaseRatios"], ratios)
+                self.assertEqual(paired["pairedRatio"], median(ratios))
+                self.assertEqual(paired["higher"], sum(r > 1 for r in ratios))
+
     def test_variable_basket_replay(self):
         """Check command counts for all admitted nonempty baskets independently of timings."""
         study = order_batching.VARIABLE

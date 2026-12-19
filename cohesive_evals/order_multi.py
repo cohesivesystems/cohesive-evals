@@ -94,11 +94,17 @@ class Schedule(Enum):
     NARROW = auto()
     UPPER = auto()
     PRESSURE = auto()
+    FOREACH = auto()
 
     @property
     def quiet_host(self):
         """Require physical CPU checks for the adjacent grids and connection profile."""
-        return self in (Schedule.NARROW, Schedule.UPPER, Schedule.PRESSURE)
+        return self in (
+            Schedule.NARROW,
+            Schedule.UPPER,
+            Schedule.PRESSURE,
+            Schedule.FOREACH,
+        )
 
     @property
     def isolated(self):
@@ -116,6 +122,8 @@ class Schedule(Enum):
             return NARROW_RATES
         if self == Schedule.PRESSURE:
             return {"20000cps-first": 20000}
+        if self == Schedule.FOREACH:
+            return {"20000cps-first": 20000, "32000cps-first": 32000}
         if self == Schedule.UPPER:
             return UPPER_RATES
         if self == Schedule.ISOLATED:
