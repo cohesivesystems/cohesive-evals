@@ -59,6 +59,13 @@ def pins(root, binary):
     if (root / "verification.json").exists():
         gate["verification"] = read_json(root / "verification.json")
         gate["verificationReport"] = sha(HERE / "evidence.py")
+    notice = ""
+    if (root / "repair.json").exists():
+        from repair_phase import NOTICE, HERE as REPAIR
+        gate["repair"] = read_json(root / "repair.json")
+        if gate["repair"] != dict(percent=20, threshold=32000, verifier=sha(REPAIR / "repair_phase.py")):
+            raise ValueError("Changed repair policy")
+        notice = "\n" + NOTICE + "\n"
     settings = {}
     standard = None
     for name in ARMS:
@@ -77,6 +84,10 @@ def pins(root, binary):
         if not text.startswith(BUDGET.prompt((stage / "task.md").read_text())):
             raise ValueError("Task drift")
         addition = "\n" + COMMON + (" " + CUE if name == "indexed" else "") + "\n"
+        if notice:
+            if checkpoint.get("repairReservePercent") != 20 or text.count(notice) != 1:
+                raise ValueError("Missing budget notice")
+            text = text.replace(notice, "")
         if text.count(addition) != 1 or hashlib.sha256(text.replace(addition, "").encode()).hexdigest() != old["conditions"]["standard"]["prompt"]:
             raise ValueError("Prompt drift")
         control = read_json(folder / "qualified.json")["outcome"]
@@ -110,6 +121,8 @@ def rows(root, order):
         if not (saved / "metrics.json").exists():
             continue
         dispatch = read_json(saved / "dispatch.json")
+        if dispatch.get("repairReservePercent") != (20 if (root / "repair.json").exists() else None):
+            raise ValueError("Incorrect repair reserve")
         if dispatch["packet"] != (folder / "prompt.txt").read_text():
             raise ValueError("Unexpected packet")
         if (dispatch["publicationTools"] != assets(root)

@@ -306,6 +306,13 @@ invocation in SUBMISSION.md, plus the commands to run your tests. {dotnet_test_i
         from passing_source import retain
         observations["completed"] = retain
         environment["retainPublicationPasses"] = True
+    if "repairReservePercent" in checkpoint:
+        if (checkpoint["repairReservePercent"] != 20 or policy.limit != 40000
+                or policy.name != "uncached-plus-output" or "completed" not in observations):
+            raise ValueError("Expected warehouse 80/20 repair policy")
+        from repair_phase import handoff
+        observations["repair"] = handoff(stage)
+        environment["repairReservePercent"] = 20
     if "publicationTools" in checkpoint:
         if arm != "cohesive-mcp" or not catalog or not search:
             raise ValueError("Expected the warehouse discovery arm")

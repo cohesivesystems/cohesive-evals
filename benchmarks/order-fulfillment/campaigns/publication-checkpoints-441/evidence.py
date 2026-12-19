@@ -101,6 +101,9 @@ def inspect_slot(root, slot, replay=False):
         first = restore(root, slot, "first", folder, captures[0] / "work")
     result = milestones(events)
     result.update(navigation_pages(actions))
+    if (root / "repair.json").exists():
+        from repair_evidence import audit_repair
+        result.update(audit_repair(session, events, read_json(saved / "session.json"), final))
     result.update(complete_reads(events, folder / "trees" / campaign.prior.CS / "work"))
     changed = None
     if last:
@@ -134,6 +137,10 @@ def report(root):
         directory = HERE.parent / "publication-ranked-451"
     if "verification" in read_json(root / "pins.json"):
         directory = HERE.parent / "publication-verify-460"
+    if "repair" in read_json(root / "pins.json"):
+        directory = HERE.parent / "publication-repair-463"
+    if "repair" in read_json(root / "pins.json"):
+        directory = HERE.parent / "publication-repair-463"
     write_tables(directory, rows, activities)
 
 

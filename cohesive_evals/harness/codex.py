@@ -35,7 +35,7 @@ def read_config(mcp_manifest, participant=None):
             for arg in ("-c", f"mcp_servers.{name}.{key}={json.dumps(value)}")]
 
 
-async def rpc(app, serial, method, params, *, jsonrpc=False):
+async def rpc(app, serial, method, params, *, jsonrpc=False, notify=None):
     """Request one action and consume startup notifications until its matched response arrives."""
     request = dict(id=serial, method=method, params=params)
     if jsonrpc:
@@ -48,6 +48,8 @@ async def rpc(app, serial, method, params, *, jsonrpc=False):
             if "error" in response:
                 raise RuntimeError(f"{method}: {response['error']}")
             return response["result"]
+        if notify is not None:
+            notify(response)
     raise RuntimeError(f"Controller exited during {method}")
 
 
@@ -132,42 +134,91 @@ async def controller(work, binary, model, mcp, *, writable=False, extra_args=(),
         yield app, container, thread, env, exposed
 
 
-async def observe(app, thread, turn, output, start, policy=ORIGINAL, *, seconds=SECONDS, completed=None):
-    """Enforce the selected usage policy and wall deadline. Keep completed tool events and the exact stop reason."""
+async def observe(app, thread, turn, output, start, policy=ORIGINAL, *, seconds=SECONDS,
+                  completed=None, repair=None, params=None):
+    """Meter a thread through an optional verification handoff using one deadline and one ledger."""
     meter = Meter(policy)
     reason = None
+    phase = None
     with (output / "events.jsonl").open("x") as log:
+        def account(event):
+            """Capture notifications even if they arrive before the interrupt acknowledgement."""
+            method = event.get("method")
+            if method in ("item/completed", USAGE_EVENT, "turn/completed", "error"):
+                log.write(json.dumps(event) + "\n")
+                log.flush()
+            if completed is not None and method == "item/completed":
+                completed(output, event["params"]["item"])
+            update = token_update(event)
+            if update is not None:
+                meter.update(*update)
+
+        async def pause():
+            """Wait for both interrupt acknowledgement and turn completion before copying files."""
+            finished = False
+
+            def drain(event):
+                """Handle either notification ordering without swallowing a usage update."""
+                nonlocal finished
+                account(event)
+                if event.get("method") == "turn/completed" and event["params"]["turn"]["id"] == turn:
+                    finished = True
+
+            await rpc(app, 98, "turn/interrupt", dict(threadId=thread, turnId=turn), notify=drain)
+            while not finished:
+                raw = await asyncio.wait_for(app.stdout.readline(), 60)
+                if not raw:
+                    raise RuntimeError("Controller exited before verification")
+                drain(json.loads(raw))
+
+        active = True
         try:
             async with asyncio.timeout_at(start + seconds):
                 while raw := await app.stdout.readline():
                     event = json.loads(raw)
+                    account(event)
                     method = event.get("method")
-                    if method in ("item/completed", USAGE_EVENT, "turn/completed", "error"):
-                        log.write(json.dumps(event) + "\n")
-                        log.flush()
-                    if completed is not None and method == "item/completed":
-                        completed(output, event["params"]["item"])
-                    update = token_update(event)
-                    if update is not None and meter.update(*update):
+                    if meter.crossing is not None:
                         reason = "token-budget"
                         break
                     if method == "turn/completed":
                         reason = event["params"]["turn"]["status"]
+                        active = False
+                    boundary = method == USAGE_EVENT and meter.charged >= policy.limit * 4 // 5
+                    if repair and phase is None and (boundary or reason == "completed") and meter.usage:
+                        if active:
+                            await pause()
+                            active = False
+                        if meter.crossing is not None:
+                            reason = "token-budget"
+                            break
+                        remaining = policy.limit - meter.charged
+                        message, evidence = await repair(output, remaining)
+                        phase = dict(evidence, charged=meter.charged, remaining=remaining,
+                                     seconds=round(asyncio.get_running_loop().time() - start, 3))
+                        next_input = [dict(type="text", text=message, text_elements=[])]
+                        result = await rpc(app, 6, "turn/start", dict(params, input=next_input), notify=account)
+                        turn = result["turn"]["id"]
+                        active = True
+                        reason = None
+                    elif reason is not None:
                         break
                 else:
                     raise RuntimeError("Controller exited during authoring")
         except TimeoutError:
             reason = "wall-budget"
-        if reason in ("token-budget", "wall-budget"):
-            # Stop the model and its remote execution before freezing the writable files.
+        if active and reason in ("token-budget", "wall-budget"):
             await rpc(app, 99, "turn/interrupt", dict(threadId=thread, turnId=turn))
     if reason == "completed" and meter.usage is None:
         raise ValueError("Completed author turn without usage")
-    return dict(stop=reason, usage=meter.usage, budget=meter.summary() if meter.usage else None,
-                elapsedSeconds=round(asyncio.get_running_loop().time()-start, 3))
+    result = dict(stop=reason, usage=meter.usage, budget=meter.summary() if meter.usage else None,
+                  elapsedSeconds=round(asyncio.get_running_loop().time()-start, 3))
+    if repair:
+        result["verification"] = phase
+    return result
 
 
-async def run(app, thread, env, packet, output, policy, *, effort=None, seconds=SECONDS, completed=None):
+async def run(app, thread, env, packet, output, policy, *, effort=None, seconds=SECONDS, completed=None, repair=None):
     """Start a bounded author turn, inheriting model effort only when it was left unspecified."""
     start = asyncio.get_running_loop().time()
     params = dict(threadId=thread, environments=env,
@@ -176,4 +227,5 @@ async def run(app, thread, env, packet, output, policy, *, effort=None, seconds=
     if effort is not None:
         params["effort"] = effort
     result = await rpc(app, 5, "turn/start", params)
-    return await observe(app, thread, result["turn"]["id"], output, start, policy, seconds=seconds, completed=completed)
+    return await observe(app, thread, result["turn"]["id"], output, start, policy, seconds=seconds, completed=completed,
+                         repair=repair, params=params)
