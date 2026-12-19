@@ -40,6 +40,11 @@ The explicit variant also meets the quantity event requirement. The original SQL
 
 ## Reproduce
 
+The checked-in reports retain their original runner hashes. The SQL runs predate the SDK replay.
+The SDK runs at `670fda8f` used archived H2 checkpoints. Fresh H2 runs use the updated
+fixture, runner and binding together. Both must reproduce the same complete recovery results.
+Run `python3.11 test_parent.py` from this directory to check the provenance gate.
+
 Keep the inputs and environment from [H2 qualification](../README.md#reproduce). Use fresh output directories. Earlier suites run on separate restores with the same event binding enabled.
 
 ```sh

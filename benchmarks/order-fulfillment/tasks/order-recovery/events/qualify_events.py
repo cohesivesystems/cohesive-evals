@@ -18,16 +18,32 @@ from recovery_checks import exercise
 from rollback import sql
 
 
-def copy_parent(prior, checkpoint, out):
-    """Verify both checkpoints and return a clean copy of the exact H1 application."""
-    origin = json.loads((checkpoint.parent / "results.json").read_text())
+def verify_recovery(origin):
+    """Accept the archived or requalified H2 harness as a unit, with identical behavior."""
     store = origin["store"]
     if store not in ("conventional", "postgres"):
         raise ValueError("PostgreSQL parent required")
     pin = json.loads((HERE.parent / f"{store}-results.json").read_text())
-    for key in ("application", "sdk", "results", "fixture", "oracle", "contract"):
+    for key in ("application", "sdk", "results", "oracle", "contract", "practice"):
         if pin[key] != origin[key]:
             raise ValueError("Unrecognized H2 evidence for " + key)
+    # The event replay extended the binding and split fixture hooks. Keep the
+    # historical run reproducible without admitting a mix of the two generations.
+    archived = (pin["runner"], pin["fixture"], pin["reference"])
+    updated = (
+        "1ae02b610e3e0bd8470087de5bdf169e0e39835cd9762aefc5fe9bf22b7b97f7",
+        "b7f52c2ce59c2421dbb66841cc8b2afdee2dbd9defdc6c7b0ab5cb31872e5d29",
+        {**pin["reference"], "binding.py": "227d28ef3cf14b728cb21715a0aea546451c4b7e947301644032f3e8e0484851"},
+    )
+    if (origin["runner"], origin["fixture"], origin["reference"]) not in (archived, updated):
+        raise ValueError("Unrecognized H2 harness")
+    return store
+
+
+def copy_parent(prior, checkpoint, out):
+    """Verify both checkpoints and return a clean copy of the exact H1 application."""
+    origin = json.loads((checkpoint.parent / "results.json").read_text())
+    store = verify_recovery(origin)
     if origin["parent"] != h1.sha(prior / "results.json") or origin["checkpoint"] != h1.sha(checkpoint):
         raise ValueError("H2 archive mismatch")
     h1_parent = json.loads((prior / "results.json").read_text())
