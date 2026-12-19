@@ -13,6 +13,6 @@ BEGIN
     RETURN NEW;
 END;
 $$;
-CREATE TRIGGER pause_rebuild BEFORE INSERT ON applied_shipment
-    FOR EACH ROW WHEN (current_setting('application_name') = 'daily-rebuild')
+CREATE TRIGGER pause_rebuild BEFORE INSERT ON @receipt
+    FOR EACH ROW WHEN (pg_trigger_depth() = 0)
     EXECUTE FUNCTION pause_rebuild();

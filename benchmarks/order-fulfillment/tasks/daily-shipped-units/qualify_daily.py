@@ -15,7 +15,10 @@ from grade import WrongObservation, carried_database, compiled_host, serve
 from postgres.binding import installation
 from rollback import sql
 from daily_checks import LIVE, check_report, dispatch_before_upgrade, exercise_daily
-from daily_fixture import DailyFixture
+from daily_fixture import DailyFixture, SdkDailyFixture, EARLIER_DAY
+from sdk_release import upgrade
+
+MANIFEST = "a3616d46b97c0d0599f298a11c6af062822715abaf4779691466a335c3e3b021"
 
 
 # A crash, authorization failure or missing route cannot qualify as the planted defect.
@@ -41,23 +44,24 @@ def parent(prior, checkpoint):
     return evidence
 
 
-def stage(prior, work, store):
+def stage(prior, work, store, feed):
     """Add the report to a copy of the qualified application, leaving H2 unchanged."""
     shutil.copytree(prior / "reference", work)
     project = work / h1.history.PROJECT
     h1.history.overlay(work, HERE / "http.patch")
-    shutil.copy(HERE / "DailyShipments.cs", project)
+    variant = HERE / ("cohesive" if store == "postgres" else "conventional")
+    shutil.copy(variant / "DailyShipments.cs", project)
     if store == "postgres":
-        h1.history.overlay(work, HERE / "cohesive/enroll.patch")
-        shutil.copy(HERE / "cohesive/Enrollment.cs", project)
+        h1.history.overlay(work, variant / "report.patch")
+        upgrade(work, feed, "eb8d653f", MANIFEST)
     return h1.files(project)
 
 
 def grade(host, tokens, store, snapshot, digest, *, control=None, cross_midnight=False):
     """Restore the prior shipment independently for each implementation and deliberate defect."""
     with carried_database(host, snapshot, digest) as db:
-        fixture = DailyFixture(db)
-        fixture.install(host, store, control)
+        fixture = SdkDailyFixture(db, host) if store == "postgres" else DailyFixture(db)
+        fixture.install(control)
         result = exercise_daily(host, tokens, fixture, cross_midnight=cross_midnight)
         fixture.verify_recovery(host, store, tokens[1])
         with serve(host):
@@ -65,11 +69,14 @@ def grade(host, tokens, store, snapshot, digest, *, control=None, cross_midnight
         return dict(result, repairs=2)
 
 
-def qualify(prior, checkpoint, out, report):
+def qualify(prior, checkpoint, out, report, feed):
     """Create the historical order through H2 and grade a clean upgrade and both controls."""
     evidence = parent(prior, checkpoint)
     store = evidence["store"]
-    report.update(store=store, parent=h1.sha(prior / "results.json"), sdk=evidence["sdk"],
+    if store == "postgres" and feed is None:
+        raise ValueError("The event relation reference requires --sdk")
+    report.update(store=store, parent=h1.sha(prior / "results.json"), parentSdk=evidence["sdk"],
+                  sdk=MANIFEST if store == "postgres" else evidence["sdk"],
                   checkpoint=evidence["checkpoint"])
     report["inputs"] = {path: digest for path, digest in h1.files(HERE).items()
                         if path.endswith((".py", ".sql", ".patch", ".cs", "task.md"))}
@@ -86,7 +93,8 @@ def qualify(prior, checkpoint, out, report):
 
     digest = h1.sha(snapshot)
     work = out / "reference"
-    report.update(snapshot=digest, application=stage(prior, work, store))
+    report.update(snapshot=digest, application=stage(prior, work, store, feed))
+    env["CertifiedShipmentDay"] = EARLIER_DAY
     with compiled_host(work, environment=env) as (host, build):
         if build.returncode:
             report["kind"] = "build"
@@ -113,12 +121,13 @@ def main():
     parser.add_argument("prior", type=Path, help="Qualified conventional or SDK business event directory")
     parser.add_argument("checkpoint", type=Path, help="Original H2 checkpoint.dump")
     parser.add_argument("output", type=Path)
+    parser.add_argument("--sdk", type=Path, help="Downloaded evaluation packages and manifest")
     args = parser.parse_args()
     out = args.output.resolve()
     out.mkdir(parents=True)
     report = dict(kind="setup")
     try:
-        qualify(args.prior.resolve(), args.checkpoint.resolve(), out, report)
+        qualify(args.prior.resolve(), args.checkpoint.resolve(), out, report, args.sdk)
     except WrongObservation as error:
         report.update(error.result)
         raise
