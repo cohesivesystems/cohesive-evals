@@ -7,31 +7,40 @@
 +using Cohesive.Adapters.AspNet.Services;
  using Npgsql;
  
-@@ -26,6 +26,5 @@
+@@ -26,6 +26,4 @@
      IEntityAuditReader audit = null!;
      IEntityAuditReader stockAudit = null!;
 -    PostgresLocalTransition<Order, Unit, bool> cancelRemainder = null!;
 -    PostgresLocalTransition<InventoryItem, StockQuantity, StockResult> creditStock = null!;
-+    PreparedAtomicProcess<string, RemainderOutcome> cancel = null!;
      HostedServiceProcess<FulfillOrder, FulfillmentResult> hosted = null!;
      static OperationContext Context() => OperationContext.Create().WithIdentityContext(FulfillmentDemoIdentity.Context);
-@@ -72,6 +71,11 @@
+@@ -72,6 +70,4 @@
          // Adapter decoded-row limits must not reject an otherwise allowed response.
          details = persistence.Query(new FulfillmentQueries(domain).OrderDetails, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
 -        cancelRemainder = persistence.PrepareTransition(domain.Orders, domain.OrderTransitions.CancelRemainder);
 -        creditStock = persistence.PrepareTransition(domain.Inventory, domain.InventoryTransitions.Release);
-+        var commands = new RemainderCommands(domain);
-+        cancel = persistence.PrepareAtomic(commands.CancelRemainder,
-+            new("fulfillment", FulfillmentStoragePolicy.LocalPartition),
-+            (context, row) => ValueTask.FromResult(CanCancel(context) && row.PartitionKey == FulfillmentStoragePolicy.LocalPartition),
-+            timeout: TimeSpan.FromSeconds(5),
-+            authorizeQuery: (context, reference, _) => ValueTask.FromResult(CanCancel(context) && reference == commands.Reservation.Reference),
-+            receipts: AtomicReceiptPolicy.StateOnly);
          var process = new FulfillmentProcess(domain);
          hosted = Service.Define(new("fulfillment"), new("1"), process.Provenance)
-@@ -125,23 +129,9 @@
+@@ -115,33 +111,17 @@
+             .OrderBy(r => r.Id, StringComparer.Ordinal).Select(r => new ReservationView(r.Id, r.Sku, r.Quantity, r.AvailableStock)).ToArray());
      }
- 
+-    static IResult Balance(OrderDetails? row)
+-    {
+-        if (row is null) return Results.NotFound();
+-        if (row.Reservations.Count != 1) return Results.Conflict();
++    sealed record Balance(string Id, string Status, int Shipped, int Cancelled, int Outstanding);
++
++    async Task<SubjectResult<Balance>> ReadBalance(string id, CancellationToken ct)
++    {
++        var row = await details.ReadAsync(id, ct);
++        if (row is null) return SubjectResult<Balance>.NotFound();
++        if (row.Reservations.Count != 1) return SubjectResult<Balance>.Conflict();
+         var original = row.Reservations[0].Quantity;
+-        if (row.Remaining > original || row.Cancelled > original - row.Remaining) return Results.Conflict();
+-        return Results.Ok(new { row.Id, status = row.Status.ToString(), shipped = original - row.Remaining - row.Cancelled,
+-            cancelled = row.Cancelled, outstanding = row.Remaining });
+-    }
+-
 -    Task<IResult> CancelRemainder(string id, OperationContext context, CancellationToken ct) => persistence.InTransactionAsync<IResult>(async tx =>
 -    {
 -        var row = await details.ReadAsync(tx, id, ct);
@@ -51,26 +60,43 @@
 -        return Balance(row with { Status = cancelled.State.Status, Remaining = cancelled.State.Remaining,
 -            Cancelled = cancelled.State.CancelledUnits });
 -    }, ct);
-+    // The fixture authenticates the actor and enriches the fixed local identity before dispatch.
-+    static bool CanCancel(OperationContext context) =>
-+        context.GetIdentityContextOrDefault() == FulfillmentDemoIdentity.Context && context.GetAuditAttribution() is not null;
-+
-+    async Task<IResult> GetBalance(string id, CancellationToken ct) => Balance(await details.ReadAsync(id, ct));
++        if (row.Remaining > original || row.Cancelled > original - row.Remaining)
++            return SubjectResult<Balance>.Conflict();
++        return SubjectResult<Balance>.Ok(new(row.Id, row.Status.ToString(),
++            original - row.Remaining - row.Cancelled, row.Cancelled, row.Remaining));
++    }
  
      public void MapLifecycle(WebApplication app)
-@@ -154,7 +144,12 @@
+@@ -154,7 +134,19 @@
              await audit.ReadAsync(FulfillmentStoragePolicy.LocalPartition, id, cancellationToken: ct)
                  is { } history ? Results.Ok(history) : Results.NotFound());
 -        app.MapGet("/orders/{id}/reservation-balance", async (string id) => Balance(await details.ReadAsync(id)));
 -        app.MapPost("/orders/{id}/cancel-remainder", (string id, [FromServices] OperationContext context, CancellationToken ct) =>
 -            CancelRemainder(id, context, ct));
-+        app.MapGet("/orders/{id}/reservation-balance", GetBalance);
-+        app.MapAtomicPost("/orders/{id}/cancel-remainder", cancel,
-+            operation: "fulfillment/cancellation", revision: "1", policy: "fulfillment.cancel",
-+            admit: (context, _) => ValueTask.FromResult(CanCancel(context)),
-+            missing: RemainderOutcome.Missing, conflict: RemainderOutcome.Conflict,
-+            conflictCode: "OrderRemainderNotCancellable",
-+            projection: "reservation-balance", read: GetBalance, statuses: [200, 404, 409],
-+            projected: [RemainderOutcome.Applied, RemainderOutcome.Replay]);
++        app.MapGet("/orders/{id}/reservation-balance", async (string id, CancellationToken ct) =>
++            (await ReadBalance(id, ct)).ToHttpResult());
++        var remainder = new RemainderCommands(domain);
++        var service = Service.Define(new("fulfillment/cancellation"), new("1"), remainder.CancelRemainder.Provenance)
++            .Subjects<RemainderOutcome>(new("fulfillment.write"), r => r
++                .Ok(RemainderOutcome.Applied, RemainderOutcome.Replay)
++                .NotFound(RemainderOutcome.Missing)
++                .Conflict(RemainderOutcome.Conflict, "OrderRemainderNotCancellable"),
++                access: new("demo", new(FulfillmentDomain.PartitionField)))
++            .Post("cancel", "/orders/{id}/cancel-remainder", remainder.CancelRemainder,
++                project: (context, id) => ReadBalance(id, context.CancellationToken))
++            .Build();
++        var storage = persistence.ForServices(atomicReceipts: AtomicReceiptPolicy.StateOnly,
++            authorizeQuery: (_, _, query, _) => ValueTask.FromResult(query == remainder.Reservation.Reference));
++        app.MapServices(service, storage, new("fulfillment", FulfillmentStoragePolicy.LocalPartition));
          app.MapGet("/orders/{id}/shipping", async Task<IResult> (string id) =>
          {
+@@ -246,5 +238,8 @@
+     public static void Configure(IServiceCollection services)
+     {
+-        services.AddAuthorization();
++        services.AddCohesiveAuthorization().AddPolicy("fulfillment.write", policy =>
++            policy.RequireAuthenticatedUser().RequireAssertion(auth =>
++                auth.Resource is HttpContext http &&
++                http.RequestServices.GetRequiredService<OperationContext>().GetAuditAttribution() is not null));
+         services.AddRequestOperationContext();
+         services.AddFixedRequestIdentity(FulfillmentDemoIdentity.Context);

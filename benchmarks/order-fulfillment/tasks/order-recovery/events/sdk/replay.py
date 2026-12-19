@@ -20,7 +20,7 @@ from recovery_checks import edit, exercise
 from rollback import scalar, sql
 from sdk_release import upgrade
 
-MANIFEST = "46dcf74a40e9e7cb092b844693256aacf57995577ee1cd3a139b7bcc00400bf5"
+MANIFEST = "310014df889a98e7c923db3699d24bf8c04289ea07470c539aa964b54318e38a"
 OPERATOR = HERE.parents[1] / "sdk/operator.patch"
 
 

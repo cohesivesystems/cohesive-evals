@@ -1,6 +1,6 @@
 # Authoritative orders with the entity runtime
 
-[SDK PR](https://github.com/cohesivesystems/cohesive/pull/1154) · [Pinned packages](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-fd1540b2) · [Derived changes](derived.patch) · [Business events](business.patch)
+[Events SDK](https://github.com/cohesivesystems/cohesive/pull/1154) · [Service SDK](https://github.com/cohesivesystems/cohesive/pull/1160) · [Pinned packages](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-eb8d653f) · [Derived changes](derived.patch) · [Business events](business.patch)
 
 The application no longer supplies a SQL reducer, an append trigger, a stream reader or repair SQL.
 Both replays start at the verified H2 cutover. Each uses the original repository for shipping reads
@@ -49,13 +49,32 @@ The original manual transaction is preserved in the [earlier replay](https://git
 2. A previous cancellation returns `Replay` before either transition runs. For a new cancellation,
    `TryTransition` maps an ineligible order to `Conflict`. A strict inventory transition credits
    the locked order’s remaining quantity. A failed credit rolls back the order and its event.
-3. `PrepareAtomic` scopes the command to the local warehouse and permits the declared reservation
-   query. The demo host supplies the identity and authenticated audit attribution.
-   `StateOnly` uses the cancelled balance for retries, with no new command receipt table.
-4. `MapAtomicPost` binds the prepared Process and publishes the Service and Process documents.
-   Both applied and replayed outcomes read the same balance as the GET after commit. A failed
-   response read cannot undo a committed cancellation. Retrying returns the balance without
-   crediting stock again.
+3. The subject service inherits the `fulfillment.write` grant, local ownership check and
+   five-second command timeout. The host requires an authenticated actor with audit attribution.
+   The storage binding permits only the declared reservation query. `StateOnly` uses the
+   cancelled balance for retries without adding a command receipt table.
+4. `MapServices` prepares the group and maps its POST. Both applied and replayed outcomes read
+   the same typed balance as the GET after commit. The read can observe later changes. A failed
+   response read cannot undo a committed cancellation. Retrying does not credit stock again.
+
+```csharp
+var service = Service.Define(new("fulfillment/cancellation"), new("1"), remainder.CancelRemainder.Provenance)
+    .Subjects<RemainderOutcome>(new("fulfillment.write"), r => r
+        .Ok(RemainderOutcome.Applied, RemainderOutcome.Replay)
+        .NotFound(RemainderOutcome.Missing)
+        .Conflict(RemainderOutcome.Conflict, "OrderRemainderNotCancellable"),
+        access: new("demo", new(FulfillmentDomain.PartitionField)))
+    .Post("cancel", "/orders/{id}/cancel-remainder", remainder.CancelRemainder,
+        project: (context, id) => ReadBalance(id, context.CancellationToken))
+    .Build();
+var storage = persistence.ForServices(atomicReceipts: AtomicReceiptPolicy.StateOnly,
+    authorizeQuery: (_, _, query, _) => ValueTask.FromResult(query == remainder.Reservation.Reference));
+app.MapServices(service, storage, new("fulfillment", FulfillmentStoragePolicy.LocalPartition));
+```
+
+The [prior binding](https://github.com/cohesivesystems/cohesive-evals/blob/ee3219b1/benchmarks/order-fulfillment/tasks/order-recovery/events/sdk/atomic.patch)
+used separate `PrepareAtomic` and `MapAtomicPost` calls and an explicit status list.
+The Process, event declarations, H2 input and grading assertions are unchanged.
 
 The [cancellation contract](../../../remainder/task.md) specifies 409 for conflicts. This service
 returns `{"code":"OrderRemainderNotCancellable"}` where the earlier handler returned an empty 409.
@@ -91,7 +110,7 @@ property. The private typed payload uses `Quantity`. The final checks require th
 Keep the [H2 inputs and environment](../../README.md#reproduce). Use fresh output paths.
 
 ```sh
-gh release download eval-sdk-fd1540b2 --repo cohesivesystems/cohesive --dir "$scratch/event-sdk"
+gh release download eval-sdk-eb8d653f --repo cohesivesystems/cohesive --dir "$scratch/event-sdk"
 for mode in derived business
 do
     python3.11 "$tasks/order-recovery/events/sdk/replay.py" "$mode" "$scratch/postgres" \
