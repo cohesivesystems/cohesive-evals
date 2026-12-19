@@ -1,0 +1,357 @@
+{
+  "sdk": "17dd04848f29494ea264629792417e5f7957ff02",
+  "archive": "2d49fc1a888640f9ce26a98e6d7acb911442d6f6c72ecdd8cdebd52db1f9036a",
+  "reports": {
+    "remainder": "4e055ee377c9ca49f27692645ce72e2a3c0e74a9a59d347acf0ea184cdad9df0",
+    "hist/inherited": "9803ffe6b290a600dc7456e6c841dfdd82f5d1f2338ed53d59821228eb6da1d4",
+    "hist": "118529d2fc1e116e624dadfa75a721f6e7ef7c7d1f94b151ae87e156c1d651f7",
+    "sync": "596d5ca4a122fc9f814a7c5e38ff4ab432c41affcdc090d8ceb2d25bd09de6bb",
+    "async": "c42d82ce5cd52d0c236bf7840cfeb920702bca8ed89ddccbcc3d36aae4cfcd64",
+    "mv": "0cee5b8e1e422ed9e99625ce0856cd2d10dc482765cecda071cee14c733df586",
+    "wide": "b9b94c6955f4e705843404c13104b02ca415eabea7722dd4dabad70f628b792e",
+    "search": "77af09bbf6919d864f3937f8d27ac29cf51e6808c8ef367d9ceb7291af3fda3b"
+  },
+  "hosts": {
+    "remainder": "10b61f9d9b0f7032c9ae92b19327981d204369a51ffa1803218073be4ed86d5b",
+    "hist/inherited": "10b61f9d9b0f7032c9ae92b19327981d204369a51ffa1803218073be4ed86d5b",
+    "hist": "10b61f9d9b0f7032c9ae92b19327981d204369a51ffa1803218073be4ed86d5b",
+    "sync": "20b199219af30e9d7c58c5fb884e9c1f46a61b70addf77c5bf13db3813b912ef",
+    "async": "20b199219af30e9d7c58c5fb884e9c1f46a61b70addf77c5bf13db3813b912ef",
+    "mv": "8a7c5b239f9f4069857d14d990551a153b5f386a5487e542b112df6b4a6eb827",
+    "wide": "8a7c5b239f9f4069857d14d990551a153b5f386a5487e542b112df6b4a6eb827",
+    "search": "10b61f9d9b0f7032c9ae92b19327981d204369a51ffa1803218073be4ed86d5b"
+  },
+  "release": [
+    33,
+    33
+  ],
+  "cancellation": 310,
+  "eligibility": 18,
+  "lifecycle": {
+    "paths": 532,
+    "observations": 3452,
+    "traceSha256": "447b625acd7c5722434af1799d3d8f60d39c1ce96e665b95a95934395c1731bf"
+  },
+  "ranked": [
+    {
+      "kind": "passed",
+      "checks": [
+        "initial-A",
+        "initial-B",
+        "initial-missing",
+        "held",
+        "partial",
+        "whole-ticket",
+        "repeated-sku-short",
+        "other-location",
+        "stock-restored",
+        "missing-stock",
+        "moved-from",
+        "moved-to",
+        "restart-A",
+        "restart-B",
+        "carried-ledger"
+      ],
+      "orders": 120
+    },
+    {
+      "kind": "passed",
+      "checks": [
+        "cancelled-ticket",
+        "shipped-ticket",
+        "stale-ticket-total",
+        "missing-line-must-not-repair-total",
+        "corrected-ticket",
+        "unpacked-ticket",
+        "restart-exclusions"
+      ],
+      "orders": 4
+    }
+  ],
+  "historical": {
+    "rowsPerSecond": 128,
+    "batchId": "archive-01",
+    "state": "Completed",
+    "imported": 1024,
+    "total": 1024
+  },
+  "recovery": {
+    "injection": "deferred assignment commit error",
+    "beforeRestart": [
+      0,
+      0,
+      0
+    ],
+    "afterRestart": [
+      1024,
+      1024,
+      1024
+    ],
+    "checkpoint": 1024
+  },
+  "dispatch": [
+    {
+      "kind": "passed",
+      "seed": 129,
+      "committedWriterChanges": 24,
+      "resyncs": 2,
+      "unrelatedTupleRetained": true,
+      "storageKind": "r"
+    },
+    {
+      "kind": "passed",
+      "seed": 129,
+      "committedWriterChanges": 24,
+      "resyncs": 2,
+      "unrelatedTupleRetained": true,
+      "storageKind": "r"
+    }
+  ],
+  "search": {
+    "optionalEquipment": {
+      "passed": 6,
+      "detected": "LSM-BHV-002"
+    },
+    "equipmentType": {
+      "passed": 11,
+      "detected": "LSM-TYPE-001"
+    },
+    "orderedStops": {
+      "passed": 16,
+      "detected": "LSM-STOPS-002"
+    },
+    "regional": {
+      "passed": 21,
+      "detected": "LSM-REGION-002"
+    },
+    "pages": {
+      "passed": 28,
+      "detected": "LSM-HTTP-004"
+    },
+    "dispatch": {
+      "passed": 33,
+      "detected": [
+        "LSM-WRITE-001",
+        "LSM-WRITE-002",
+        "LSM-WRITE-003"
+      ]
+    }
+  },
+  "materialized": [
+    {
+      "case": "reference",
+      "checks": {
+        "MV-01": "passed",
+        "MV-02": "passed",
+        "MV-03": "passed"
+      }
+    },
+    {
+      "case": "truncated",
+      "checks": {
+        "MV-01": "persisted document A",
+        "MV-02": "persisted document A",
+        "MV-03": "persisted document A"
+      }
+    },
+    {
+      "case": "enriched",
+      "checks": {
+        "MV-01": "passed",
+        "MV-02": "passed",
+        "MV-03": "passed",
+        "MV-04": "passed",
+        "MV-05": "passed"
+      }
+    },
+    {
+      "case": "dropped",
+      "checks": {
+        "MV-01": "document Q differs from source projection",
+        "MV-02": "document Q differs from source projection",
+        "MV-03": "document Q differs from source projection",
+        "MV-04": "document Q differs from source projection",
+        "MV-05": "document Q differs from source projection"
+      }
+    },
+    {
+      "case": "incremental",
+      "checks": {
+        "MV-01": "passed",
+        "MV-02": "passed",
+        "MV-03": "passed",
+        "MV-04": "passed",
+        "MV-05": "passed",
+        "MV-06": "passed",
+        "MV-07": "passed",
+        "MV-08": "passed"
+      }
+    },
+    {
+      "case": "oneowner",
+      "checks": {
+        "MV-01": "passed",
+        "MV-02": "passed",
+        "MV-03": "passed",
+        "MV-04": "passed",
+        "MV-05": "passed",
+        "MV-06": "passed",
+        "MV-07": "unexpected root refresh",
+        "MV-08": "passed"
+      }
+    },
+    {
+      "case": "fanout",
+      "checks": {
+        "MV-01": "passed",
+        "MV-02": "passed",
+        "MV-03": "passed",
+        "MV-04": "passed",
+        "MV-05": "passed",
+        "MV-06": "passed",
+        "MV-07": "passed",
+        "MV-08": "passed",
+        "MV-09": "passed",
+        "MV-10": "passed",
+        "MV-11": "passed"
+      }
+    },
+    {
+      "case": "shortpage",
+      "checks": {
+        "MV-01": "passed",
+        "MV-02": "passed",
+        "MV-03": "passed",
+        "MV-04": "passed",
+        "MV-05": "passed",
+        "MV-06": "passed",
+        "MV-07": "passed",
+        "MV-08": "passed",
+        "MV-09": "unexpected root refresh",
+        "MV-10": "passed",
+        "MV-11": "unexpected root refresh"
+      }
+    },
+    {
+      "case": "recovery",
+      "checks": {
+        "MV-01": "passed",
+        "MV-02": "passed",
+        "MV-03": "passed",
+        "MV-04": "passed",
+        "MV-05": "passed",
+        "MV-06": "passed",
+        "MV-07": "passed",
+        "MV-08": "passed",
+        "MV-09": "passed",
+        "MV-10": "passed",
+        "MV-11": "passed",
+        "MV-12": "passed",
+        "MV-13": "passed",
+        "MV-14": "passed"
+      }
+    },
+    {
+      "case": "premature",
+      "checks": {
+        "MV-01": "passed",
+        "MV-02": "passed",
+        "MV-03": "passed",
+        "MV-04": "passed",
+        "MV-05": "passed",
+        "MV-06": "passed",
+        "MV-07": "passed",
+        "MV-08": "passed",
+        "MV-09": "passed",
+        "MV-10": "passed",
+        "MV-11": "passed",
+        "MV-12": "incorrect resume cursor",
+        "MV-13": "incorrect resume cursor",
+        "MV-14": "passed"
+      }
+    },
+    {
+      "case": "carriers",
+      "checks": {
+        "MV-01": "passed",
+        "MV-02": "passed",
+        "MV-03": "passed",
+        "MV-04": "passed",
+        "MV-05": "passed",
+        "MV-06": "passed",
+        "MV-07": "passed",
+        "MV-08": "passed",
+        "MV-09": "passed",
+        "MV-10": "passed",
+        "MV-11": "passed",
+        "MV-12": "passed",
+        "MV-13": "passed",
+        "MV-14": "passed",
+        "MV-15": "passed"
+      }
+    },
+    {
+      "case": "ignored",
+      "checks": {
+        "MV-01": "passed",
+        "MV-02": "passed",
+        "MV-03": "passed",
+        "MV-04": "passed",
+        "MV-05": "passed",
+        "MV-06": "passed",
+        "MV-07": "passed",
+        "MV-08": "passed",
+        "MV-09": "passed",
+        "MV-10": "passed",
+        "MV-11": "passed",
+        "MV-12": "passed",
+        "MV-13": "passed",
+        "MV-14": "passed",
+        "MV-15": "unexpected root refresh"
+      }
+    }
+  ],
+  "twelve": {
+    "reference": {
+      "passed": [
+        "page",
+        "collections",
+        "shared",
+        "late",
+        "chain",
+        "reassign",
+        "move",
+        "retry",
+        "recovery",
+        "overflow",
+        "rebuild"
+      ],
+      "failed": null
+    },
+    "drop-type": {
+      "passed": [
+        "page",
+        "collections",
+        "shared",
+        "late"
+      ],
+      "failed": "chain",
+      "reason": "affected roots"
+    },
+    "drop-move": {
+      "passed": [
+        "page",
+        "collections",
+        "shared",
+        "late",
+        "chain",
+        "reassign"
+      ],
+      "failed": "move",
+      "reason": "affected roots"
+    },
+    "supplement": {
+      "deliveries": 9
+    }
+  }
+}
