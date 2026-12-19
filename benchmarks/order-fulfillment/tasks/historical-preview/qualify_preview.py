@@ -14,6 +14,7 @@ sys.path.insert(0, str(H4))
 import qualify_holds as h4
 from qualify_holds import h1, compiled_host, carried_database, WrongObservation, require, sql, scalar
 from grade_release import command, serve
+from sdk_release import upgrade
 from activity_checks import request
 from preview_checks import PATHS, advance, check_plans, fork
 
@@ -62,13 +63,20 @@ def forks(prior, parent, env, tokens, report):
     return results
 
 
-def stage(prior, work, arm):
+MANIFEST = "9f6f19eb1f0a7ed0d7a14ece77f2dcecf400925648b38392064ff3e129f3ae4b"
+
+
+def stage(prior, work, arm, sdk):
     """Overlay the application first. Exclude the grader's HTTP listener from its source seal."""
     shutil.copytree(prior / "reference", work)
     project = work / h1.history.PROJECT
     h1.history.overlay(work, HERE / arm / "preview.patch")
     shutil.copy(HERE / arm / "OrderPreview.cs", project)
     shutil.copy(HERE / "PreviewContracts.cs", project)
+    if arm == "cohesive":
+        if sdk is None:
+            raise ValueError("The Cohesive reference requires the H5 SDK release")
+        upgrade(work, sdk, "8fe6feb3", MANIFEST)
     return h1.files(project)
 
 
@@ -95,12 +103,21 @@ def probe(host, db, tokens, observed):
     return traces
 
 
-def control(work, name):
+def control(work, name, arm):
     """Compile one defect at a unique source anchor, preserving all production routes."""
     project = work / h1.history.PROJECT
     path = project / "OrderPreview.cs"
     source = path.read_text()
-    if name == "reset":
+    if name == "reset" and arm == "cohesive":
+        anchor = "var trace = await simulation.RunAsync(partition, id, revision, plan, ct);"
+        replacement = """var trace = new List<HistoricalStep<Order>>();
+        foreach (var step in plan)
+        {
+            var single = await simulation.RunAsync(partition, id, revision, [step], ct);
+            if (single is null) return Results.NotFound();
+            trace.Add(single.Single());
+        }"""
+    elif name == "reset":
         anchor = "foreach (var step in plan)\n        {"
         replacement = "var original = order;\n        " + anchor + "\n            order = original;"
     else:
@@ -129,8 +146,9 @@ def qualify(args, out, report):
     tokens = [secrets.token_hex(20) for _ in range(3)]
     env = dict(zip(("ACTIVITY_A", "ACTIVITY_B", "ACTIVITY_Bot"), tokens))
     env["CertifiedShipmentDay"] = h4.EARLIER_DAY
-    report.update(arm=arm, sdk=parent["sdk"], parent=h1.sha(prior / "results.json"),
-                  application=stage(prior, work, arm), controls={})
+    report.update(arm=arm, sdk=MANIFEST if arm == "cohesive" else None,
+                  parentSdk=parent["sdk"], parent=h1.sha(prior / "results.json"),
+                  application=stage(prior, work, arm, args.sdk), controls={})
     report["inputs"] = {name: digest for name, digest in h1.files(HERE).items()
                         if name.endswith((".py", ".cs", ".patch", ".sql", "task.md"))}
     snapshot = out / "closed.dump"
@@ -156,7 +174,7 @@ def qualify(args, out, report):
     for name, label in (("reset", "preview/5"), ("send", "preview/no-http"), ("write", "preview/no-writes")):
         broken = out / name
         shutil.copytree(instrumented, broken)
-        control(broken, name)
+        control(broken, name, arm)
         with built(broken, env, report) as host, carried_database(host, snapshot, report["snapshot"]) as db:
             try:
                 probe(host, db, tokens, observed)
@@ -181,6 +199,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("prior", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--sdk", type=Path, help="Verified H5 SDK release for Cohesive")
     args = parser.parse_args()
     out = args.output.resolve()
     out.mkdir(parents=True)

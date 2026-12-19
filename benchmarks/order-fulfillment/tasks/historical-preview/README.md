@@ -24,12 +24,15 @@ and the existing shipping view. Each starts a new local order for every preview.
 
 | Concern | Conventional | Cohesive |
 |---|---|---|
-| Read the starting point | [Extract the existing revision query](conventional/preview.patch) and construct an order from the stored snapshot. | [Share the existing history reader](cohesive/preview.patch) with hold reasons. Resolve five audited fields at the selected revision. |
-| Decide and advance | Call the same Stateless-backed `Order.Apply` as live commands. A null decision preserves the previous order. | Prepare the two production transitions once. Use `OfflineTransition.Execute` and carry the returned state through acceptance and rejection. |
+| Read the starting point | [Extract the existing revision query](conventional/preview.patch) and construct an order from the stored snapshot. | [Share the existing history reader](cohesive/preview.patch) with hold reasons. Supply an identity seed. The SDK restores the audited fields at the selected revision. |
+| Decide and advance | Call the same Stateless-backed `Order.Apply` as live commands. A null decision preserves the previous order. | Register the two production transitions with `history.Simulation`. Project the returned trace into shipping decisions. |
 
-The Cohesive app still reconstructs the input record and dispatches the two typed commands.
-The private note is omitted because neither transition consults it. A public timeline
-cannot reconstruct arbitrary hidden inputs. This is a single-order preview, with no
+[The original reference](https://github.com/cohesivesystems/cohesive-evals/blob/136618e09db7bf67fd7a06a42aa943a34b7f68b0/benchmarks/order-fulfillment/tasks/historical-preview/cohesive/OrderPreview.cs)
+reconstructed the record and dispatched commands itself. [SDK #1177](https://github.com/cohesivesystems/cohesive/pull/1177)
+now checks that the transitions and machine use audited fields, reconstructs the
+visible state and runs the plan with current rules. The app still authorizes the
+read, validates quantities and chooses which commands and result fields to expose.
+The private note is unavailable. This is a single-order preview, with no
 workflow scheduler, external partner or need to simulate time.
 
 ## Qualification
@@ -60,8 +63,8 @@ response and persisted shipping read must agree with the ledger.
 [Conventional evidence](conventional-results.json) · [Cohesive evidence](cohesive-results.json)
 
 Each reference passed 26 distinct steps across nine starting revisions. Both passed
-the retained H4 checks and caught all three compiled defects. Neither production
-domain model nor dependency lock changed. These are reference runs only.
+the retained H4 checks and caught all three compiled defects. The new run reproduced all original decisions, fork results and isolation checks.
+Only the H5 Cohesive host advances its SDK and lock. Both H4 hosts stay pinned. These are reference runs only.
 
 During development an unbound actor in the fork helper and a local variable collision
 in the injected write stopped two runs. Neither counted as detection. Both references
@@ -70,9 +73,10 @@ were qualified again with the corrected grader.
 ## Reproduce
 
 Keep the private outputs and environment from [H4](../hold-reasons/README.md#reproduce).
-Use two fresh target directories. No SDK upgrade is needed.
+Use two fresh target directories. The H4 Cohesive host uses 8fe6feb3. Download the H5 release separately.
 
 ```sh
 python3.11 "$tasks/historical-preview/qualify_preview.py" "$scratch/holds-conventional" "$scratch/preview-conventional"
-python3.11 "$tasks/historical-preview/qualify_preview.py" "$scratch/holds-cohesive" "$scratch/preview-cohesive"
+gh release download eval-sdk-59c0d449 --repo cohesivesystems/cohesive --dir "$scratch/preview-sdk"
+python3.11 "$tasks/historical-preview/qualify_preview.py" "$scratch/holds-cohesive" "$scratch/preview-cohesive" --sdk "$scratch/preview-sdk"
 ```
