@@ -11,8 +11,15 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "reassignment/lean-rust"))
 from qualify_moves import Service, commit_fault, cutover, equal, moves, oracle, restored, search
 
-SDK = "9e9f131ec4f4e7c8bbe4cae621330690d8f072ce"
+SDK = "23a0480e8410dee6fa4ddec74fe33073ce52b7fb"
 DEPLOYED = HERE.parent / "deployed.sql"
+ENTRIES = [cutover.HERE / "Cutover.lean", HERE / "Index.lean", HERE / "ReviewsOnly.lean", HERE / "Reviews.lean"]
+LINE = dict(id="warehouse/line", revision=1)
+OUTBOX = {"picking_line": dict(subject=LINE, config=dict(table="warehouse_line_events",
+                                                        identity="event_id", before="previous_line",
+                                                        after="current_line"))}
+INBOX = {"picking_line": dict(subject=LINE, config=dict(poll="index_warehouse_line_events",
+                                                       table="pick_dirty", key="location"))}
 QUEUE = "CREATE TABLE pick_dirty(location text PRIMARY KEY);"
 PENDING = """
     SELECT count(*) FROM warehouse_line_events e WHERE NOT EXISTS (
@@ -23,6 +30,26 @@ INDEXED = """SELECT NOT EXISTS (SELECT event_id FROM warehouse_line_events
              EXCEPT SELECT event_id FROM index_line_receipts)"""
 TRIGGERS = """SELECT pg_get_triggerdef(oid) FROM pg_trigger
               WHERE tgrelid='picking_line'::regclass AND NOT tgisinternal ORDER BY tgname"""
+
+
+def reviews_only(session, sdk):
+    """Read existing history without any search objects, connection or consumer."""
+    session.condition = "outbox-only"
+    app = Service(session, sdk, "reviews_only", "ReviewsOnly")
+    app.sql((cutover.TASKS / "ranked/writer.sql").read_text() + """
+        CREATE TABLE warehouse_line_events(event_id bigint PRIMARY KEY, previous_line jsonb, current_line jsonb);
+        INSERT INTO warehouse_line_events VALUES (41,
+            '{"id":"P020-0","order_id":"P020","sku":"x","quantity":1}',
+            '{"id":"P020-0","order_id":"P001","sku":"x","quantity":1}');
+    """)
+    app.seed(dict(orders=[], inventory=[], reservations=[]))
+    pin = app.pin()
+    equal("outbox-only", OUTBOX, pin["outboxes"])
+    equal("no-search", [], [k for k in ("pagePublication", "pageImpact", "pageInboxes") if k in pin])
+    expected = [dict(id="41", lineId=moves.LINE, previousOrderId=moves.OLD, orderId=moves.NEW)]
+    with app.serve():
+        moves.eventually("preexisting-review", lambda: app.get("/fulfillment-reviews"), (200, expected))
+        return app.get("/fulfillment-reviews")[1]
 
 
 def template(session, sdk, port, model):
@@ -40,7 +67,8 @@ def install(session, sdk, app, port, scripts):
     index = template(session, sdk, port, "Index")
     app.sql(QUEUE + DEPLOYED.read_text())
     old, pinned = app.pin(), index.pin()
-    equal("index-only-delta", old, {k: v for k, v in pinned.items() if k not in ("pageImpact", "outboxes")})
+    equal("inbox-only", INBOX, pinned["pageInboxes"])
+    equal("index-only-delta", old, {k: v for k, v in pinned.items() if k not in ("pageImpact", "pageInboxes")})
     cutover.migrate(app, old, pinned)
     app.sql(scripts["impact"].read_text())
     app.model = index.model
@@ -57,8 +85,9 @@ def install(session, sdk, app, port, scripts):
     session.condition = "add-subscriptions"
     reviews = template(session, sdk, port, "Reviews")
     target = reviews.pin()
+    equal("same-outbox", OUTBOX, target["outboxes"])
     equal("only-review-bindings", pinned, {k: v for k, v in target.items()
-                                           if k not in ("externalStreams", "subscriptions")})
+                                           if k not in ("externalStreams", "subscriptions", "outboxes")})
     equal("shared-projection", 1, len(target["externalStreams"]))
     cutover.migrate(app, pinned, target)
     for _ in range(2):
@@ -149,23 +178,23 @@ def main():
         cutover.builder.prepare(args.prepare.resolve(), sdk)
     cutover.compile_models(sdk)
     run("lake", "build", "Examples.Reassignment", cwd=sdk / "lean", timeout=600)
-    entries = [cutover.HERE / "Cutover.lean", HERE / "Index.lean", HERE / "Reviews.lean"]
-    for entry in entries:
+    for entry in ENTRIES:
         cutover.export_model(sdk, entry)
     if sha(sdk / "Cutover.cohesive") != prior["artifact"]:
         raise ValueError("Previous artifact changed")
     info = cutover.builder.checked(sdk)
     scripts = {s: sdk / "rust/src/host/postgres" / (s + ".sql") for s in ("changes", "impact")}
     with verification_run(output, "inherited", oracle.WrongObservation) as session:
+        standalone = reviews_only(session, sdk)
         result = qualify(session, sdk, checkpoint, prior, scripts)
         with verification_run(output / "fault", "inherited-fault", oracle.WrongObservation) as sibling:
             fault = qualify(sibling, sdk, checkpoint, prior, scripts, fault=True)
         equal("stable-build", info, cutover.builder.checked(sdk))
         session.report(dict(build=info, stores=prior["stores"], predecessor=cutover.SDK,
                             image=search.IMAGE, producer=sha(DEPLOYED), grader=sha(Path(moves.__file__)),
-                            entries={e.name: sha(e) for e in entries},
-                            models={e.stem: sha(sdk / (e.stem + ".cohesive")) for e in entries},
-                            scripts={k: sha(p) for k, p in scripts.items()}, fault=fault, **result))
+                            entries={e.name: sha(e) for e in ENTRIES},
+                            models={e.stem: sha(sdk / (e.stem + ".cohesive")) for e in ENTRIES},
+                            scripts={k: sha(p) for k, p in scripts.items()}, fault=fault, standalone=standalone, **result))
 
 
 if __name__ == "__main__":

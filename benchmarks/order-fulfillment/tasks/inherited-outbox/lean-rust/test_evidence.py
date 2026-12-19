@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from cohesive_evals.evidence import read_json, sha
-from qualify_outbox import DEPLOYED, HERE, SDK, cutover, moves, search
+from qualify_outbox import DEPLOYED, ENTRIES, HERE, SDK, cutover, moves, search
 
 
 class InheritedOutbox(unittest.TestCase):
@@ -24,10 +24,16 @@ class InheritedOutbox(unittest.TestCase):
         self.assertEqual(self.data["producer"], sha(DEPLOYED))
         self.assertEqual(self.data["grader"], sha(Path(moves.__file__)))
         self.assertEqual(self.data["models"]["Cutover"], prior["artifact"])
-        for entry in (cutover.HERE / "Cutover.lean", HERE / "Index.lean", HERE / "Reviews.lean"):
+        for entry in ENTRIES:
             self.assertEqual(self.data["entries"][entry.name], sha(entry))
         for key in ("database", "search"):
             self.assertRegex(self.data["stores"][key], r"^[0-9a-f]{64}$")
+
+    def test_standalone(self):
+        """The stream reader can recover a prior event with no search infrastructure."""
+        self.assertEqual(self.data["standalone"], [
+            dict(id="41", lineId=moves.LINE, previousOrderId=moves.OLD, orderId=moves.NEW)])
+        self.assertEqual(set(self.data["models"]), {entry.stem for entry in ENTRIES})
 
     def test_source_identity(self):
         """A reversal and repeated move preserve three unique producer-assigned IDs."""

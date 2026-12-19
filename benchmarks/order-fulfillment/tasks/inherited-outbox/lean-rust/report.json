@@ -4,9 +4,9 @@
   "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
   "conditions": {
     "build": {
-      "sdk": "9e9f131ec4f4e7c8bbe4cae621330690d8f072ce",
-      "archive": "8324c9f4b0974c13cc96b6f8f55d2cce00f6934183cfc1cdfae2d3b1ac6fbf79",
-      "host": "82e5dd530b4821e14187cbd56afaa9876ac6d08ec00c928f1bd677c6e710f767",
+      "sdk": "23a0480e8410dee6fa4ddec74fe33073ce52b7fb",
+      "archive": "973d3eeb4d36722394d0702e50e816af733191ad5df0de5647cc8e4af79405ab",
+      "host": "e87ab52a0bfcb95547ac5b4df5d0045f0dc474d2800ae5ec4af5bcceacb349e7",
       "lean": "Lean (version 4.36.0, arm64-apple-darwin24.6.0, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
       "rust": "rustc 1.98.1 (48a229cea 2026-09-01)",
       "models": {
@@ -18,7 +18,7 @@
         "Parent.lean": "ca8f4da715ed46599f8ae7c3b921d54515c941c0a66626f2ae77f367d71e7994",
         "Shipping.lean": "e63339e9d0c904993afd986f3aa5bf44dbaedbc5047a4b87bdcfb720ea466dba"
       },
-      "compiler": "b185de30d046c7d739f791f77a34155dfc4d18bf17477f759e718ddc7ed29b7e"
+      "compiler": "f938a267f196a3e3b6e4a14c3041851a5f8ee73dcd0c9c19228e479fe7a9ad2b"
     },
     "stores": {
       "database": "258a331665677bab02234224c718845114fcac54c79b70e637491c9462e890ef",
@@ -36,16 +36,18 @@
     "entries": {
       "Cutover.lean": "4b713d31b82f70c5e685f464537554c43fae341b3801a87d80c75acffe0317bf",
       "Index.lean": "9168cccc21087a8081146efd9c707412bbcdfbdb0ba17dcb528d59a5d06889ef",
-      "Reviews.lean": "f4e27f7d5dc982109cb346e056925db0f09c6eafa25a61685a6f414eb75f7f46"
+      "ReviewsOnly.lean": "f1c7b0e65b6449462c7a3e613516c770f98b4c7205e34feb6601698546f4c79b",
+      "Reviews.lean": "1820faa0a231cfcc2b6553c92a691b6b6c28555672d9a80ae348476f97cadc1a"
     },
     "models": {
       "Cutover": "470c38341150da871e8da8da75cffebcfe0e7c0a00a490d643be21f6ec911c99",
-      "Index": "88b0437bac24028772fcfaf0aa95d8b610cf7682a843d9d84d450448bc3c69c6",
-      "Reviews": "649f2bad336fc38d722e05adc6562094e6a84020f5bbcf001bd3fdcee7079a31"
+      "Index": "9a4ebf784507f12beab525dea6a8a403b14f06669ee023bb01d848ac313b04bf",
+      "ReviewsOnly": "cd8ff4d59057863db73906a6ade824111d46695cc683e379045953a5c153b339",
+      "Reviews": "e5c620419f4612ac8707b82cb44574201424183613a72a7535fee21eaf122f7f"
     },
     "scripts": {
       "changes": "15c339100c289c5474de669002e532dbf3c33ed69b7226c3358f8327aa659bfc",
-      "impact": "97dd31af468b8fb17113a2b2c46a99faff77fab47a7486522c6be114fa0ae518"
+      "impact": "d684f4cbd18cb5fd83d82acafe3b0e9e2c1d2bec31acbbb7cb511dedd45928d3"
     },
     "fault": {
       "pendingAfterAbort": 1,
@@ -57,6 +59,14 @@
         "previousOrderId": "P020"
       }
     },
+    "standalone": [
+      {
+        "id": "41",
+        "lineId": "P020-0",
+        "orderId": "P001",
+        "previousOrderId": "P020"
+      }
+    ],
     "existingReceipt": "2",
     "observations": {
       "kind": "passed",

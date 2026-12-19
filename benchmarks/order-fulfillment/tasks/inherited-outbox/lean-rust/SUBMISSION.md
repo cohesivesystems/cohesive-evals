@@ -1,6 +1,6 @@
 # Inherited warehouse outbox with Lean and Rust
 
-[Task](../task.md) · [Producer contract](../starting-contract.md) · [SDK #1179](https://github.com/cohesivesystems/cohesive/pull/1179) · [Recorded run](report.json)
+[Task](../task.md) · [Producer contract](../starting-contract.md) · [SDK #1183](https://github.com/cohesivesystems/cohesive/pull/1183) · [Recorded run](report.json)
 
 The warehouse retains committed line images. A local capture trigger for
 reviews would create a second source of truth. This deployment reuses
@@ -11,13 +11,18 @@ the warehouse event ID and both images for every subscription.
 The [index deployment](Index.lean) starts at the restored search-cutover
 checkpoint. The fixture supplies the single-column public pick_dirty
 queue used by the C# index reader and runs [deployed.sql](../deployed.sql)
-unchanged. The [Lean binding](https://github.com/cohesivesystems/cohesive/blob/9e9f131ec4f4e7c8bbe4cae621330690d8f072ce/lean/Examples/Reassignment.lean)
-declares the warehouse log and the existing subscriber.
+unchanged. The [Lean binding](https://github.com/cohesivesystems/cohesive/blob/23a0480e8410dee6fa4ddec74fe33073ce52b7fb/lean/Examples/Reassignment.lean)
+binds the existing subscriber to the line input with
+`inboxes? := some [indexSubscriber Line]` under `incrementalPages?`.
+The index has no stream reader or outbox binding. Its PostgreSQL routine
+already knows how to read the log and record receipts.
 
 ```lean
-def warehouseFeed := retainedUpdates Line "warehouse_line_events"
-  "event_id" "previous_line" "current_line"
-  (some { poll := "index_warehouse_line_events", table := "pick_dirty", key := "location" })
+def indexSubscriber := postgres.inbox {
+  poll := "index_warehouse_line_events"
+  table := "pick_dirty"
+  key := "location"
+}
 ```
 
 During this offline handoff the SDK replaces its own line invalidation
@@ -26,14 +31,27 @@ stays in place. Before adding reviews, a rolled-back move yields zero
 warehouse events. A committed same-parent rewrite produces a real index
 receipt. The original search alias remains live.
 
-[Reviews.lean](Reviews.lean) reuses the existing reassignment projection
-and adds a second subscription with independent controls.
+[ReviewsOnly.lean](ReviewsOnly.lean) runs in a separate database without
+the poll function, queue, index receipts or search resource. A single
+event with ID 41 predates startup. The public reviews GET returned that
+exact occurrence from the declared producer log.
+
+[Reviews.lean](Reviews.lean) combines the two bindings on the restored
+warehouse. Reviews and an independently controlled archive share one
+reassignment projection and read the same retained log.
 
 ```lean
+def warehouseFeed := postgres.outbox Line {
+  table := "warehouse_line_events"
+  identity := "event_id"
+  before := "previous_line"
+  after := "current_line"
+}
+
 def archive := reviews.subscribe "warehouse/archive" 1
 ```
 
-Only the projection and subscriptions are added to the storage pin.
+Only the outbox, projection and subscriptions are added to the storage pin.
 The probe installs the SDK subscriber tables twice and compares all
 line trigger definitions and the existing index receipt across that
 upgrade. Neither the application nor the evaluator reads the event log
