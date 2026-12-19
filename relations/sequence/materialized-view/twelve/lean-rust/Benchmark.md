@@ -12,6 +12,9 @@ layout with grouped membership and indexed source lookups.
 [Provider batching results](acquisition/README.md) rerun the indexed
 and grouped profiles with bounded overlap and show PostgreSQL calls and rows.
 
+[Incremental execution](incremental/README.md) compares per-operation and resident
+provider lifetimes and profiles single-root moves.
+
 ## What to investigate first
 
 1. **Index compatibility.** The unmodified schema missed the first-build
