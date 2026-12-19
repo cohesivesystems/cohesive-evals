@@ -16,12 +16,11 @@
          app.MapGet("/orders/{id}/history", async (string id, CancellationToken ct) =>
 --- a/src/Fulfillment.Application/Program.cs
 +++ b/src/Fulfillment.Application/Program.cs
-@@ -16,4 +16,7 @@
+@@ -16,4 +16,6 @@
  builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
  HostSetup.Configure(builder.Services);
-+builder.Services.AddHttpClient();
 +builder.Services.AddSingleton<PartnerOrders>(s => ((FulfillmentBackend)s.GetRequiredService<IFulfillmentBackend>()).Intake);
-+builder.Services.AddHostedService<PartnerFeed>();
++PartnerFeed.Register(builder.Services, builder.Configuration);
  var app = builder.Build();
  await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
 --- a/src/Fulfillment.Application/Fulfillment.Application.csproj

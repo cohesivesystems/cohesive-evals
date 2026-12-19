@@ -70,7 +70,7 @@ on both layouts. Those pushes only exercised the observer.
 
 ## Implementations
 
-Both references use the same [timer and HTTP transport](PartnerFeed.cs).
+Both references use the same partner feed and polling interval.
 The host supplies the partner, polls every 250 ms and follows the opaque
 cursor after every record on the page has committed. An idle page repeats
 its token. Each record commits separately and progress lives in memory.
@@ -78,13 +78,19 @@ Crash recovery for the feed, backfill and invalid input are outside I2.
 
 | Responsibility | Conventional | Cohesive |
 |---|---|---|
-| Select a page | [Configured HTTP client](conventional/PartnerSource.cs) | [Cursor property and provider binding](cohesive/PartnerSource.cs) resolve the client for this partner and page |
+| Poll and publish | [Application worker](conventional/PartnerFeed.cs) runs a timer, reads each [page](conventional/PartnerSource.cs) and calls the writer | [Host registration](cohesive/PartnerFeed.cs) binds the response, records, next cursor and writer to the SDK |
+| Track progress | Assign the next cursor after the loop | Advance an in-memory ledger after publication. An unchanged empty page leaves the checkpoint alone |
 | Amend a submitted order | [Lock and update](conventional/updates.patch) the origin, order, reservation and stock in one Npgsql transaction | [Atomic Process](cohesive/updates.patch) preserves machine state, reserves or releases the difference, resizes the reservation and advances the origin |
 | Replay the original push | Retain the receipt and add a current revision column | Keep the original identity and submitted quantity while advancing the accepted revision |
 
-The Cohesive host executes the GET and applies the page. The integration
-declaration resolves the connection. The test does not execute a durable
-acquire, publish and settle workflow.
+In the [first I2 implementation](https://github.com/cohesivesystems/cohesive-evals/tree/328be435e/benchmarks/order-fulfillment/tasks/partner-updates),
+both applications owned the same polling loop. [Cohesive #1189](https://github.com/cohesivesystems/cohesive/pull/1189)
+executes the declared ingestion Process. The application still supplies
+the trusted partner identity, feed configuration, page shape, idempotent
+publication and ledger choice. It uses the SDK's default ordered execution.
+A failed page can leave earlier records committed. Local settlement sends
+no acknowledgement to the provider. Neither application persists cursor
+progress across a process restart.
 
 ## Live qualification
 
@@ -103,7 +109,10 @@ Each condition caught a dropped page tail, wrong partner, stale overwrite,
 stale origin, unchanged reservation and missing stock credit. Separate clean
 restores with polling off exercise I1 commit abort, lost reply and restart,
 12 attribution checkpoints, 15 history checkpoints and five cancellation
-schedules. These are reference checks. No author sessions or scores.
+schedules. The stale delivery control now changes the revision at the same
+application entry point in both references. The dropped record control
+truncates each application’s record selection. The assertion names and
+expected observations are unchanged. These are reference checks. No author sessions or scores.
 
 ## Reproduce
 
@@ -111,7 +120,7 @@ First [build and qualify both I1 references](../partner-orders/README.md#reprodu
 Keep the same shell, repository root, scratch directory and private A2 outputs.
 
 ```sh
-gh release download eval-sdk-36fb7b30 --repo cohesivesystems/cohesive --dir "$scratch/update-sdk"
+gh release download eval-sdk-213bf729 --repo cohesivesystems/cohesive --dir "$scratch/update-sdk"
 python3.11 "$tasks/partner-updates/qualify_updates.py" \
     "$scratch/intake-conventional" "$scratch/conventional" "$scratch/update-conventional"
 python3.11 "$tasks/partner-updates/qualify_updates.py" \

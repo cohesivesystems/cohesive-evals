@@ -19,7 +19,7 @@ from sdk_release import checked, upgrade
 
 HERE = Path(__file__).resolve().parent
 PROJECT = intake.history.PROJECT
-MANIFEST = "bf20bfa8b19858105f633dcf06aa08d1d4b307be2e7588cbc6dbe59d88e0cec7"
+MANIFEST = "81477a8323f901ffa2ab6c6ef890a7ad8e501d1348d4fa214bd7ee0b07e3043e"
 FEED = dict(PartnerFeed__Url="http://127.0.0.1:8585", PartnerFeed__Partner="partner-a",
             PartnerFeed__IntervalMs="250")
 
@@ -90,17 +90,20 @@ def run(work, snapshot, digest, store, tokens, seeded):
 
 def controls(store):
     """Place equivalent faults in the feed, admission decision and write path of each application."""
-    # One broken policy treats every lower revision as a new amendment in arrival order.
-    late = """if (order.Revision < highest)
-                        await orders.ApplyAsync(partner, order with { Revision = highest + 1 }, ct);
-                    else
-                        await orders.ApplyAsync(partner, order, ct);
-                highest = Math.Max(highest, page.Orders.Select(x => x.Revision).DefaultIfEmpty().Max());"""
+    # Inject the same stale-as-new policy at the application boundary in both arms.
+    entry = "internal async Task ApplyAsync(string partner, Incoming input, CancellationToken ct)\n    {"
+    late = "int highest;\n    " + entry + """
+        if (input.Revision < highest) input = input with { Revision = highest + 1 };
+        highest = Math.Max(highest, input.Revision);"""
+    if store == "postgres":
+        page = ("records: page => page.Orders,", "records: page => page.Orders.Take(1).ToArray(),")
+    else:
+        page = ("in page.Orders)", "in page.Orders.Take(1))")
     defects = {
-        "skip-tail": ("PartnerFeed.cs", "in page.Orders)", "in page.Orders.Take(1))", "overlap/effects"),
+        "skip-tail": ("PartnerFeed.cs", *page, "overlap/effects"),
         "wrong-owner": ("PartnerFeed.cs", "orders.ApplyAsync(partner,", 'orders.ApplyAsync("partner-b",',
                         "overlap/stock-2"),
-        "arrival-wins": ("PartnerFeed.cs", "await orders.ApplyAsync(partner, order, ct);", late, "stale/no-writes"),
+        "arrival-wins": ("PartnerOrders.cs", entry, late, "stale/no-writes"),
     }
     if store == "postgres":
         faults = [
@@ -127,7 +130,7 @@ def assemble(parent, candidate, overlay, sdk):
     """Apply only I2 deltas to the sealed parent. Verify the new package before the offline relock."""
     shutil.copytree(parent, candidate)
     intake.history.overlay(candidate, overlay / "updates.patch")
-    for file in (HERE / "PartnerFeed.cs", overlay / "PartnerSource.cs"):
+    for file in overlay.glob("*.cs"):
         shutil.copyfile(file, candidate / PROJECT / file.name)
     if sdk:
         manifest = json.loads(checked(sdk / "dependency-manifest.json", MANIFEST).read_bytes())
@@ -159,7 +162,7 @@ def qualify(prior, a2, output, sdk, report):
     candidate = output / "candidate"
     assemble(parent, candidate, overlay, sdk)
     report.update(store=store, parent=sha(record), application=files(candidate / PROJECT),
-                  inputs=files(overlay), shared=sha(HERE / "PartnerFeed.cs"), runner=sha(Path(__file__)),
+                  inputs=files(overlay), runner=sha(Path(__file__)),
                   task=sha(HERE / "task.md"), oracle=sha(HERE / "update_checks.py"),
                   provider=sha(HERE / "feed.py"), results={})
     if sdk:
@@ -171,13 +174,6 @@ def qualify(prior, a2, output, sdk, report):
     defects = controls(store)
     for name in ("reference", *defects):
         work = intake.activity.variant(candidate, output, name, defects)
-        if name == "arrival-wins":
-            path = work / PROJECT / "PartnerFeed.cs"
-            code = path.read_text()
-            anchor = "string? cursor = null;"
-            if code.count(anchor) != 1:
-                raise ValueError("Ambiguous arrival order anchor")
-            path.write_text(code.replace(anchor, anchor + "\n        var highest = 0;"))
         result = run(work, existing, report["opening"], store, tokens, seeded)
         # Never credit a crash, failed build or behavioral mismatch at another observation.
         if result["kind"] == "behavioral":

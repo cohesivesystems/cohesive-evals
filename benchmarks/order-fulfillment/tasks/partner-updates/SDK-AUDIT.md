@@ -67,14 +67,23 @@ from the warehouse checks. This probe predates the I2 application runs.
 
 [SDK #1187](https://github.com/cohesivesystems/cohesive/pull/1187) adds an
 alternative to a date range. The [evaluation release](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-36fb7b30)
-includes Integrations. The [reference](cohesive/PartnerSource.cs) selects
+includes Integrations. The [original reference](https://github.com/cohesivesystems/cohesive-evals/blob/328be435e/benchmarks/order-fulfillment/tasks/partner-updates/cohesive/PartnerSource.cs) selects
 the exact opaque token with `.Cursor(p => p.After, "orders/v1")` and resolves
 the bound HTTP client from the compiled page. A null request token selects
 the first page. The ledger still treats a null continuation as completion.
 
-The [live checks](README.md#live-qualification) cover application of each
-record through the warehouse Process. Page scheduling and cursor advancement
-remain in the host. No durable coverage ledger is exercised by this test.
+This version used the application's own polling loop and in-memory cursor.
+
+## Executable host at 213bf729
+
+[SDK #1189](https://github.com/cohesivesystems/cohesive/pull/1189) supplies
+the JSON GET binding, provider selection, timer, record iteration, transient
+read retry and progress handling. The [registration](cohesive/PartnerFeed.cs)
+uses the [published packages](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-213bf729).
+The interpreter follows the ingestion Process through acquisition, publication,
+ledger advancement and local settlement. The separate atomic order Process
+owns each record commit. I2 uses an in-memory ledger and does not qualify
+durable recovery, exactly-once delivery or parallel amendments.
 
 ## Reproduce the original package probe
 
