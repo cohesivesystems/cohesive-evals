@@ -30,3 +30,5 @@ python3.13 "$RUNNER/evidence.py" "$ROOT" report
 ```
 
 Private qualification also checked the participant verification callback on copied #460 slots 0, 7 and 8. The expected outcomes were a build failure, an assertion failure and a pass. Source snapshots, logs, transcripts, databases and participant patches remain private.
+
+See [the ten-session findings](results.md).
