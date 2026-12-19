@@ -30,24 +30,37 @@ RESET = [
 ]
 
 
-def checked(data, trial, study):
-    """Reconstruct the arm rotation and verify synchronized or scheduled buyer groups."""
+def checked(
+    data,
+    trial,
+    study,
+    *,
+    pool=8,
+    reverse=False,
+    warm_count=matrix.COUNT,
+    diagnostic=None,
+):
+    """Verify the expected rotation and warmups before deriving extra metrics from expanded clocks."""
     arms = tuple(study.strategies)
     cases = study.scenarios
     arrivals = study.two_line.scheduled_arrivals
     saturation = bool(study.two_line.rates)
     count = order_saturation.ATTEMPTS if saturation else matrix.COUNT
     rounds = order_saturation.ROUNDS if saturation else matrix.ROUNDS
+    isolated = study.two_line.isolated
+    if isolated:
+        rounds = 1
     if (
         data["trial"] != trial
         or data["strategies"] != study.strategies
-        or data["count"] != count
+        or (isolated and data["seconds"] != order_saturation.SECONDS)
+        or (not isolated and data["count"] != count)
         or data["rounds"] != rounds
         or data["warmups"] != 2
-        or (saturation and data.get("warmCount") != matrix.COUNT)
+        or (saturation and data.get("warmCount") != warm_count)
         or data["frequency"] != 1_000_000_000
         or data["clients"] != 8
-        or (arrivals and data.get("pool") != 8)
+        or (arrivals and data.get("pool") != pool)
         or len(data["samples"]) != len(cases) * rounds * len(arms)
     ):
         raise ValueError("Unexpected basket trial settings")
@@ -58,11 +71,21 @@ def checked(data, trial, study):
             if saturation:
                 index = order_saturation.rate_index(trial, r, step, len(cases))
             name, clients, size = cases[index]
+            compact = None
+            if isolated:
+                rate = study.two_line.rates[name]
+                count = rate * order_saturation.SECONDS // 10
+                compact = order_read_write.compact_plan(trial, r, count, rate)
             batch = {}
             for j in range(len(arms)):
-                offset = -j if r % 2 else j
+                position = len(arms) - 1 - j if reverse else j
+                offset = -position if r % 2 else position
                 arm = arms[(r + trial + index + offset) % len(arms)]
                 row = next(samples)
+                if isolated:
+                    row = row | {
+                        "reads": order_read_write.expand_reads(row["reads"], compact)
+                    }
                 if (
                     (row["arm"], row["round"]) != (arm, r)
                     or row["verified"] != count
@@ -88,10 +111,19 @@ def checked(data, trial, study):
                         shared_metrics(row, cases[index], trial, r, data["frequency"])
                     )
                     if saturation or study.two_line == order_multi.Schedule.READ_WRITE:
-                        stats.update(order_read_write.checked_reads(row, trial, r))
+                        stats.update(
+                            order_read_write.checked_reads(
+                                row,
+                                trial,
+                                r,
+                                schedule=compact.schedule if compact else None,
+                            )
+                        )
                     if saturation:
                         stats.update(
-                            order_saturation.pressure(row, study.two_line.rates[name])
+                            order_saturation.pressure(
+                                row, study.two_line.rates[name], isolated=isolated
+                            )
                         )
                 elif study.two_line.mixed_width:
                     stats.update(
@@ -110,6 +142,27 @@ def checked(data, trial, study):
                     raise ValueError("Unexpected basket size or layout")
                 else:
                     stats["ordersPerSecond"] = stats.pop("attemptsPerSecond")
+                if isolated:
+                    calls = count + stats["reads"]
+                    stats.update(
+                        stalls=row["stalls"],
+                        cpuUsPerCall=row["cpuNs"] / (calls * 1000),
+                        bytesPerCall=row["allocated"] / calls,
+                    )
+                    if study.two_line == order_multi.Schedule.PRESSURE:
+                        reads = row["reads"]
+                        delay = (
+                            sum(row["starts"])
+                            - sum(row["targets"])
+                            + sum(reads["starts"])
+                            - sum(reads["targets"])
+                        )
+                        stats["meanLagUs"] = delay / (1000 * calls)
+                        stats["meanCallUs"] = (
+                            sum(row["ticks"]) + sum(reads["ticks"])
+                        ) / (1000 * calls)
+                if diagnostic is not None:
+                    stats.update(diagnostic(row))
                 batch[arm] = stats
             yield name, batch
 
@@ -487,12 +540,16 @@ def preflight(data, study):
     return groups
 
 
-def commands(arm, width, groups):
+def commands(arm, width, groups, *, grouped=False):
     """Describe the expected command completions in each request and reply exchange."""
     first = "UPDATE 1" if arm == "csharp" else "SELECT 1"
     turns = [[*RESET, first]]
     if arm == "sdk":
-        turns.extend([["UPDATE 1", "SELECT 1"]] * (width - 1))
+        if grouped and width >= 4:
+            turns.append(["UPDATE 1"] + ["SELECT 1"] * (width - 1))
+            turns.append(["UPDATE 1"] * (width - 2))
+        else:
+            turns.extend([["UPDATE 1", "SELECT 1"]] * (width - 1))
         # The final UPDATE uses a SELECT fence. A separate creation batch is a
         # data-modifying CTE with one SELECT tag, regardless of its insert count.
         if groups[0] == 1:
@@ -510,7 +567,7 @@ def commands(arm, width, groups):
     return turns + [["COMMIT"]]
 
 
-def durations(sample, expected, width):
+def durations(sample, expected, inventory_trips):
     """Check framed backend replies and split measured relay time into non-overlapping phases."""
     turns = sample["turns"]
     if [turn["tags"] for turn in turns] != expected or any(
@@ -524,12 +581,19 @@ def durations(sample, expected, width):
         raise ValueError("Invalid exchange clock")
     return {
         "roundTrips": len(turns),
-        "inventoryUs": sum(ticks[:width]) / 1000,
-        "writesUs": sum(ticks[width:-1]) / 1000,
+        "inventoryUs": sum(ticks[:inventory_trips]) / 1000,
+        "writesUs": sum(ticks[inventory_trips:-1]) / 1000,
         "commitUs": ticks[-1] / 1000,
         "relayUs": sum(ticks) / 1000,
         "elapsedUs": sample["elapsed"] / 1000,
     }
+
+
+def inventory_trips(arm, width, study):
+    """The grouped route uses the first lock, the remaining locks and the middle updates."""
+    if study.grouped_updates and arm == "sdk" and width >= 4:
+        return 3
+    return width
 
 
 def profile(trials, study):
@@ -556,16 +620,22 @@ def profile(trials, study):
             if arm == "split":
                 tags = commands("sdk", width, ordered_groups(width, CREATION_LIMIT))
             else:
-                tags = commands(arm, width, groups[width])
+                tags = commands(
+                    arm, width, groups[width], grouped=study.grouped_updates
+                )
             for sample in record["samples"]:
-                buckets[pair].append(durations(sample, tags, width))
+                buckets[pair].append(
+                    durations(sample, tags, inventory_trips(arm, width, study))
+                )
     report = {}
     for (width, arm), samples in buckets.items():
         case = report.setdefault(str(width), {"sdkCreationGroups": groups[width]})
         case[arm] = {
             "orders": len(samples),
             "roundTrips": samples[0]["roundTrips"],
-            "writeTrips": samples[0]["roundTrips"] - width - 1,
+            "writeTrips": samples[0]["roundTrips"]
+            - inventory_trips(arm, width, study)
+            - 1,
             "medians": {
                 metric: median(sample[metric] for sample in samples)
                 for metric in samples[0]

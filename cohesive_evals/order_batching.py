@@ -12,11 +12,14 @@ from statistics import median
 from cohesive_evals import (
     order_budgets,
     order_fairness,
+    order_isolation,
     order_mixed,
     order_multi,
+    order_pool,
     order_races,
     order_read_write,
     order_saturation,
+    order_tail,
     order_width,
 )
 from cohesive_evals import order_handoff as gate
@@ -79,6 +82,8 @@ class Study:
     repeat_of: str | None = None
     server_args: tuple[str, ...] = ()
     two_line: order_multi.Schedule | None = None
+    order_commands: bool = False
+    grouped_updates: bool = False
     ordered_limit: int = order_width.CREATION_LIMIT
     mixed: order_mixed.Schedule | order_races.Launch | None = None
 
@@ -805,6 +810,61 @@ SATURATION_FINE = replace(
     two_line=order_multi.Schedule.SATURATION_FINE,
     overlays=(*SATURATION.overlays, "width/mixed/traffic/saturation/fine/rates.patch"),
 )
+ISOLATED = replace(
+    SATURATION,
+    folder="width/mixed/traffic/saturation/isolated",
+    two_line=order_multi.Schedule.ISOLATED,
+    overlays=(
+        *SATURATION.overlays,
+        "width/mixed/traffic/saturation/isolated/isolated.patch",
+    ),
+)
+NARROW = replace(
+    ISOLATED,
+    folder=f"{ISOLATED.folder}/narrow",
+    two_line=order_multi.Schedule.NARROW,
+    overlays=(*ISOLATED.overlays, f"{ISOLATED.folder}/narrow/narrow.patch"),
+)
+UPPER = replace(
+    ISOLATED,
+    folder=f"{ISOLATED.folder}/upper",
+    two_line=order_multi.Schedule.UPPER,
+    overlays=(*ISOLATED.overlays, f"{ISOLATED.folder}/upper/upper.patch"),
+)
+PRESSURE = replace(
+    UPPER,
+    folder=f"{UPPER.folder}/profile",
+    two_line=order_multi.Schedule.PRESSURE,
+    overlays=(*UPPER.overlays, f"{UPPER.folder}/profile/pool.patch"),
+    sources=(*UPPER.sources, f"{UPPER.folder}/profile/PoolClock.cs"),
+)
+REJECTIONS = replace(
+    PRESSURE,
+    order_commands=True,
+    revision="dfecde1c4dd29072edea30c1937216e17581c498",
+    folder=f"{PRESSURE.folder}/rejections/before",
+    overlays=(*PRESSURE.overlays, f"{PRESSURE.folder}/rejections/commands.patch"),
+    sources=(*PRESSURE.sources, f"{PRESSURE.folder}/rejections/OrderClock.cs"),
+)
+GROUPED = replace(
+    REJECTIONS,
+    grouped_updates=True,
+    revision="d1b21cf38538e03a02ef7e9fd41ebab41a356621",
+    folder=f"{PRESSURE.folder}/rejections/after",
+    overlays=(*REJECTIONS.overlays, f"{PRESSURE.folder}/rejections/grouped.patch"),
+)
+GROUPED_TAIL = replace(
+    GROUPED,
+    folder=f"{PRESSURE.folder}/rejections/tail",
+    trials=(*GROUPED.trials, "fourth", "fifth", "sixth"),
+    order_commands=False,
+    overlays=(*GROUPED.overlays, f"{PRESSURE.folder}/rejections/tail/tail.patch"),
+)
+GROUPED_WARM = replace(
+    GROUPED_TAIL,
+    folder=f"{GROUPED_TAIL.folder}/warm",
+    overlays=(*GROUPED_TAIL.overlays, f"{GROUPED_TAIL.folder}/warm/warm.patch"),
+)
 WRITE_DISPATCH = replace(
     BATCH_LIMIT,
     folder="width/limit/dispatch",
@@ -987,6 +1047,14 @@ STUDIES = {
     "saturation": SATURATION,
     "saturation-repeat": SATURATION_REPEAT,
     "saturation-fine": SATURATION_FINE,
+    "saturation-isolated": ISOLATED,
+    "saturation-narrow": NARROW,
+    "saturation-upper": UPPER,
+    "pool-pressure": PRESSURE,
+    "rejections-before": REJECTIONS,
+    "rejections-after": GROUPED,
+    "grouped-tail": GROUPED_TAIL,
+    "grouped-warm": GROUPED_WARM,
     "quantity-reverse": QUANTITY_REVERSE,
     "fairness-tempo": TEMPO,
     "flow-reverse": FLOW_REVERSE,
@@ -1907,6 +1975,10 @@ def verified_inputs(probe, folder, study):
 def saturation_report(probe, folder, study):
     """Discard large read arrays between trials after checking all calls and clocks."""
     trials, inputs = trial_stream(probe, folder, study)
+    if study is GROUPED_TAIL or study is GROUPED_WARM:
+        return order_tail.summary(trials, study, sustained=study is GROUPED_WARM)
+    if study.two_line == order_multi.Schedule.PRESSURE:
+        return order_pool.summary(trials, study)
     groups = rotation_groups(study)
     profiles = {}
     for index, (name, data) in enumerate(trials):
@@ -1924,6 +1996,13 @@ def saturation_report(probe, folder, study):
             retain_samples=False,
         )
     report = order_saturation.summary(groups, study)
+    if study.two_line.isolated:
+        report["resources"] = {
+            name: order_isolation.verified(
+                data["resources"], quiet=study.two_line.quiet_host
+            )
+            for name, data in profiles.items()
+        }
     report["profile"] = order_width.profile(profiles, study)
     return report
 
@@ -2653,6 +2732,15 @@ def collect_planner(probe, sdk, work, pair):
     return planner_report(probe, work, pair, archive=True)
 
 
+def isolation_policy(study):
+    """Choose the required host and guest checks for a scheduled study."""
+    if study.two_line and study.two_line.quiet_host:
+        return order_isolation.QuietHost
+    if study.two_line and study.two_line.isolated:
+        return order_isolation.Isolated
+    return None
+
+
 def collect(probe, sdk, work, study=CREATIONS, *, reuse=None):
     """Build once outside the checkout and preserve each schedule without replacing archives."""
     if study.repeat_of and reuse is None:
@@ -2686,6 +2774,7 @@ def collect(probe, sdk, work, study=CREATIONS, *, reuse=None):
             study.trials,
             "multi" if study.two_line else str(expanded),
             server_args=study.server_args,
+            isolation=isolation_policy(study),
         )
         reports[name] = summarize(probe, folder, expanded, study)
         dump(folder / "summary.json", reports[name])
