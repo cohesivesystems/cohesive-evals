@@ -1,5 +1,6 @@
 """Restore the two cutover stores and run the serial reassignment grader on the generic Rust host."""
 import argparse
+from contextlib import contextmanager
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 import sys
@@ -34,7 +35,7 @@ QUEUE_EMPTY = "SELECT NOT EXISTS (SELECT FROM cohesive.stream_pending)"
 REPLAY = "/warehouse-consumers/reviews/replay"
 
 
-def commit_fault(app, db):
+def commit_fault(app, db, *, pending_sql="SELECT count(*) FROM cohesive.stream_pending"):
     """Mirror commit_fault.py with the SDK receipt table and prove independent recovery."""
     app.sql("""
         CREATE SEQUENCE public.failed_review_commit;
@@ -50,17 +51,17 @@ def commit_fault(app, db):
             moves.eventually("independent-" + key, lambda: moves.app(app, "/locations/" + key + "/pick-list"),
                              (200, moves.wanted(key, True)))
         equal("uncommitted-review", [], moves.reviews(app))
-    pending = int(app.sql("SELECT count(*) FROM cohesive.stream_pending"))
+    pending = int(app.sql(pending_sql))
     equal("pending-through-crash", 1, pending)
     app.sql("DROP TRIGGER fail_review ON cohesive.stream_receipts")
     with app.serve():
-        cutover.eventually(app, QUEUE_EMPTY)
+        cutover.eventually(app, f"SELECT ({pending_sql})=0")
         rows = moves.reviews(app)
         equal("one-recovered-review", 1, len(rows))
         equal("same-fact", dict(id=rows[0]["id"], lineId=moves.LINE, previousOrderId=moves.OLD,
                                 orderId=moves.NEW), rows[0])
         equal("request-replay", 202, moves.app(app, REPLAY, "POST")[0])
-        cutover.eventually(app, QUEUE_EMPTY)
+        cutover.eventually(app, f"SELECT ({pending_sql})=0")
         equal("same-review", rows, moves.reviews(app))
     return dict(pendingAfterAbort=pending, searchConvergedDuringFault=True, reviewAfterReplay=rows[0])
 
@@ -239,8 +240,9 @@ def page_routes(app, node):
     return dict(before=before, direct=direct, broad=broad)
 
 
-def exercise(session, sdk, checkpoint, prior, scripts, *, fault=False):
-    """Start fresh PostgreSQL and Elasticsearch instances for each independent schedule."""
+@contextmanager
+def restored(session, sdk, checkpoint, prior):
+    """Restore and attest the original pair before either warehouse subscription upgrade."""
     stores = prior["stores"]
     session.condition = "restore"
     app = Service(session, sdk, "orders", "Cutover")
@@ -261,6 +263,13 @@ def exercise(session, sdk, checkpoint, prior, scripts, *, fault=False):
                 status, doc = search.request(node, "/warehouse-pick-pages/_doc/" + key)
                 equal("restore-" + key, (200, stores["versions"][key], dict(location=key, items=page)),
                       (status, doc["_version"], doc["_source"]))
+        yield app, node, port
+
+
+def exercise(session, sdk, checkpoint, prior, scripts, *, fault=False):
+    """Start fresh PostgreSQL and Elasticsearch instances for each independent schedule."""
+    stores = prior["stores"]
+    with restored(session, sdk, checkpoint, prior) as (app, node, port):
         session.condition = "upgrade"
         template = Service(session, sdk, "review_pin", "Reassignment")
         template.env["COHESIVE_RESOURCE_search"] = port
