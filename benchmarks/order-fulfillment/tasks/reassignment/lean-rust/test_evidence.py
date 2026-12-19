@@ -42,6 +42,33 @@ class Reassignment(unittest.TestCase):
         self.assertEqual(self.data["replayBatch"], 69)
         self.assertTrue(self.data["settledAtPause"])
 
+    def test_independent_streams(self):
+        """Two GETs retain different image projections without a page publisher."""
+        self.assertEqual(self.data["streamEntry"], sha(HERE / "Streams.lean"))
+        observed = self.data["independent"]
+        self.assertFalse(observed["search"])
+        self.assertEqual(len(observed["sites"]), 1)
+        self.assertEqual(len(observed["lines"]), 1)
+        self.assertEqual(observed["sites"][0], dict(id=observed["sites"][0]["id"], origin="A", destination="B"))
+        self.assertEqual(observed["lines"][0], dict(id=observed["lines"][0]["id"], lineId="line",
+                                                    previousOrderId="left", orderId="right"))
+
+    def test_page_impact(self):
+        """The stock update visits B alone and the pending broad update survives a newer write."""
+        self.assertEqual(self.data["impact"], {
+            "picking_line": dict(strategy="through", column="order_id", parent="picking_assignment",
+                                 key="order_id", page="location"),
+            "picking_stock": dict(strategy="direct", column="location"),
+            "picking_assignment": dict(strategy="all"),
+        })
+        versions = self.data["versions"]
+        for key in ("A", "B", "H"):
+            if key == "B":
+                self.assertGreater(versions["direct"][key], versions["before"][key])
+            else:
+                self.assertEqual(versions["direct"][key], versions["before"][key])
+            self.assertGreater(versions["broad"][key], versions["direct"][key])
+
     def test_commit_failure(self):
         """A deferred rollback retains one pending event while both search pages converge."""
         fault = self.data["fault"]
