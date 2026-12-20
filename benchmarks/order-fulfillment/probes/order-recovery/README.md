@@ -1,5 +1,7 @@
 # Shipping orders through a durable process
 
+[PostgreSQL page persistence](storage/pages/README.md) lowered the clean order median from **399 to 339 ms** and worker allocations from **221 to 214 MB**. The comparison includes fresh and pre-existing page table diagnostics.
+
 [Envelope validation](storage/commits/README.md) reduced the clean PostgreSQL median again, from **726 to 399 ms**, and worker allocations from **541 to 221 MB**. The results below describe the earlier checkpoint study.
 
 [Checkpoint reuse on SDK #1205](storage/README.md) lowered the clean PostgreSQL median from **940 to 726 ms** and worker allocations from **629 to 541 MB** against its parent. That comparison covers clean orders, lost replies, retries and worker restarts.

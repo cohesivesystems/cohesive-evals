@@ -210,7 +210,9 @@ def replay(probe, profile):
     return result
 
 
-def collect(probe, sdk, work, revision, patches, *, names=TRIALS, sdk_patch=None):
+def collect(
+    probe, sdk, work, revision, patches, *, names=TRIALS, sdk_patch=None, server_args=()
+):
     """Export a clean SDK and run the isolated shipping matrix, pinning any instrumentation."""
     work.mkdir(parents=True)
     matrix.export_sdk(sdk.resolve(), revision, work / "sdk")
@@ -218,7 +220,7 @@ def collect(probe, sdk, work, revision, patches, *, names=TRIALS, sdk_patch=None
         matrix.run("git", "apply", sdk_patch, cwd=work / "sdk")
     source = probe / "matrix"
     client = matrix.build(source, work, patch=patches)
-    return matrix.capture_trials(
+    folder = matrix.capture_trials(
         source,
         client,
         work,
@@ -227,7 +229,12 @@ def collect(probe, sdk, work, revision, patches, *, names=TRIALS, sdk_patch=None
         names,
         str(COUNT),
         isolation=order_isolation.QuietHost,
+        server_args=server_args,
     )
+    if server_args:
+        manifest = read_json(folder / "inputs.json")
+        dump(folder / "inputs.json", {**manifest, "serverArgs": list(server_args)})
+    return folder
 
 
 def main():

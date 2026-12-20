@@ -62,6 +62,8 @@ class PlacementTests(unittest.TestCase):
             "allocations",
             "validated",
             "validated-allocations",
+            "persisted",
+            "persisted-allocations",
         ):
             with self.subTest(study=study):
                 report = order_recovery_storage.replay(probe, study)
@@ -76,6 +78,7 @@ class PlacementTests(unittest.TestCase):
                                 "allocation-baseline",
                                 "allocations",
                                 "validated-allocations",
+                                "persisted-allocations",
                             ),
                         )
 
@@ -83,6 +86,60 @@ class PlacementTests(unittest.TestCase):
         """Confirm both rejected allocation attempts exceeded the host CPU gate."""
         folder = PROBE.parent / "order-recovery" / "storage" / "validated-allocations"
         self.check_excluded_files(folder, ".", 2)
+
+    def test_order_recovery_page_exclusions(self):
+        """Check the rejected compression trial against the original quiet-host limits."""
+        folder = PROBE.parent / "order-recovery" / "storage" / "toast"
+        self.check_excluded_files(folder, ".", 1)
+
+    def test_order_recovery_page_controls(self):
+        """Verify exact dispatch and row reconciliation on the baseline and both table policies."""
+        probe = PROBE.parent / "order-recovery"
+        for name in ("pages", "toast", "anchors", "pages-repeat", "existing"):
+            with self.subTest(name=name):
+                report = order_recovery_storage.replay(probe, name)
+                for case in report["cases"].values():
+                    self.assertEqual(case["orders"], 12)
+                    means = case["means"]
+                    self.assertGreater(means["insertExecuteMs"], 0)
+                    if name in ("pages-repeat", "existing"):
+                        self.assertLess(means["submissions"], means["missing"])
+                    else:
+                        self.assertEqual(means["submissions"], means["missing"])
+
+    def test_order_recovery_page_corruption(self):
+        """Reject lost statements, malformed page accounting or disabled controls."""
+        probe = PROBE.parent / "order-recovery"
+        folder = probe / "storage" / "pages"
+        data = read_trials(folder, ("first",))["first"]
+        row = data["restart"]
+        check = order_recovery_storage.checked_pages
+        statement = next(
+            s for s in row["pageStatements"] if s["sql"].startswith("INSERT")
+        )
+        statement["rows"] -= 1
+        with self.assertRaisesRegex(ValueError, "counts disagree"):
+            check(row, "postgres", batch_limit=1)
+        statement["rows"] += 1
+        original = statement["executeMs"]
+        statement["executeMs"] = float("nan")
+        with self.assertRaisesRegex(ValueError, "statement metric"):
+            check(row, "postgres", batch_limit=1)
+        statement["executeMs"] = original
+        call = next(c for c in row["calls"] if c["pages"] and c["kind"] == "commit")
+        lookup = call["pages"].pop("lookup")
+        with self.assertRaisesRegex(ValueError, "page counter"):
+            check(row, "postgres", batch_limit=1)
+        call["pages"]["lookup"] = lookup
+        for key in ("bytes", "submissions", "total"):
+            with self.subTest(metric=key):
+                original = call["pages"][key]
+                call["pages"][key] = 0
+                with self.assertRaisesRegex(ValueError, "Inconsistent page"):
+                    check(row, "postgres", batch_limit=1)
+                call["pages"][key] = original
+        with self.assertRaisesRegex(ValueError, "server arguments"):
+            order_recovery_storage.diagnostic_trial(probe, folder, "toast")
 
     def test_order_recovery_commit_phases(self):
         """Require both providers and full commit histories on every diagnostic rotation."""
