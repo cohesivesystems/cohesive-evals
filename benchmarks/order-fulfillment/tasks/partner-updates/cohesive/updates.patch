@@ -33,11 +33,12 @@
  </ItemGroup></Project>
 --- a/src/Fulfillment.Application/PartnerOrders.cs
 +++ b/src/Fulfillment.Application/PartnerOrders.cs
-@@ -1,3 +1,4 @@
- using System.Security.Claims;
-+using Cohesive.Identity;
- using System.Security.Cryptography;
- using System.Text.Json;
+@@ -5,4 +5,5 @@
+ using Cohesive.Adapters.Postgres;
+ using Cohesive.Adapters.Postgres.Services;
++using Cohesive.Api.Execution.Services;
+ using Cohesive.Execution;
+ using Cohesive.Model;
 @@ -35,4 +36,25 @@
              .Return(true));
 
@@ -120,7 +121,7 @@
 +            var order = Identify(partner, input);
              var result = await accept.ExecuteAsync(context, order);
              if (result.IsTransitionRejected) return Results.Conflict();
-@@ -105,4 +141,22 @@
+@@ -105,4 +141,18 @@
      }
 
 +    static AcceptedOrder Identify(string partner, Incoming input)
@@ -131,15 +132,34 @@
 +        return new(id, Partition, partner, input.ExternalId, input.Revision, input.Sku, input.Quantity);
 +    }
 +
-+    internal async Task ApplyAsync(string partner, Incoming input, CancellationToken ct)
-+    {
-+        var operation = input.Revision == 1 ? "submit-order" : "amend-order";
-+        var context = OperationContext.Create(cancellationToken: ct).WithIdentityContext(FulfillmentDemoIdentity.Context)
-+            .WithAuditAttribution(new(partner, "partner", operation, Guid.NewGuid()));
-+        var result = await accept.ExecuteAsync(context, Identify(partner, input));
-+        if (result.IsTransitionRejected || result.RequireResult() == Acceptance.Conflict)
-+            throw new InvalidOperationException("Partner revision was not accepted");
-+    }
++    internal SourceCommand<Incoming, Acceptance> Import => accept.BindSource(
++        executeAs: FulfillmentDemoIdentity.Ingestion,
++        scopeKind: "demo", capability: "fulfillment.write", auditSource: "partner",
++        operation: (Incoming input) => input.Revision == 1 ? "submit-order" : "amend-order",
++        input: Identify);
 +
      static Receipt ToReceipt(AcceptedOrder order) => new(order.Id, order.Partner, order.ExternalId, order.Revision);
+ }
+--- a/src/Fulfillment.Application/FulfillmentDemoIdentity.cs
++++ b/src/Fulfillment.Application/FulfillmentDemoIdentity.cs
+@@ -8,13 +8,16 @@
+ {
+     /// <summary>Prepared once for this demo; production must supply authenticated identities and grants.</summary>
+-    public static IdentityContext Context { get; } = Create();
++    public static IdentityContext Context { get; } = Create(
++        new("local-demo", PrincipalKind.User), ["fulfillment.write", "fulfillment.read"]);
+
+-    static IdentityContext Create()
++    public static IdentityContext Ingestion { get; } = Create(
++        new("partner-import", PrincipalKind.ServiceAccount), ["fulfillment.write"]);
++
++    static IdentityContext Create(PrincipalRef actor, string[] capabilities)
+     {
+-        var actor = new PrincipalRef("local-demo", PrincipalKind.User);
+         var scope = new ScopeRef(FulfillmentStoragePolicy.LocalPartition, "demo", PartitionKey: FulfillmentStoragePolicy.LocalPartition);
+         return new IdentityContext(actor,
+             EffectiveScope: new([scope], ScopeSelectionMode.Single, ScopeSelectionSource.Ambient),
+-            Grants: [new(actor, scope, ["fulfillment.write", "fulfillment.read"], "local-example")]);
++            Grants: [new(actor, scope, [.. capabilities], "local-example")]);
+     }
  }

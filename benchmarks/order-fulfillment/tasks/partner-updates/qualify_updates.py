@@ -19,7 +19,7 @@ from sdk_release import checked, upgrade
 
 HERE = Path(__file__).resolve().parent
 PROJECT = intake.history.PROJECT
-MANIFEST = "81477a8323f901ffa2ab6c6ef890a7ad8e501d1348d4fa214bd7ee0b07e3043e"
+MANIFEST = "43e7ec57ff8c22da672118e69cc01599c48cf998fa500ee8f7afed931731716a"
 FEED = dict(PartnerFeed__Url="http://127.0.0.1:8585", PartnerFeed__Partner="partner-a",
             PartnerFeed__IntervalMs="250")
 
@@ -90,20 +90,32 @@ def run(work, snapshot, digest, store, tokens, seeded):
 
 def controls(store):
     """Place equivalent faults in the feed, admission decision and write path of each application."""
-    # Inject the same stale-as-new policy at the application boundary in both arms.
-    entry = "internal async Task ApplyAsync(string partner, Incoming input, CancellationToken ct)\n    {"
-    late = "int highest;\n    " + entry + """
-        if (input.Revision < highest) input = input with { Revision = highest + 1 };
-        highest = Math.Max(highest, input.Revision);"""
+    # Rotate the trusted source and promote a stale revision at each arm's feed boundary.
     if store == "postgres":
         page = ("records: page => page.Orders,", "records: page => page.Orders.Take(1).ToArray(),")
+        owner = ('new("orders", partner,', 'new("orders", "partner-b",')
+        arrival = ("PartnerFeed.cs", page[0], """records: page =>
+                {
+                    var highest = 0;
+                    return page.Orders.Select(input =>
+                    {
+                        if (input.Revision < highest) input = input with { Revision = highest + 1 };
+                        highest = Math.Max(highest, input.Revision);
+                        return input;
+                    }).ToArray();
+                },""")
     else:
         page = ("in page.Orders)", "in page.Orders.Take(1))")
+        owner = ("orders.ApplyAsync(partner,", 'orders.ApplyAsync("partner-b",')
+        entry = "internal async Task ApplyAsync(string partner, Incoming input, CancellationToken ct)\n    {"
+        late = "int highest;\n    " + entry + """
+        if (input.Revision < highest) input = input with { Revision = highest + 1 };
+        highest = Math.Max(highest, input.Revision);"""
+        arrival = ("PartnerOrders.cs", entry, late)
     defects = {
         "skip-tail": ("PartnerFeed.cs", *page, "overlap/effects"),
-        "wrong-owner": ("PartnerFeed.cs", "orders.ApplyAsync(partner,", 'orders.ApplyAsync("partner-b",',
-                        "overlap/stock-2"),
-        "arrival-wins": ("PartnerOrders.cs", entry, late, "stale/no-writes"),
+        "wrong-owner": ("PartnerFeed.cs", *owner, "overlap/stock-2"),
+        "arrival-wins": (*arrival, "stale/no-writes"),
     }
     if store == "postgres":
         faults = [

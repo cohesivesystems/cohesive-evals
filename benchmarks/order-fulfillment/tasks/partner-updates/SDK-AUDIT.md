@@ -78,12 +78,27 @@ This version used the application's own polling loop and in-memory cursor.
 
 [SDK #1189](https://github.com/cohesivesystems/cohesive/pull/1189) supplies
 the JSON GET binding, provider selection, timer, record iteration, transient
-read retry and progress handling. The [registration](cohesive/PartnerFeed.cs)
+read retry and progress handling. The [registration at that step](https://github.com/cohesivesystems/cohesive-evals/blob/0ce848c2f450eccc9a9092725e6b4bba823117bd/benchmarks/order-fulfillment/tasks/partner-updates/cohesive/PartnerFeed.cs)
 uses the [published packages](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-213bf729).
 The interpreter follows the ingestion Process through acquisition, publication,
 ledger advancement and local settlement. The separate atomic order Process
 owns each record commit. I2 uses an in-memory ledger and does not qualify
 durable recovery, exactly-once delivery or parallel amendments.
+
+## Typed command publication at 8de38400
+
+[SDK #1193](https://github.com/cohesivesystems/cohesive/pull/1193) adds
+[`BindSource`](https://github.com/cohesivesystems/cohesive/blob/8de38400/src/Cohesive.Api.Execution/Services/SourceCommand.cs)
+to prepared commands. A queue consumer or scheduled job can also invoke the
+bound command directly. The worker has a fixed grant and partition. Directory
+revocation is outside this profile.
+
+The [feed](cohesive/PartnerFeed.cs) uses the [evaluation release](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-8de38400)
+to classify the outcome of the [order command](cohesive/updates.patch).
+The SDK binds the trusted source separately from the record. Its inspection
+requires the exact Process document. Changing outcome membership changes the
+ingestion fingerprint. A rejected page leaves the previous checkpoint intact.
+The application must still recognize retries of earlier committed records.
 
 ## Reproduce the original package probe
 

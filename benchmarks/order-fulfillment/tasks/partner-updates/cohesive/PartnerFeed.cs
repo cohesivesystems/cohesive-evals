@@ -23,7 +23,9 @@ internal static class PartnerFeed
                 new("orders", partner, "fulfillment", "local"), http, "/orders", "orders/v1",
                 records: page => page.Orders,
                 nextCursor: page => page.NextCursor,
-                publish: (order, ct) => orders.ApplyAsync(partner, order, ct),
+                publish: orders.Import.AsPublication(
+                    accept: [Acceptance.Accepted, Acceptance.Replay],
+                    reject: [Acceptance.Conflict]),
                 ledger: new InMemoryIngestionLedger());
         });
     }
