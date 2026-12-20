@@ -24,6 +24,7 @@ from cohesive_evals import (
     order_pool,
     order_races,
     order_read_write,
+    order_recovery,
     order_reduction,
     order_saturation,
     order_tail,
@@ -43,6 +44,71 @@ NATIVE = PROBE / "native"
 
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
+
+    def test_order_recovery_replay(self):
+        """Require both providers and every recovery scenario in each paired rotation."""
+        result = order_recovery.replay(PROBE.parent / "order-recovery", "workstation")
+        self.check_excluded_files(PROBE.parent / "order-recovery", "workstation", 3)
+        self.assertEqual(result["restarts"], 3)
+        self.assertEqual(set(result["cases"]), {"clean", "retry", "lost"})
+        for case in result["cases"].values():
+            for arm in ("postgres", "memory"):
+                self.assertEqual(case[arm]["orders"], 36)
+            for metric in ("elapsedMs", "bytes"):
+                ratios = [
+                    a / b
+                    for a, b in zip(
+                        case["postgres"]["batches"][metric],
+                        case["memory"]["batches"][metric],
+                        strict=True,
+                    )
+                ]
+                self.assertEqual(len(ratios), 9)
+                self.assertEqual(
+                    case["postgresVsMemory"][metric]["pairedRatio"], median(ratios)
+                )
+
+    def test_order_recovery_counter_regression(self):
+        """Identify negative intervals without selectively keeping the remaining orders."""
+        probe = PROBE.parent / "order-recovery"
+        failures = order_recovery.replay(probe, "precise")["counterFailures"]
+        repeat = order_recovery.replay(probe, "approximate")
+        self.assertNotIn("bytes", repeat["cases"]["clean"]["postgres"]["medians"])
+        self.assertTrue(any(repeat["counterFailures"].values()))
+        self.assertIn("clean-postgres-0-0", failures["first"])
+        trial = read_trials(probe / "precise", ("first",))["first"]
+        with self.assertRaisesRegex(ValueError, "Invalid duration or allocation"):
+            order_recovery.batches(trial, 0)
+
+    def test_order_recovery_bad_evidence(self):
+        """Reject redelivery, a missing retry, an omitted receipt or double counted time."""
+        data = read_trials(PROBE.parent / "order-recovery/workstation", ("first",))[
+            "first"
+        ]
+        restart = data["restart"]
+        history = data["history"]
+        with self.assertRaisesRegex(ValueError, "service history"):
+            order_recovery.checked_order(
+                restart,
+                "restart",
+                "restart",
+                {"restart": [*history["restart"], "authorize"]},
+                True,
+            )
+        for mutation in (
+            {"replies": 2},
+            {"reconciliations": 0},
+            {"http": restart["elapsed"]},
+            {"calls": []},
+        ):
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                order_recovery.checked_order(
+                    restart | mutation, "restart", "restart", history, True
+                )
+        batch = next(b for b in data["batches"] if b["scenario"] == "retry")
+        batch["rows"][0]["attempts"] = 1
+        with self.assertRaisesRegex(ValueError, "Incorrect durable outcome"):
+            order_recovery.batches(data, 0)
 
     def test_batching_comparison(self):
         """Recompute both trace schedules and check that each comparison uses every round."""
@@ -756,9 +822,12 @@ class PlacementTests(unittest.TestCase):
 
     def check_exclusions(self, study, count):
         """Check the host-only failure and ensure no excluded digest was used."""
-        folder = PROBE / study.folder
+        self.check_excluded_files(PROBE / study.folder, "validated", count)
+
+    def check_excluded_files(self, folder, profile, count):
+        """Validate host exclusions against the given profile's accepted checksums."""
         excluded = read_json(folder / "excluded.json")
-        accepted = read_json(folder / "validated/inputs.json")["trials"]
+        accepted = read_json(folder / profile / "inputs.json")["trials"]
         self.assertEqual(len(excluded), count)
         for name, record in excluded.items():
             with self.subTest(attempt=name):
