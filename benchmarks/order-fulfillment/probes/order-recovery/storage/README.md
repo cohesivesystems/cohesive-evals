@@ -1,5 +1,7 @@
 # PostgreSQL checkpoint costs in durable shipping
 
+[Envelope validation](commits/README.md) reduced the clean PostgreSQL median again, from **726 to 399 ms**, and worker allocations from **541 to 221 MB**. The results below describe the earlier checkpoint study.
+
 [SDK #1205](https://github.com/cohesivesystems/cohesive/pull/1205) reduced the median clean order from **940 to 726 ms**. The largest change was in the 36 loads, from 216 to 104 ms combined. The worker still made 81 store calls and three HTTP requests. The median time in the 19 commits moved from 359 to 348 ms.
 
 ## End-to-end results

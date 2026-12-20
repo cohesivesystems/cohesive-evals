@@ -55,7 +55,14 @@ class PlacementTests(unittest.TestCase):
     def test_order_recovery_storage_comparison(self):
         """Replay both SDKs including crash recovery and keep allocation claims separated."""
         probe = PROBE.parent / "order-recovery"
-        for study in ("before", "after", "allocation-baseline", "allocations"):
+        for study in (
+            "before",
+            "after",
+            "allocation-baseline",
+            "allocations",
+            "validated",
+            "validated-allocations",
+        ):
             with self.subTest(study=study):
                 report = order_recovery_storage.replay(probe, study)
                 self.assertEqual(report["restarts"], 3)
@@ -64,8 +71,51 @@ class PlacementTests(unittest.TestCase):
                         self.assertEqual(case[arm]["orders"], 36)
                         self.assertEqual(
                             "bytes" in case[arm]["medians"],
-                            study in ("allocation-baseline", "allocations"),
+                            study
+                            in (
+                                "allocation-baseline",
+                                "allocations",
+                                "validated-allocations",
+                            ),
                         )
+
+    def test_order_recovery_validation_exclusions(self):
+        """Confirm both rejected allocation attempts exceeded the host CPU gate."""
+        folder = PROBE.parent / "order-recovery" / "storage" / "validated-allocations"
+        self.check_excluded_files(folder, ".", 2)
+
+    def test_order_recovery_commit_phases(self):
+        """Require both providers and full commit histories on every diagnostic rotation."""
+        probe = PROBE.parent / "order-recovery"
+        for study in ("commits", "commit-repeat"):
+            report = order_recovery_storage.replay(probe, study)
+            for case in report["cases"].values():
+                self.assertEqual(case["postgres"]["orders"], 12)
+                self.assertEqual(case["memory"]["orders"], 12)
+                pg = case["postgres"]["means"]
+                memory = case["memory"]["means"]
+                self.assertEqual(pg["commits"], memory["commits"])
+                self.assertGreater(pg["writePagesNs"], 0)
+                self.assertNotIn("writePagesNs", memory)
+                for means in (pg, memory):
+                    self.assertGreater(means["receiptBytes"], 0)
+                    self.assertGreater(means["emissionsNs"], 0)
+                    self.assertGreater(means["durableOperationsNs"], 0)
+
+    def test_order_recovery_corrupt_commit(self):
+        """Reject skipped validation, missing receipts and invalid attribution."""
+        folder = PROBE.parent / "order-recovery" / "storage" / "commits"
+        trial = read_trials(folder, ("first",))["first"]
+        call = next(c for c in trial["restart"]["calls"] if c["kind"] == "commit")
+        check = order_recovery_storage.checked_commit
+        for name in ("emissions", "durableOperations", "receipt", "writePages"):
+            phases = [p for p in call["phases"] if p["name"] != name]
+            with self.assertRaisesRegex(ValueError, "commit phase sequence"):
+                check(dict(call, phases=phases), "postgres")
+        with self.assertRaisesRegex(ValueError, "commit phase sequence"):
+            check(call, "memory")
+        with self.assertRaisesRegex(ValueError, "phase interval"):
+            check(dict(call, allocated=0), "postgres")
 
     def test_order_recovery_checkpoint_phases(self):
         """Check phase coverage and reject damaged timelines even with a valid wrapper."""

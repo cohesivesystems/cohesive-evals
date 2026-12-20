@@ -1,5 +1,7 @@
 # Shipping orders through a durable process
 
+[Envelope validation](storage/commits/README.md) reduced the clean PostgreSQL median again, from **726 to 399 ms**, and worker allocations from **541 to 221 MB**. The results below describe the earlier checkpoint study.
+
 [Checkpoint reuse on SDK #1205](storage/README.md) lowered the clean PostgreSQL median from **940 to 726 ms** and worker allocations from **629 to 541 MB** against its parent. That comparison covers clean orders, lost replies, retries and worker restarts.
 
 ## Initial measurements
