@@ -1,0 +1,216 @@
+{
+  "kind": "passed",
+  "store": "postgres",
+  "sdk": "43e7ec57ff8c22da672118e69cc01599c48cf998fa500ee8f7afed931731716a",
+  "parent": "f0c7374add8f88ff46dc1a10a13355f16e222d0363a0f4f6d50fc09574647d0e",
+  "application": {
+    "Activity.cs": "e703bdf36f2e6794018406ce59b30bf85e146661329831fa62fd5b5b9ca69569",
+    "ActivityFixture.cs": "7800bf291c5b50402b7996b2fa07e2afba3a6409710f957eef1d6a2696ccb70c",
+    "Contracts.cs": "a5abcb3fd9758921829aa75e28c33b3fbd209d359d58a6ca9bdab6c738e3cea3",
+    "Fulfillment.Application.csproj": "dc2b4a0e17ef24312806e4734a93a34eb6b47b89379784268f1a35eb9717e206",
+    "FulfillmentBackend.cs": "f4e6fbfadf3b9cb3bd031416a930c633db657ad430cc8db3c0f2019d47ada92b",
+    "FulfillmentDemoIdentity.cs": "a49b8deca206b8cde2ec2fb7e389157be54a818ee47206c95d7a392ddfbea815",
+    "FulfillmentDomain.cs": "01f9c752efc4ee79374c8b7713a023f45ecfc1dbc0675242b5dcc296bbb65d54",
+    "FulfillmentPostgresMappings.cs": "6e66e213f850930157f77716b7ba3a33521f73c76ac452df78e6ac636e2f3e09",
+    "FulfillmentQueries.cs": "7acf9a925e285f986a4f091e90339db8d12b30447a2ed18b7fdda35b0d2fca87",
+    "OperationQueue.cs": "2900fd73d40df61bf4bd458c66b21fa72fef37dddb3227df18b8873bcc712d13",
+    "PartnerFeed.cs": "ed1f926fd6482c1e27d970ed46b36e99993df0d7ae24077575f79b07d48da83a",
+    "PartnerOrders.cs": "c4bc2c25eb979b12e726465ed610001f45e00ad4d38266ebbcfc19f4d65757b3",
+    "ProcessCompletion.cs": "10037e8457e2643c6ca9f980f01f964e5c57020438d3ced33ac5dda880961b7b",
+    "Program.cs": "cedb906589f086098c4927cc2557d159fa40675f2421a55d8319b814852fc3a7",
+    "QuantityLimitInput.cs": "06b4ad1af3f2d80e639349afea16b522710b5e87b3df0e331019375ec72db3c3",
+    "ReadResults.cs": "5034e6e89198e4406c01d85f2ce51afee1d1dcef153430ff4c76953b707fbeb7",
+    "RepositoryBindings.cs": "fd457e8409030232948ce6b687babc7b7ce2e3d3d90c18b557c14beecc773ee7",
+    "ShippingState.cs": "1d02436cd7a23d5091b242b7cf137741375844a16ed5411379a2709bc088de1a",
+    "packages.lock.json": "7920e3ab461b2735d753ba3ae7dade2daf03a7436ebeae48e7605be7cf2463fa"
+  },
+  "inputs": {
+    "PartnerFeed.cs": "ed1f926fd6482c1e27d970ed46b36e99993df0d7ae24077575f79b07d48da83a"
+  },
+  "task": "86f65545a96af5679b5e159860ce4286eb8f5802d5931dce500debe22789f769",
+  "provider": "7fc92e7163a5201e3ff91b5b7e00f92ba7e1ab7c4d586780aa3f515dc7b4761b",
+  "oracle": "461fdd0a6ce3564d8db824590228ed906340958db4c7a147329399c792f78668",
+  "runner": "70d0e476ba314390163e65bdfd857f1b0e924915af608aa3d694a67dc2eee42e",
+  "results": {
+    "reference": {
+      "kind": "passed",
+      "events": [
+        [
+          "archive",
+          0,
+          "page"
+        ],
+        [
+          "archive",
+          1,
+          "waiting"
+        ],
+        [
+          "live",
+          0,
+          "page"
+        ],
+        [
+          "live",
+          1,
+          "page"
+        ],
+        [
+          "archive",
+          1,
+          "page"
+        ],
+        [
+          "archive",
+          2,
+          "waiting"
+        ],
+        [
+          "archive",
+          2,
+          "page"
+        ],
+        [
+          "archive",
+          3,
+          "idle"
+        ]
+      ]
+    },
+    "archive-only": {
+      "kind": "behavioral",
+      "assertion": "increase/live"
+    },
+    "stale-wins": {
+      "kind": "behavioral",
+      "assertion": "stale/no-writes"
+    },
+    "drop-tail": {
+      "kind": "behavioral",
+      "assertion": "tail/effects"
+    },
+    "repeat-end": {
+      "kind": "behavioral",
+      "assertion": "archive/finite"
+    }
+  },
+  "opening": "af07b5aa62ad007c30233f9a2ee44c2193e4a3016818356ce37c2dd9e32b0fa8",
+  "updates": {
+    "kind": "passed",
+    "pages": [
+      [
+        0,
+        1
+      ],
+      [
+        0,
+        1,
+        2
+      ],
+      [
+        0,
+        1,
+        2,
+        3
+      ],
+      [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    ],
+    "checkpoints": [
+      "overlap",
+      "increase",
+      "stale",
+      "decrease"
+    ]
+  },
+  "intake": {
+    "kind": "passed",
+    "abortWitnessed": true,
+    "lostReply": true,
+    "restarts": 2,
+    "secondPartnerRequests": 4,
+    "newOrders": 2,
+    "reservations": 2,
+    "available": [
+      7,
+      5,
+      3
+    ],
+    "partnerDebits": 2,
+    "localEdits": 1
+  },
+  "retained": {
+    "kind": "passed",
+    "checkpoints": [
+      "prior",
+      "rejected",
+      "hold",
+      "no-op",
+      "grant",
+      "ship",
+      "cancel",
+      "rollback",
+      "restart",
+      "retry",
+      "replay",
+      "retained"
+    ],
+    "distinctActions": 5,
+    "commitFaultWitnessed": true,
+    "retained": {
+      "history": {
+        "kind": "passed",
+        "checkpoints": [
+          "opening",
+          "second-order",
+          "rejected",
+          "unchanged",
+          "grant",
+          "shipped",
+          "isolated",
+          "cancelled",
+          "rollback",
+          "restart-rollback",
+          "restart-success",
+          "retried",
+          "upgrade-again",
+          "replayed",
+          "preserved"
+        ],
+        "commitFaultWitnessed": true
+      },
+      "cancellation": [
+        {
+          "schedule": "cancel-first",
+          "seed": 1071,
+          "observations": 68
+        },
+        {
+          "schedule": "ship-first",
+          "seed": 1072,
+          "observations": 69
+        },
+        {
+          "schedule": "race",
+          "seed": 1073,
+          "observations": 57
+        },
+        {
+          "schedule": "race",
+          "seed": 1074,
+          "observations": 59
+        },
+        {
+          "schedule": "race",
+          "seed": 1075,
+          "observations": 57
+        }
+      ]
+    }
+  }
+}
