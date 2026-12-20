@@ -42,14 +42,25 @@ checkpoints or throughput.
 - [Conventional](conventional/PartnerFeed.cs) registers a live timer and a
   finite archive worker. Each uses a separate [source](conventional/PartnerSource.cs)
   with its own cursor. The same Npgsql transaction applies each record.
-- [Cohesive](cohesive/PartnerFeed.cs) binds two named flows with their own
-  in-memory ledgers. Both invoke the same prepared Process and outcome mapping.
-  The SDK runs the live worker. A small application worker calls `PollAsync`
-  until the first empty archive page.
+- [Cohesive](cohesive/PartnerFeed.cs) binds one page contract to the existing
+  atomic Process. The SDK supplies the live timer and the finite worker.
+  Each consumer has a separate ledger address and in-memory ledger.
 
-The partner guarantees that every nonterminal archive page contains records.
-An empty live page means idle. A general finite import API would need to
-distinguish an empty advancing page from an explicit end of the source.
+The [initial version](https://github.com/cohesivesystems/cohesive-evals/blob/ca8cbc84808634a8e7039852146cac7b865da715/benchmarks/order-fulfillment/tasks/partner-backfill/cohesive/PartnerFeed.cs)
+ran an application worker until `PollAsync` returned zero. With
+[SDK #1196](https://github.com/cohesivesystems/cohesive/pull/1196) the app
+declares both policies after binding the source once.
+
+```csharp
+orders.Live("/orders", every: TimeSpan.FromMilliseconds(feed.GetValue<int>("IntervalMs")));
+if (feed["ArchivePath"] is { } archive)
+    orders.Backfill(archive, until: CursorEnd.EmptyPage, flow: "orders-archive");
+```
+
+An empty page repeating the requested cursor means idle for live polling
+and exhaustion for this archive. The terminal checkpoint is scoped to the
+archive. The SDK also supports empty pages that advance and a null-token
+end rule. Those cases have SDK tests outside this fixed partner schedule.
 
 ## Qualification
 
@@ -66,6 +77,16 @@ checkpoints, 15 history checkpoints and 310 cancellation observations.
 | Replace the last order with an already imported copy | `tail/effects` |
 | Request another page after the archive ends | `archive/finite` |
 
+The [HTTP fault handler](controls/ArchiveFault.cs) compiles only into the two
+variants that promote a stale archive revision or repeat the terminal GET.
+It gives both applications the same faults without modifying the provider
+or SDK. The [prior run](https://github.com/cohesivesystems/cohesive-evals/tree/ca8cbc84808634a8e7039852146cac7b865da715/benchmarks/order-fulfillment/tasks/partner-backfill)
+planted those faults in application code. The expected labels are unchanged.
+
+The first Cohesive extra-request control consumed the response stream and
+failed during setup. We discarded that run, restored the response body in
+the handler and reran both suites from fresh databases.
+
 A build failure, unresponsive application or different failing assertion
 earns no credit. The harness observes the end of the import for three more
 live polls. These are reference qualifications, with no author sessions.
@@ -76,11 +97,12 @@ live polls. These are reference qualifications, with no author sessions.
 root, environment and scratch directories from that run. Use fresh outputs.
 
 ```sh
+gh release download eval-sdk-43b5bcf8 --repo cohesivesystems/cohesive --dir "$scratch/backfill-sdk"
 PYTHONPATH="$PWD" python3.11 -m unittest discover -s "$tasks/partner-backfill"
 python3.11 "$tasks/partner-backfill/qualify_backfill.py" \
     "$scratch/update-conventional" "$scratch/conventional" "$scratch/backfill-conventional"
 python3.11 "$tasks/partner-backfill/qualify_backfill.py" \
-    "$scratch/update-cohesive" "$scratch/postgres" "$scratch/backfill-cohesive"
+    "$scratch/update-cohesive" "$scratch/postgres" "$scratch/backfill-cohesive" --sdk "$scratch/backfill-sdk"
 ```
 
 Source, oracle and package pins are checked separately from the locally
