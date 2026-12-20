@@ -333,7 +333,16 @@ def prepare_worker(probe, sdk, work, revision, patches, sdk_patch=None):
 
 
 def collect(
-    probe, sdk, work, revision, patches, *, names=TRIALS, sdk_patch=None, server_args=()
+    probe,
+    sdk,
+    work,
+    revision,
+    patches,
+    *,
+    names=TRIALS,
+    sdk_patch=None,
+    server_args=(),
+    count=COUNT,
 ):
     """Export a clean SDK and run the isolated shipping matrix, pinning any instrumentation."""
     source = probe / "matrix"
@@ -345,7 +354,7 @@ def collect(
         revision,
         patches + ((sdk_patch,) if sdk_patch else ()),
         names,
-        str(COUNT),
+        str(count),
         isolation=order_isolation.QuietHost,
         server_args=server_args,
     )

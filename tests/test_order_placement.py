@@ -25,6 +25,7 @@ from cohesive_evals import (
     order_races,
     order_read_write,
     order_recovery,
+    order_recovery_parallel,
     order_recovery_storage,
     order_reduction,
     order_saturation,
@@ -45,6 +46,75 @@ NATIVE = PROBE / "native"
 
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
+
+    def test_order_recovery_parallel(self):
+        """Recalculate rates from elapsed batches and verify the workload stays balanced."""
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_parallel.replay(probe)
+        trials = read_trials(probe / "parallel")
+        for width in (1, 4, 8):
+            with self.subTest(width=width):
+                batches = [
+                    batch
+                    for trial in trials.values()
+                    for batch in trial["batches"]
+                    if batch["round"] >= 0 and batch["width"] == width
+                ]
+                self.assertEqual(len(batches), 9)
+                for batch in batches:
+                    outcomes = Counter(
+                        row["order"].split("-")[0]
+                        for lane in batch["lanes"]
+                        for row in lane
+                    )
+                    self.assertEqual(outcomes, {"clean": 8, "lost": 8, "retry": 8})
+                values = report["widths"][str(width)]
+                self.assertEqual(values["orders"], 216)
+                self.assertAlmostEqual(
+                    values["ordersPerSecond"], 216e9 / sum(b["elapsed"] for b in batches)
+                )
+                self.assertLessEqual(values["meanConcurrency"], width)
+                times = sorted(
+                    row["elapsed"]
+                    for batch in batches
+                    for lane in batch["lanes"]
+                    for row in lane
+                )
+                self.assertEqual(values["p99Ms"], times[-3] / 1e6)
+                affected = sum(
+                    any(c["elapsed"] >= 50_000_000 for c in row["calls"])
+                    for b in batches
+                    for lane in b["lanes"]
+                    for row in lane
+                )
+                self.assertEqual(values["ordersWithLongCalls"], affected)
+
+    def test_order_recovery_parallel_corruption(self):
+        """Reject serial execution mislabeled as parallel and cross-order evidence."""
+        folder = PROBE.parent / "order-recovery" / "parallel"
+        data = read_trials(folder, ("first",))["first"]
+        batch = next(
+            b for b in data["batches"] if b["width"] == 8 and b["round"] == 0
+        )
+        lane = batch["lanes"][0]
+        check = order_recovery_parallel.checked_batches
+        lane[0], lane[1] = lane[1], lane[0]
+        with self.assertRaisesRegex(ValueError, "service history"):
+            check(data, 0)
+        lane[0], lane[1] = lane[1], lane[0]
+        duration = batch["elapsed"]
+        batch["elapsed"] = 1
+        with self.assertRaisesRegex(ValueError, "outside measured batch"):
+            check(data, 0)
+        batch["elapsed"] = duration
+        begin = batch["start"]
+        for sequence in batch["lanes"]:
+            for row in sequence:
+                row["begin"] = begin
+                begin += row["elapsed"]
+        batch["elapsed"] = begin - batch["start"]
+        with self.assertRaisesRegex(ValueError, "did not run concurrently"):
+            check(data, 0)
 
     def test_order_recovery_storage_exclusions(self):
         """Recheck each excluded attempt against CPU limits and accepted hashes."""
