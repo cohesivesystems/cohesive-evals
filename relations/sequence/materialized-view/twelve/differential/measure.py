@@ -12,10 +12,10 @@ from cohesive_evals.evidence import sha
 from cohesive_evals.runtime import capture, run
 
 
-def build(folder, sdk, phases, ordered=False):
-    """Build both references together, changing only symbol visibility and class names."""
+def build(folder, sdk, phases, ordered=False, *, interleaved=False):
+    """Build both references together, optionally exposing the worker delivery contract."""
     folder.mkdir()
-    for path in (HERE / "Delta.csproj", HERE / "Program.cs", HERE.parent / "Contract.cs",
+    for path in (HERE / "Delta.csproj", HERE / ("Interleaved.cs" if interleaved else "Program.cs"), HERE.parent / "Contract.cs",
                  HERE.parent / "scorer/Schema.cs"):
         shutil.copy(path, folder)
     references = HERE.parent / "references"
@@ -24,6 +24,10 @@ def build(folder, sdk, phases, ordered=False):
                                             .replace("public Search(", "public Conventional("))
     cohesive = (references / "Cohesive.cs").read_text()
     cohesive = cohesive.replace("readonly PostgresRootedView", "internal readonly PostgresRootedView")
+    if interleaved:
+        cohesive = cohesive.replace("NpgsqlDataSource operators)",
+                                    "NpgsqlDataSource operators, RootedChangeSource changes)")
+        cohesive = cohesive.replace(".Table<Carrier>", ".ChangesFrom(changes)\n            .Table<Carrier>")
     (folder / "Cohesive.cs").write_text(cohesive.replace("static RootedRelation<Document> Build()",
                                                         "public static RootedRelation<Document> Build()"))
     inputs = {p.name: sha(p) for p in folder.iterdir()}

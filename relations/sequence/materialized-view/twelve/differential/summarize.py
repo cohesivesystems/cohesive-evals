@@ -1,4 +1,4 @@
-"""Verify the complete five-arm run and summarize publication costs by edit and size."""
+"""Validate Load Search measurements and summarize publication costs by workload."""
 import json
 from math import ceil, isfinite
 from pathlib import Path
@@ -68,9 +68,50 @@ def phases(report):
             print(f"| {edit} | {arm} | " + " | ".join(f"{median(c):.1f}" for c in columns) + " |")
 
 
+def interleaved(report):
+    """Check both mirrored rounds and report pooled latency, allocations and heap growth."""
+    from interleaved import validate
+
+    data = report["conditions"]
+    arms = ["conventional", "refresh", "256", "2048"]
+    expected = [(turn, arm) for turn in (0, 1) for arm in (arms if turn == 0 else arms[::-1])]
+    runs = data["runs"]
+    if not report["passed"] or [(r["turn"], r["arm"]) for r in runs] != expected:
+        raise ValueError("Missing or reordered interleaved runs")
+    if (data["count"], data["window"]) != (2048, 128):
+        raise ValueError("Unexpected interleaved workload")
+    orders = [validate(r["arm"], r, r["arm"], 2048, 128) for r in runs]
+    if any(order != orders[0] for order in orders):
+        raise ValueError("Different root order across arms")
+    for phase, label in enumerate(["First", "Near", "Wide", "All"]):
+        print(f"| {label} |", end="")
+        for arm in arms:
+            rows = [row for r in runs if r["arm"] == arm for row in r["stats"]
+                    if phase == 3 or row["Phase"] == phase]
+            times = sorted(row["Us"] / 1000 for row in rows)
+            if not all(map(isfinite, times)):
+                raise ValueError(f"Non-finite time for {arm}")
+            p95 = times[ceil(.95 * len(times)) - 1]
+            kib = mean(row["Bytes"] for row in rows) / 1024
+            print(f" {median(times):.2f} / {p95:.2f} / {kib:.1f} |", end="")
+        print()
+    for record in runs:
+        medians = [median(row["Us"] for row in record["stats"] if row["Phase"] == phase)
+                   for phase in range(3)]
+        cells = " | ".join(f"{value / 1000:.2f}" for value in medians)
+        print(f"| {record['turn'] + 1} | {record['arm']} | {cells} |")
+    for arm in arms:
+        records = [r for r in runs if r["arm"] == arm]
+        seconds = [sum(row["Us"] for row in r["stats"]) / 1e6 for r in records]
+        growth = [(r["live"] - r["baseline"]) / 2**20 for r in records]
+        print(f"| {arm} | {seconds[0]:.2f} / {seconds[1]:.2f} | {mean(growth):.2f} |")
+
+
 if __name__ == "__main__":
     data = json.loads(Path(sys.argv[1]).read_text())
-    if data["conditions"].get("phases"):
+    if "window" in data["conditions"]:
+        interleaved(data)
+    elif data["conditions"].get("phases"):
         phases(data)
     else:
         summarize(data)

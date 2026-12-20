@@ -1,5 +1,9 @@
 # Load Search from source change to committed document
 
+See [interleaved delivery across 2,048 loads](interleaved.md) for bounded
+cache results and [ordered single-load delivery](ordered.md) for stable
+lookup keys.
+
 This local diagnostic uses the twelve-input Load Search contract and both
 references from evals ea2c5550f. It times publication after a committed source
 change, including the transaction, application work and full PostgreSQL
