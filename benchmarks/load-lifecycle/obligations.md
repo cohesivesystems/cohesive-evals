@@ -3,9 +3,13 @@
 Evaluator design for the [business contract](contract.md). Run the ten
 baseline checks on **both** versions. Every check gets an independent reset
 and the shortest legal setup. The [graph](graph-v1.json) specifies which
-behavior is necessary to award credit. These are credit prerequisites. An observable failure stays a failure
-even when another check loses credit. Use masked only when a missing
-prerequisite actually prevents observation.
+behavior is necessary to award credit. Preserve observed passes and failures
+even when a prerequisite denies credit. Use masked only when the missing
+behavior prevents observation. For example, accepting B after delivery
+cannot establish release if B could book the same vehicle all along.
+Keep that observed pass, but withhold release credit. A missing prerequisite
+alone never requires a mask. Direct edges identify the controls each
+witness relies on, even where a control is also a transitive prerequisite.
 
 Use two vehicles of the same class, one qualified driver and a second driver
 without that class. Unless specified, A carries ten units in [100, 200), B
@@ -24,10 +28,22 @@ unrelated discrepancies under their own IDs and retain the shortest witness.
 | `dispatch.start` | Reject dispatch of Open A. Dispatch Assigned A once. Reject a second fresh dispatch and an overlapping booking while in transit. |
 | `dispatch.recheck` | Revoke qualification after assignment. Reject dispatch and retain the booking. Restore qualification and accept a new dispatch. |
 | `delivery.complete` | Reject premature completion. Deliver all ten once from InTransit and reject fresh completion after delivery. |
-| `booking.release` | After whole delivery accept B on A's vehicle. Keep A's assignment history intact. |
-| `command.identity` | Retry a dispatch after acceptance. Reuse its ID on B and require Conflict. Retry a prior rejected dispatch after assignment and require the same rejection. |
+| `booking.release` | Reject B before whole delivery and accept B on A's vehicle afterward with a fresh ID. Keep A's assignment history intact. |
+| `command.identity` | Run the identity probes below for accepted and rejected requests. |
 | `search.current` | Observe A and an unrelated load after every transition through completion, including a rejection. Check visible fields, cardinality and monotone revisions. |
 | `recovery.dispatch` | Lose the reply to a committed dispatch, restart and resubmit. Verify original revision, single history effect, exclusion of B and recovered search. |
+
+For `command.identity`, isolate each probe with a reset.
+
+- Dispatch A, reuse its ID to dispatch B and require Conflict. Retry A
+  under that ID and verify the original acceptance and revision.
+- Reject dispatch of Open A. Assign A, then retry the rejected request.
+  Require the same rejection even though a fresh ID can now dispatch A.
+- Reject dispatch of an unknown load. Create and assign it, restart and
+  retry that ID. Require the original rejection.
+- Reject a zero-unit Create. Retry with valid units under the same ID
+  after restart and require Conflict. The original request still returns
+  Rejected. A fresh ID with valid units succeeds.
 
 ## Stage 2 · Feature and interaction checks
 
@@ -39,11 +55,11 @@ interaction starts from an independently accepted partial receipt.
 |---|---|
 | `receipt.partial` | Accept four of ten. Verify revision 4, four delivered, six remaining and InTransit. |
 | `receipt.bounds` | Reject before dispatch, zero, negative and eleven of ten. Check no revision or history change. |
-| `receipt.exact` | Accept ten of ten as the first receipt. End Delivered with zero remaining and reject another unit. |
+| `receipt.exact` | Reject B while A is in transit. Accept ten of ten as the first receipt. Verify Delivered with zero remaining, reject another unit and accept B on A's vehicle under a fresh ID. |
 | `interaction.capacity` | After four, reject an overlapping booking for B and still allow adjacent C. |
 | `interaction.remainder` | After four reject seven, then Complete. The final increment is six. History totals ten. |
 | `interaction.retry` | After four, retry the same ID, conflict on a changed quantity and accept another four with a new ID. Two remain. Replay the first ID and require its original revision. |
-| `interaction.release` | After four, receive six under a fresh ID. B can book the vehicle. A retry of the last receipt cannot release B's reservation. Probe with a third overlapping load. |
+| `interaction.release` | After four, receive six under a fresh ID. B can book the vehicle. Attempt to book C on the same vehicle before and after retrying A's final receipt. Both attempts with distinct IDs must fail because C overlaps B. The retry must return A's original revision. |
 | `interaction.recovery` | Lose the first receipt's reply after commit. Restart, retry and verify exactly four delivered and six remaining on the reserved vehicle. A further six must complete once. |
 | `interaction.search` | After four, verify the partial row, restart and compare it again. Finish with six. Check the final row, unrelated load and no duplicate rows. |
 
@@ -72,6 +88,8 @@ Compare search against this independent model after every barrier.
 | Inclusive end time | booking.exclusive rejects adjacent C |
 | Reuse assignment-time qualification | dispatch.recheck dispatches after revocation |
 | Reject all partial receipts | receipt.partial fails, unavailable interactions are masked |
+| Leave the vehicle reserved only when the first receipt exhausts A | receipt.exact sees Delivered but cannot book B |
+| On replay of A's final receipt clear the vehicle's current booking | interaction.release wrongly accepts C after the replay |
 | Free vehicle after a partial receipt | interaction.capacity accepts B too soon |
 | Complete adds the original amount | interaction.remainder records fourteen total |
 | Deduplicate by quantity | interaction.retry suppresses the second four |

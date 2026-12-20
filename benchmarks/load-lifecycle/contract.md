@@ -4,8 +4,9 @@ All four implementations receive these business rules. The public API uses
 logical operations. A later transport binding will specify JSON and HTTP.
 Identifiers are case-sensitive nonempty strings. Valid quantities are whole units
 from 1 to 1,000,000. Time values are integer UTC minutes. No wall-clock
-expiry occurs. The harness uses well-formed inputs, known resources and
-no more than one command in flight until the concurrency stage.
+expiry occurs. The harness uses well-formed inputs and known vehicles and
+drivers. A command may target an unknown load. Until the concurrency stage
+there is at most one command in flight.
 
 ## Stage 1 · Dispatch
 
@@ -28,14 +29,20 @@ InTransit loads reserve their entire window. Open and Delivered loads
 reserve nothing. Delivery immediately releases even an overlapping window.
 A second assignment to the same load requires a later lifecycle feature.
 
-Each new business request carries a unique command ID. Retries reuse it. Persist the outcome
-of the first request including a business rejection. Return the original
-outcome on an identical retry, even after intervening work or restart. A
-different operation or arguments under that ID return Conflict without
-overwriting it. Check identity before current eligibility or status.
-A new ID represents a new request. Unknown loads and all failed business
-preconditions return Rejected. A rejected request may record its decision
-but cannot change a load, reservation, business history or search revision.
+Command IDs share one namespace across all loads and operations in the
+application, including after restart. Each new request uses a fresh ID.
+For every well-formed command, durably record the first decision and enough
+information to recognize identical requests, atomically with any business
+effects. Compare the operation and all argument values, including load ID,
+before checking current state or eligibility.
+
+- An identical retry returns the original decision without repeating effects.
+- Reusing an ID with a different load, operation or argument returns Conflict
+  and leaves the original decision intact. This also applies after rejection.
+- Unknown loads, invalid business arguments (including out-of-range units
+  and empty windows) and unmet preconditions return Rejected. The application
+  must retain that decision. It cannot change a load, reservation, business
+  history or search revision. Malformed transport payloads are outside scope.
 
 Successful commands return Accepted with the load's resulting revision,
 starting at 1 and increasing by one per successful mutation. Identical

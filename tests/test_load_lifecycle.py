@@ -63,3 +63,35 @@ class LoadLifecycleTests(unittest.TestCase):
         self.assertEqual(["booking.exclusive"], row["regressions"])
         self.assertEqual(9, row["preserved"]["passed"])
         self.assertEqual(9, row["new"]["passed"])
+        self.assertEqual(5, row["newCredited"]["passed"])
+        self.assertEqual("pass", row["raw"]["booking.release"])
+        self.assertEqual(["booking.exclusive"], row["blockedBy"]["booking.release"])
+
+    def test_masked_inherited_check_is_not_a_regression(self):
+        """An unavailable release loses preservation credit without a second failure."""
+        row = example(**{"booking.exclusive": "fail", "booking.release": "masked"})
+        self.assertEqual(10, row["preserved"]["total"])
+        self.assertEqual(8, row["preserved"]["passed"])
+        self.assertEqual(["booking.exclusive"], row["regressions"])
+        self.assertEqual("masked", row["changes"]["booking.release"])
+        self.assertIn("booking.release", row["blockedBy"]["interaction.release"])
+
+    def test_stage_one_controls_gate_credit(self):
+        """Fail one control at a time while leaving the partial receipt observable."""
+        controls = {
+            "booking.exclusive": ["receipt.exact", "interaction.capacity", "interaction.release",
+                                  "recovery.dispatch"],
+            "delivery.complete": ["interaction.remainder"],
+            "command.identity": ["interaction.retry", "interaction.release", "interaction.recovery",
+                                 "recovery.dispatch"],
+            "booking.release": ["interaction.release"],
+            "recovery.dispatch": ["interaction.recovery"],
+            "search.current": ["interaction.search", "recovery.dispatch"],
+        }
+        for control, dependents in controls.items():
+            for dependent in dependents:
+                with self.subTest(control=control, dependent=dependent):
+                    row = example(**{control: "fail", dependent: "masked"})
+                    self.assertIn(control, row["blockedBy"][dependent])
+                    self.assertNotIn("receipt.partial", row["blockedBy"])
+                    self.assertEqual([control], row["regressions"])
