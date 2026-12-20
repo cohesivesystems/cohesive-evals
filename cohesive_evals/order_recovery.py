@@ -155,10 +155,10 @@ def patches_for(probe, profile):
     return () if profile == "precise" else (probe / f"{profile}.patch",)
 
 
-def summarize(probe, folder, profile):
+def summarize(probe, folder, profile, *, sdk=SDK):
     """Verify inputs and time all orders. Only the workstation control reports allocations."""
     manifest = read_json(folder / "inputs.json")
-    if manifest["sdk"] != SDK or "environment" in manifest:
+    if manifest["sdk"] != sdk or "environment" in manifest:
         raise ValueError("Unexpected worker revision or runtime override")
     trials = matrix.iter_verified_trials(
         folder, probe / "matrix", patches_for(probe, profile), TRIALS
@@ -172,7 +172,7 @@ def summarize(probe, folder, profile):
         rows = [data["restart"], *(r for b in data["batches"] for r in b["rows"])]
         failures[name] = [r["order"] for r in rows if invalid_counter(r)]
     report = {
-        "sdk": SDK,
+        "sdk": sdk,
         "profile": profile,
         "counterFailures": failures,
         "restarts": len(checked),
@@ -210,6 +210,26 @@ def replay(probe, profile):
     return result
 
 
+def collect(probe, sdk, work, revision, patches, *, names=TRIALS, sdk_patch=None):
+    """Export a clean SDK and run the isolated shipping matrix, pinning any instrumentation."""
+    work.mkdir(parents=True)
+    matrix.export_sdk(sdk.resolve(), revision, work / "sdk")
+    if sdk_patch:
+        matrix.run("git", "apply", sdk_patch, cwd=work / "sdk")
+    source = probe / "matrix"
+    client = matrix.build(source, work, patch=patches)
+    return matrix.capture_trials(
+        source,
+        client,
+        work,
+        revision,
+        patches + ((sdk_patch,) if sdk_patch else ()),
+        names,
+        str(COUNT),
+        isolation=order_isolation.QuietHost,
+    )
+
+
 def main():
     """Replay offline, or collect with a pinned SDK export into a fresh scratch directory."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -223,21 +243,7 @@ def main():
         report = replay(probe, args.profile)
     elif args.sdk and args.work and not args.work.resolve().is_relative_to(probe):
         work = args.work.resolve()
-        work.mkdir(parents=True)
-        matrix.export_sdk(args.sdk.resolve(), SDK, work / "sdk")
-        source = probe / "matrix"
-        patches = patches_for(probe, args.profile)
-        client = matrix.build(source, work, patch=patches)
-        folder = matrix.capture_trials(
-            source,
-            client,
-            work,
-            SDK,
-            patches,
-            TRIALS,
-            str(COUNT),
-            isolation=order_isolation.QuietHost,
-        )
+        folder = collect(probe, args.sdk, work, SDK, patches_for(probe, args.profile))
         report = summarize(probe, folder, args.profile)
         dump(folder / "summary.json", report)
     else:

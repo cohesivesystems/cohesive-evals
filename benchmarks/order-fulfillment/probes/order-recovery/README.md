@@ -1,5 +1,9 @@
 # Shipping orders through a durable process
 
+[Checkpoint reuse on SDK #1205](storage/README.md) lowered the clean PostgreSQL median from **940 to 726 ms** and worker allocations from **629 to 541 MB** against its parent. That comparison covers clean orders, lost replies, retries and worker restarts.
+
+## Initial measurements
+
 A clean three-step order took **951 ms** at the median with PostgreSQL and **335 ms** with the in-memory reference store. The worker spent 754 ms inside the PostgreSQL store and 35 ms waiting on HTTP. A second server GC run measured 957 ms, 760 ms and 35 ms respectively. The first optimization to investigate is the cost of loading and committing checkpoints.
 
 ## Work per order

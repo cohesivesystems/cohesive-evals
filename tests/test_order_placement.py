@@ -25,6 +25,7 @@ from cohesive_evals import (
     order_races,
     order_read_write,
     order_recovery,
+    order_recovery_storage,
     order_reduction,
     order_saturation,
     order_tail,
@@ -44,6 +45,46 @@ NATIVE = PROBE / "native"
 
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
+
+    def test_order_recovery_storage_exclusions(self):
+        """Recheck each excluded attempt against CPU limits and accepted hashes."""
+        root = PROBE.parent / "order-recovery" / "storage"
+        for study, count in (("phases", 1), ("before", 1), ("allocation-baseline", 2)):
+            self.check_excluded_files(root / study, ".", count)
+
+    def test_order_recovery_storage_comparison(self):
+        """Replay both SDKs including crash recovery and keep allocation claims separated."""
+        probe = PROBE.parent / "order-recovery"
+        for study in ("before", "after", "allocation-baseline", "allocations"):
+            with self.subTest(study=study):
+                report = order_recovery_storage.replay(probe, study)
+                self.assertEqual(report["restarts"], 3)
+                for case in report["cases"].values():
+                    for arm in ("postgres", "memory"):
+                        self.assertEqual(case[arm]["orders"], 36)
+                        self.assertEqual(
+                            "bytes" in case[arm]["medians"],
+                            study in ("allocation-baseline", "allocations"),
+                        )
+
+    def test_order_recovery_checkpoint_phases(self):
+        """Check phase coverage and reject damaged timelines even with a valid wrapper."""
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_storage.replay(probe, "phases")
+        case = report["cases"]["clean"]
+        self.assertEqual(case["orders"], 12)
+        self.assertLess(case["means"]["repeatReads"], case["means"]["calls"])
+        self.assertGreater(case["means"]["unchangedPagingNs"], 0)
+        trial = read_trials(probe / "storage" / "phases", ("first",))["first"]
+        call = next(c for c in trial["restart"]["calls"] if c["kind"] == "load")
+        check = order_recovery_storage.checked_phases
+        with self.assertRaisesRegex(ValueError, "memory control"):
+            check(call, "memory")
+        with self.assertRaisesRegex(ValueError, "phase sequence"):
+            check(dict(call, phases=call["phases"][::-1]), "postgres")
+        for metric in ("elapsed", "allocated"):
+            with self.assertRaisesRegex(ValueError, "phase interval"):
+                check({**call, metric: 0}, "postgres")
 
     def test_order_recovery_replay(self):
         """Require both providers and every recovery scenario in each paired rotation."""
