@@ -70,13 +70,15 @@ def vendor(host, output=None, *, initial=None, payment=False, expiry=False, sett
 
 
 @contextmanager
-def external_service(host,script,port):
+def external_service(host,script,port, *, modules=()):
     """Run an isolated HTTP fixture and wait for its internal readiness before handing over its container."""
     name = "fixture-" + secrets.token_hex(5)
     root = Path(__file__).resolve().parent.parent
     source = root / "partner-reservation/provider.py"
     entry = "/" + script.name
     mounts = ["-v", f"{source}:/provider.py:ro"]
+    for module in modules:
+        mounts.extend(["-v", f"{module}:/{module.name}:ro"])
     if script.name == "settlement_processor.py":
         mounts.extend(["-v", f"{root / 'payment/processor.py'}:/processor.py:ro"])
     if script != source:
