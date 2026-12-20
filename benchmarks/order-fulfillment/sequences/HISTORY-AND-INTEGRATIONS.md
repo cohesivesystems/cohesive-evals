@@ -39,7 +39,7 @@ Start from A2, independently of H1. [First qualification PR scope](https://githu
 |---|---|---|
 | [I1](../tasks/partner-orders/README.md) | Accept orders from a partner and identify their origin. | Lose an acknowledgement and resend. Check one order, one inventory effect and one attribution. Reject conflicting content at the same source revision. |
 | [I2](../tasks/partner-updates/README.md) | Retrieve new and amended orders periodically. | Serve overlapping pages with equal timestamps and a stale revision. Verify every expected order and its latest accepted revision. |
-| I3 | Import older orders while continuing live updates. | Amend a record during backfill. Observe live progress and verify the older copy cannot overwrite it. |
+| [I3](../tasks/partner-backfill/README.md) | Import older orders while continuing live updates. | Amend a record during backfill. Observe live progress and verify the older copy cannot overwrite it. |
 | I4 | Resume interrupted imports without gaps or duplicate effects. | Stop before commit and again after commit but before source acknowledgement. Compare source acknowledgements and destination effects to the fixture. |
 | I5 | Accept a second partner’s different protocol and schema. | Give both sources the same external ID. Check independent identity, normalized quantities and progress. |
 | I6 | Isolate invalid records and reprocess corrected ones. | Mix valid and invalid records, then correct one twice. Require progress for valid neighbors and one successful correction. |

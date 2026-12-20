@@ -1,0 +1,10 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -17,6 +17,5 @@
+ HostSetup.Configure(builder.Services);
+-builder.Services.AddHttpClient();
+ builder.Services.AddSingleton<PartnerOrders>();
+-builder.Services.AddHostedService<PartnerFeed>();
++PartnerFeed.Register(builder.Services, builder.Configuration);
+ builder.Services.AddHttpContextAccessor();
+ var app = builder.Build();
