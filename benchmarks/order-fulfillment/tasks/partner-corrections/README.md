@@ -8,24 +8,44 @@ same revision. A repeat must preserve the original order and its history.
 
 ## Implementation
 
-Both applications use [the same pack check](common/CartonPage.cs) and
-[console lookup](common/CartonReview.cs). Check both factors before
-accepting a widened product. The problem code is internal to normalization.
-A partner cannot supply it in the JSON. The order command and revision
-rules stay unchanged.
+Both applications [validate packs](common/CartonPage.cs) before publishing.
+They check both factors and multiply as 64-bit integers. Only local
+normalization can set the issue code. The exposed JSON ignores that field.
 
 | Responsibility | Conventional | Cohesive |
 |---|---|---|
-| Choose which records reach the order command | [Loop in PartnerSource](conventional/binding.patch) | [Isolation binding on the carton feed](cohesive/binding.patch) |
-| Keep the first reason and terminal resolution | [Application SQL](conventional/CartonIssues.cs) | [SDK issue store](cohesive/CartonIssues.cs) |
-| Advance the page | Existing I4 progress row after all writes | Existing I4 cursor ledger after all writes |
+| Choose which records reach intake | [Loop in PartnerSource](conventional/binding.patch) | [Typed carton registration](cohesive/binding.patch) |
+| Retain the first reason and resolve a correction | [Application SQL](conventional/CartonIssues.cs) | SDK PostgreSQL issue store |
+| Authorize and read one issue | [Endpoint with a console check](conventional/CartonReview.cs) | Feed lookup bound to the console policy |
+| Advance after all writes | Existing I4 progress row | I4 cursor ledger with the isolation mapping |
 
-The evaluation SDK at `a9a086ee` adds an ordered host policy. The
-classifier runs alongside normalization, outside the portable Process
-fingerprint. Pin that mapping with the application. The existing cursor
-and business command stay compatible. Each valid carton record attempts
-a conditional issue update. Both references commit the order, resolution
-and checkpoint separately and rely on idempotent replay.
+The Cohesive registration on SDK `ef97088c` replaces the earlier
+application wrapper and classifier from `a9a086ee`.
+
+```csharp
+Feed<CartonPage>(cartons, "cartons/v1", page => page.Normalize(), page => page.Continuation)
+    .IsolateInvalid(row => row.ExternalId, row => row.Revision, row => row.Issue)
+    .Live(new CursorPost("/changes", "after"),
+        every: TimeSpan.FromMilliseconds(cartons.GetValue<int>("IntervalMs")))
+    .ExposeIssues("/partners/{source}/issues", require: "ingestion.review",
+        project: (key, issue) => new
+        {
+            partner = key.Address.Source, externalId = key.RecordId,
+            revision = key.Revision, issue.Reason, issue.Resolved
+        });
+```
+
+The provider contract records the three property names. The first successful
+advance pins them on the inherited I5 cursor. A changed mapping requires an
+explicit migration. The SDK cannot detect changes to the meaning of a field.
+The app registers the primary data source, calls `AddPostgresIngestion`,
+migrates before startup and maps `MapIngestionIssues`. The fixture supplies
+the principal and translates authentication challenges into HTTP status
+codes. The app declares who can inspect issues and the response shape.
+
+Order publication, issue storage and checkpointing commit separately in
+both references. Replaying a page relies on idempotent intake. Every valid
+carton attempts resolution even if it never had an issue.
 
 ## Independent schedule
 
@@ -58,7 +78,12 @@ receipts, stock-to-order attribution and history as well as balances.
 | Silently discard the overflow | `mixed/issue-19` |
 | Leak another partner's issue | `mixed/other` |
 | Let an integration actor inspect issues | `access/ACTIVITY_Bot` |
-| Resolve the wrong revision | `corrected/issue-17` |
+| Report a corrected issue as still open | `corrected/issue-17` |
+
+The wrong-source control redirects the lookup argument in the conventional
+endpoint and the route value before SDK lookup in Cohesive. Both unresolved
+controls corrupt the public projection. Separate crash checks exercise
+the durable update itself.
 
 A failed build, unavailable fixture or missed crash window cannot satisfy
 a control. The SDK tests separately cover failed issue writes, refused

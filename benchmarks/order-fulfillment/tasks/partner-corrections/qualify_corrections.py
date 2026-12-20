@@ -16,25 +16,35 @@ from reservation_partner import external_service
 from sdk_release import upgrade
 
 HERE = Path(__file__).resolve().parent
-MANIFEST = "849fd60ae326829b327d020d6340e4f37977fc5c94696ed66590a250b586cc3e"
+MANIFEST = "6683febfb31216e6dba5067741fee2b6e31e1ad076a10918d884b71864f1c182"
 intake = formats.intake
 updates = formats.updates
 
 
 def controls(store):
     """Break one obligation at a time. Neither compilation errors nor missed crash windows qualify."""
-    resolve = ("row.Revision, row.Issue", "row.Revision + (row.Issue is null ? 1 : 0), row.Issue") if store == "postgres" else (
-        "row.Revision);\n        await update", "row.Revision + 1);\n        await update")
-    return {
+    faults = {
         "tail": ("CartonPage.cs", "Changes.Select", "Changes.Take(3).Select", "mixed/balance"),
         "skip-overflow": ("CartonPage.cs", "Changes.Select",
                           "Changes.Where(r => (long)r.Pack.Cartons * r.Pack.UnitsPerCarton <= int.MaxValue).Select",
                           "mixed/issue-19"),
-        "wrong-source": ("CartonReview.cs", "issues.FindAsync(partner,", 'issues.FindAsync("partner-b",', "mixed/other"),
-        "expose": ("CartonReview.cs", '!user.HasClaim("origin", "console")',
-                   'user.Identity?.IsAuthenticated != true', "access/ACTIVITY_Bot"),
-        "unresolved": ("CartonIssues.cs", *resolve, "corrected/issue-17"),
     }
+    if store == "postgres":
+        # Source binding runs inside the SDK. Corrupt its input at the HTTP boundary.
+        faults["wrong-source"] = (
+            "ActivityFixture.cs", "http.User = new ClaimsPrincipal",
+            'if (http.Request.RouteValues.ContainsKey("source")) http.Request.RouteValues["source"] = "partner-b";\n'
+            '            http.User = new ClaimsPrincipal', "mixed/other")
+        faults["expose"] = ("Program.cs", '.RequireClaim("origin", "console")', "", "access/ACTIVITY_Bot")
+        projection = "PartnerFeed.cs"
+    else:
+        faults["wrong-source"] = (
+            "CartonReview.cs", "issues.FindAsync(partner,", 'issues.FindAsync("partner-b",', "mixed/other")
+        faults["expose"] = ("CartonReview.cs", '!user.HasClaim("origin", "console")',
+                            'user.Identity?.IsAuthenticated != true', "access/ACTIVITY_Bot")
+        projection = "CartonReview.cs"
+    faults["unresolved"] = (projection, "issue.Resolved", "Resolved = false", "corrected/issue-17")
+    return faults
 
 
 def site(host):
