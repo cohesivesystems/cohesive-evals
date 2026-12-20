@@ -4,12 +4,22 @@
 
 This is the ingestion branch from I7. Both parent applications use the
 I7 protocol. Neither takes any code or data from the six reconciliation
-exercises. Each condition adds a [common report](common/DispatchManifest.cs)
-and a reader using the APIs of its I7 application. The [conventional
-reader](conventional/FeedProgress.cs) selects the live cursor with Npgsql
-and reuses CartonIssues. The [Cohesive reader](cohesive/FeedProgress.cs)
-uses IIngestionLedger and IIngestionIssueStore. Both sides apply the
-same console-only identity check. No new tables or SDK packages are needed.
+exercises. The first I8 implementation used a common application report
+for both stores. The second pass keeps that code in the conventional build
+and moves the Cohesive calculation into the SDK. Both schedules use the same
+I7 handoff for their respective condition.
+
+| Responsibility | Conventional | Cohesive |
+|---|---|---|
+| Bind source evidence | [Load the bounded manifest by partner](common/DispatchManifest.cs) | [Reuse the live feed address and format](cohesive/binding.patch) |
+| Authorize the report | Console claim in the handler | [Existing ingestion review policy](cohesive/DispatchManifest.cs) |
+| Observe progress and failures | [Read the live cursor and check issues](conventional/FeedProgress.cs) | An injected `ICursorCoverageReader` reads a single PostgreSQL snapshot |
+| Compute the report | Deduplicate first deliveries, match the cursor and scan for holes | `CursorCoverage` owns these decisions in the SDK |
+| Return HTTP results | Map the report and reject unknown cursors | Map the same fields and reject unknown cursors |
+
+The service still owns source identity, dispatch evidence, access policy,
+clock injection and public response shape. Provider history comes from
+the independent manifest. No new tables are needed.
 
 ## Capability audit at the I7 pin
 
@@ -30,6 +40,16 @@ same console-only identity check. No new tables or SDK packages are needed.
   operator API must expose neither cursor tokens nor raw partner payloads.
   A bounded report can use point reads. A large report would benefit from
   a scoped batch read and a common read boundary.
+
+## SDK follow-up
+
+The I8 SDK (`03ce066f`) supplies both. `AddPostgresIngestion` registers a
+repeatable-read implementation when the ledger and issue store share
+the built-in PostgreSQL data source. It validates the checkpoint and
+retrieves the exact open record/revision pairs in one batch. Custom
+stores retain their own readers and provide point lookups by default.
+The SDK test suite covers both paths. This exercise still grades stable
+page boundaries and makes no latency comparison.
 
 ## Independent check schedule
 
@@ -74,7 +94,10 @@ until resumed. In a separate disconnected restart from the opening, lag
 increased by exactly 37 seconds on each source. An unrecognized token
 returned 503. A new source with the same two dispatches had zero coverage.
 
-Each reference was tested with five individual defects. Treating processed
+Each reference was tested with five individual defects. The conventional
+controls edit the application calculation. The Cohesive controls break the
+response projection or read boundary because the SDK now owns the
+calculation. These test the grader. They do not measure SDK defect rates. Treating processed
 as gap-free, reopening resolved issues and counting retries failed the
 carton report. Ignoring pending work failed the paused report. Making a
 hidden GET during each read added four calls to the quiet trace.
@@ -94,11 +117,16 @@ the checks sequentially.
 Complete [I7](../partner-overrides/README.md#reproduce). Keep that shell,
 its paths, the two A2 checkpoints and the two I7 outputs. Each invocation
 needs an unused output directory. Run the live checks with Docker.
+Set `coverage_sdk` to the directory containing the 25 packages and
+`dependency-manifest.json` for `0.1.0-eval.03ce066f`. The runner checks the
+pinned manifest, verifies packages and regenerates the application lock
+file offline before grading.
 
 ```sh
 python3.11 "$tasks/partner-coverage/qualify_coverage.py" \
   "$scratch/overrides-conventional" "$scratch/conventional" "$scratch/coverage-conventional"
 python3.11 "$tasks/partner-coverage/qualify_coverage.py" \
-  "$scratch/overrides-cohesive" "$scratch/postgres" "$scratch/coverage-cohesive"
+  "$scratch/overrides-cohesive" "$scratch/postgres" "$scratch/coverage-cohesive" \
+  --sdk "$coverage_sdk"
 python3.11 -m unittest discover -s "$tasks/partner-coverage"
 ```

@@ -22,3 +22,31 @@
  if (app.Configuration["PartnerFeed:Url"] is not null || app.Configuration["CartonFeed:Url"] is not null)
      await app.Services.MigratePostgresIngestionAsync();
  await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
+--- a/src/Fulfillment.Application/PartnerFeed.cs
++++ b/src/Fulfillment.Application/PartnerFeed.cs
+@@ -1,3 +1,4 @@
++using System.Text.Json;
+ using Cohesive.Adapters.AspNet.Services;
+ using Cohesive.Host.Services;
+ using Cohesive.Integrations;
+@@ -11,12 +12,19 @@
+     internal static void Register(IServiceCollection services, IConfiguration config)
+     {
++        var manifests = config["Coverage:Manifest"] is { } json
++            ? JsonSerializer.Deserialize<Dictionary<string, CursorDispatchPage[]>>(json, JsonSerializerOptions.Web)
++            : null;
++
+         CursorFeedRegistration<PartnerOrders.Incoming> Feed<T>(IConfigurationSection site, string format,
+             Func<T, PartnerOrders.Incoming[]> records, Func<T, string?> next) where T : class
+         {
+             var partner = site["Partner"] ?? throw new InvalidOperationException("Missing feed partner");
++            var address = new IngestionLedgerAddress("orders", partner, "fulfillment", "local");
++            if (manifests is not null)
++                services.AddKeyedSingleton(partner, new CursorCoverage(address, format, manifests[partner]));
+             services.AddHttpClient(site.Key, http => http.BaseAddress = new Uri(site["Url"]!));
+             return services.AddCursorFeed<T, PartnerOrders.Incoming>(
+-                new("orders", partner, "fulfillment", "local"),
++                address,
+                 client: sp => sp.GetRequiredService<IHttpClientFactory>().CreateClient(site.Key),
+                 format: format, records: records, nextCursor: next,
+                 publish: sp => sp.GetRequiredService<PartnerOrders>().Import.AsPublication(

@@ -4,7 +4,7 @@ import unittest
 
 from cohesive_evals.evidence import read_json, sha
 from cohesive_evals.harness.sandbox import files
-from qualify_coverage import HERE, NOW, GET, POST, controls, i7, oracle
+from qualify_coverage import HERE, NOW, GET, POST, SDK, controls, i7, oracle
 
 
 class CoverageEvidenceTests(unittest.TestCase):
@@ -17,11 +17,11 @@ class CoverageEvidenceTests(unittest.TestCase):
                 report = read_json(HERE / f"{arm}-results.json")
                 parent = read_json(i7.HERE / f"{arm}-results.json")
                 self.assertEqual(report["kind"], "passed")
-                self.assertEqual(report["sdk"], parent["sdk"])
+                self.assertEqual(report["sdk"], SDK if arm == "cohesive" else parent["sdk"])
                 for key, digest in report["inputs"].items():
                     self.assertEqual(sha(HERE / key), digest)
                 self.assertEqual(report["binding"], files(HERE / arm))
-                self.assertEqual(report["common"], files(HERE / "common"))
+                self.assertEqual(report["common"], files(HERE / "common") if arm == "conventional" else {})
                 for name in ("reference", "rollback"):
                     self.assertEqual(report["retained"][name], parent["results"][name])
                 self.assertEqual(report["retained"]["earlier"], parent["retained"])
@@ -43,7 +43,8 @@ class CoverageEvidenceTests(unittest.TestCase):
                     }))
                 self.assertEqual(cases["unknown"], dict(kind="passed", status=503))
                 self.assertEqual(cases["new"]["report"], oracle.expected(GET, 0, NOW + 37) | dict(partner="new-partner"))
-                faults = {name: fault[-1] for name, fault in controls().items()}
+                parent_store = "postgres" if arm == "cohesive" else "conventional"
+                faults = {name: fault[-1] for name, fault in controls(parent_store).items()}
                 faults["refetch"] = "quiet/get-trace"
                 for name, check in faults.items():
                     grade = cases[name]

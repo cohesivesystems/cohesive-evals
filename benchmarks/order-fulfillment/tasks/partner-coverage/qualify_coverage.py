@@ -19,6 +19,7 @@ from intake_checks import request, require
 
 intake = i7.intake
 PROJECT = i7.updates.PROJECT
+SDK = "037be60da7e739a3fa24b69929b7c3d1a8953696e910f73d91fb56657039d74a"
 NOW = 1_800_000_900
 GET = "partner-a"
 POST = "partner-b"
@@ -85,12 +86,17 @@ def idle(host, first, second):
     i7.checks.await_idle(host, second, "cartons", 0)
 
 
-def stage(parent, out, arm):
+def stage(parent, out, arm, sdk):
     """Apply the report implementation, fixture identity route and host-only clock to a copy."""
     work = out / "reference"
     shutil.copytree(parent / "reference", work)
     intake.history.overlay(work, HERE / arm / "binding.patch")
-    for source in (HERE / "common/DispatchManifest.cs", HERE / arm / "FeedProgress.cs", HERE / "FixtureClock.cs"):
+    sources = [HERE / "FixtureClock.cs", *(HERE / arm).glob("*.cs")]
+    if arm == "cohesive":
+        i7.upgrade(work, sdk, "7e54b993", SDK)
+    else:
+        sources.append(HERE / "common/DispatchManifest.cs")
+    for source in sources:
         shutil.copyfile(source, work / PROJECT / source.name)
     return work
 
@@ -219,9 +225,23 @@ def run(work, snapshot, digest, store, tokens, mode="live"):
                 return error.result
 
 
-def controls():
+def controls(store):
     """Bind each single-source fault to the first exact report it must break."""
     file = "DispatchManifest.cs"
+    if store == "postgres":
+        # The SDK owns dispatch selection. Break the application's public projection
+        # at the same observation boundaries without modifying the published library.
+        send = "return Results.Ok(new"
+        closed = (HERE / "include-resolved.cs").read_text()
+        raw_count = ('announced = System.Text.Json.JsonDocument.Parse(app.Configuration["Coverage:Manifest"]!)'
+                     '.RootElement.GetProperty(partner).EnumerateArray().Sum(p => p.GetProperty("changes").GetArrayLength())')
+        return {
+            "hide-gaps": (file, "report.Through", "through = report.Processed", "offline/partner-b"),
+            "reopen": (file, send, closed + send, "offline/partner-b"),
+            "ignore-pause": (file, "report.LagSeconds",
+                             "lagSeconds = report.Unresolved.IsEmpty ? 0 : report.LagSeconds", "offline/partner-a"),
+            "count-retries": (file, "report.Announced", raw_count, "offline/partner-b"),
+        }
     return {
         "hide-gaps": (file, "Math.Min(through, i)", "processed", "offline/partner-b"),
         "reopen": ("FeedProgress.cs", "issue is { Resolved: false }", "issue is not null", "offline/partner-b"),
@@ -240,7 +260,7 @@ def check_reads(out, store, tokens, digest, cases):
         cases[name] = grade
         if grade["kind"] != "passed":
             raise RuntimeError(f"{name} report failed: {grade}")
-    anchor = "return await FeedProgress.Read("
+    anchor = "var report = await reader.ReadAsync(" if store == "postgres" else "return await FeedProgress.Read("
     call = 'await http.RequestServices.GetRequiredService<IHttpClientFactory>()' \
            '.CreateClient("PartnerFeed").GetAsync("/orders", ct);'
     fault = ("DispatchManifest.cs", anchor, call + "\n            " + anchor, "quiet/get-trace")
@@ -253,7 +273,7 @@ def check_reads(out, store, tokens, digest, cases):
 
 def disconnected(out, store, tokens, digest, cases):
     """Run disconnected controls on separate clean restores of the exact same I7 checkpoint."""
-    faults = controls()
+    faults = controls(store)
     for name in ("offline", "unknown", *faults):
         work = out / "reference"
         if name in faults:
@@ -272,9 +292,11 @@ def disconnected(out, store, tokens, digest, cases):
 def evidence(parent, arm, out):
     """Seal the exact I7 handoff and each I8 implementation, check and fixture."""
     inputs = ("FixtureClock.cs", "task.md", "coverage_oracle.py", "qualify_coverage.py", "repairs.py")
+    if arm == "cohesive":
+        inputs += ("include-resolved.cs",)
     return dict(arm=arm, parent=sha(parent / "results.json"), snapshot=sha(out / "idle.dump"),
-                opening=sha(out / "opening.json"), sdk=read_json(parent / "results.json")["sdk"],
-                application=files(out / "reference" / PROJECT), common=files(HERE / "common"),
+                opening=sha(out / "opening.json"), sdk=SDK if arm == "cohesive" else None,
+                application=files(out / "reference" / PROJECT), common=files(HERE / "common") if arm == "conventional" else {},
                 binding=files(HERE / arm), inputs={name: sha(HERE / name) for name in inputs})
 
 
@@ -284,8 +306,11 @@ def main():
     parser.add_argument("parent", type=Path)
     parser.add_argument("a2", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--sdk", type=Path, help="Verified coverage SDK feed for the Cohesive condition")
     args = parser.parse_args()
     parent = args.parent.resolve()
+    if (read_json(parent / "results.json")["store"] == "postgres") != bool(args.sdk):
+        parser.error("Supply --sdk exactly for the Cohesive parent")
     out = args.output.resolve()
     out.mkdir(parents=True)
     tokens = credentials()
@@ -293,7 +318,7 @@ def main():
     try:
         pin, arm, opening = prepare(parent, out, tokens)
         dump(out / "opening.json", opening)
-        work = stage(parent, out, arm)
+        work = stage(parent, out, arm, args.sdk)
         report.update(evidence(parent, arm, out))
         live = run(work, out / "idle.dump", report["snapshot"], pin["store"], tokens)
         report["cases"]["live"] = live
