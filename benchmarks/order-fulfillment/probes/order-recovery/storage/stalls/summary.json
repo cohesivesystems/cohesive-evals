@@ -1,0 +1,3006 @@
+{
+  "sdk": "0a0bec7fae55dc0a8be1f3de50ed4a5bca2db81d",
+  "reports": {
+    "baseline": {
+      "sdk": "dfb1451d38830ae07ffac2b3084b896e5f3567d6",
+      "profile": "precise",
+      "counterFailures": {
+        "first": [
+          "retry-postgres--1-0",
+          "lost-postgres-0-0"
+        ],
+        "second": [
+          "retry-postgres--1-1",
+          "lost-postgres--1-2",
+          "retry-postgres-0-0"
+        ],
+        "third": [
+          "lost-postgres--1-0",
+          "retry-postgres-1-0",
+          "retry-postgres-1-3",
+          "retry-postgres-2-3",
+          "lost-postgres-2-0",
+          "clean-postgres-2-3"
+        ]
+      },
+      "restarts": 3,
+      "cases": {
+        "clean": {
+          "postgres": {
+            "orders": 36,
+            "medians": {
+              "elapsedMs": 353.85085649999996,
+              "httpMs": 33.6882605,
+              "storeMs": 302.817979,
+              "outsideStoreAndHttpMs": 14.846238,
+              "calls": 81.0,
+              "initializeCalls": 1.0,
+              "initializeMs": 1.123424,
+              "loadCalls": 36.0,
+              "loadMs": 102.98364,
+              "acquireCalls": 13.0,
+              "acquireMs": 15.566705500000001,
+              "commitCalls": 19.0,
+              "commitMs": 132.12034,
+              "inputCalls": 0.0,
+              "inputMs": 0.0,
+              "renewCalls": 12.0,
+              "renewMs": 52.31138
+            },
+            "batches": {
+              "elapsedMs": [
+                346.709408,
+                357.487758,
+                341.78651749999995,
+                386.7691595,
+                422.905842,
+                446.05832699999996,
+                342.948246,
+                335.941558,
+                344.44971350000003
+              ],
+              "loadMs": [
+                100.817156,
+                102.8044835,
+                104.515873,
+                107.371188,
+                108.510009,
+                104.1139,
+                97.8630255,
+                100.24449849999999,
+                104.1503535
+              ],
+              "commitMs": [
+                130.98154699999998,
+                132.1713495,
+                125.6767805,
+                138.65795,
+                135.6731385,
+                153.34098999999998,
+                130.231073,
+                122.87592599999999,
+                127.79028450000001
+              ],
+              "renewMs": [
+                49.875597,
+                54.6565285,
+                49.4418025,
+                67.357943,
+                98.49267950000001,
+                87.165346,
+                49.49584,
+                47.995976,
+                49.881840499999996
+              ]
+            }
+          },
+          "memory": {
+            "orders": 36,
+            "medians": {
+              "elapsedMs": 50.78645,
+              "httpMs": 35.991814000000005,
+              "storeMs": 2.168012,
+              "outsideStoreAndHttpMs": 13.318108,
+              "calls": 81.0,
+              "initializeCalls": 1.0,
+              "initializeMs": 0.00175,
+              "loadCalls": 36.0,
+              "loadMs": 0.010336999999999999,
+              "acquireCalls": 13.0,
+              "acquireMs": 0.00777,
+              "commitCalls": 19.0,
+              "commitMs": 2.1375545000000002,
+              "inputCalls": 0.0,
+              "inputMs": 0.0,
+              "renewCalls": 12.0,
+              "renewMs": 0.0074795
+            },
+            "batches": {
+              "elapsedMs": [
+                52.8336805,
+                56.187497,
+                56.457749,
+                48.074104500000004,
+                47.815269,
+                45.772029,
+                49.514172,
+                56.2840455,
+                53.503154
+              ],
+              "loadMs": [
+                0.009084,
+                0.0096685,
+                0.010289,
+                0.0131025,
+                0.01356,
+                0.012751499999999999,
+                0.0101055,
+                0.010022,
+                0.00906
+              ],
+              "commitMs": [
+                2.2135165,
+                2.539726,
+                2.650664,
+                1.9434274999999999,
+                1.9254065,
+                1.8926785000000002,
+                2.053243,
+                2.549123,
+                2.280993
+              ],
+              "renewMs": [
+                0.0079585,
+                0.007792,
+                0.0078535,
+                0.006958,
+                0.0064995,
+                0.006104999999999999,
+                0.0074375000000000005,
+                0.0077304999999999995,
+                0.0078545
+              ]
+            }
+          },
+          "postgresVsMemory": {
+            "elapsedMs": {
+              "pairedRatio": 6.562280059213365,
+              "faster": 0,
+              "pairs": 9
+            },
+            "loadMs": {
+              "pairedRatio": 10002.444472161245,
+              "faster": 0,
+              "pairs": 9
+            },
+            "commitMs": {
+              "pairedRatio": 59.17351282450345,
+              "faster": 0,
+              "pairs": 9
+            },
+            "renewMs": {
+              "pairedRatio": 6654.902857142857,
+              "faster": 0,
+              "pairs": 9
+            }
+          }
+        },
+        "retry": {
+          "postgres": {
+            "orders": 36,
+            "medians": {
+              "elapsedMs": 540.417451,
+              "httpMs": 56.784966,
+              "storeMs": 464.15893,
+              "outsideStoreAndHttpMs": 18.6497915,
+              "calls": 107.0,
+              "initializeCalls": 2.0,
+              "initializeMs": 2.433974,
+              "loadCalls": 48.0,
+              "loadMs": 162.70048350000002,
+              "acquireCalls": 17.0,
+              "acquireMs": 24.004099500000002,
+              "commitCalls": 24.0,
+              "commitMs": 190.4368725,
+              "inputCalls": 0.0,
+              "inputMs": 0.0,
+              "renewCalls": 16.0,
+              "renewMs": 84.9476305
+            },
+            "batches": {
+              "elapsedMs": [
+                528.5638309999999,
+                531.4487895,
+                528.0202225,
+                635.5698535,
+                620.0708495,
+                635.259539,
+                534.81723,
+                539.9951570000001,
+                534.964023
+              ],
+              "loadMs": [
+                160.1348015,
+                158.745294,
+                153.6445905,
+                170.2133755,
+                175.26725649999997,
+                174.83416799999998,
+                160.31275549999998,
+                160.464192,
+                162.976312
+              ],
+              "commitMs": [
+                186.0288915,
+                187.77030050000002,
+                186.632021,
+                220.2635155,
+                222.984402,
+                205.2528635,
+                189.885642,
+                187.129476,
+                188.45102550000001
+              ],
+              "renewMs": [
+                80.3375915,
+                81.48241150000001,
+                84.5012255,
+                90.93926200000001,
+                102.525785,
+                90.06767500000001,
+                82.31707750000001,
+                86.755271,
+                79.4123105
+              ]
+            }
+          },
+          "memory": {
+            "orders": 36,
+            "medians": {
+              "elapsedMs": 82.16957550000001,
+              "httpMs": 62.780179000000004,
+              "storeMs": 2.781995,
+              "outsideStoreAndHttpMs": 17.840531,
+              "calls": 107.0,
+              "initializeCalls": 2.0,
+              "initializeMs": 0.0705835,
+              "loadCalls": 48.0,
+              "loadMs": 0.015311499999999999,
+              "acquireCalls": 17.0,
+              "acquireMs": 0.010709,
+              "commitCalls": 24.0,
+              "commitMs": 2.6815785,
+              "inputCalls": 0.0,
+              "inputMs": 0.0,
+              "renewCalls": 16.0,
+              "renewMs": 0.0103555
+            },
+            "batches": {
+              "elapsedMs": [
+                74.336006,
+                85.49327550000001,
+                87.759167,
+                75.7887605,
+                78.2672535,
+                76.16851299999999,
+                86.556332,
+                89.4879535,
+                87.415858
+              ],
+              "loadMs": [
+                0.015707,
+                0.013521499999999999,
+                0.015081500000000001,
+                0.020187,
+                0.02098,
+                0.0207095,
+                0.0144605,
+                0.0153335,
+                0.01421
+              ],
+              "commitMs": [
+                2.5259530000000003,
+                2.9042505,
+                3.3634215000000003,
+                2.4494939999999996,
+                2.546783,
+                2.428681,
+                2.887663,
+                3.2705225,
+                3.216727
+              ],
+              "renewMs": [
+                0.009666500000000001,
+                0.009916999999999999,
+                0.0111045,
+                0.0111665,
+                0.010082500000000001,
+                0.0097295,
+                0.0109595,
+                0.011937,
+                0.010587
+              ]
+            }
+          },
+          "postgresVsMemory": {
+            "elapsedMs": {
+              "pairedRatio": 6.216264219517474,
+              "faster": 0,
+              "pairs": 9
+            },
+            "loadMs": {
+              "pairedRatio": 10195.123288979437,
+              "faster": 0,
+              "pairs": 9
+            },
+            "commitMs": {
+              "pairedRatio": 65.75754927081172,
+              "faster": 0,
+              "pairs": 9
+            },
+            "renewMs": {
+              "pairedRatio": 8143.936058747147,
+              "faster": 0,
+              "pairs": 9
+            }
+          }
+        },
+        "lost": {
+          "postgres": {
+            "orders": 36,
+            "medians": {
+              "elapsedMs": 401.02578200000005,
+              "httpMs": 44.967918,
+              "storeMs": 341.146687,
+              "outsideStoreAndHttpMs": 16.242241999999997,
+              "calls": 89.0,
+              "initializeCalls": 1.0,
+              "initializeMs": 1.1428604999999998,
+              "loadCalls": 39.0,
+              "loadMs": 116.2253825,
+              "acquireCalls": 15.0,
+              "acquireMs": 17.823871,
+              "commitCalls": 20.0,
+              "commitMs": 141.1929435,
+              "inputCalls": 0.0,
+              "inputMs": 0.0,
+              "renewCalls": 14.0,
+              "renewMs": 65.645927
+            },
+            "batches": {
+              "elapsedMs": [
+                391.92607399999997,
+                394.0647155,
+                391.11186,
+                428.4728525,
+                490.203242,
+                425.482169,
+                402.9660435,
+                397.4243435,
+                399.9678165
+              ],
+              "loadMs": [
+                111.6884475,
+                112.240554,
+                110.1539995,
+                122.7980475,
+                134.88207,
+                127.24444650000001,
+                116.827533,
+                114.06743499999999,
+                114.74362400000001
+              ],
+              "commitMs": [
+                137.3246375,
+                139.1293585,
+                137.1608855,
+                152.0546685,
+                170.1875425,
+                148.44093800000002,
+                142.217581,
+                140.02709099999998,
+                138.47591549999999
+              ],
+              "renewMs": [
+                59.075559999999996,
+                60.844759,
+                61.2702845,
+                71.443319,
+                75.7578215,
+                64.810971,
+                61.922872,
+                67.262614,
+                65.94145900000001
+              ]
+            }
+          },
+          "memory": {
+            "orders": 36,
+            "medians": {
+              "elapsedMs": 67.4512015,
+              "httpMs": 49.083765,
+              "storeMs": 2.455702,
+              "outsideStoreAndHttpMs": 15.706464,
+              "calls": 89.0,
+              "initializeCalls": 1.0,
+              "initializeMs": 0.0020829999999999998,
+              "loadCalls": 39.0,
+              "loadMs": 0.01273,
+              "acquireCalls": 15.0,
+              "acquireMs": 0.009084,
+              "commitCalls": 20.0,
+              "commitMs": 2.387871,
+              "inputCalls": 0.0,
+              "inputMs": 0.0,
+              "renewCalls": 14.0,
+              "renewMs": 0.009230499999999999
+            },
+            "batches": {
+              "elapsedMs": [
+                70.0385785,
+                69.491387,
+                68.805132,
+                62.985147,
+                61.209741,
+                62.509415000000004,
+                69.153373,
+                73.13795999999999,
+                64.7046175
+              ],
+              "loadMs": [
+                0.011437,
+                0.010335,
+                0.00979,
+                0.016497,
+                0.0172095,
+                0.014962,
+                0.011417,
+                0.0128345,
+                0.0107745
+              ],
+              "commitMs": [
+                2.6144985,
+                2.6109155,
+                2.569807,
+                2.0167384999999998,
+                2.048429,
+                2.0648235,
+                2.3762445000000003,
+                2.86512,
+                2.8546215
+              ],
+              "renewMs": [
+                0.010436999999999998,
+                0.009541000000000001,
+                0.009083999999999998,
+                0.0081035,
+                0.009166,
+                0.007791,
+                0.009792,
+                0.011105,
+                0.008791
+              ]
+            }
+          },
+          "postgresVsMemory": {
+            "elapsedMs": {
+              "pairedRatio": 5.827135048061936,
+              "faster": 0,
+              "pairs": 9
+            },
+            "loadMs": {
+              "pairedRatio": 9765.537072658914,
+              "faster": 0,
+              "pairs": 9
+            },
+            "commitMs": {
+              "pairedRatio": 53.37400260019527,
+              "faster": 0,
+              "pairs": 9
+            },
+            "renewMs": {
+              "pairedRatio": 6744.857386613828,
+              "faster": 0,
+              "pairs": 9
+            }
+          }
+        }
+      },
+      "intervals": {
+        "first": {
+          "thresholdNs": 50000000,
+          "slow": [],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1118716.5,
+                "p99Ns": 5036829,
+                "maxNs": 5036829
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 1592824.0,
+                "p99Ns": 11752795,
+                "maxNs": 13668976
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1067862.0,
+                "p99Ns": 8817940,
+                "maxNs": 11255833
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 6307484.0,
+                "p99Ns": 19921022,
+                "maxNs": 22767209
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 3982050.0,
+                "p99Ns": 15652657,
+                "maxNs": 18254385
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 3792.0,
+                "p99Ns": 137293,
+                "maxNs": 137293
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 167.0,
+                "p99Ns": 1625,
+                "maxNs": 3417
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 500.0,
+                "p99Ns": 2750,
+                "maxNs": 43667
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 127542.5,
+                "p99Ns": 269086,
+                "maxNs": 1521970
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 584.0,
+                "p99Ns": 1875,
+                "maxNs": 31959
+              }
+            }
+          }
+        },
+        "second": {
+          "thresholdNs": 50000000,
+          "slow": [
+            {
+              "order": "retry-postgres-0-1",
+              "index": 94,
+              "kind": "renew",
+              "elapsedNs": 92328854
+            },
+            {
+              "order": "retry-postgres-0-2",
+              "index": 65,
+              "kind": "commit",
+              "elapsedNs": 285217149
+            },
+            {
+              "order": "lost-postgres-0-0",
+              "index": 72,
+              "kind": "commit",
+              "elapsedNs": 503946091
+            },
+            {
+              "order": "lost-postgres-0-0",
+              "index": 77,
+              "kind": "commit",
+              "elapsedNs": 1129435158
+            },
+            {
+              "order": "clean-postgres-0-0",
+              "index": 53,
+              "kind": "renew",
+              "elapsedNs": 53319550
+            },
+            {
+              "order": "lost-postgres-1-1",
+              "index": 76,
+              "kind": "renew",
+              "elapsedNs": 2021139393
+            },
+            {
+              "order": "clean-postgres-1-1",
+              "index": 18,
+              "kind": "renew",
+              "elapsedNs": 86813906
+            },
+            {
+              "order": "clean-postgres-1-2",
+              "index": 73,
+              "kind": "renew",
+              "elapsedNs": 381483234
+            },
+            {
+              "order": "retry-postgres-1-1",
+              "index": 14,
+              "kind": "commit",
+              "elapsedNs": 1834741926
+            },
+            {
+              "order": "clean-postgres-2-0",
+              "index": 59,
+              "kind": "renew",
+              "elapsedNs": 101142695
+            },
+            {
+              "order": "retry-postgres-2-0",
+              "index": 48,
+              "kind": "renew",
+              "elapsedNs": 1524939721
+            },
+            {
+              "order": "retry-postgres-2-1",
+              "index": 0,
+              "kind": "initialize",
+              "elapsedNs": 114013643
+            },
+            {
+              "order": "lost-postgres-2-2",
+              "index": 76,
+              "kind": "renew",
+              "elapsedNs": 67340671
+            }
+          ],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1335841.0,
+                "p99Ns": 114013643,
+                "maxNs": 114013643
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 1800844.0,
+                "p99Ns": 12610488,
+                "maxNs": 23525716
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1187173.5,
+                "p99Ns": 10842061,
+                "maxNs": 12631780
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 7579688.5,
+                "p99Ns": 24095053,
+                "maxNs": 1834741926
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 4673505.5,
+                "p99Ns": 86813906,
+                "maxNs": 2021139393
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 2437.0,
+                "p99Ns": 98001,
+                "maxNs": 98001
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 166.0,
+                "p99Ns": 3126,
+                "maxNs": 5583
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 417.0,
+                "p99Ns": 2875,
+                "maxNs": 44334
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 100959.0,
+                "p99Ns": 205876,
+                "maxNs": 238418
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 500.0,
+                "p99Ns": 1792,
+                "maxNs": 2875
+              }
+            }
+          }
+        },
+        "third": {
+          "thresholdNs": 50000000,
+          "slow": [],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1103756.5,
+                "p99Ns": 2456765,
+                "maxNs": 2456765
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 1598446.5,
+                "p99Ns": 12172323,
+                "maxNs": 15598718
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1069881.0,
+                "p99Ns": 9493224,
+                "maxNs": 13157454
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 5847244.0,
+                "p99Ns": 19848619,
+                "maxNs": 24790607
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 4022815.5,
+                "p99Ns": 16019096,
+                "maxNs": 20093287
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 3395.5,
+                "p99Ns": 78042,
+                "maxNs": 78042
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 208.0,
+                "p99Ns": 1583,
+                "maxNs": 2500
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 500.0,
+                "p99Ns": 2542,
+                "maxNs": 43459
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 129834.0,
+                "p99Ns": 269544,
+                "maxNs": 287544
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 625.0,
+                "p99Ns": 1750,
+                "maxNs": 3291
+              }
+            }
+          }
+        }
+      },
+      "excludedDiagnostics": {
+        "second-0": {
+          "thresholdNs": 50000000,
+          "slow": [
+            {
+              "order": "retry-postgres-0-1",
+              "index": 10,
+              "kind": "commit",
+              "elapsedNs": 1587764700
+            },
+            {
+              "order": "clean-postgres-0-0",
+              "index": 12,
+              "kind": "commit",
+              "elapsedNs": 53414593
+            },
+            {
+              "order": "clean-postgres-0-3",
+              "index": 48,
+              "kind": "renew",
+              "elapsedNs": 439605645
+            },
+            {
+              "order": "lost-postgres-1-2",
+              "index": 43,
+              "kind": "renew",
+              "elapsedNs": 75136590
+            },
+            {
+              "order": "lost-postgres-1-3",
+              "index": 18,
+              "kind": "renew",
+              "elapsedNs": 51089538
+            },
+            {
+              "order": "clean-postgres-1-2",
+              "index": 14,
+              "kind": "commit",
+              "elapsedNs": 1899660708
+            },
+            {
+              "order": "retry-postgres-1-1",
+              "index": 79,
+              "kind": "renew",
+              "elapsedNs": 88248248
+            },
+            {
+              "order": "clean-postgres-2-0",
+              "index": 0,
+              "kind": "initialize",
+              "elapsedNs": 1472691343
+            },
+            {
+              "order": "clean-postgres-2-3",
+              "index": 62,
+              "kind": "commit",
+              "elapsedNs": 515510906
+            },
+            {
+              "order": "retry-postgres-2-1",
+              "index": 61,
+              "kind": "commit",
+              "elapsedNs": 94258282
+            },
+            {
+              "order": "retry-postgres-2-3",
+              "index": 65,
+              "kind": "commit",
+              "elapsedNs": 97508174
+            },
+            {
+              "order": "lost-postgres-2-0",
+              "index": 51,
+              "kind": "renew",
+              "elapsedNs": 778463013
+            },
+            {
+              "order": "lost-postgres-2-0",
+              "index": 68,
+              "kind": "commit",
+              "elapsedNs": 146579868
+            },
+            {
+              "order": "lost-postgres-2-1",
+              "index": 48,
+              "kind": "renew",
+              "elapsedNs": 119023046
+            },
+            {
+              "order": "lost-postgres-2-3",
+              "index": 76,
+              "kind": "renew",
+              "elapsedNs": 57961493
+            }
+          ],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1892281.5,
+                "p99Ns": 1472691343,
+                "maxNs": 1472691343
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 2371346.5,
+                "p99Ns": 15921339,
+                "maxNs": 22812503
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1530237.5,
+                "p99Ns": 12575280,
+                "maxNs": 14912292
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 9524179.0,
+                "p99Ns": 38562134,
+                "maxNs": 1899660708
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 6309286.0,
+                "p99Ns": 57961493,
+                "maxNs": 778463013
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 4249.5,
+                "p99Ns": 109167,
+                "maxNs": 109167
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 167.0,
+                "p99Ns": 6667,
+                "maxNs": 20458
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 667.0,
+                "p99Ns": 4125,
+                "maxNs": 11084
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 106209.0,
+                "p99Ns": 261919,
+                "maxNs": 1329216
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 750.0,
+                "p99Ns": 3666,
+                "maxNs": 17334
+              }
+            }
+          }
+        },
+        "third-0": {
+          "thresholdNs": 50000000,
+          "slow": [
+            {
+              "order": "retry-postgres-2-3",
+              "index": 88,
+              "kind": "commit",
+              "elapsedNs": 128898856
+            }
+          ],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1201924.0,
+                "p99Ns": 29541511,
+                "maxNs": 29541511
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 1768948.5,
+                "p99Ns": 12533534,
+                "maxNs": 15009298
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1172798.5,
+                "p99Ns": 9731100,
+                "maxNs": 12045697
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 6879708.0,
+                "p99Ns": 23399973,
+                "maxNs": 128898856
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 4366880.5,
+                "p99Ns": 15606218,
+                "maxNs": 30115015
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 2479.0,
+                "p99Ns": 107542,
+                "maxNs": 107542
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 125.0,
+                "p99Ns": 2834,
+                "maxNs": 4417
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 458.0,
+                "p99Ns": 2666,
+                "maxNs": 4208
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 99896.5,
+                "p99Ns": 195251,
+                "maxNs": 268252
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 500.0,
+                "p99Ns": 2041,
+                "maxNs": 3791
+              }
+            }
+          }
+        },
+        "third-1": {
+          "thresholdNs": 50000000,
+          "slow": [
+            {
+              "order": "clean-postgres-0-3",
+              "index": 74,
+              "kind": "commit",
+              "elapsedNs": 130289574
+            },
+            {
+              "order": "retry-postgres-0-3",
+              "index": 60,
+              "kind": "renew",
+              "elapsedNs": 52898026
+            },
+            {
+              "order": "clean-postgres-1-3",
+              "index": 9,
+              "kind": "renew",
+              "elapsedNs": 123741076
+            },
+            {
+              "order": "retry-postgres-1-2",
+              "index": 94,
+              "kind": "renew",
+              "elapsedNs": 602882910
+            },
+            {
+              "order": "lost-postgres-1-1",
+              "index": 72,
+              "kind": "commit",
+              "elapsedNs": 118296294
+            },
+            {
+              "order": "retry-postgres-2-1",
+              "index": 94,
+              "kind": "renew",
+              "elapsedNs": 117481372
+            },
+            {
+              "order": "lost-postgres-2-0",
+              "index": 0,
+              "kind": "initialize",
+              "elapsedNs": 386813947
+            }
+          ],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1373966.5,
+                "p99Ns": 386813947,
+                "maxNs": 386813947
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 1866990.5,
+                "p99Ns": 12838244,
+                "maxNs": 17106936
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1240528.5,
+                "p99Ns": 10397854,
+                "maxNs": 12157115
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 7477690.5,
+                "p99Ns": 23827143,
+                "maxNs": 130289574
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 4667278.0,
+                "p99Ns": 20138579,
+                "maxNs": 602882910
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 4729.5,
+                "p99Ns": 101167,
+                "maxNs": 101167
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 166.0,
+                "p99Ns": 3500,
+                "maxNs": 15209
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 458.0,
+                "p99Ns": 2667,
+                "maxNs": 5208
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 99021.5,
+                "p99Ns": 215376,
+                "maxNs": 317794
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 500.0,
+                "p99Ns": 2375,
+                "maxNs": 5333
+              }
+            }
+          }
+        }
+      },
+      "windows": {
+        "first": {
+          "start": 1797801925817882000,
+          "stop": 1797801957802094000
+        },
+        "second": {
+          "start": 1797803619360089000,
+          "stop": 1797803668270574000
+        },
+        "third": {
+          "start": 1797804140206181000,
+          "stop": 1797804172733971000
+        }
+      }
+    },
+    "candidate": {
+      "sdk": "0a0bec7fae55dc0a8be1f3de50ed4a5bca2db81d",
+      "profile": "precise",
+      "counterFailures": {
+        "first": [
+          "retry-postgres--1-0",
+          "retry-postgres-0-0",
+          "retry-postgres-1-3",
+          "clean-postgres-2-0"
+        ],
+        "second": [
+          "retry-postgres--1-1",
+          "clean-postgres-0-1",
+          "clean-postgres-2-1"
+        ],
+        "third": [
+          "lost-postgres--1-0",
+          "retry-postgres-1-1",
+          "retry-postgres-2-0",
+          "lost-postgres-2-2"
+        ]
+      },
+      "restarts": 3,
+      "cases": {
+        "clean": {
+          "postgres": {
+            "orders": 36,
+            "medians": {
+              "elapsedMs": 299.4280865,
+              "httpMs": 32.6659095,
+              "storeMs": 251.696994,
+              "outsideStoreAndHttpMs": 14.7501635,
+              "calls": 81.0,
+              "initializeCalls": 1.0,
+              "initializeMs": 1.1967375,
+              "loadCalls": 36.0,
+              "loadMs": 73.775649,
+              "acquireCalls": 13.0,
+              "acquireMs": 15.836264,
+              "commitCalls": 19.0,
+              "commitMs": 106.0659985,
+              "inputCalls": 0.0,
+              "inputMs": 0.0,
+              "renewCalls": 12.0,
+              "renewMs": 51.8227785
+            },
+            "batches": {
+              "elapsedMs": [
+                335.1262395,
+                280.84298550000005,
+                290.7074325,
+                328.5193335,
+                308.347793,
+                323.82117949999997,
+                288.2072675,
+                276.56554800000004,
+                282.3362715
+              ],
+              "loadMs": [
+                86.92793,
+                64.169433,
+                73.7278115,
+                84.107642,
+                76.66040699999999,
+                78.5327115,
+                69.867962,
+                63.864423,
+                71.69832500000001
+              ],
+              "commitMs": [
+                120.7844535,
+                103.31526099999999,
+                99.83738,
+                119.391629,
+                112.3558375,
+                115.48814999999999,
+                101.250033,
+                102.437247,
+                98.44626249999999
+              ],
+              "renewMs": [
+                59.722252,
+                49.429885,
+                49.906556,
+                61.120521499999995,
+                55.754091,
+                55.400904,
+                50.3541505,
+                48.0895705,
+                47.599821500000004
+              ]
+            }
+          },
+          "memory": {
+            "orders": 36,
+            "medians": {
+              "elapsedMs": 50.996917499999995,
+              "httpMs": 35.3165525,
+              "storeMs": 2.1890305,
+              "outsideStoreAndHttpMs": 13.762626000000001,
+              "calls": 81.0,
+              "initializeCalls": 1.0,
+              "initializeMs": 0.0021460000000000003,
+              "loadCalls": 36.0,
+              "loadMs": 0.010854,
+              "acquireCalls": 13.0,
+              "acquireMs": 0.00777,
+              "commitCalls": 19.0,
+              "commitMs": 2.157762,
+              "inputCalls": 0.0,
+              "inputMs": 0.0,
+              "renewCalls": 12.0,
+              "renewMs": 0.0078765
+            },
+            "batches": {
+              "elapsedMs": [
+                48.34346,
+                55.183364499999996,
+                52.565554,
+                49.868932,
+                51.384524,
+                47.348229,
+                51.102029,
+                53.076291499999996,
+                51.617595
+              ],
+              "loadMs": [
+                0.01227,
+                0.0099585,
+                0.0101685,
+                0.023105,
+                0.011583,
+                0.01325,
+                0.0099375,
+                0.009793,
+                0.008792000000000001
+              ],
+              "commitMs": [
+                1.910393,
+                2.5947065,
+                2.2109975,
+                2.009365,
+                2.3715335,
+                1.904177,
+                2.0215745,
+                2.3332655,
+                2.1842645000000003
+              ],
+              "renewMs": [
+                0.007915,
+                0.0078119999999999995,
+                0.0073950000000000005,
+                0.016207,
+                0.0081235,
+                0.009042,
+                0.007105,
+                0.006354,
+                0.0076055
+              ]
+            }
+          },
+          "postgresVsMemory": {
+            "elapsedMs": {
+              "pairedRatio": 5.639840005178659,
+              "faster": 0,
+              "pairs": 9
+            },
+            "loadMs": {
+              "pairedRatio": 6618.355089355089,
+              "faster": 0,
+              "pairs": 9
+            },
+            "commitMs": {
+              "pairedRatio": 47.37687133662671,
+              "faster": 0,
+              "pairs": 9
+            },
+            "renewMs": {
+              "pairedRatio": 6748.689114266396,
+              "faster": 0,
+              "pairs": 9
+            }
+          }
+        },
+        "retry": {
+          "postgres": {
+            "orders": 36,
+            "medians": {
+              "elapsedMs": 471.80406400000004,
+              "httpMs": 55.2653775,
+              "storeMs": 395.510449,
+              "outsideStoreAndHttpMs": 19.3782645,
+              "calls": 107.0,
+              "initializeCalls": 2.0,
+              "initializeMs": 2.4308695,
+              "loadCalls": 48.0,
+              "loadMs": 116.807119,
+              "acquireCalls": 17.0,
+              "acquireMs": 23.171469000000002,
+              "commitCalls": 24.0,
+              "commitMs": 162.159062,
+              "inputCalls": 0.0,
+              "inputMs": 0.0,
+              "renewCalls": 16.0,
+              "renewMs": 83.1056305
+            },
+            "batches": {
+              "elapsedMs": [
+                483.6314165,
+                472.82581600000003,
+                444.3128765,
+                514.3799775,
+                483.702622,
+                478.5287775,
+                440.94845499999997,
+                447.6002675,
+                451.77296049999995
+              ],
+              "loadMs": [
+                125.93722,
+                116.2285195,
+                110.15153849999999,
+                144.8024955,
+                120.257237,
+                126.00852499999999,
+                113.3705625,
+                105.48845349999999,
+                111.59380300000001
+              ],
+              "commitMs": [
+                165.40279850000002,
+                160.87687549999998,
+                153.2412545,
+                175.81704050000002,
+                164.062343,
+                164.4354515,
+                150.9161335,
+                157.1847995,
+                155.5189535
+              ],
+              "renewMs": [
+                86.1044875,
+                92.892434,
+                77.976117,
+                91.15099749999999,
+                92.5231525,
+                84.0210795,
+                81.486637,
+                83.0973165,
+                78.9128715
+              ]
+            }
+          },
+          "memory": {
+            "orders": 36,
+            "medians": {
+              "elapsedMs": 79.267478,
+              "httpMs": 58.345596,
+              "storeMs": 3.017666,
+              "outsideStoreAndHttpMs": 18.490409,
+              "calls": 107.0,
+              "initializeCalls": 2.0,
+              "initializeMs": 0.07235449999999999,
+              "loadCalls": 48.0,
+              "loadMs": 0.015585499999999999,
+              "acquireCalls": 17.0,
+              "acquireMs": 0.010605,
+              "commitCalls": 24.0,
+              "commitMs": 2.89283,
+              "inputCalls": 0.0,
+              "inputMs": 0.0,
+              "renewCalls": 16.0,
+              "renewMs": 0.0112085
+            },
+            "batches": {
+              "elapsedMs": [
+                77.073526,
+                77.511196,
+                84.91318799999999,
+                76.842098,
+                76.2634065,
+                76.1968225,
+                86.9524835,
+                84.46111300000001,
+                82.335808
+              ],
+              "loadMs": [
+                0.018664,
+                0.015811,
+                0.014169500000000002,
+                0.033663,
+                0.0314595,
+                0.0205195,
+                0.014711499999999999,
+                0.013378000000000001,
+                0.013101999999999999
+              ],
+              "commitMs": [
+                2.5003954999999998,
+                2.529707,
+                3.184689,
+                2.58779,
+                2.7327684999999997,
+                3.1058744999999996,
+                3.1035195,
+                3.1877885,
+                3.1830825000000003
+              ],
+              "renewMs": [
+                0.011354,
+                0.009895,
+                0.0113945,
+                0.032688499999999995,
+                0.0171035,
+                0.012603,
+                0.010957999999999999,
+                0.0100425,
+                0.0093115
+              ]
+            }
+          },
+          "postgresVsMemory": {
+            "elapsedMs": {
+              "pairedRatio": 6.100097023402917,
+              "faster": 0,
+              "pairs": 9
+            },
+            "loadMs": {
+              "pairedRatio": 7351.117544747329,
+              "faster": 0,
+              "pairs": 9
+            },
+            "commitMs": {
+              "pairedRatio": 52.9433663530191,
+              "faster": 0,
+              "pairs": 9
+            },
+            "renewMs": {
+              "pairedRatio": 7436.269118452273,
+              "faster": 0,
+              "pairs": 9
+            }
+          }
+        },
+        "lost": {
+          "postgres": {
+            "orders": 36,
+            "medians": {
+              "elapsedMs": 347.16126099999997,
+              "httpMs": 43.6247715,
+              "storeMs": 285.887172,
+              "outsideStoreAndHttpMs": 16.2365025,
+              "calls": 89.0,
+              "initializeCalls": 1.0,
+              "initializeMs": 1.0892365000000002,
+              "loadCalls": 39.0,
+              "loadMs": 83.9902415,
+              "acquireCalls": 15.0,
+              "acquireMs": 18.6746875,
+              "commitCalls": 20.0,
+              "commitMs": 116.4691725,
+              "inputCalls": 0.0,
+              "inputMs": 0.0,
+              "renewCalls": 14.0,
+              "renewMs": 63.7683485
+            },
+            "batches": {
+              "elapsedMs": [
+                350.7290625,
+                335.168323,
+                329.3268845,
+                361.236806,
+                363.95053099999996,
+                364.83576600000004,
+                347.4440145,
+                341.831812,
+                342.09731350000004
+              ],
+              "loadMs": [
+                83.0963825,
+                82.1537505,
+                83.1128415,
+                86.69346999999999,
+                88.127333,
+                89.600135,
+                80.724526,
+                84.99214,
+                81.881768
+              ],
+              "commitMs": [
+                117.1721775,
+                113.01189500000001,
+                111.26902749999999,
+                121.8632715,
+                123.5830495,
+                130.013091,
+                119.364543,
+                111.791244,
+                112.74102099999999
+              ],
+              "renewMs": [
+                63.8537195,
+                60.860511,
+                59.384146,
+                67.832875,
+                70.5829335,
+                64.9956075,
+                62.8625195,
+                61.668137,
+                64.5873225
+              ]
+            }
+          },
+          "memory": {
+            "orders": 36,
+            "medians": {
+              "elapsedMs": 66.86118,
+              "httpMs": 48.249735,
+              "storeMs": 2.5501655,
+              "outsideStoreAndHttpMs": 15.714168999999998,
+              "calls": 89.0,
+              "initializeCalls": 1.0,
+              "initializeMs": 0.0027914999999999997,
+              "loadCalls": 39.0,
+              "loadMs": 0.013417,
+              "acquireCalls": 15.0,
+              "acquireMs": 0.010311500000000001,
+              "commitCalls": 20.0,
+              "commitMs": 2.4963935,
+              "inputCalls": 0.0,
+              "inputMs": 0.0,
+              "renewCalls": 14.0,
+              "renewMs": 0.01054
+            },
+            "batches": {
+              "elapsedMs": [
+                66.3360925,
+                66.86118,
+                69.9551615,
+                64.13131150000001,
+                64.02322699999999,
+                59.993265,
+                68.572514,
+                72.0041605,
+                75.8722465
+              ],
+              "loadMs": [
+                0.013646499999999999,
+                0.010896,
+                0.011165,
+                0.027978999999999997,
+                0.018062500000000002,
+                0.02121,
+                0.0121485,
+                0.011625,
+                0.0119135
+              ],
+              "commitMs": [
+                2.6098315000000003,
+                2.4692285,
+                2.559457,
+                2.3614515000000003,
+                2.3283075,
+                2.406931,
+                2.2932639999999997,
+                2.945537,
+                2.9221019999999998
+              ],
+              "renewMs": [
+                0.010251,
+                0.008979500000000001,
+                0.0096245,
+                0.0229595,
+                0.010916,
+                0.012126,
+                0.0104175,
+                0.009812999999999999,
+                0.0093125
+              ]
+            }
+          },
+          "postgresVsMemory": {
+            "elapsedMs": {
+              "pairedRatio": 5.066811674718532,
+              "faster": 0,
+              "pairs": 9
+            },
+            "loadMs": {
+              "pairedRatio": 6644.814256904145,
+              "faster": 0,
+              "pairs": 9
+            },
+            "commitMs": {
+              "pairedRatio": 45.76809922613481,
+              "faster": 0,
+              "pairs": 9
+            },
+            "renewMs": {
+              "pairedRatio": 6229.023461125744,
+              "faster": 0,
+              "pairs": 9
+            }
+          }
+        }
+      },
+      "intervals": {
+        "first": {
+          "thresholdNs": 50000000,
+          "slow": [],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1134737.5,
+                "p99Ns": 2244558,
+                "maxNs": 2244558
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 1557991.0,
+                "p99Ns": 10654495,
+                "maxNs": 12390133
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1076675.0,
+                "p99Ns": 8783106,
+                "maxNs": 11166874
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 5465623.5,
+                "p99Ns": 17489879,
+                "maxNs": 22032288
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 4075426.0,
+                "p99Ns": 15301113,
+                "maxNs": 19469602
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 4521.0,
+                "p99Ns": 123543,
+                "maxNs": 123543
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 167.0,
+                "p99Ns": 2333,
+                "maxNs": 7000
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 458.0,
+                "p99Ns": 2416,
+                "maxNs": 6834
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 119522.0,
+                "p99Ns": 255627,
+                "maxNs": 287085
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 583.0,
+                "p99Ns": 1958,
+                "maxNs": 10625
+              }
+            }
+          }
+        },
+        "second": {
+          "thresholdNs": 50000000,
+          "slow": [],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1306883.5,
+                "p99Ns": 2387973,
+                "maxNs": 2387973
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 1669531.0,
+                "p99Ns": 11489529,
+                "maxNs": 18742990
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1145965.5,
+                "p99Ns": 8277717,
+                "maxNs": 12250908
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 5751535.5,
+                "p99Ns": 18074694,
+                "maxNs": 21291465
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 4394069.0,
+                "p99Ns": 15565720,
+                "maxNs": 18034944
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 8041.5,
+                "p99Ns": 83792,
+                "maxNs": 83792
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 167.0,
+                "p99Ns": 5875,
+                "maxNs": 12917
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 667.0,
+                "p99Ns": 5708,
+                "maxNs": 72917
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 115230.0,
+                "p99Ns": 289293,
+                "maxNs": 597670
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 833.0,
+                "p99Ns": 6083,
+                "maxNs": 19917
+              }
+            }
+          }
+        },
+        "third": {
+          "thresholdNs": 50000000,
+          "slow": [],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1080548.5,
+                "p99Ns": 4699280,
+                "maxNs": 4699280
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 1508864.0,
+                "p99Ns": 10111230,
+                "maxNs": 13252124
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1047797.5,
+                "p99Ns": 9997396,
+                "maxNs": 11309738
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 5186761.5,
+                "p99Ns": 17962404,
+                "maxNs": 21886763
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 3951983.5,
+                "p99Ns": 13651377,
+                "maxNs": 17438651
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 3103.5,
+                "p99Ns": 78834,
+                "maxNs": 78834
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 167.0,
+                "p99Ns": 1417,
+                "maxNs": 3541
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 458.0,
+                "p99Ns": 2458,
+                "maxNs": 3917
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 128146.5,
+                "p99Ns": 268752,
+                "maxNs": 300668
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 542.0,
+                "p99Ns": 1584,
+                "maxNs": 4750
+              }
+            }
+          }
+        }
+      },
+      "excludedDiagnostics": {},
+      "windows": {
+        "first": {
+          "start": 1797802085408952000,
+          "stop": 1797802114174563000
+        },
+        "second": {
+          "start": 1797802228372872000,
+          "stop": 1797802259584674000
+        },
+        "third": {
+          "start": 1797804288291798000,
+          "stop": 1797804317335633000
+        }
+      }
+    }
+  },
+  "cases": {
+    "clean": {
+      "postgres": {
+        "elapsedMs": {
+          "pairedRatio": 0.8232549424563901,
+          "faster": 9,
+          "pairs": 9
+        },
+        "loadMs": {
+          "pairedRatio": 0.7064823577703324,
+          "faster": 9,
+          "pairs": 9
+        },
+        "commitMs": {
+          "pairedRatio": 0.7943979755273887,
+          "faster": 9,
+          "pairs": 9
+        },
+        "renewMs": {
+          "pairedRatio": 0.9542515076202934,
+          "faster": 5,
+          "pairs": 9
+        }
+      },
+      "memory": {
+        "elapsedMs": {
+          "pairedRatio": 0.9821288978222326,
+          "faster": 5,
+          "pairs": 9
+        },
+        "loadMs": {
+          "pairedRatio": 0.9882884634075226,
+          "faster": 5,
+          "pairs": 9
+        },
+        "commitMs": {
+          "pairedRatio": 0.9845763506803625,
+          "faster": 5,
+          "pairs": 9
+        },
+        "renewMs": {
+          "pairedRatio": 0.9945341458817616,
+          "faster": 5,
+          "pairs": 9
+        }
+      }
+    },
+    "retry": {
+      "postgres": {
+        "elapsedMs": {
+          "pairedRatio": 0.8288968182357234,
+          "faster": 9,
+          "pairs": 9
+        },
+        "loadMs": {
+          "pairedRatio": 0.7169242870285107,
+          "faster": 9,
+          "pairs": 9
+        },
+        "commitMs": {
+          "pairedRatio": 0.8210876873052775,
+          "faster": 9,
+          "pairs": 9
+        },
+        "renewMs": {
+          "pairedRatio": 0.9899116863083482,
+          "faster": 6,
+          "pairs": 9
+        }
+      },
+      "memory": {
+        "elapsedMs": {
+          "pairedRatio": 0.9743973768033142,
+          "faster": 5,
+          "pairs": 9
+        },
+        "loadMs": {
+          "pairedRatio": 1.017357629404239,
+          "faster": 4,
+          "pairs": 9
+        },
+        "commitMs": {
+          "pairedRatio": 0.9898820366016309,
+          "faster": 5,
+          "pairs": 9
+        },
+        "renewMs": {
+          "pairedRatio": 1.0261155387455536,
+          "faster": 4,
+          "pairs": 9
+        }
+      }
+    },
+    "lost": {
+      "postgres": {
+        "elapsedMs": {
+          "pairedRatio": 0.8553121010925139,
+          "faster": 9,
+          "pairs": 9
+        },
+        "loadMs": {
+          "pairedRatio": 0.7136062566753163,
+          "faster": 9,
+          "pairs": 9
+        },
+        "commitMs": {
+          "pairedRatio": 0.8122792789273158,
+          "faster": 9,
+          "pairs": 9
+        },
+        "renewMs": {
+          "pairedRatio": 0.9794645656839347,
+          "faster": 5,
+          "pairs": 9
+        }
+      },
+      "memory": {
+        "elapsedMs": {
+          "pairedRatio": 0.9916004241759834,
+          "faster": 5,
+          "pairs": 9
+        },
+        "loadMs": {
+          "pairedRatio": 1.1057125620678454,
+          "faster": 1,
+          "pairs": 9
+        },
+        "commitMs": {
+          "pairedRatio": 1.0236390358581688,
+          "faster": 4,
+          "pairs": 9
+        },
+        "renewMs": {
+          "pairedRatio": 1.0595002201673274,
+          "faster": 3,
+          "pairs": 9
+        }
+      }
+    }
+  },
+  "archives": {
+    "initial": {
+      "baseline": {
+        "first": {
+          "thresholdNs": 50000000,
+          "slow": [],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1099549.0,
+                "p99Ns": 2158722,
+                "maxNs": 2158722
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 1596740.0,
+                "p99Ns": 11532366,
+                "maxNs": 13309752
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1066756.5,
+                "p99Ns": 4339027,
+                "maxNs": 10833820
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 6288478.0,
+                "p99Ns": 19779335,
+                "maxNs": 23434317
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 3949067.0,
+                "p99Ns": 16917775,
+                "maxNs": 17853615
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 3875.0,
+                "p99Ns": 103543,
+                "maxNs": 103543
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 167.0,
+                "p99Ns": 1958,
+                "maxNs": 49625
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 458.0,
+                "p99Ns": 2375,
+                "maxNs": 12291
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 126251.0,
+                "p99Ns": 265251,
+                "maxNs": 291210
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 500.0,
+                "p99Ns": 1584,
+                "maxNs": 1958
+              }
+            }
+          }
+        },
+        "second": {
+          "thresholdNs": 50000000,
+          "slow": [],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1086194.5,
+                "p99Ns": 4692239,
+                "maxNs": 4692239
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 1598239.5,
+                "p99Ns": 11820867,
+                "maxNs": 19101623
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1046360.5,
+                "p99Ns": 10404858,
+                "maxNs": 11248489
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 5897788.0,
+                "p99Ns": 19529667,
+                "maxNs": 21189427
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 3928379.5,
+                "p99Ns": 14749636,
+                "maxNs": 16283896
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 3166.5,
+                "p99Ns": 74417,
+                "maxNs": 74417
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 167.0,
+                "p99Ns": 1666,
+                "maxNs": 1944845
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 500.0,
+                "p99Ns": 2583,
+                "maxNs": 41709
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 126896.0,
+                "p99Ns": 267168,
+                "maxNs": 297293
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 541.0,
+                "p99Ns": 2042,
+                "maxNs": 4583
+              }
+            }
+          }
+        },
+        "third": {
+          "thresholdNs": 50000000,
+          "slow": [],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1089357.0,
+                "p99Ns": 5123389,
+                "maxNs": 5123389
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 1570983.5,
+                "p99Ns": 11507492,
+                "maxNs": 16360589
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1044482.0,
+                "p99Ns": 7839772,
+                "maxNs": 14264875
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 6096643.0,
+                "p99Ns": 19336055,
+                "maxNs": 22147397
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 3933157.5,
+                "p99Ns": 15585962,
+                "maxNs": 18547095
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 3417.0,
+                "p99Ns": 86958,
+                "maxNs": 86958
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 167.0,
+                "p99Ns": 1750,
+                "maxNs": 4708
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 458.0,
+                "p99Ns": 2542,
+                "maxNs": 3375
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 128563.0,
+                "p99Ns": 266418,
+                "maxNs": 303667
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 542.0,
+                "p99Ns": 1875,
+                "maxNs": 2459
+              }
+            }
+          }
+        }
+      },
+      "candidate": {
+        "first": {
+          "thresholdNs": 50000000,
+          "slow": [
+            {
+              "order": "retry-postgres-0-1",
+              "index": 51,
+              "kind": "renew",
+              "elapsedNs": 89648293
+            },
+            {
+              "order": "retry-postgres-0-2",
+              "index": 88,
+              "kind": "commit",
+              "elapsedNs": 87626448
+            },
+            {
+              "order": "retry-postgres-0-3",
+              "index": 65,
+              "kind": "commit",
+              "elapsedNs": 1954606000
+            },
+            {
+              "order": "retry-postgres-1-2",
+              "index": 85,
+              "kind": "renew",
+              "elapsedNs": 986908267
+            },
+            {
+              "order": "clean-postgres-2-1",
+              "index": 14,
+              "kind": "commit",
+              "elapsedNs": 527291317
+            },
+            {
+              "order": "clean-postgres-2-2",
+              "index": 49,
+              "kind": "commit",
+              "elapsedNs": 100065897
+            }
+          ],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1398967.0,
+                "p99Ns": 8025549,
+                "maxNs": 8025549
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 1649176.5,
+                "p99Ns": 10720815,
+                "maxNs": 12952496
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1142048.5,
+                "p99Ns": 9523641,
+                "maxNs": 12948953
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 7499274.5,
+                "p99Ns": 22942306,
+                "maxNs": 1954606000
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 5467845.5,
+                "p99Ns": 18258277,
+                "maxNs": 986908267
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 2479.0,
+                "p99Ns": 124293,
+                "maxNs": 124293
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 167.0,
+                "p99Ns": 2500,
+                "maxNs": 6750
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 375.0,
+                "p99Ns": 2875,
+                "maxNs": 6416
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 99792.0,
+                "p99Ns": 204460,
+                "maxNs": 261126
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 500.0,
+                "p99Ns": 2500,
+                "maxNs": 3625
+              }
+            }
+          }
+        },
+        "second": {
+          "thresholdNs": 50000000,
+          "slow": [
+            {
+              "order": "retry-postgres-0-3",
+              "index": 85,
+              "kind": "renew",
+              "elapsedNs": 1298531318
+            },
+            {
+              "order": "lost-postgres-1-1",
+              "index": 76,
+              "kind": "renew",
+              "elapsedNs": 67157054
+            },
+            {
+              "order": "lost-postgres-1-2",
+              "index": 0,
+              "kind": "initialize",
+              "elapsedNs": 93482622
+            },
+            {
+              "order": "lost-postgres-1-2",
+              "index": 23,
+              "kind": "renew",
+              "elapsedNs": 1348045478
+            },
+            {
+              "order": "lost-postgres-1-2",
+              "index": 87,
+              "kind": "commit",
+              "elapsedNs": 107512620
+            },
+            {
+              "order": "clean-postgres-1-2",
+              "index": 68,
+              "kind": "renew",
+              "elapsedNs": 696275347
+            },
+            {
+              "order": "retry-postgres-1-3",
+              "index": 43,
+              "kind": "renew",
+              "elapsedNs": 93262913
+            },
+            {
+              "order": "clean-postgres-2-3",
+              "index": 53,
+              "kind": "renew",
+              "elapsedNs": 112829442
+            },
+            {
+              "order": "retry-postgres-2-0",
+              "index": 85,
+              "kind": "renew",
+              "elapsedNs": 139252761
+            },
+            {
+              "order": "retry-postgres-2-1",
+              "index": 44,
+              "kind": "commit",
+              "elapsedNs": 463957257
+            },
+            {
+              "order": "retry-postgres-2-2",
+              "index": 37,
+              "kind": "commit",
+              "elapsedNs": 757543866
+            },
+            {
+              "order": "lost-postgres-2-1",
+              "index": 56,
+              "kind": "renew",
+              "elapsedNs": 86155038
+            }
+          ],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1325112.0,
+                "p99Ns": 93482622,
+                "maxNs": 93482622
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 1602800.5,
+                "p99Ns": 11195981,
+                "maxNs": 14130956
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1174798.0,
+                "p99Ns": 9420179,
+                "maxNs": 11110481
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 7129729.0,
+                "p99Ns": 23482636,
+                "maxNs": 757543866
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 5264030.5,
+                "p99Ns": 93262913,
+                "maxNs": 1348045478
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 6146.0,
+                "p99Ns": 75458,
+                "maxNs": 75458
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 166.0,
+                "p99Ns": 2917,
+                "maxNs": 41542
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 500.0,
+                "p99Ns": 3375,
+                "maxNs": 10834
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 99396.0,
+                "p99Ns": 223627,
+                "maxNs": 274585
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 542.0,
+                "p99Ns": 2625,
+                "maxNs": 4291
+              }
+            }
+          }
+        },
+        "third": {
+          "thresholdNs": 50000000,
+          "slow": [],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1053610.0,
+                "p99Ns": 2290262,
+                "maxNs": 2290262
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 1468466.5,
+                "p99Ns": 10433306,
+                "maxNs": 18316849
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1069609.5,
+                "p99Ns": 9858345,
+                "maxNs": 16196962
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 5371070.5,
+                "p99Ns": 19360521,
+                "maxNs": 20828487
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 4018959.0,
+                "p99Ns": 12761818,
+                "maxNs": 20953446
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 3541.5,
+                "p99Ns": 158417,
+                "maxNs": 158417
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 167.0,
+                "p99Ns": 1459,
+                "maxNs": 3584
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 500.0,
+                "p99Ns": 2292,
+                "maxNs": 25209
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 133104.5,
+                "p99Ns": 276626,
+                "maxNs": 312418
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 542.0,
+                "p99Ns": 1625,
+                "maxNs": 71542
+              }
+            }
+          }
+        }
+      }
+    },
+    "repeat": {
+      "baseline": {
+        "first": {
+          "thresholdNs": 50000000,
+          "slow": [],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1118110.0,
+                "p99Ns": 4609108,
+                "maxNs": 4609108
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 1602134.0,
+                "p99Ns": 11675231,
+                "maxNs": 14513287
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1053110.0,
+                "p99Ns": 8951675,
+                "maxNs": 11310812
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 6053054.0,
+                "p99Ns": 19968984,
+                "maxNs": 22791041
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 4037001.0,
+                "p99Ns": 14451204,
+                "maxNs": 18437976
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 3375.0,
+                "p99Ns": 117834,
+                "maxNs": 117834
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 167.0,
+                "p99Ns": 1666,
+                "maxNs": 32209
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 417.0,
+                "p99Ns": 2250,
+                "maxNs": 4959
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 121730.0,
+                "p99Ns": 270085,
+                "maxNs": 1733551
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 542.0,
+                "p99Ns": 1458,
+                "maxNs": 29125
+              }
+            }
+          }
+        },
+        "second": {
+          "thresholdNs": 50000000,
+          "slow": [],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1104942.0,
+                "p99Ns": 5371314,
+                "maxNs": 5371314
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 1583694.5,
+                "p99Ns": 11581799,
+                "maxNs": 15907317
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1055817.5,
+                "p99Ns": 9561624,
+                "maxNs": 11948676
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 5793149.5,
+                "p99Ns": 19679499,
+                "maxNs": 25668941
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 3943079.0,
+                "p99Ns": 15004563,
+                "maxNs": 18203577
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 3521.0,
+                "p99Ns": 126918,
+                "maxNs": 126918
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 208.0,
+                "p99Ns": 1750,
+                "maxNs": 4083
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 542.0,
+                "p99Ns": 3083,
+                "maxNs": 49583
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 128146.5,
+                "p99Ns": 265334,
+                "maxNs": 281751
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 625.0,
+                "p99Ns": 2167,
+                "maxNs": 5625
+              }
+            }
+          }
+        },
+        "third": {
+          "thresholdNs": 50000000,
+          "slow": [],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1102942.0,
+                "p99Ns": 2704428,
+                "maxNs": 2704428
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 1614756.5,
+                "p99Ns": 11540424,
+                "maxNs": 13238014
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1054587.5,
+                "p99Ns": 8117492,
+                "maxNs": 12750512
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 5992358.5,
+                "p99Ns": 19291789,
+                "maxNs": 22907013
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 3942454.0,
+                "p99Ns": 14852229,
+                "maxNs": 19320290
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 3270.5,
+                "p99Ns": 138459,
+                "maxNs": 138459
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 167.0,
+                "p99Ns": 1750,
+                "maxNs": 3917
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 458.0,
+                "p99Ns": 2791,
+                "maxNs": 7166
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 127750.0,
+                "p99Ns": 268584,
+                "maxNs": 296918
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 541.0,
+                "p99Ns": 1750,
+                "maxNs": 4292
+              }
+            }
+          }
+        }
+      },
+      "candidate": {
+        "first": {
+          "thresholdNs": 50000000,
+          "slow": [],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1135256.0,
+                "p99Ns": 6386702,
+                "maxNs": 6386702
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 1438736.5,
+                "p99Ns": 10856851,
+                "maxNs": 16426215
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1061193.0,
+                "p99Ns": 9301135,
+                "maxNs": 10947268
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 5225487.0,
+                "p99Ns": 17762389,
+                "maxNs": 23153502
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 3905063.0,
+                "p99Ns": 11454854,
+                "maxNs": 15537543
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 3542.0,
+                "p99Ns": 155250,
+                "maxNs": 155250
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 167.0,
+                "p99Ns": 1500,
+                "maxNs": 8375
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 458.0,
+                "p99Ns": 2333,
+                "maxNs": 3792
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 129605.0,
+                "p99Ns": 273710,
+                "maxNs": 289585
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 500.0,
+                "p99Ns": 1666,
+                "maxNs": 5083
+              }
+            }
+          }
+        },
+        "second": {
+          "thresholdNs": 50000000,
+          "slow": [],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1080756.5,
+                "p99Ns": 4635734,
+                "maxNs": 4635734
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 1450779.0,
+                "p99Ns": 10482558,
+                "maxNs": 15778794
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1052568.5,
+                "p99Ns": 8323212,
+                "maxNs": 11065019
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 5249008.0,
+                "p99Ns": 17513429,
+                "maxNs": 19940567
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 3991959.5,
+                "p99Ns": 16941635,
+                "maxNs": 18930478
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 4250.0,
+                "p99Ns": 69417,
+                "maxNs": 69417
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 208.0,
+                "p99Ns": 3042,
+                "maxNs": 4875
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 500.0,
+                "p99Ns": 2833,
+                "maxNs": 11916
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 125938.5,
+                "p99Ns": 272918,
+                "maxNs": 1789718
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 500.0,
+                "p99Ns": 2875,
+                "maxNs": 28042
+              }
+            }
+          }
+        },
+        "third": {
+          "thresholdNs": 50000000,
+          "slow": [],
+          "calls": {
+            "postgres": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 1082629.5,
+                "p99Ns": 4802270,
+                "maxNs": 4802270
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 1460589.5,
+                "p99Ns": 10031876,
+                "maxNs": 12415678
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 1041067.0,
+                "p99Ns": 7773158,
+                "maxNs": 11567174
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 5200417.5,
+                "p99Ns": 17986075,
+                "maxNs": 21801217
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 3996433.5,
+                "p99Ns": 14721771,
+                "maxNs": 17169280
+              }
+            },
+            "memory": {
+              "initialize": {
+                "count": 48,
+                "medianNs": 3416.5,
+                "p99Ns": 81417,
+                "maxNs": 81417
+              },
+              "load": {
+                "count": 1476,
+                "medianNs": 167.0,
+                "p99Ns": 1625,
+                "maxNs": 2625
+              },
+              "acquire": {
+                "count": 540,
+                "medianNs": 458.0,
+                "p99Ns": 2208,
+                "maxNs": 5167
+              },
+              "commit": {
+                "count": 756,
+                "medianNs": 130646.5,
+                "p99Ns": 280460,
+                "maxNs": 310210
+              },
+              "renew": {
+                "count": 504,
+                "medianNs": 500.0,
+                "p99Ns": 1542,
+                "maxNs": 38750
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

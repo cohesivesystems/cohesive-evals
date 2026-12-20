@@ -24,6 +24,8 @@ from cohesive_evals import (
     order_pool,
     order_races,
     order_read_write,
+    order_recovery,
+    order_recovery_storage,
     order_reduction,
     order_saturation,
     order_tail,
@@ -43,6 +45,402 @@ NATIVE = PROBE / "native"
 
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
+
+    def test_order_recovery_storage_exclusions(self):
+        """Recheck each excluded attempt against CPU limits and accepted hashes."""
+        root = PROBE.parent / "order-recovery" / "storage"
+        for study, count in (("phases", 1), ("before", 1), ("allocation-baseline", 2)):
+            self.check_excluded_files(root / study, ".", count)
+
+    def test_order_recovery_storage_comparison(self):
+        """Replay both SDKs including crash recovery and keep allocation claims separated."""
+        probe = PROBE.parent / "order-recovery"
+        for study in (
+            "before",
+            "after",
+            "allocation-baseline",
+            "allocations",
+            "validated",
+            "validated-allocations",
+            "persisted",
+            "persisted-allocations",
+            "restored",
+            "restored-allocations",
+        ):
+            with self.subTest(study=study):
+                report = order_recovery_storage.replay(probe, study)
+                self.assertEqual(report["restarts"], 3)
+                for case in report["cases"].values():
+                    for arm in ("postgres", "memory"):
+                        self.assertEqual(case[arm]["orders"], 36)
+                        self.assertEqual(
+                            "bytes" in case[arm]["medians"],
+                            study
+                            in (
+                                "allocation-baseline",
+                                "allocations",
+                                "validated-allocations",
+                                "persisted-allocations",
+                                "restored-allocations",
+                            ),
+                        )
+
+    def test_order_recovery_validation_exclusions(self):
+        """Confirm both rejected allocation attempts exceeded the host CPU gate."""
+        folder = PROBE.parent / "order-recovery" / "storage" / "validated-allocations"
+        self.check_excluded_files(folder, ".", 2)
+
+    def test_order_recovery_page_exclusions(self):
+        """Check the rejected compression trial against the original quiet-host limits."""
+        folder = PROBE.parent / "order-recovery" / "storage" / "toast"
+        self.check_excluded_files(folder, ".", 1)
+
+    def test_order_recovery_wal_diagnostics(self):
+        """Reconcile all measured writes and keep noisy runs outside the qualifying sample."""
+        probe = PROBE.parent / "order-recovery"
+        results = {
+            name: order_recovery_storage.replay(probe, name)
+            for name in ("wal-parent", "wal-candidate")
+        }
+        for name, report in results.items():
+            with self.subTest(name=name):
+                self.assertEqual(report["kinds"]["initialize"], 36)
+                self.assertEqual(report["kinds"]["acquire"], 36)
+                self.assertEqual(report["writes"], sum(report["kinds"].values()))
+                self.assertGreater(report["syncs"], 0)
+        candidate = results["wal-candidate"]
+        noisy = candidate["excludedDiagnostics"]["first-0"]
+        # Verify the actual slow events from the rejected attempt. The latency
+        # comparison above always uses the accepted archive and its own denominator.
+        self.assertEqual(len(noisy["slow"]), 8)
+        self.assertEqual({p["syncs"] for p in noisy["slow"]}, {1})
+        self.assertTrue(all(p["syncMs"] > p["commitMs"] * 0.99 for p in noisy["slow"]))
+        folder = probe / "storage" / "wal-candidate"
+        trial = read_trials(folder / "excluded", ("first-0",))["first-0"]
+        with self.assertRaisesRegex(ValueError, "Competing physical host activity"):
+            order_recovery.batches(trial, 0, allocations=False)
+
+    def test_order_recovery_wal_exclusion(self):
+        """Reject tampered raw attempts and prevent accepted trials reappearing as noisy."""
+        folder = PROBE.parent / "order-recovery" / "storage" / "wal-candidate"
+        with TemporaryDirectory() as temp:
+            copy = Path(temp) / "candidate"
+            shutil.copytree(folder, copy)
+            reference = read_trials(copy, ("first",))["first"]
+            excluded = read_json(copy / "excluded.json")
+            record = excluded["first-0"]
+            accepted = read_json(copy / "inputs.json")["trials"]["first.json.gz"]
+            for digest in ("0" * 64, accepted):
+                if digest == accepted:
+                    shutil.copyfile(copy / "first.json.gz", copy / "excluded/first-0.json.gz")
+                record["sha256"] = digest
+                dump(copy / "excluded.json", excluded)
+                with self.assertRaisesRegex(ValueError, "Changed or reused"):
+                    list(order_recovery.excluded_trials(copy, reference))
+
+    def test_order_recovery_wal_corruption(self):
+        """Reject relaxed durability, invalid timers and counter resets."""
+        folder = PROBE.parent / "order-recovery" / "storage" / "wal-candidate"
+        trial = read_trials(folder, ("first",))["first"]
+        writes = [
+            c
+            for b in trial["batches"]
+            for r in b["rows"]
+            for c in r["calls"]
+            if c["write"]
+        ]
+        call = writes[1]
+        check = order_recovery_storage.checked_write
+        for key in ("timing", "fsync", "synchronous", "method"):
+            with (
+                self.subTest(key=key),
+                self.assertRaisesRegex(ValueError, "WAL policy"),
+            ):
+                check(dict(call, write={**call["write"], key: "off"}), "postgres")
+        with self.assertRaisesRegex(ValueError, "counter or interval"):
+            check(dict(call, elapsed=0), "postgres")
+        with self.assertRaisesRegex(ValueError, "counter or interval"):
+            check(
+                dict(call, write=dict(call["write"], syncMs=float("nan"))), "postgres"
+            )
+        call["write"]["syncs"] = 0
+        with self.assertRaisesRegex(ValueError, "Backwards WAL counter"):
+            list(order_recovery_storage.write_samples(trial))
+
+    def test_order_recovery_stall_repeat(self):
+        """Keep all original timed stalls and independently count the fresh call populations."""
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_storage.replay(probe, "stalls")
+        original = report["archives"]["initial"]["candidate"]
+        slow = [event for trial in original.values() for event in trial["slow"]]
+        self.assertEqual(len(slow), 18)
+        self.assertEqual(
+            {event["kind"] for event in slow}, {"initialize", "commit", "renew"}
+        )
+        parent = report["reports"]["baseline"]["intervals"]["second"]
+        self.assertEqual(len(parent["slow"]), 13)
+        self.assertGreater(parent["calls"]["postgres"]["renew"]["maxNs"], 2_000_000_000)
+        for role, arm in report["reports"].items():
+            for name, trial in arm["intervals"].items():
+                with self.subTest(role=role, name=name):
+                    folder = probe / "storage" / "stalls" / role
+                    raw = read_trials(folder, (name,))[name]
+                    expected = [
+                        c["elapsed"]
+                        for b in raw["batches"]
+                        if b["round"] >= 0
+                        for row in b["rows"]
+                        for c in row["calls"]
+                        if c["elapsed"] >= 50_000_000
+                    ]
+                    self.assertEqual([v["elapsedNs"] for v in trial["slow"]], expected)
+                    self.assertEqual(trial["calls"]["postgres"]["commit"]["count"], 756)
+                    self.assertEqual(trial["calls"]["postgres"]["renew"]["count"], 504)
+
+    def test_order_recovery_load_exclusions(self):
+        """Require competing host activity and a distinct digest for both rejected attempts."""
+        root = PROBE.parent / "order-recovery" / "storage"
+        for study in ("loads", "restored"):
+            self.check_excluded_files(root / study, ".", 1)
+
+    def test_order_recovery_alternating(self):
+        """Independently pair each trial and round of the rotating fresh database runs."""
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_storage.replay(probe, "alternating")
+        runs = report["reports"]
+        order = sorted(
+            (window["start"], role)
+            for role, result in runs.items()
+            for window in result["windows"].values()
+        )
+        self.assertEqual(
+            [role for _, role in order],
+            ["baseline", "candidate", "candidate", "baseline", "baseline", "candidate"],
+        )
+        for case, arms in report["cases"].items():
+            left = runs["baseline"]["cases"][case]["postgres"]["batches"]
+            right = runs["candidate"]["cases"][case]["postgres"]["batches"]
+            for key in ("elapsedMs", "loadMs", "commitMs", "renewMs"):
+                ratios = [right[key][i] / left[key][i] for i in range(9)]
+                paired = arms["postgres"][key]
+                self.assertEqual(paired["pairs"], 9)
+                self.assertEqual(paired["pairedRatio"], sorted(ratios)[4])
+                self.assertEqual(paired["faster"], sum(value < 1 for value in ratios))
+
+    def test_order_recovery_load_profiles(self):
+        """Account for each standalone load and every other call that read the same root."""
+        probe = PROBE.parent / "order-recovery"
+        for study in ("loads", "loads-repeat"):
+            with self.subTest(study=study):
+                report = order_recovery_storage.replay(probe, study)
+                for groups in report["cases"].values():
+                    self.assertEqual(groups["load"]["orders"], 12)
+                    loads = groups["load"]["means"]
+                    self.assertAlmostEqual(
+                        loads["reuse"] + loads["miss"], loads["calls"]
+                    )
+                    self.assertGreater(loads["decodeNs"], 0)
+                    self.assertGreater(loads["verifyEncodingNs"], 0)
+                    if study == "loads-repeat":
+                        self.assertGreater(loads["history"], 0)
+                        self.assertLessEqual(loads["history"], loads["miss"])
+                    else:
+                        self.assertNotIn("history", loads)
+
+    def test_order_recovery_load_phase_integrity(self):
+        """Reject incomplete verification, impossible timing and reuse on the parent."""
+        folder = PROBE.parent / "order-recovery" / "storage" / "loads-repeat"
+        data = read_trials(folder, ("first",))["first"]
+        call = next(
+            call
+            for batch in data["batches"]
+            for row in batch["rows"]
+            for call in row["calls"]
+            if call["kind"] == "load"
+            and any(p["name"] == "history" for p in call["phases"])
+        )
+        check = order_recovery_storage.checked_load
+        with self.assertRaisesRegex(ValueError, "reconstruction phase sequence"):
+            check(call, "postgres", history=False)
+        phases = call["phases"]
+        for name in ("verifyPages", "decode", "verifyEncoding", "restore"):
+            with (
+                self.subTest(omitted=name),
+                self.assertRaisesRegex(ValueError, "reconstruction phase sequence"),
+            ):
+                check(
+                    dict(call, phases=[p for p in phases if p["name"] != name]),
+                    "postgres",
+                    history=True,
+                )
+        with self.assertRaisesRegex(ValueError, "phase interval"):
+            check(dict(call, elapsed=0), "postgres", history=True)
+
+    def test_order_recovery_page_controls(self):
+        """Verify exact dispatch and row reconciliation on the baseline and both table policies."""
+        probe = PROBE.parent / "order-recovery"
+        for name in ("pages", "toast", "anchors", "pages-repeat", "existing"):
+            with self.subTest(name=name):
+                report = order_recovery_storage.replay(probe, name)
+                for case in report["cases"].values():
+                    self.assertEqual(case["orders"], 12)
+                    means = case["means"]
+                    self.assertGreater(means["insertExecuteMs"], 0)
+                    if name in ("pages-repeat", "existing"):
+                        self.assertLess(means["submissions"], means["missing"])
+                    else:
+                        self.assertEqual(means["submissions"], means["missing"])
+
+    def test_order_recovery_page_corruption(self):
+        """Reject lost statements, malformed page accounting or disabled controls."""
+        probe = PROBE.parent / "order-recovery"
+        folder = probe / "storage" / "pages"
+        data = read_trials(folder, ("first",))["first"]
+        row = data["restart"]
+        check = order_recovery_storage.checked_pages
+        statement = next(
+            s for s in row["pageStatements"] if s["sql"].startswith("INSERT")
+        )
+        statement["rows"] -= 1
+        with self.assertRaisesRegex(ValueError, "counts disagree"):
+            check(row, "postgres", batch_limit=1)
+        statement["rows"] += 1
+        original = statement["executeMs"]
+        statement["executeMs"] = float("nan")
+        with self.assertRaisesRegex(ValueError, "statement metric"):
+            check(row, "postgres", batch_limit=1)
+        statement["executeMs"] = original
+        call = next(c for c in row["calls"] if c["pages"] and c["kind"] == "commit")
+        lookup = call["pages"].pop("lookup")
+        with self.assertRaisesRegex(ValueError, "page counter"):
+            check(row, "postgres", batch_limit=1)
+        call["pages"]["lookup"] = lookup
+        for key in ("bytes", "submissions", "total"):
+            with self.subTest(metric=key):
+                original = call["pages"][key]
+                call["pages"][key] = 0
+                with self.assertRaisesRegex(ValueError, "Inconsistent page"):
+                    check(row, "postgres", batch_limit=1)
+                call["pages"][key] = original
+        with self.assertRaisesRegex(ValueError, "server arguments"):
+            order_recovery_storage.diagnostic_trial(probe, folder, "toast")
+
+    def test_order_recovery_commit_phases(self):
+        """Require both providers and full commit histories on every diagnostic rotation."""
+        probe = PROBE.parent / "order-recovery"
+        for study in ("commits", "commit-repeat"):
+            report = order_recovery_storage.replay(probe, study)
+            for case in report["cases"].values():
+                self.assertEqual(case["postgres"]["orders"], 12)
+                self.assertEqual(case["memory"]["orders"], 12)
+                pg = case["postgres"]["means"]
+                memory = case["memory"]["means"]
+                self.assertEqual(pg["commits"], memory["commits"])
+                self.assertGreater(pg["writePagesNs"], 0)
+                self.assertNotIn("writePagesNs", memory)
+                for means in (pg, memory):
+                    self.assertGreater(means["receiptBytes"], 0)
+                    self.assertGreater(means["emissionsNs"], 0)
+                    self.assertGreater(means["durableOperationsNs"], 0)
+
+    def test_order_recovery_corrupt_commit(self):
+        """Reject skipped validation, missing receipts and invalid attribution."""
+        folder = PROBE.parent / "order-recovery" / "storage" / "commits"
+        trial = read_trials(folder, ("first",))["first"]
+        call = next(c for c in trial["restart"]["calls"] if c["kind"] == "commit")
+        check = order_recovery_storage.checked_commit
+        for name in ("emissions", "durableOperations", "receipt", "writePages"):
+            phases = [p for p in call["phases"] if p["name"] != name]
+            with self.assertRaisesRegex(ValueError, "commit phase sequence"):
+                check(dict(call, phases=phases), "postgres")
+        with self.assertRaisesRegex(ValueError, "commit phase sequence"):
+            check(call, "memory")
+        with self.assertRaisesRegex(ValueError, "phase interval"):
+            check(dict(call, allocated=0), "postgres")
+
+    def test_order_recovery_checkpoint_phases(self):
+        """Check phase coverage and reject damaged timelines even with a valid wrapper."""
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_storage.replay(probe, "phases")
+        case = report["cases"]["clean"]
+        self.assertEqual(case["orders"], 12)
+        self.assertLess(case["means"]["repeatReads"], case["means"]["calls"])
+        self.assertGreater(case["means"]["unchangedPagingNs"], 0)
+        trial = read_trials(probe / "storage" / "phases", ("first",))["first"]
+        call = next(c for c in trial["restart"]["calls"] if c["kind"] == "load")
+        check = order_recovery_storage.checked_phases
+        with self.assertRaisesRegex(ValueError, "memory control"):
+            check(call, "memory")
+        with self.assertRaisesRegex(ValueError, "phase sequence"):
+            check(dict(call, phases=call["phases"][::-1]), "postgres")
+        for metric in ("elapsed", "allocated"):
+            with self.assertRaisesRegex(ValueError, "phase interval"):
+                check({**call, metric: 0}, "postgres")
+
+    def test_order_recovery_replay(self):
+        """Require both providers and every recovery scenario in each paired rotation."""
+        result = order_recovery.replay(PROBE.parent / "order-recovery", "workstation")
+        self.check_excluded_files(PROBE.parent / "order-recovery", "workstation", 3)
+        self.assertEqual(result["restarts"], 3)
+        self.assertEqual(set(result["cases"]), {"clean", "retry", "lost"})
+        for case in result["cases"].values():
+            for arm in ("postgres", "memory"):
+                self.assertEqual(case[arm]["orders"], 36)
+            for metric in ("elapsedMs", "bytes"):
+                ratios = [
+                    a / b
+                    for a, b in zip(
+                        case["postgres"]["batches"][metric],
+                        case["memory"]["batches"][metric],
+                        strict=True,
+                    )
+                ]
+                self.assertEqual(len(ratios), 9)
+                self.assertEqual(
+                    case["postgresVsMemory"][metric]["pairedRatio"], median(ratios)
+                )
+
+    def test_order_recovery_counter_regression(self):
+        """Identify negative intervals without selectively keeping the remaining orders."""
+        probe = PROBE.parent / "order-recovery"
+        failures = order_recovery.replay(probe, "precise")["counterFailures"]
+        repeat = order_recovery.replay(probe, "approximate")
+        self.assertNotIn("bytes", repeat["cases"]["clean"]["postgres"]["medians"])
+        self.assertTrue(any(repeat["counterFailures"].values()))
+        self.assertIn("clean-postgres-0-0", failures["first"])
+        trial = read_trials(probe / "precise", ("first",))["first"]
+        with self.assertRaisesRegex(ValueError, "Invalid duration or allocation"):
+            order_recovery.batches(trial, 0)
+
+    def test_order_recovery_bad_evidence(self):
+        """Reject redelivery, a missing retry, an omitted receipt or double counted time."""
+        data = read_trials(PROBE.parent / "order-recovery/workstation", ("first",))[
+            "first"
+        ]
+        restart = data["restart"]
+        history = data["history"]
+        with self.assertRaisesRegex(ValueError, "service history"):
+            order_recovery.checked_order(
+                restart,
+                "restart",
+                "restart",
+                {"restart": [*history["restart"], "authorize"]},
+                True,
+            )
+        for mutation in (
+            {"replies": 2},
+            {"reconciliations": 0},
+            {"http": restart["elapsed"]},
+            {"calls": []},
+        ):
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                order_recovery.checked_order(
+                    restart | mutation, "restart", "restart", history, True
+                )
+        batch = next(b for b in data["batches"] if b["scenario"] == "retry")
+        batch["rows"][0]["attempts"] = 1
+        with self.assertRaisesRegex(ValueError, "Incorrect durable outcome"):
+            order_recovery.batches(data, 0)
 
     def test_batching_comparison(self):
         """Recompute both trace schedules and check that each comparison uses every round."""
@@ -756,9 +1154,12 @@ class PlacementTests(unittest.TestCase):
 
     def check_exclusions(self, study, count):
         """Check the host-only failure and ensure no excluded digest was used."""
-        folder = PROBE / study.folder
+        self.check_excluded_files(PROBE / study.folder, "validated", count)
+
+    def check_excluded_files(self, folder, profile, count):
+        """Validate host exclusions against the given profile's accepted checksums."""
         excluded = read_json(folder / "excluded.json")
-        accepted = read_json(folder / "validated/inputs.json")["trials"]
+        accepted = read_json(folder / profile / "inputs.json")["trials"]
         self.assertEqual(len(excluded), count)
         for name, record in excluded.items():
             with self.subTest(attempt=name):
