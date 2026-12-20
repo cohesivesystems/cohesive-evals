@@ -102,7 +102,8 @@ def exercise(host, db, layout, progress_table, provider, tokens, seeded):
     before, reservations = baseline
     require("partial/effects", intake.counts(db, layout), (len(before) + 3, reservations + 3, 2))
     key, = prior.order_keys(db, layout) - before - set(ids.values())
-    ids[prior.NEW[0]] = key
+    # Each restore starts with the original IDs, even when generated IDs are deterministic.
+    ids = {**ids, prior.NEW[0]: key}
     prefix_version = partial_version(db, layout, key)
     first = dict(orderId=key, partner="partner-a", externalId="ext-18", revision=1)
 
@@ -124,7 +125,8 @@ def exercise(host, db, layout, progress_table, provider, tokens, seeded):
             versions = prior.business_versions(db, layout)
             stop(host)
     rows = checks.trace(provider)
-    require("committed/ack", 2 in positions(rows, "live"), False)
+    acknowledged_early = 2 in positions(rows, "live")
+    require("committed/ack", acknowledged_early, False)
     start = len(rows)
 
     with serve(host):
@@ -152,5 +154,6 @@ def exercise(host, db, layout, progress_table, provider, tokens, seeded):
         prior.check_push(host, tokens["partner_a"], original)
         require("complete/no-writes", prior.business_versions(db, layout), final)
         check_restart(checks.trace(provider)[start_last:])
-    return dict(kills=3, partial=partial, resume={name: positions(rows[start:], name)[0]
-                for name in ("live", "archive")}, after_completion=rows[start_last:start_last + 3])
+    resumed = {name: positions(rows[start:], name)[0] for name in ("live", "archive")}
+    return dict(kills=3, partial=partial, acknowledgedEarly=acknowledged_early, resume=resumed,
+                afterCompletion=rows[start_last:start_last + 3])
