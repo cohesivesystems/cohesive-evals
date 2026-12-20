@@ -42,6 +42,12 @@ revoked by fencing its checkpoint. The extra contract inventory is specific
 to the Cohesive upgrade. The I7 handoff exercises live GET and POST.
 Archive recovery is covered separately in the retained suites.
 
+The [migration probe](migration_probe.py) isolates the POST scope on a
+fresh I6 restore. A kill at the metadata commit left all six original
+receipts and all three issues intact, with no POST observed. After the
+next boot it received the exact continuation and appended one metadata
+receipt. Another kill and restart added none. See [evidence](migration-results.json).
+
 ## Checkpoint
 
 Start each condition on its own I6 binary and restore the I5 snapshot used by I6.
@@ -131,4 +137,5 @@ python3.11 "$tasks/partner-overrides/qualify_overrides.py" \
     "$scratch/corrections-conventional" "$scratch/conventional" "$scratch/overrides-conventional"
 python3.11 "$tasks/partner-overrides/qualify_overrides.py" \
     "$scratch/corrections-cohesive" "$scratch/postgres" "$scratch/overrides-cohesive" --sdk "$scratch/overrides-sdk"
+python3.11 "$tasks/partner-overrides/migration_probe.py" "$scratch/overrides-cohesive"
 ```
