@@ -39,12 +39,18 @@ These are development requests under [#327](https://github.com/cohesivesystems/c
 flowchart TD
   remainder[Cancel remainder] --> A1[A1 Order audit history] --> A2[A2 Identify actor and origin]
   A2 --> H1[H1 Read a past revision] --> H2[H2 Recover current state] --> H3["H3–H5 Rebuild, evolve and simulate"]
-  A2 --> I1[I1 Accept partner orders] --> I2["I2–I6 Ingest and recover"] --> I7["I7–I8 Preserve overrides and report gaps"]
+  A2 --> I1[I1 Accept partner orders] --> I2["I2–I6 Ingest and recover"] --> I7[I7 Preserve operator overrides]
+  I7 --> I8[I8 Report ingestion gaps]
+  I7 --> R1["I7.1 Release an override"] --> R2["I7.2 Choose a source per field"]
+  R2 --> R3["I7.3 Explain decisions"] --> R4["I7.4 Expire proposals"]
+  R4 --> R5["I7.5 Recompute existing orders"] --> R6["I7.6 Preview a policy"]
   remainder --> W1[W1 Notify on shipment] --> W2["W2–W5 Secure and deliver"] --> W6["W6–W9 Inspect, filter and replay"]
   partner-reservation[Reserve with partner] --> P1[P1 Route by warehouse] --> P2["P2–P4 Select and recover"] --> P5["P5–P7 Compare quotes and explain"]
 ```
 
 Start with [audit history](https://github.com/cohesivesystems/cohesive-evals/issues/401), [webhooks](https://github.com/cohesivesystems/cohesive-evals/issues/405) or [provider selection](https://github.com/cohesivesystems/cohesive-evals/issues/404). After A2, fork separate copies for [historical recovery and event sourcing](https://github.com/cohesivesystems/cohesive-evals/issues/402) and [partner ingestion](https://github.com/cohesivesystems/cohesive-evals/issues/403). H2 includes an optional comparison with an explicit event-sourcing requirement.
+
+Fork [field reconciliation](HISTORY-AND-INTEGRATIONS.md#field-reconciliation) and ingestion coverage (I8) from separate copies of I7. Neither depends on the other.
 
 These paths have no v1 scores. Promote a request to a future manifest only after qualifying its parent, fixture, packet and grader.
 
