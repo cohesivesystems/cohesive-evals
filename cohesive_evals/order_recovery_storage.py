@@ -6,15 +6,17 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
+from cohesive_evals import order_isolation
 from cohesive_evals import order_recovery as recovery
-from cohesive_evals.evidence import dump, read_json
+from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details import matrix
-from cohesive_evals.paired import TRIALS
+from cohesive_evals.paired import TRIALS, compare, runtime_schedule
 
 BASE = "d4326b0c133d44dc364cf9e563159273e75aa376"
 CANDIDATE = "c5e8617f63394a596330fa1424b10189ba6e8f25"
 VALIDATED = "3e3507b816ef3e58b8e6ab84c7a2b41fb89a36d2"
 PERSISTED = "dfb1451d38830ae07ffac2b3084b896e5f3567d6"
+RESTORED = "0a0bec7fae55dc0a8be1f3de50ed4a5bca2db81d"
 PAGE_STATS = (
     "-c",
     "shared_preload_libraries=pg_stat_statements",
@@ -34,6 +36,8 @@ class Study:
     server: tuple[str, ...] = ()
     provision: bool = False
     batch_limit: int = 1
+    driver_clock: str = "clock.patch"
+    history: bool = False
 
     def patches(self, probe):
         """Return client overlays and an optional SDK overlay in application order."""
@@ -43,10 +47,23 @@ class Study:
         path = probe / "storage" / self.clocks
         if self.provision:
             driver += (path / "provision.patch",)
-        return driver + (path / "clock.patch",), path / self.overlay
+        return driver + (path / self.driver_clock,), path / self.overlay
 
 
 STUDIES = {
+    "loads": Study(
+        PERSISTED, "workstation", "loads", "loads.patch", driver_clock="../clock.patch"
+    ),
+    "loads-repeat": Study(
+        RESTORED,
+        "workstation",
+        "loads",
+        "loads-repeat.patch",
+        driver_clock="../clock.patch",
+        history=True,
+    ),
+    "restored": Study(RESTORED),
+    "restored-allocations": Study(RESTORED, "workstation"),
     "pages": Study(VALIDATED, "workstation", "pages", "pages.patch", PAGE_STATS),
     "toast": Study(
         VALIDATED,
@@ -256,6 +273,66 @@ def phase_summary(data):
     }
 
 
+def checked_load(call, arm, *, history):
+    """Check the read path through operation dispatch, including misses and exact hits."""
+    names = tuple(phase["name"] for phase in call["phases"])
+    if arm == "memory":
+        if names:
+            raise ValueError("Unexpected PostgreSQL load in memory control")
+        return ()
+    read = ("fetchPages", "materializePages", "verifyPages")
+    hit = (*read, "reuse")
+    miss = (*read, "miss", "decode", "verifyEncoding")
+    paths = [hit, miss]
+    if history:
+        paths.append((*read, "miss", "history", "decode", "verifyEncoding"))
+    if call["kind"] == "initialize":
+        paths.append(())
+    if not any(
+        names == ("openRoot", *path, "restore", "providerClock", "operation")
+        for path in paths
+    ):
+        raise ValueError("Unexpected reconstruction phase sequence")
+    return checked_intervals(call)
+
+
+def load_summary(data, revision, *, history):
+    """Report additive load costs per order separately from reads within other store calls."""
+    for call in data["restart"]["calls"]:
+        checked_load(call, "postgres", history=history)
+    totals = {
+        case: {"load": Counter(), "other": Counter()} for case in recovery.SCENARIOS
+    }
+    for batch in data["batches"]:
+        timed = batch["round"] >= 0 and batch["arm"] == "postgres"
+        groups = totals[batch["scenario"]]
+        for row in batch["rows"]:
+            if timed:
+                for counts in groups.values():
+                    counts["orders"] += 1
+            for call in row["calls"]:
+                phases = checked_load(call, batch["arm"], history=history)
+                if not timed:
+                    continue
+                counts = groups["load" if call["kind"] == "load" else "other"]
+                counts["calls"] += 1
+                counts["wrapperNs"] += call["elapsed"]
+                counts["wrapperBytes"] += call["allocated"]
+                for phase in phases:
+                    name = phase["name"]
+                    counts[name + "Ns"] += phase["elapsed"]
+                    counts[name + "Bytes"] += phase["allocated"]
+                    if name in ("reuse", "miss", "history"):
+                        counts[name] += 1
+    return {
+        "sdk": revision,
+        "cases": {
+            case: {group: per_order(values) for group, values in groups.items()}
+            for case, groups in totals.items()
+        },
+    }
+
+
 def checked_pages(row, arm, *, batch_limit):
     """Reconcile the client page counts with the isolated server's statement statistics."""
     totals = Counter()
@@ -343,8 +420,74 @@ def page_summary(data, revision, batch_limit):
     }
 
 
+MATCHED = {"baseline": PERSISTED, "candidate": RESTORED}
+
+
+def alternating_trials():
+    """Reverse the launch order on the middle pair while keeping scenario rotations aligned."""
+    for index, order in enumerate(runtime_schedule(len(TRIALS))):
+        for role in order:
+            yield index, TRIALS[index], role
+
+
+def collect_alternating(probe, sdk, work):
+    """Build both pins once and alternate complete native trials on fresh databases."""
+    source = probe / "matrix"
+    folder = work / "results"
+    clients = {}
+    manifests = {}
+    for role, revision in MATCHED.items():
+        client = recovery.prepare_worker(probe, sdk, work / role, revision, ())
+        clients[role] = client
+        manifests[role] = matrix.trial_manifest(source, client, revision, ())
+        manifests[role]["trials"] = {}
+        (folder / role).mkdir(parents=True)
+    for index, name, role in alternating_trials():
+        target = folder / role / f"{name}.json.gz"
+        matrix.capture_trial(
+            clients[role],
+            work / role / name,
+            target,
+            index,
+            str(recovery.COUNT),
+            isolation=order_isolation.QuietHost,
+        )
+        manifests[role]["trials"][target.name] = sha(target)
+    for role, manifest in manifests.items():
+        dump(folder / role / "inputs.json", manifest)
+    return folder
+
+
+def alternating_summary(probe, folder):
+    """Verify nonoverlap and compare matching four-order batches across the two revisions."""
+    reports = {}
+    for role, revision in MATCHED.items():
+        reports[role] = recovery.summarize(
+            probe, folder / role, "precise", sdk=revision, paired_timings=True
+        )
+    previous = 0
+    for _, name, role in alternating_trials():
+        window = reports[role]["windows"][name]
+        if not previous < window["start"] < window["stop"]:
+            raise ValueError("Overlapping or misordered checkpoint trials")
+        previous = window["stop"]
+
+    comparisons = {}
+    for case in recovery.SCENARIOS:
+        comparisons[case] = {}
+        for arm in recovery.ARMS:
+            before = reports["baseline"]["cases"][case][arm]["batches"]
+            after = reports["candidate"]["cases"][case][arm]["batches"]
+            comparisons[case][arm] = {
+                key: compare(after[key], before[key]) for key in before
+            }
+    return {"sdk": RESTORED, "reports": reports, "cases": comparisons}
+
+
 def summarize(probe, folder, study):
     """Keep diagnostic phase attribution separate from uninstrumented measurements."""
+    if study == "alternating":
+        return alternating_summary(probe, folder)
     spec = STUDIES[study]
     if not spec.clocks:
         if "serverArgs" in read_json(folder / "inputs.json"):
@@ -353,6 +496,8 @@ def summarize(probe, folder, study):
             )
         return recovery.summarize(probe, folder, spec.profile, sdk=spec.revision)
     data = diagnostic_trial(probe, folder, study)
+    if spec.clocks == "loads":
+        return load_summary(data, spec.revision, history=spec.history)
     if spec.clocks == "pages":
         return page_summary(data, spec.revision, spec.batch_limit)
     if spec.clocks == "commits":
@@ -373,7 +518,7 @@ def main():
     """Replay one study offline or collect it in a fresh external directory."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("probe", type=Path)
-    parser.add_argument("study", choices=STUDIES)
+    parser.add_argument("study", choices=(*STUDIES, "alternating"))
     parser.add_argument("--sdk", type=Path)
     parser.add_argument("--work", type=Path)
     args = parser.parse_args()
@@ -381,18 +526,21 @@ def main():
     if args.sdk is None and args.work is None:
         report = replay(probe, args.study)
     elif args.sdk and args.work and not args.work.resolve().is_relative_to(probe):
-        spec = STUDIES[args.study]
-        patches, overlay = spec.patches(probe)
-        folder = recovery.collect(
-            probe,
-            args.sdk,
-            args.work.resolve(),
-            spec.revision,
-            patches,
-            names=TRIALS[:1] if overlay else TRIALS,
-            sdk_patch=overlay,
-            server_args=spec.server,
-        )
+        if args.study == "alternating":
+            folder = collect_alternating(probe, args.sdk, args.work.resolve())
+        else:
+            spec = STUDIES[args.study]
+            patches, overlay = spec.patches(probe)
+            folder = recovery.collect(
+                probe,
+                args.sdk,
+                args.work.resolve(),
+                spec.revision,
+                patches,
+                names=TRIALS[:1] if overlay else TRIALS,
+                sdk_patch=overlay,
+                server_args=spec.server,
+            )
         report = summarize(probe, folder, args.study)
         dump(folder / "summary.json", report)
     else:

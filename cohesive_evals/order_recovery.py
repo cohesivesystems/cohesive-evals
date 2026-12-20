@@ -155,7 +155,7 @@ def patches_for(probe, profile):
     return () if profile == "precise" else (probe / f"{profile}.patch",)
 
 
-def summarize(probe, folder, profile, *, sdk=SDK):
+def summarize(probe, folder, profile, *, sdk=SDK, paired_timings=False):
     """Verify inputs and time all orders. Only the workstation control reports allocations."""
     manifest = read_json(folder / "inputs.json")
     if manifest["sdk"] != sdk or "environment" in manifest:
@@ -165,10 +165,20 @@ def summarize(probe, folder, profile, *, sdk=SDK):
     )
     allocations = profile == "workstation"
     metrics = ("elapsedMs", "bytes") if allocations else ("elapsedMs",)
+    windows = {}
+    if paired_timings:
+        if profile != "precise" or "serverArgs" in manifest:
+            raise ValueError("Paired timings require the unmodified server and worker")
+        metrics = (*metrics, "loadMs", "commitMs", "renewMs")
     checked = []
     failures = {}
     for i, (name, data) in enumerate(trials):
         checked.append(batches(data, i, allocations=allocations))
+        if paired_timings:
+            windows[name] = {
+                "start": data["resources"]["before"]["timeNs"],
+                "stop": data["resources"]["after"]["timeNs"],
+            }
         rows = [data["restart"], *(r for b in data["batches"] for r in b["rows"])]
         failures[name] = [r["order"] for r in rows if invalid_counter(r)]
     report = {
@@ -178,6 +188,8 @@ def summarize(probe, folder, profile, *, sdk=SDK):
         "restarts": len(checked),
         "cases": {},
     }
+    if paired_timings:
+        report["windows"] = windows
     for scenario in SCENARIOS:
         cases = {}
         for arm in ARMS:
@@ -210,16 +222,22 @@ def replay(probe, profile):
     return result
 
 
-def collect(
-    probe, sdk, work, revision, patches, *, names=TRIALS, sdk_patch=None, server_args=()
-):
-    """Export a clean SDK and run the isolated shipping matrix, pinning any instrumentation."""
+def prepare_worker(probe, sdk, work, revision, patches, sdk_patch=None):
+    """Build an isolated worker from a pinned export, applying only declared overlays."""
     work.mkdir(parents=True)
     matrix.export_sdk(sdk.resolve(), revision, work / "sdk")
     if sdk_patch:
         matrix.run("git", "apply", sdk_patch, cwd=work / "sdk")
     source = probe / "matrix"
-    client = matrix.build(source, work, patch=patches)
+    return matrix.build(source, work, patch=patches)
+
+
+def collect(
+    probe, sdk, work, revision, patches, *, names=TRIALS, sdk_patch=None, server_args=()
+):
+    """Export a clean SDK and run the isolated shipping matrix, pinning any instrumentation."""
+    source = probe / "matrix"
+    client = prepare_worker(probe, sdk, work, revision, patches, sdk_patch)
     folder = matrix.capture_trials(
         source,
         client,

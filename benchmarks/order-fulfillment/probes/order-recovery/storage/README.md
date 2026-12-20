@@ -1,5 +1,7 @@
 # PostgreSQL checkpoint costs in durable shipping
 
+[Checkpoint reconstruction](loads/README.md) reduced median clean orders from **337 to 289 ms** in alternating trials. The initial comparison measured **339 to 320 ms** with intermittent write stalls. Separate worker allocation controls measured **214 to 202 MB**.
+
 [PostgreSQL page persistence](pages/README.md) lowered the clean order median from **399 to 339 ms** and worker allocations from **221 to 214 MB**. The comparison includes fresh and pre-existing page table diagnostics.
 
 [Envelope validation](commits/README.md) reduced the clean PostgreSQL median again, from **726 to 399 ms**, and worker allocations from **541 to 221 MB**. The results below describe the earlier checkpoint study.

@@ -19,7 +19,7 @@ from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details import matrix
 from cohesive_evals.order_details.build import export_sdk
 from cohesive_evals.order_details.load import build, checked_traffic, read_trials
-from cohesive_evals.paired import compare
+from cohesive_evals.paired import compare, runtime_schedule
 from cohesive_evals.runtime import capture
 
 INTEGRATED = "6ec823d2a960ce13d67016d62769b51cb3ad6488"
@@ -290,12 +290,6 @@ def collect_replicas(probe, work, clients, manifest, study):
             folder / "summary.json",
             replica_report(probe, folder, manifest, study.pair, design),
         )
-
-
-def runtime_schedule(count):
-    """Reverse the two process launches on alternate pairs to balance startup order."""
-    for i in range(count):
-        yield ("candidate", "baseline") if i % 2 else ("baseline", "candidate")
 
 
 def runtime_report(folder, study, inputs, control):
