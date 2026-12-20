@@ -5,7 +5,7 @@ from pathlib import Path
 from statistics import median
 
 from cohesive_evals import order_isolation
-from cohesive_evals.evidence import dump, read_json
+from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details import matrix
 from cohesive_evals.paired import TRIALS, compare
 
@@ -97,7 +97,13 @@ def invalid_counter(row):
 
 
 def batches(data, index, *, allocations=True):
-    """Reconstruct trial rotations and check warmups and restart before returning timed batches."""
+    """Require a qualifying host before using an order in performance results."""
+    order_isolation.verified(data["resources"], quiet=True)
+    return check_orders(data, index, allocations=allocations)
+
+
+def check_orders(data, index, *, allocations):
+    """Validate order evidence independently of host eligibility, including restart and warmups."""
     if (
         data["trial"] != index
         or data["count"] != COUNT
@@ -106,7 +112,6 @@ def batches(data, index, *, allocations=True):
         or data["strategies"] != list(ARMS)
     ):
         raise ValueError("Unexpected shipping trial settings")
-    order_isolation.verified(data["resources"], quiet=True)
     history = data["history"]
     checked_order(
         data["restart"], "restart", "restart", history, True, allocations=allocations
@@ -155,7 +160,89 @@ def patches_for(probe, profile):
     return () if profile == "precise" else (probe / f"{profile}.patch",)
 
 
-def summarize(probe, folder, profile, *, sdk=SDK, paired_timings=False):
+# A descriptive threshold for investigation. It never filters an order or fails a budget.
+STALL_NS = 50_000_000
+
+
+def excluded_trials(folder, reference):
+    """Verify noisy reproductions separately. Never include them in qualifying timing data."""
+    index = folder / "excluded.json"
+    if not index.exists():
+        return
+    excluded = read_json(index)
+    manifest = read_json(folder / "inputs.json")
+    accepted = set(manifest["trials"].values())
+    for name, record in excluded.items():
+        trial_name, _, attempt = name.partition("-")
+        if (
+            trial_name not in TRIALS
+            or f"{trial_name}.json.gz" not in manifest["trials"]
+            or not attempt.isdecimal()
+        ):
+            raise ValueError("Unexpected attempt name")
+        raw = folder / "excluded" / f"{name}.json.gz"
+        if sha(raw) != record["sha256"] or record["sha256"] in accepted:
+            raise ValueError("Changed or reused excluded trial")
+        trial = matrix.read_trials(raw.parent, (name,))[name]
+        if trial["resources"] != record["resources"] or any(
+            trial[k] != reference[k] for k in ("postgresImage", "client", "runtimes")
+        ):
+            raise ValueError("Mismatched excluded host or binary")
+        order_isolation.verified(trial["resources"])
+        try:
+            order_isolation.check_host(trial["resources"])
+        except ValueError as error:
+            if str(error) != "Competing physical host activity":
+                raise
+        else:
+            raise ValueError("Qualifying trial in excluded archive")
+        check_orders(trial, TRIALS.index(trial_name), allocations=False)
+        yield name, trial
+
+
+def store_intervals(data):
+    """Summarize individual calls and retain every slow event, excluding warmup and restart."""
+    groups = {arm: {} for arm in ARMS}
+    slow = []
+    for batch in data["batches"]:
+        if batch["round"] < 0:
+            continue
+        by_kind = groups[batch["arm"]]
+        for row in batch["rows"]:
+            for index, call in enumerate(row["calls"]):
+                kind = call["kind"]
+                elapsed = call["elapsed"]
+                by_kind.setdefault(kind, []).append(elapsed)
+                if elapsed >= STALL_NS:
+                    slow.append(
+                        {
+                            "order": row["order"],
+                            "index": index,
+                            "kind": kind,
+                            "elapsedNs": elapsed,
+                        }
+                    )
+    return {
+        "thresholdNs": STALL_NS,
+        "slow": slow,
+        "calls": {
+            arm: {
+                kind: {
+                    "count": len(times),
+                    "medianNs": median(times),
+                    "p99Ns": matrix.percentile(times),
+                    "maxNs": max(times),
+                }
+                for kind, times in groups[arm].items()
+            }
+            for arm in ARMS
+        },
+    }
+
+
+def summarize(
+    probe, folder, profile, *, sdk=SDK, paired_timings=False, call_timings=False
+):
     """Verify inputs and time all orders. Only the workstation control reports allocations."""
     manifest = read_json(folder / "inputs.json")
     if manifest["sdk"] != sdk or "environment" in manifest:
@@ -166,14 +253,19 @@ def summarize(probe, folder, profile, *, sdk=SDK, paired_timings=False):
     allocations = profile == "workstation"
     metrics = ("elapsedMs", "bytes") if allocations else ("elapsedMs",)
     windows = {}
+    intervals = {}
+    if (paired_timings or call_timings) and (
+        profile != "precise" or "serverArgs" in manifest
+    ):
+        raise ValueError("Store timings require the unmodified server and worker")
     if paired_timings:
-        if profile != "precise" or "serverArgs" in manifest:
-            raise ValueError("Paired timings require the unmodified server and worker")
         metrics = (*metrics, "loadMs", "commitMs", "renewMs")
     checked = []
     failures = {}
     for i, (name, data) in enumerate(trials):
         checked.append(batches(data, i, allocations=allocations))
+        if call_timings:
+            intervals[name] = store_intervals(data)
         if paired_timings:
             windows[name] = {
                 "start": data["resources"]["before"]["timeNs"],
@@ -188,6 +280,14 @@ def summarize(probe, folder, profile, *, sdk=SDK, paired_timings=False):
         "restarts": len(checked),
         "cases": {},
     }
+    if call_timings:
+        report["intervals"] = intervals
+        if paired_timings:
+            # Each accepted rotation has the same image, client and runtime.
+            report["excludedDiagnostics"] = {
+                name: store_intervals(trial)
+                for name, trial in excluded_trials(folder, data)
+            }
     if paired_timings:
         report["windows"] = windows
     for scenario in SCENARIOS:

@@ -1,5 +1,7 @@
 # Shipping orders through a durable process
 
+[Write stall investigation](storage/stalls/README.md) traced eight reproduced delays to PostgreSQL synchronizing its write-ahead log. The latest alternating comparison retained 13 stalls on the parent and none on the candidate. The clean order median moved from 354 to 299 ms. No SDK or durability setting changed for this comparison.
+
 [Checkpoint reconstruction](storage/loads/README.md) reduced median clean orders from **337 to 289 ms** in alternating trials. The initial comparison measured **339 to 320 ms** with intermittent write stalls. Separate worker allocation controls measured **214 to 202 MB**.
 
 [PostgreSQL page persistence](storage/pages/README.md) lowered the clean order median from **399 to 339 ms** and worker allocations from **221 to 214 MB**. The comparison includes fresh and pre-existing page table diagnostics.

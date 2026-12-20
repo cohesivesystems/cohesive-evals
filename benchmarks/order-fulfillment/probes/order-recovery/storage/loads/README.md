@@ -1,5 +1,7 @@
 # Reusing verified commit receipts while loading durable orders
 
+[Write stall investigation](../stalls/README.md) traced eight reproduced delays to PostgreSQL synchronizing its write-ahead log. The latest alternating comparison retained 13 stalls on the parent and none on the candidate. The clean order median moved from 354 to 299 ms. No SDK or durability setting changed for this comparison.
+
 A clean order took **289 ms** at the median on [SDK 0a0bec7f](https://github.com/cohesivesystems/cohesive/commit/0a0bec7fae55dc0a8be1f3de50ed4a5bca2db81d), down from **337 ms** on [dfb1451d](https://github.com/cohesivesystems/cohesive/commit/dfb1451d38830ae07ffac2b3084b896e5f3567d6) in alternating trials. The largest cost was repeatedly decoding and re-encoding immutable JSON snapshots inside prior commit receipts. The reader now reuses those snapshots when it can prove their bytes are unchanged.
 
 ## Alternating comparison
@@ -14,7 +16,7 @@ After unusually slow writes in the [initial runs](#initial-comparison-and-alloca
 
 The times are medians of 36 orders per scenario and revision. Standalone load time sums all load calls in each order. The percentages use the median of nine ratios of corresponding four-order batch medians, so they can differ from ratios of the displayed times. The candidate completed faster in all 27 PostgreSQL batches, both for loads and for whole orders. Batches share a worker within each trial. There are three independent trial pairs.
 
-Clean whole-order trial medians were 340, 336 and 336 ms for the [parent](../alternating/baseline/inputs.json) and 296, 291 and 283 ms for the [candidate](../alternating/candidate/inputs.json). The in-memory control moved from 53.6 to 53.4 ms. PostgreSQL commit time fell from 122.1 to 103.6 ms per clean order, and renewal time moved from 52.0 to 49.6 ms. No measured commit or renewal took more than 26 ms on either revision in this repeat. The earlier stalls did not recur, and their cause remains unresolved.
+Clean whole-order trial medians were 340, 336 and 336 ms for the [parent](../alternating/baseline/inputs.json) and 296, 291 and 283 ms for the [candidate](../alternating/candidate/inputs.json). The in-memory control moved from 53.6 to 53.4 ms. PostgreSQL commit time fell from 122.1 to 103.6 ms per clean order, and renewal time moved from 52.0 to 49.6 ms. No measured commit or renewal took more than 26 ms on either revision in this repeat. The earlier stalls did not recur in this repeat. The [subsequent investigation](../stalls/README.md) reproduced stalls on both revisions across different runs.
 
 ## What made loading expensive
 

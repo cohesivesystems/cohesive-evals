@@ -95,6 +95,108 @@ class PlacementTests(unittest.TestCase):
         folder = PROBE.parent / "order-recovery" / "storage" / "toast"
         self.check_excluded_files(folder, ".", 1)
 
+    def test_order_recovery_wal_diagnostics(self):
+        """Reconcile all measured writes and keep noisy runs outside the qualifying sample."""
+        probe = PROBE.parent / "order-recovery"
+        results = {
+            name: order_recovery_storage.replay(probe, name)
+            for name in ("wal-parent", "wal-candidate")
+        }
+        for name, report in results.items():
+            with self.subTest(name=name):
+                self.assertEqual(report["kinds"]["initialize"], 36)
+                self.assertEqual(report["kinds"]["acquire"], 36)
+                self.assertEqual(report["writes"], sum(report["kinds"].values()))
+                self.assertGreater(report["syncs"], 0)
+        candidate = results["wal-candidate"]
+        noisy = candidate["excludedDiagnostics"]["first-0"]
+        # Verify the actual slow events from the rejected attempt. The latency
+        # comparison above always uses the accepted archive and its own denominator.
+        self.assertEqual(len(noisy["slow"]), 8)
+        self.assertEqual({p["syncs"] for p in noisy["slow"]}, {1})
+        self.assertTrue(all(p["syncMs"] > p["commitMs"] * 0.99 for p in noisy["slow"]))
+        folder = probe / "storage" / "wal-candidate"
+        trial = read_trials(folder / "excluded", ("first-0",))["first-0"]
+        with self.assertRaisesRegex(ValueError, "Competing physical host activity"):
+            order_recovery.batches(trial, 0, allocations=False)
+
+    def test_order_recovery_wal_exclusion(self):
+        """Reject tampered raw attempts and prevent accepted trials reappearing as noisy."""
+        folder = PROBE.parent / "order-recovery" / "storage" / "wal-candidate"
+        with TemporaryDirectory() as temp:
+            copy = Path(temp) / "candidate"
+            shutil.copytree(folder, copy)
+            reference = read_trials(copy, ("first",))["first"]
+            excluded = read_json(copy / "excluded.json")
+            record = excluded["first-0"]
+            accepted = read_json(copy / "inputs.json")["trials"]["first.json.gz"]
+            for digest in ("0" * 64, accepted):
+                if digest == accepted:
+                    shutil.copyfile(copy / "first.json.gz", copy / "excluded/first-0.json.gz")
+                record["sha256"] = digest
+                dump(copy / "excluded.json", excluded)
+                with self.assertRaisesRegex(ValueError, "Changed or reused"):
+                    list(order_recovery.excluded_trials(copy, reference))
+
+    def test_order_recovery_wal_corruption(self):
+        """Reject relaxed durability, invalid timers and counter resets."""
+        folder = PROBE.parent / "order-recovery" / "storage" / "wal-candidate"
+        trial = read_trials(folder, ("first",))["first"]
+        writes = [
+            c
+            for b in trial["batches"]
+            for r in b["rows"]
+            for c in r["calls"]
+            if c["write"]
+        ]
+        call = writes[1]
+        check = order_recovery_storage.checked_write
+        for key in ("timing", "fsync", "synchronous", "method"):
+            with (
+                self.subTest(key=key),
+                self.assertRaisesRegex(ValueError, "WAL policy"),
+            ):
+                check(dict(call, write={**call["write"], key: "off"}), "postgres")
+        with self.assertRaisesRegex(ValueError, "counter or interval"):
+            check(dict(call, elapsed=0), "postgres")
+        with self.assertRaisesRegex(ValueError, "counter or interval"):
+            check(
+                dict(call, write=dict(call["write"], syncMs=float("nan"))), "postgres"
+            )
+        call["write"]["syncs"] = 0
+        with self.assertRaisesRegex(ValueError, "Backwards WAL counter"):
+            list(order_recovery_storage.write_samples(trial))
+
+    def test_order_recovery_stall_repeat(self):
+        """Keep all original timed stalls and independently count the fresh call populations."""
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_storage.replay(probe, "stalls")
+        original = report["archives"]["initial"]["candidate"]
+        slow = [event for trial in original.values() for event in trial["slow"]]
+        self.assertEqual(len(slow), 18)
+        self.assertEqual(
+            {event["kind"] for event in slow}, {"initialize", "commit", "renew"}
+        )
+        parent = report["reports"]["baseline"]["intervals"]["second"]
+        self.assertEqual(len(parent["slow"]), 13)
+        self.assertGreater(parent["calls"]["postgres"]["renew"]["maxNs"], 2_000_000_000)
+        for role, arm in report["reports"].items():
+            for name, trial in arm["intervals"].items():
+                with self.subTest(role=role, name=name):
+                    folder = probe / "storage" / "stalls" / role
+                    raw = read_trials(folder, (name,))[name]
+                    expected = [
+                        c["elapsed"]
+                        for b in raw["batches"]
+                        if b["round"] >= 0
+                        for row in b["rows"]
+                        for c in row["calls"]
+                        if c["elapsed"] >= 50_000_000
+                    ]
+                    self.assertEqual([v["elapsedNs"] for v in trial["slow"]], expected)
+                    self.assertEqual(trial["calls"]["postgres"]["commit"]["count"], 756)
+                    self.assertEqual(trial["calls"]["postgres"]["renew"]["count"], 504)
+
     def test_order_recovery_load_exclusions(self):
         """Require competing host activity and a distinct digest for both rejected attempts."""
         root = PROBE.parent / "order-recovery" / "storage"

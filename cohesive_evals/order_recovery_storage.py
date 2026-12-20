@@ -5,6 +5,7 @@ import math
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from statistics import median
 
 from cohesive_evals import order_isolation
 from cohesive_evals import order_recovery as recovery
@@ -50,7 +51,16 @@ class Study:
         return driver + (path / self.driver_clock,), path / self.overlay
 
 
+WAL_STATS = ("-c", "track_wal_io_timing=on")
+
+
 STUDIES = {
+    "wal-parent": Study(
+        PERSISTED, clocks="wal", overlay="writes.patch", server=WAL_STATS
+    ),
+    "wal-candidate": Study(
+        RESTORED, clocks="wal", overlay="writes.patch", server=WAL_STATS
+    ),
     "loads": Study(
         PERSISTED, "workstation", "loads", "loads.patch", driver_clock="../clock.patch"
     ),
@@ -183,7 +193,7 @@ def diagnostic_trial(probe, folder, study):
     patches = driver + (overlay,)
     trials = matrix.iter_verified_trials(folder, probe / "matrix", patches, TRIALS[:1])
     ((_, data),) = trials
-    recovery.batches(data, 0)
+    recovery.batches(data, 0, allocations=spec.profile == "workstation")
     return data
 
 
@@ -420,6 +430,119 @@ def page_summary(data, revision, batch_limit):
     }
 
 
+WAL_PHASES = ("read", "prepare", "publish", "commit")
+WAL_COUNTERS = ("writes", "syncs", "writeMs", "syncMs")
+
+
+def checked_write(call, arm):
+    """Validate the SDK timings inside the wrapper and PostgreSQL's durability settings."""
+    sample = call["write"]
+    if sample is None:
+        if arm == "postgres" and call["kind"] in ("renew", "commit"):
+            raise ValueError("Missing durable write measurement")
+        return None
+    if arm != "postgres" or call["kind"] not in (
+        "initialize",
+        "acquire",
+        "renew",
+        "commit",
+    ):
+        raise ValueError("Unexpected durable write measurement")
+    if (
+        any(sample[k] != "on" for k in ("fsync", "synchronous", "timing"))
+        or sample["method"] != "fdatasync"
+    ):
+        raise ValueError("Unexpected WAL policy")
+    if (
+        any(
+            type(sample[k]) is not int or sample[k] < 0
+            for k in (*WAL_PHASES, "pausedNs", "writes", "syncs")
+        )
+        or sum(sample[k] for k in WAL_PHASES) > call["elapsed"]
+        or any(
+            type(sample[k]) not in (int, float)
+            or not math.isfinite(sample[k])
+            or sample[k] < 0
+            for k in ("writeMs", "syncMs")
+        )
+    ):
+        raise ValueError("Invalid WAL counter or interval")
+    return sample
+
+
+def write_samples(data):
+    """Compute changes between serial WAL snapshots and report only timed writes."""
+    for call in data["restart"]["calls"]:
+        checked_write(call, "postgres")
+    previous = None
+    for batch in data["batches"]:
+        for row in batch["rows"]:
+            # Each order starts fresh. Reconciliation can repeat initialization
+            # and acquisition, but those replays do not publish a second root.
+            if batch["arm"] == "postgres":
+                kinds = Counter(
+                    c["kind"] for c in row["calls"] if c["write"] is not None
+                )
+                if kinds["initialize"] != 1 or kinds["acquire"] != 1:
+                    raise ValueError("Incomplete initial WAL measurements")
+            for index, call in enumerate(row["calls"]):
+                sample = checked_write(call, batch["arm"])
+                if sample is None:
+                    continue
+                last, previous = previous, sample
+                if last is None:
+                    if batch["round"] >= 0:
+                        raise ValueError("Missing warmup WAL snapshot")
+                    continue
+                delta = {k: sample[k] - last[k] for k in WAL_COUNTERS}
+                if min(delta.values()) < 0:
+                    raise ValueError("Backwards WAL counter")
+                if batch["round"] >= 0:
+                    yield {
+                        "order": row["order"],
+                        "index": index,
+                        "kind": call["kind"],
+                        **{k + "Ms": sample[k] / 1e6 for k in WAL_PHASES},
+                        "gcMs": sample["pausedNs"] / 1e6,
+                        **delta,
+                    }
+
+
+def wal_summary(data, revision):
+    """Keep extreme intervals paired with server I/O and GC observations on the same write."""
+    samples = list(write_samples(data))
+    if not samples or not sum(p["syncs"] for p in samples):
+        raise ValueError("No measured WAL synchronization")
+    for p in samples:
+        p["transactionMs"] = sum(p[k + "Ms"] for k in WAL_PHASES)
+    columns = (
+        "transactionMs",
+        *(k + "Ms" for k in WAL_PHASES),
+        "gcMs",
+        "writeMs",
+        "syncMs",
+    )
+    distributions = {}
+    for key in columns:
+        values = [p[key] for p in samples]
+        distributions[key] = {
+            "median": median(values),
+            "p99": matrix.percentile(values),
+            "max": max(values),
+            "total": sum(values),
+        }
+    return {
+        "sdk": revision,
+        "writes": len(samples),
+        "kinds": dict(Counter(p["kind"] for p in samples)),
+        "oneSync": sum(p["syncs"] == 1 for p in samples),
+        "syncs": sum(p["syncs"] for p in samples),
+        "durations": distributions,
+        "slow": [p for p in samples if p["transactionMs"] >= recovery.STALL_NS / 1e6],
+        "longestCommit": max(samples, key=lambda p: p["commitMs"]),
+    }
+
+
 MATCHED = {"baseline": PERSISTED, "candidate": RESTORED}
 
 
@@ -458,12 +581,17 @@ def collect_alternating(probe, sdk, work):
     return folder
 
 
-def alternating_summary(probe, folder):
+def alternating_summary(probe, folder, *, call_timings=False):
     """Verify nonoverlap and compare matching four-order batches across the two revisions."""
     reports = {}
     for role, revision in MATCHED.items():
         reports[role] = recovery.summarize(
-            probe, folder / role, "precise", sdk=revision, paired_timings=True
+            probe,
+            folder / role,
+            "precise",
+            sdk=revision,
+            paired_timings=True,
+            call_timings=call_timings,
         )
     previous = 0
     for _, name, role in alternating_trials():
@@ -488,6 +616,29 @@ def summarize(probe, folder, study):
     """Keep diagnostic phase attribution separate from uninstrumented measurements."""
     if study == "alternating":
         return alternating_summary(probe, folder)
+    if study == "stalls":
+        report = alternating_summary(probe, folder, call_timings=True)
+        # Keep all earlier passing runs, including the original outliers. The original
+        # comparison ran revisions at different times, so only the repeats are paired.
+        history = probe / "storage"
+        runs = {
+            "initial": {"baseline": "persisted", "candidate": "restored"},
+            "repeat": {role: f"alternating/{role}" for role in MATCHED},
+        }
+        report["archives"] = {
+            label: {
+                role: recovery.summarize(
+                    probe,
+                    history / paths[role],
+                    "precise",
+                    sdk=revision,
+                    call_timings=True,
+                )["intervals"]
+                for role, revision in MATCHED.items()
+            }
+            for label, paths in runs.items()
+        }
+        return report
     spec = STUDIES[study]
     if not spec.clocks:
         if "serverArgs" in read_json(folder / "inputs.json"):
@@ -496,6 +647,13 @@ def summarize(probe, folder, study):
             )
         return recovery.summarize(probe, folder, spec.profile, sdk=spec.revision)
     data = diagnostic_trial(probe, folder, study)
+    if spec.clocks == "wal":
+        report = wal_summary(data, spec.revision)
+        report["excludedDiagnostics"] = {
+            name: wal_summary(trial, spec.revision)
+            for name, trial in recovery.excluded_trials(folder, data)
+        }
+        return report
     if spec.clocks == "loads":
         return load_summary(data, spec.revision, history=spec.history)
     if spec.clocks == "pages":
@@ -518,7 +676,7 @@ def main():
     """Replay one study offline or collect it in a fresh external directory."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("probe", type=Path)
-    parser.add_argument("study", choices=(*STUDIES, "alternating"))
+    parser.add_argument("study", choices=(*STUDIES, "alternating", "stalls"))
     parser.add_argument("--sdk", type=Path)
     parser.add_argument("--work", type=Path)
     args = parser.parse_args()
@@ -526,7 +684,7 @@ def main():
     if args.sdk is None and args.work is None:
         report = replay(probe, args.study)
     elif args.sdk and args.work and not args.work.resolve().is_relative_to(probe):
-        if args.study == "alternating":
+        if args.study in ("alternating", "stalls"):
             folder = collect_alternating(probe, args.sdk, args.work.resolve())
         else:
             spec = STUDIES[args.study]
@@ -547,9 +705,7 @@ def main():
         parser.error(
             "Collection needs --sdk and a fresh --work directory outside the probe"
         )
-    print(
-        f"Verified {args.study} on {report['sdk']} for {len(report['cases'])} scenarios"
-    )
+    print(f"Verified {args.study} on {report['sdk']}")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,62 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStore.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStore.cs
+@@ -276,4 +276,6 @@
+         Func<InMemoryProcessDurableStore, OperationContext, Task<TResult>> operation)
+     {
++        var started = System.Diagnostics.Stopwatch.GetTimestamp();
++        var pause = GC.GetTotalPauseDuration();
+         var cancellationToken = context.CancellationToken;
+         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+@@ -286,4 +288,5 @@
+         var loaded = root is null ? null
+             : await LoadAggregateAsync(execute, instanceId, root, cancellationToken).ConfigureAwait(false);
++        var loadedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+         var reference = loaded is null
+             ? new InMemoryProcessDurableStore()
+@@ -322,4 +325,5 @@
+
+         var paged = PostgresProcessDurableStorePaging.Page(replacement[0], options);
++        var encodedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+         await PersistMissingPagesAsync(transaction, execute, paged, cancellationToken).ConfigureAwait(false);
+         var stored = await execute(
+@@ -331,5 +335,29 @@
+         if (stored.Rows.Length != 1)
+             throw new PostgresProcessDurableStoreConcurrencyException(instanceId);
++        var published = System.Diagnostics.Stopwatch.GetTimestamp();
+         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
++        var committed = System.Diagnostics.Stopwatch.GetTimestamp();
++        var pausedNs = (GC.GetTotalPauseDuration() - pause).Ticks * 100;
++        // One serial worker, one dedicated cluster. Flush this backend's counters after
++        // COMMIT and before measuring the next write. Never change durability settings.
++        await using var flush = new NpgsqlCommand("SELECT pg_stat_force_next_flush()", connection);
++        await flush.ExecuteNonQueryAsync(cancellationToken);
++        await using var stats = new NpgsqlCommand("""
++            SELECT wal_write, wal_sync, wal_write_time, wal_sync_time,
++                   current_setting('fsync'), current_setting('synchronous_commit'),
++                   current_setting('track_wal_io_timing'), current_setting('wal_sync_method')
++            FROM pg_stat_wal
++            """, connection);
++        await using var reader = await stats.ExecuteReaderAsync(cancellationToken);
++        if (!await reader.ReadAsync(cancellationToken))
++            throw new InvalidDataException("Missing WAL counters");
++        WriteClock.Record(new {
++            read = loadedAt - started, prepare = encodedAt - loadedAt, publish = published - encodedAt,
++            commit = committed - published, pausedNs,
++            writes = reader.GetInt64(0), syncs = reader.GetInt64(1),
++            writeMs = reader.GetDouble(2), syncMs = reader.GetDouble(3),
++            fsync = reader.GetString(4), synchronous = reader.GetString(5),
++            timing = reader.GetString(6), method = reader.GetString(7)
++        });
+         return result;
+     }
+@@ -568,2 +596,10 @@
+     : InvalidOperationException(
+         $"The PostgreSQL Process aggregate '{instanceId.Value}' changed before its root compare-and-swap.");
++
++// Diagnostic only. MeasuredStore rejects overlapping calls.
++public static class WriteClock
++{
++    static object? sample;
++    public static void Record(object value) => sample = value;
++    public static object? Take() => System.Threading.Interlocked.Exchange(ref sample, null);
++}
