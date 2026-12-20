@@ -48,7 +48,7 @@ Start from A2, independently of H1. [First qualification PR scope](https://githu
 
 ### Field reconciliation
 
-Fork from I7 before I8. Continue through the six rows in order. The [release audit](../tasks/partner-override-release/README.md) covers the upgrade boundary. The [two planning references](../tasks/partner-precedence/README.md) qualify field precedence. Keep an independent record of what each source actually supplied, including equal values and omissions.
+Fork from I7 before I8. Continue through the six rows in order. The [release audit](../tasks/partner-override-release/README.md) covers the upgrade boundary. The [two planning references](../tasks/partner-precedence/README.md) qualify field precedence. The [historical explanations](../tasks/partner-explanations/README.md) trace each field to its source. Keep an independent record of what each source actually supplied, including equal values and omissions.
 
 | Step | Product request | Independent check |
 |---|---|---|
