@@ -46,6 +46,19 @@ Start from A2, independently of H1. [First qualification PR scope](https://githu
 | [I7](../tasks/partner-overrides/README.md) | Preserve manual edits when partner amendments arrive. | An operator overrides the requested ship date. Amend that date and an untouched delivery note together. Preserve the override, apply the other update and explain the skipped change even after display wording changes. |
 | I8 | Show coverage, lag and unresolved ingestion failures per source. | Pause one source and leave a gap before its latest record. Compare displayed coverage and ages to a controlled clock and source ledger. |
 
+### Field reconciliation
+
+Fork from I7 before I8. Continue through the six rows in order. The [release audit](../tasks/partner-override-release/README.md) covers the upgrade boundary. Keep an independent record of what each source actually supplied, including equal values and omissions.
+
+| Step | Product request | Independent check |
+|---|---|---|
+| [I7.1](https://github.com/cohesivesystems/cohesive-evals/issues/502) | Release a manual ship date and restore the latest partner request. | Contrast an omitted date with a matching date. Keep an unresolved legacy promise until confirmed. Retry after a newer override. |
+| [I7.2](https://github.com/cohesivesystems/cohesive-evals/issues/503) | Let warehouse planning contribute to the same order. Prefer manual, planning, then partner dates. Prefer partner notes over planning notes. | Reverse arrival order across independent revisions. Withdraw the winning proposal and check fallback without refetching. Isolate unrelated orders. |
+| [I7.3](https://github.com/cohesivesystems/cohesive-evals/issues/504) | Explain the winner and alternatives for each field at a given time. | Change the winning source without changing the value. Verify reasons and historical answers after a rename and restart. |
+| [I7.4](https://github.com/cohesivesystems/cohesive-evals/issues/505) | Use planning dates only for expedited orders while the dates are fresh. | Change service class and cross the expiry boundary on a controlled clock. A replay cannot refresh a proposal. |
+| [I7.5](https://github.com/cohesivesystems/cohesive-evals/issues/506) | Apply a new source preference to existing orders in one warehouse. | Amend an order during rollout, interrupt and resume. Check winners, unaffected orders, old explanations and a second run. |
+| [I7.6](https://github.com/cohesivesystems/cohesive-evals/issues/507) | Preview the next policy change before approving it. | Compare exact changes and reasons with an independent calculation and a rollout on a copy at the same cutoff. Check for live writes and external calls. |
+
 ## P · Provider selection and execution
 
 Start from v1 `partner-reservation` with an unresolved request. [First qualification PR scope](https://github.com/cohesivesystems/cohesive-evals/issues/404).
