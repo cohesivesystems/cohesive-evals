@@ -1,0 +1,77 @@
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -26,7 +26,11 @@
+ internal sealed partial class PartnerOrders(FulfillmentDomain domain)
+ {
+     const string Partition = FulfillmentStoragePolicy.LocalPartition;
+-    internal sealed record Incoming(string ExternalId, int Revision, string Sku, int Quantity);
++    internal sealed record Incoming(string ExternalId, int Revision, string Sku, int Quantity)
++    {
++        [System.Text.Json.Serialization.JsonIgnore]
++        internal string? Issue { get; init; }
++    }
+     internal sealed record Receipt(string OrderId, string Partner, string ExternalId, int Revision);
+ 
+     readonly Transition<AcceptedOrder, AcceptedOrder, bool> remember =
+--- a/src/Fulfillment.Application/ActivityFixture.cs
++++ b/src/Fulfillment.Application/ActivityFixture.cs
+@@ -21,7 +21,7 @@
+         app.Use(async (http, next) =>
+         {
+             var pattern = (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText?.TrimStart('/');
+-            if (pattern is null || !(pattern is "partner/submit-order" or "orders/{id}/origin"
++            if (pattern is null || !(pattern is "partner/submit-order" or "orders/{id}/origin" or CartonReview.Route
+                 || pattern.EndsWith("/activity", StringComparison.Ordinal)
+                 || (HttpMethods.IsPost(http.Request.Method) && pattern.StartsWith("orders/{id}/", StringComparison.Ordinal))))
+             {
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -17,6 +17,7 @@
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ HostSetup.Configure(builder.Services);
+ builder.Services.AddSingleton<PartnerOrders>(s => ((FulfillmentBackend)s.GetRequiredService<IFulfillmentBackend>()).Intake);
++builder.Services.AddSingleton<CartonIssues>();
+ PartnerFeed.Register(builder.Services, builder.Configuration);
+ var app = builder.Build();
+ if (app.Configuration["PartnerFeed:Url"] is not null || app.Configuration["CartonFeed:Url"] is not null)
+@@ -35,6 +36,8 @@
+     return;
+ }
+ HostSetup.Configure(app);
++await app.Services.GetRequiredService<CartonIssues>().MigrateAsync();
++app.MapGet(CartonReview.Route, CartonReview.Read);
+ // The local fixture has one host-provided identity/scope. It exposes no seed,
+ // reset or arbitrary SQL route, and never derives identity from request JSON.
+ app.MapPost("/orders", async (IFulfillmentBackend backend) =>
+--- a/src/Fulfillment.Application/PartnerFeed.cs
++++ b/src/Fulfillment.Application/PartnerFeed.cs
+@@ -12,17 +12,18 @@
+     internal static void Register(IServiceCollection services, IConfiguration config)
+     {
+         CursorFeedRegistration Feed<T>(IConfigurationSection site, string format,
+-            Func<T, PartnerOrders.Incoming[]> records, Func<T, string?> next) where T : class
++            Func<T, PartnerOrders.Incoming[]> records, Func<T, string?> next, bool isolate = false) where T : class
+         {
+             var partner = site["Partner"] ?? throw new InvalidOperationException("Missing feed partner");
+             services.AddHttpClient(site.Key, http => http.BaseAddress = new Uri(site["Url"]!));
+             return services.AddCursorFeed<T, PartnerOrders.Incoming>(
+-                new("orders", partner, "fulfillment", "local"),
++                CartonIssues.Address(partner),
+                 client: sp => sp.GetRequiredService<IHttpClientFactory>().CreateClient(site.Key),
+                 format: format, records: records, nextCursor: next,
+                 publish: sp => sp.GetRequiredService<PartnerOrders>().Import.AsPublication(
+                     accept: [Acceptance.Accepted, Acceptance.Replay],
+                     reject: [Acceptance.Conflict]),
++                isolation: isolate ? sp => sp.GetRequiredService<CartonIssues>().Isolation : null,
+                 ledger: sp => new PostgresIngestionLedger(sp.GetRequiredService<NpgsqlDataSource>()));
+         }
+ 
+@@ -37,7 +38,7 @@
+ 
+         var cartons = config.GetSection("CartonFeed");
+         if (cartons["Url"] is not null)
+-            Feed<CartonPage>(cartons, "cartons/v1", page => page.Normalize(), page => page.Continuation)
++            Feed<CartonPage>(cartons, "cartons/v1", page => page.Normalize(), page => page.Continuation, isolate: true)
+                 .Live(new CursorPost("/changes", "after"),
+                     every: TimeSpan.FromMilliseconds(cartons.GetValue<int>("IntervalMs")));
+     }

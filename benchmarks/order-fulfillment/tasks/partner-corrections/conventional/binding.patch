@@ -1,0 +1,85 @@
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -5,7 +5,11 @@
+ 
+ internal sealed class PartnerOrders(NpgsqlDataSource database)
+ {
+-    internal sealed record Incoming(string ExternalId, int Revision, string Sku, int Quantity);
++    internal sealed record Incoming(string ExternalId, int Revision, string Sku, int Quantity)
++    {
++        [System.Text.Json.Serialization.JsonIgnore]
++        internal string? Issue { get; init; }
++    }
+     internal sealed record Receipt(string OrderId, string Partner, string ExternalId, int Revision);
+ 
+     public async Task Map(WebApplication app)
+--- a/src/Fulfillment.Application/ActivityFixture.cs
++++ b/src/Fulfillment.Application/ActivityFixture.cs
+@@ -21,7 +21,7 @@
+         app.Use(async (http, next) =>
+         {
+             var pattern = (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText?.TrimStart('/');
+-            if (pattern is null || !(pattern is "partner/submit-order" or "orders/{id}/origin"
++            if (pattern is null || !(pattern is "partner/submit-order" or "orders/{id}/origin" or CartonReview.Route
+                 || pattern.EndsWith("/activity", StringComparison.Ordinal)
+                 || (HttpMethods.IsPost(http.Request.Method) && pattern.StartsWith("orders/{id}/", StringComparison.Ordinal))))
+             {
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -16,6 +16,7 @@
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ HostSetup.Configure(builder.Services);
+ builder.Services.AddSingleton<PartnerOrders>();
++builder.Services.AddSingleton<CartonIssues>();
+ PartnerFeed.Register(builder.Services, builder.Configuration);
+ builder.Services.AddHttpContextAccessor();
+ var app = builder.Build();
+@@ -45,6 +46,8 @@
+     return;
+ }
+ HostSetup.Configure(app);
++await app.Services.GetRequiredService<CartonIssues>().MigrateAsync();
++app.MapGet(CartonReview.Route, CartonReview.Read);
+ // The local fixture has one host-provided identity/scope. It exposes no seed,
+ // reset or arbitrary SQL route, and never derives identity from request JSON.
+ app.MapPost("/orders", async (IFulfillmentBackend backend) =>
+--- a/src/Fulfillment.Application/PartnerFeed.cs
++++ b/src/Fulfillment.Application/PartnerFeed.cs
+@@ -15,7 +15,8 @@
+ 
+             PartnerSource Bind(IServiceProvider sp, ReadPage fetch, bool archive = false) =>
+                 new(sp.GetRequiredService<IHttpClientFactory>().CreateClient(site.Key), fetch, partner,
+-                    sp.GetRequiredService<PartnerOrders>(), sp.GetRequiredService<NpgsqlDataSource>(), archive);
++                    sp.GetRequiredService<PartnerOrders>(), sp.GetRequiredService<NpgsqlDataSource>(), archive,
++                    site.Key == "CartonFeed" ? sp.GetRequiredService<CartonIssues>() : null);
+ 
+             // AddHostedService deduplicates registrations of the same worker type.
+             services.AddSingleton<IHostedService>(sp => new Live(Bind(sp, read),
+--- a/src/Fulfillment.Application/PartnerSource.cs
++++ b/src/Fulfillment.Application/PartnerSource.cs
+@@ -7,7 +7,7 @@
+ internal delegate Task<OrderPage> ReadPage(HttpClient client, string? cursor, CancellationToken ct);
+ 
+ internal sealed class PartnerSource(HttpClient client, ReadPage readPage, string partner, PartnerOrders orders,
+-    NpgsqlDataSource database, bool archive)
++    NpgsqlDataSource database, bool archive, CartonIssues? issues)
+ {
+     readonly string stream = archive ? "archive" : "live";
+     string? cursor;
+@@ -50,7 +50,16 @@
+         if (!idle && (page.NextCursor is null || page.NextCursor == cursor))
+             throw new InvalidDataException("Expected advancing partner cursor");
+         foreach (var order in page.Orders)
++        {
++            if (order.Issue is { } reason)
++            {
++                if (issues is null) throw new InvalidDataException("Missing issue store");
++                await issues.RecordAsync(partner, order, reason, ct);
++                continue;
++            }
+             await orders.ApplyAsync(partner, order, ct);
++            if (issues is not null) await issues.ResolveAsync(partner, order, ct);
++        }
+ 
+         // One owner per feed. A crash before this statement replays committed records.
+         await using var save = database.CreateCommand("""
