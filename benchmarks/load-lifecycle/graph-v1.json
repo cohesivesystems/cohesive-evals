@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "baseline",
+      "parent": null,
+      "checks": {
+        "load.create": [],
+        "booking.assign": ["load.create"],
+        "booking.exclusive": ["booking.assign"],
+        "dispatch.start": ["booking.assign"],
+        "dispatch.recheck": ["booking.assign"],
+        "delivery.complete": ["dispatch.start"],
+        "booking.release": ["delivery.complete"],
+        "command.identity": ["dispatch.start"],
+        "search.current": ["delivery.complete"],
+        "recovery.dispatch": ["dispatch.start"]
+      }
+    },
+    {
+      "id": "partial-delivery",
+      "parent": "baseline",
+      "checks": {
+        "receipt.partial": ["dispatch.start"],
+        "receipt.bounds": ["dispatch.start"],
+        "receipt.exact": ["dispatch.start"],
+        "interaction.capacity": ["receipt.partial"],
+        "interaction.remainder": ["receipt.partial"],
+        "interaction.retry": ["receipt.partial"],
+        "interaction.release": ["receipt.partial"],
+        "interaction.recovery": ["receipt.partial"],
+        "interaction.search": ["receipt.partial"]
+      }
+    }
+  ]
+}
