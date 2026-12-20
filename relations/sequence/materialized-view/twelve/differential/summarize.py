@@ -10,6 +10,8 @@ def summarize(report):
     """Reject missing measurements and return per-turn medians, p95s and allocation means."""
     records = report["conditions"]["runs"]
     arms = ["conventional", "adapter", "fresh", "flat", "retained"]
+    if report["conditions"].get("ordered"):
+        arms = ["conventional", "adapter", "ordered", "previous", "retained"]
     edits = ["note", "stop", "carrier"]
     groups = {}
     for record in records:

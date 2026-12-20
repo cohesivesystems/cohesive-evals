@@ -61,8 +61,8 @@ Mongo<Profile>("profiles");
 ISearch? view = arm switch
 {
     "conventional" => new Conventional(sql, db, "bench", 1, operators),
-    "adapter" => new Search(sql, db, "bench", 1, operators),
-    "fresh" or "retained" or "flat" => null,
+    "adapter" or "ordered" => new Search(sql, db, "bench", 1, operators),
+    "fresh" or "retained" or "flat" or "previous" => null,
     _ => throw new ArgumentException(arm)
 };
 var empty = Search.Build().Differentiate<Load>(new(1,100,1200));
@@ -82,6 +82,16 @@ async Task<int> Publish<T>(T? before, T after) where T : class
 {
     if (view is not null)
     {
+#if ORDERED
+        if (arm == "ordered")
+        {
+            if (await ((Search)view).view.ApplyOrderedAsync(before, after) != 1)
+                throw new Mismatch("Expected exactly one published root");
+            return 0;
+        }
+#else
+        if (arm == "ordered") throw new InvalidOperationException("Ordered SDK required");
+#endif
         await view.ApplyAsync(before, after);
         return 0;
     }
