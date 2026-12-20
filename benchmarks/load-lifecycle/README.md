@@ -1,6 +1,6 @@
 # Load Lifecycle
 
-**Design review · no author sessions or SDK changes.** Can an author add
+**References qualified locally · no author sessions or SDK changes.** Can an author add
 partial delivery without releasing a vehicle early, counting a receipt twice
 or publishing a stale load? See the [program plan](../EVALUATION-PLAN.md),
 [business contract](contract.md) and [obligations](obligations.md).
@@ -10,6 +10,18 @@ part of a shipment, with the remainder still on the vehicle. The driver can
 lose connectivity after submitting a receipt. The next dispatcher uses Load
 Search to decide whether the equipment is free. This is a designed scenario
 awaiting domain review. It does not estimate production incident frequencies.
+
+## First qualification
+
+All four references passed twice on fresh databases at both stages.
+The common evaluator caught all ten targeted C# mutations at the expected
+operation and field in both runs. See [the method and implementation
+boundaries](QUALIFICATION.md) and [the retained evidence](qualification.json).
+
+The clearest shared responsibility is handling command identity across
+loads, including rejected decisions. All four implementations explicitly
+record it. Whether existing framework hosts can take that over while
+preserving cross-load conflicts is a follow-up question.
 
 ## Sequence
 
