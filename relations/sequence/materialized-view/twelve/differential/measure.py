@@ -12,7 +12,7 @@ from cohesive_evals.evidence import sha
 from cohesive_evals.runtime import capture, run
 
 
-def build(folder, sdk):
+def build(folder, sdk, phases):
     """Build both references together, changing only symbol visibility and class names."""
     folder.mkdir()
     for path in (HERE / "Delta.csproj", HERE / "Program.cs", HERE.parent / "Contract.cs",
@@ -27,26 +27,30 @@ def build(folder, sdk):
                                                         "public static RootedRelation<Document> Build()"))
     inputs = {p.name: sha(p) for p in folder.iterdir()}
     run("dotnet", "build", str(folder), "-c", "Release", f"-p:SdkRoot={sdk}",
-        "-p:NuGetAudit=false", timeout=300)
+        "-m:1", "-nr:false", "-p:NuGetAudit=false", f"-p:TimeStages={str(phases).lower()}", timeout=300)
     return inputs
 
 
-def measure(output, sdk, flat, samples):
+def measure(output, sdk, flat, samples, phases):
     """Rotate process order and verify each published document before recording results."""
     arms = ["conventional", "adapter", "fresh", "retained", "flat"]
+    if phases:
+        arms = ["retained", "flat"]
     with verification_run(output, "load-delta", pilot.VerdictError) as session:
         session.condition = "build"
         folder = output / "bench"
-        inputs = build(folder, sdk)
+        inputs = build(folder, sdk, phases)
         control = output / "flat"
-        if build(control, flat) != inputs:
+        if build(control, flat, phases) != inputs:
             raise ValueError("Mismatched driver inputs")
         runs = []
         with pilot.mongo(session) as (mongo, image):
-            for turn in range(1 if samples == 2 else len(arms)):
-                for size in ([2, 96] if turn % 2 == 0 else [96, 2]):
+            turns = 6 if phases else len(arms)
+            for index in range(1 if samples == 2 else turns):
+                turn = index % len(arms)
+                for size in ([96] if phases else ([2, 96] if turn % 2 == 0 else [96, 2])):
                     for arm in arms[turn:] + arms[:turn]:
-                        db = session.condition = f"{arm}_{turn}_{size}"
+                        db = session.condition = f"{arm}_{index}_{size}"
                         capture("docker", "exec", session.container, "createdb", "-U", "postgres", db)
                         binary = control if arm == "flat" else folder
                         result = run("dotnet", str(binary / "bin/Release/net10.0/Delta.dll"),
@@ -57,9 +61,9 @@ def measure(output, sdk, flat, samples):
                             raise pilot.VerdictError(db, rows["failure"])
                         if len(rows) != samples * 3:
                             raise ValueError(f"Truncated run {db}")
-                        runs.append(dict(turn=turn, size=size, arm=arm, rows=rows))
+                        runs.append(dict(turn=index, size=size, arm=arm, rows=rows))
                         print(db, flush=True)
-        session.report(dict(sdk=capture("git", "-C", str(sdk), "rev-parse", "HEAD"),
+        session.report(dict(phases=phases, sdk=capture("git", "-C", str(sdk), "rev-parse", "HEAD"),
                             flat=capture("git", "-C", str(flat), "rev-parse", "HEAD"),
                             mongoImage=image, dotnet=capture("dotnet", "--version"),
                             inputs=inputs, driver=sha(Path(__file__)), runs=runs))
@@ -71,5 +75,6 @@ if __name__ == "__main__":
     parser.add_argument("sdk", type=Path)
     parser.add_argument("flat", type=Path)
     parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--phases", action="store_true")
     args = parser.parse_args()
-    measure(args.output.resolve(), args.sdk.resolve(), args.flat.resolve(), 2 if args.smoke else 48)
+    measure(args.output.resolve(), args.sdk.resolve(), args.flat.resolve(), 2 if args.smoke else 48, args.phases)

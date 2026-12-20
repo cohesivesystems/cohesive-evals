@@ -38,5 +38,37 @@ def summarize(report):
             print()
 
 
+def phases(report):
+    """Validate paired phase runs and show median per-process phase medians in microseconds."""
+    groups = {}
+    for run in report["conditions"]["runs"]:
+        arm, turn = run["arm"], run["turn"]
+        if run["size"] != 96 or len(run["rows"]) != 144:
+            raise ValueError("Unexpected phase workload")
+        for edit in ("note", "stop", "carrier"):
+            rows = [r for r in run["rows"] if r["kind"] == edit]
+            if len(rows) != 48 or any(r["providers"] for r in rows):
+                raise ValueError("Incomplete or unexpected source reads")
+            fields = ("evaluationUs", "jsonUs", "writeUs")
+            for row in rows:
+                times = [row[k] for k in fields]
+                if not all(isfinite(t) and t >= 0 for t in times) or sum(times) > row["us"] + 1:
+                    raise ValueError("Invalid phase accounting")
+            key = arm, edit, turn
+            if key in groups:
+                raise ValueError(f"Duplicate {key}")
+            groups[key] = [median(r[k] for r in rows) for k in fields]
+    if len(groups) != 36:
+        raise ValueError("Expected six paired process runs")
+    for edit in ("note", "stop", "carrier"):
+        for arm in ("flat", "retained"):
+            columns = zip(*(groups[arm, edit, turn] for turn in range(6)))
+            print(f"| {edit} | {arm} | " + " | ".join(f"{median(c):.1f}" for c in columns) + " |")
+
+
 if __name__ == "__main__":
-    summarize(json.loads(Path(sys.argv[1]).read_text()))
+    data = json.loads(Path(sys.argv[1]).read_text())
+    if data["conditions"].get("phases"):
+        phases(data)
+    else:
+        summarize(data)

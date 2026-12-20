@@ -67,6 +67,9 @@ ISearch? view = arm switch
 };
 var empty = Search.Build().Differentiate<Load>(new(1,100,1200));
 var state = empty;
+#if PHASES
+double evaluationUs = 0, jsonUs = 0, writeUs = 0;
+#endif
 if (view is not null)
 {
     await view.InitializeAsync();
@@ -85,17 +88,34 @@ async Task<int> Publish<T>(T? before, T after) where T : class
 
     // The two diagnostic arms share the same known root, providers and commit path.
     await using var transaction = await sql.BeginTransactionAsync();
+#if PHASES
+    long start = Stopwatch.GetTimestamp();
+#endif
     var update = arm == "fresh" || before is null
         ? await empty.ApplyAsync(null, root, sources)
         : await state.ApplyAsync(before, after, sources);
     if (update.AffectedRoots is not ["l"]) throw new Mismatch("Unexpected affected roots");
+#if PHASES
+    long evaluated = Stopwatch.GetTimestamp();
+    string json = update.Next.Documents["l"].GetRawText();
+    long serialized = Stopwatch.GetTimestamp();
+#endif
     await using var command = new NpgsqlCommand("""
         insert into published values ('l',$1::jsonb)
         on conflict(id) do update set doc=excluded.doc
         """, sql);
+#if PHASES
+    command.Parameters.AddWithValue(json);
+#else
     command.Parameters.AddWithValue(update.Next.Documents["l"].GetRawText());
+#endif
     await command.ExecuteNonQueryAsync();
     await transaction.CommitAsync();
+#if PHASES
+    evaluationUs = Stopwatch.GetElapsedTime(start, evaluated).TotalMicroseconds;
+    jsonUs = Stopwatch.GetElapsedTime(evaluated, serialized).TotalMicroseconds;
+    writeUs = Stopwatch.GetElapsedTime(serialized).TotalMicroseconds;
+#endif
     state = update.Next;
     return update.ReusedChildProjections;
 }
@@ -145,6 +165,9 @@ async Task Measure<T>(string kind, T original, T edited, string set, string rese
         bytes = GC.GetTotalAllocatedBytes(true) - bytes;
         await Check(kind,changed);
         if (i >= 0) results.Add(new { kind, us, bytes, providers = view is null ? reads : (int?)null,
+#if PHASES
+            evaluationUs, jsonUs, writeUs,
+#endif
             reusedChildren = view is null ? reused : (int?)null });
     }
 }
