@@ -94,3 +94,10 @@ python3.11 -m unittest discover -s "$p"
 The [Subjects replay](subjects/README.md) preserves this reference and its
 qualification. On SDK ec0fd873 the cancellation service can directly declare
 both 200 and 202. The replay uses the same task, cold handoff and grader.
+
+## Follow-up on delayed Alchemy delivery
+
+The [Alchemy recovery replay](alchemy-recovery/README.md) reproduces the
+five-second miss with a recently interrupted inbox and qualifies a separate
+repair on both a held lease and the unmodified handoff. The original miss
+and successful repeat remain recorded.

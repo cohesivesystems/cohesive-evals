@@ -74,3 +74,27 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(result["releases"], {NORTH: 1 + result["races"]["reserve"], SOUTH: 1})
                 for account, count in result["releases"].items():
                     self.assertGreaterEqual(result["releaseAttempts"][account]["POST"], count)
+
+    def test_alchemy_recovery(self):
+        """Tie the retained-lease failure and both recovery runs to the historical tree and checks."""
+        folder = HERE / "compensation/alchemy-recovery"
+        parent = read_json(folder.parent / "alchemy-results.json")
+        report = read_json(folder / "results.json")
+        self.assertEqual(report["parent"], parent["application"])
+        self.assertNotEqual(report["application"], parent["application"])
+        self.assertEqual(report["handoff"], parent["handoff"])
+        for name, expected in report["inputs"].items():
+            self.assertEqual(sha(folder / name), expected, name)
+        failure = read_json(folder.parent / "subjects/rechecks.json")["alchemy"]["attempts"][0]
+        self.assertEqual(report["control"]["result"], failure)
+        for run in ("control", "repair"):
+            self.assertGreater(report[run]["storage"]["remainingMs"], 0)
+        self.assertTrue(report["control"]["storage"]["releaseInInbox"] or
+                        report["control"]["storage"]["releaseInOutbox"])
+        for result in (report["repair"]["result"], report["ordinary"]):
+            self.assertEqual(result["kind"], "passed")
+            self.assertEqual(result["p1"]["kind"], "passed")
+            self.assertEqual(result["lostReplies"], ["reserve", "release"])
+            self.assertEqual(result["kills"], 2)
+            self.assertEqual(sum(result["races"].values()), ROUNDS)
+            self.assertEqual(result["releases"], {NORTH: 1 + result["races"]["reserve"], SOUTH: 1})
