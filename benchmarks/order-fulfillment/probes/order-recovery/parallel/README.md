@@ -1,5 +1,7 @@
 # Concurrent PostgreSQL shipping orders
 
+[Checkpoint profiling](loads/README.md) found the shared adapter's one-entry history was usually occupied by another order at eight lanes. Keeping one adapter per lane on the same connection pool reduced paired load time by 32.5% and improved paired throughput by 37.8% on the merged SDK.
+
 Eight concurrent orders delivered **3.11×** the throughput of one in the paired comparison. Median order latency rose from **350 to 879 ms**. Most of that increase was inside the durable store. Time spent waiting on the three simulated services and any payment recovery stayed close to 44 ms.
 
 ## Equal work at each concurrency

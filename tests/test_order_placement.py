@@ -47,6 +47,84 @@ NATIVE = PROBE / "native"
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
 
+    def test_order_recovery_parallel_loads(self):
+        """Independently reconcile load phases and paired wall times across both placements."""
+        probe = PROBE.parent / "order-recovery"
+        folder = probe / "parallel" / "loads"
+        report = order_recovery_parallel.replay(probe, loads=True)
+        wall = {}
+        for role, profiles in report["profiles"].items():
+            raw = read_trials(folder / "profiles" / role, ("first",))["first"]
+            timings = read_trials(folder / role)
+            rejected = folder / role / "excluded"
+            self.assertEqual(
+                sorted(report["timings"][role]["excluded"]),
+                sorted(p.name.removesuffix(".json.gz") for p in rejected.glob("*.json.gz")),
+            )
+            for width, counts in profiles.items():
+                with self.subTest(role=role, width=width):
+                    loads = [
+                        call
+                        for b in raw["batches"]
+                        if b["width"] == int(width) and b["round"] >= 0
+                        for lane in b["lanes"]
+                        for row in lane
+                        for call in row["calls"]
+                        if call["kind"] == "load"
+                    ]
+                    self.assertEqual(counts["orders"], 72)
+                    self.assertEqual(counts["calls"], len(loads))
+                    self.assertEqual(sum(counts["paths"].values()), len(loads))
+                    self.assertEqual(
+                        counts["paths"]["other"],
+                        sum("other" in c["phases"] for c in loads),
+                    )
+                    means = counts["msPerOrder"]
+                    self.assertAlmostEqual(
+                        means["load"], sum(c["elapsed"] for c in loads) / 72e6
+                    )
+                    self.assertAlmostEqual(
+                        means["load"], sum(v for k, v in means.items() if k != "load")
+                    )
+                    wall[role, width] = [
+                        b["elapsed"]
+                        for trial in timings.values()
+                        for b in trial["batches"]
+                        if b["round"] >= 0 and b["width"] == int(width)
+                    ]
+        for width, values in report["paired"].items():
+            ratios = [
+                new / old
+                for new, old in zip(
+                    wall["candidate", width], wall["baseline", width], strict=True
+                )
+            ]
+            self.assertEqual(len(ratios), 9)
+            self.assertAlmostEqual(
+                values["batchDuration"]["pairedRatio"], median(ratios)
+            )
+
+    def test_order_recovery_parallel_clock_corruption(self):
+        """Reject switched clocks, impossible receipt reuse and times outside the wrapper."""
+        folder = PROBE.parent / "order-recovery/parallel/loads/profiles/baseline"
+        data = read_trials(folder, ("first",))["first"]
+        call = next(
+            c
+            for b in data["batches"]
+            for lane in b["lanes"]
+            for row in lane
+            for c in row["calls"]
+            if c["kind"] == "load" and "history" in c["phases"]
+        )
+        check = order_recovery_parallel.load_path
+        with self.assertRaisesRegex(ValueError, "non-load"):
+            check(dict(call, kind="commit"))
+        with self.assertRaisesRegex(ValueError, "intervals"):
+            check(dict(call, elapsed=1))
+        phases = {"other" if k == "same" else k: v for k, v in call["phases"].items()}
+        with self.assertRaisesRegex(ValueError, "reconstruction path"):
+            check(dict(call, phases=phases))
+
     def test_order_recovery_parallel(self):
         """Recalculate rates from elapsed batches and verify the workload stays balanced."""
         probe = PROBE.parent / "order-recovery"

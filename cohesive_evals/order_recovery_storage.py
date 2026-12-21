@@ -555,14 +555,20 @@ def alternating_trials():
 
 def collect_alternating(probe, sdk, work):
     """Build both pins once and alternate complete native trials on fresh databases."""
+    builds = {role: (revision, ()) for role, revision in MATCHED.items()}
+    return collect_pair(probe, sdk, work, builds, recovery.COUNT)
+
+
+def collect_pair(probe, sdk, work, builds, count):
+    """Capture two pinned worker builds in matching rotations with fresh databases."""
     source = probe / "matrix"
     folder = work / "results"
     clients = {}
     manifests = {}
-    for role, revision in MATCHED.items():
-        client = recovery.prepare_worker(probe, sdk, work / role, revision, ())
+    for role, (revision, patches) in builds.items():
+        client = recovery.prepare_worker(probe, sdk, work / role, revision, patches)
         clients[role] = client
-        manifests[role] = matrix.trial_manifest(source, client, revision, ())
+        manifests[role] = matrix.trial_manifest(source, client, revision, patches)
         manifests[role]["trials"] = {}
         (folder / role).mkdir(parents=True)
     for index, name, role in alternating_trials():
@@ -572,7 +578,7 @@ def collect_alternating(probe, sdk, work):
             work / role / name,
             target,
             index,
-            str(recovery.COUNT),
+            str(count),
             isolation=order_isolation.QuietHost,
         )
         manifests[role]["trials"][target.name] = sha(target)
