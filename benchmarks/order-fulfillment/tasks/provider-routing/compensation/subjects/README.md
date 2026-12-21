@@ -54,3 +54,13 @@ PYTHONPATH=. python3.11 "$p/compensation/subjects/qualify_subjects.py" \
   "$scratch/return-cohesive/work" "$feed" "$scratch/p1-cohesive" "$scratch/subjects"
 PYTHONPATH=. python3.11 -m unittest discover -s "$p"
 ```
+
+## Unchanged reference checks
+
+[Fresh checks](rechecks.json) used the frozen conventional and Alchemy
+applications. Both predecessor controls gave the expected 409. Conventional
+passed. Alchemy accepted cancellation but no release request reached North
+within the five-second observation period on the first run. A separate cold
+restore of the identical application passed the same grader, including all
+eight races. The initial miss remains unexplained. These checks leave the
+original grades intact.

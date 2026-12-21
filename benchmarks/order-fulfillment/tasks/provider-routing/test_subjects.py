@@ -27,3 +27,20 @@ class SubjectReplayTests(unittest.TestCase):
             self.assertEqual(result["p1"][key], parent["result"]["p1"][key])
         self.assertEqual(sum(result["races"].values()), ROUNDS)
         self.assertEqual(result["releases"], {NORTH: 1 + result["races"]["reserve"], SOUTH: 1})
+
+    def test_unchanged_references(self):
+        """Preserve the first timeout alongside the isolated repeat on the identical Alchemy tree."""
+        folder = HERE / "compensation"
+        rechecks = read_json(folder / "subjects/rechecks.json")
+        for arm in ("conventional", "alchemy"):
+            original = folder / (arm + "-results.json")
+            record = rechecks[arm]
+            self.assertEqual(record["original"], sha(original))
+            self.assertEqual(record["application"], read_json(original)["application"])
+            self.assertEqual(record["control"], read_json(original)["control"])
+            self.assertEqual(record["attempts"][-1]["kind"], "passed")
+        first, repeat = rechecks["alchemy"]["attempts"]
+        self.assertEqual(first["kind"], "behavioral")
+        self.assertEqual(first["assertion"], "release-unavailable")
+        self.assertEqual(first["observed"], [[], []])
+        self.assertEqual(sum(repeat["races"].values()), ROUNDS)
