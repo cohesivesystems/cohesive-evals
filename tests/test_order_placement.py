@@ -26,6 +26,7 @@ from cohesive_evals import (
     order_read_write,
     order_recovery,
     order_recovery_parallel,
+    order_recovery_serial,
     order_recovery_storage,
     order_reduction,
     order_saturation,
@@ -46,6 +47,81 @@ NATIVE = PROBE / "native"
 
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
+
+    def test_order_recovery_serial(self):
+        """Independently reconstruct matched latencies and equal-work rate ratios."""
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_serial.replay(probe)["all"]
+        ratios, rates = [], []
+        for trial in read_trials(probe / "parallel/cache/serial").values():
+            rounds = {}
+            leads = Counter()
+            for pair in trial["pairs"]:
+                rows = [pair[slot]["row"] for slot in ("first", "second")]
+                if rows[0]["replay"]:
+                    continue
+                case, leader, step, _ = rows[0]["order"].split("-")
+                leads[case, leader] += 1
+                before, after = sorted(rows, key=lambda r: r["order"])
+                ratios.append(after["elapsed"] / before["elapsed"])
+                totals = rounds.setdefault(step, [0, 0])
+                totals[0] += before["elapsed"]
+                totals[1] += after["elapsed"]
+            self.assertEqual(len(leads), 6)
+            self.assertEqual(set(leads.values()), {24})
+            rates.extend(a / b for a, b in rounds.values())
+        self.assertEqual((len(ratios), len(rates)), (432, 18))
+        self.assertAlmostEqual(
+            report["paired"]["elapsedMs"]["pairedRatio"], median(ratios)
+        )
+        self.assertAlmostEqual(report["serviceRateRatio"], median(rates))
+
+    def test_order_recovery_host_windows(self):
+        """Only retain samples inside a batch under both extreme clock alignments."""
+        # The last batch must end by 20 s. It starts 8 s after the restart,
+        # which must be at least 4 s after the initial host snapshot.
+        batch = {"start": 108_000_000_000, "elapsed": 6_000_000_000}
+        data = {
+            "resources": {
+                "before": {"timeNs": 0},
+                "after": {"timeNs": 20_000_000_000},
+                "physicalHost": {
+                    "cores": 10,
+                    "during": [
+                        {"timeNs": t * 10**9, "otherTenths": t * 100}
+                        for t in (13, 15, 17, 19)
+                    ],
+                },
+            },
+            "restart": {"begin": 100_000_000_000},
+            "batches": [batch],
+        }
+        self.assertEqual(order_recovery_serial.host_samples(data, batch), [15, 17])
+
+    def test_order_recovery_serial_corruption(self):
+        """Reject a substituted adapter, overlapping workers and a broken ledger."""
+        folder = PROBE.parent / "order-recovery/parallel/cache/serial"
+        manifest = read_json(folder / "inputs.json")
+        trial = read_trials(folder, ("first",))["first"]
+        check = order_recovery_serial.checked_pairs
+        first = trial["pairs"][0]["first"]["row"]
+        second = trial["pairs"][0]["second"]["row"]
+        for target, key, bad, message in (
+            (
+                trial["candidateBuild"],
+                "adapter",
+                trial["baselineBuild"]["adapter"],
+                "Wrong worker",
+            ),
+            (second, "begin", first["begin"] + first["elapsed"] - 1, "Overlapping"),
+            (trial["history"], first["order"], [], "Wrong service history"),
+        ):
+            with self.subTest(key=key):
+                original = target[key]
+                target[key] = bad
+                with self.assertRaisesRegex(ValueError, message):
+                    check(trial, 0, manifest)
+                target[key] = original
 
     def test_order_recovery_parallel_cache(self):
         """Require identical shared-adapter clients and independently pair load medians."""

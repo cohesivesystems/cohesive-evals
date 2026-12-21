@@ -1,6 +1,6 @@
 # Bounded checkpoint reuse in a shared PostgreSQL adapter
 
-[SDK #1242](https://github.com/cohesivesystems/cohesive/pull/1242) increased paired throughput **28.7% at four lanes and 32.7% at eight** while preserving the single shared adapter. Both widths improved in all 18 paired rounds. At one lane, throughput fell **3.5%** and latency was more variable. The single-lane result needs further investigation.
+[SDK #1242](https://github.com/cohesivesystems/cohesive/pull/1242) increased paired throughput **28.7% at four lanes and 32.7% at eight** while preserving the single shared adapter. Both widths improved in all 18 paired rounds. At one lane, throughput fell **3.5%** and latency was more variable. The [adjacent-order follow-up](serial/README.md) found a 0.4% higher service rate on the same SDK and strong evidence of unequal host load in these earlier one-lane batches. The direction of the p99 difference remains uncertain.
 
 ## What changed
 
