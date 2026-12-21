@@ -1,11 +1,12 @@
-"""Verify ordered effects and checkpoint ownership when workers contest one shipment."""
+"""Verify shipping worker ownership, payment recovery and cancellation across processes."""
 
 import argparse
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
-from cohesive_evals import order_isolation, order_recovery
+from cohesive_evals import order_isolation, order_recovery, order_recovery_cancellation
 from cohesive_evals.evidence import dump, read_json
 from cohesive_evals.order_details import matrix
 from cohesive_evals.paired import TRIALS
@@ -280,25 +281,17 @@ class Study:
     directory: str
     cases: tuple[str, ...]
     overlays: tuple[str, ...]
-    check: Callable
+    verify: Callable
+    source: str = "."
 
     def patches(self, probe):
         """Apply overlays in order to keep the existing driver and manifests pinned."""
         return tuple(probe / name / f"{name}.patch" for name in self.overlays)
 
 
-TAKEOVER = Study("takeover", tuple(SCENARIOS), ("takeover",), check_race)
-CONTENDERS = Study(
-    "contenders",
-    ("paid", "absent", "paid-crash", "absent-crash"),
-    ("takeover", "contenders"),
-    check_contenders,
-)
-
-
-def checked_trial(data, index, study=TAKEOVER):
+def check_ownership(data, index, cases, *, check):
     """Require all cases exactly once in the prescribed process launch order."""
-    cases = list(study.cases)
+    cases = list(cases)
     if (
         data["trial"] != index
         or data["count"] != len(cases)
@@ -313,17 +306,43 @@ def checked_trial(data, index, study=TAKEOVER):
     rows = {}
     for race in data["races"]:
         name = race["order"]
-        rows[name] = study.check(race, data["history"][name], data["actors"][name])
+        rows[name] = check(race, data["history"][name], data["actors"][name])
     return rows
+
+
+TAKEOVER = Study(
+    "takeover",
+    tuple(SCENARIOS),
+    ("takeover",),
+    partial(check_ownership, check=check_race),
+)
+CONTENDERS = Study(
+    "contenders",
+    ("paid", "absent", "paid-crash", "absent-crash"),
+    ("takeover", "contenders"),
+    partial(check_ownership, check=check_contenders),
+)
+CANCELLATION = Study(
+    "cancellation",
+    tuple(order_recovery_cancellation.CASES),
+    ("cancellation",),
+    order_recovery_cancellation.checked_trial,
+    source="cancellation",
+)
+
+
+def checked_trial(data, index, study=TAKEOVER):
+    """Verify a full rotation with the assertions for the selected workload."""
+    return study.verify(data, index, study.cases)
 
 
 def summarize(probe, folder, study=TAKEOVER):
     """Validate native inputs, guest isolation and every order including CPU exclusions."""
     manifest = read_json(folder / "inputs.json")
     if manifest["sdk"] != SDK or "serverArgs" in manifest or "environment" in manifest:
-        raise ValueError("Unexpected takeover build or environment")
+        raise ValueError("Unexpected shipping build or environment")
     trials = matrix.iter_verified_trials(
-        folder, probe / "matrix", study.patches(probe), TRIALS
+        folder, probe / study.source / "matrix", study.patches(probe), TRIALS
     )
     results = {}
     excluded = []
@@ -331,7 +350,7 @@ def summarize(probe, folder, study=TAKEOVER):
     for index, (name, data) in enumerate(trials):
         resources = order_isolation.verified(data["resources"], quiet=True)
         if resources["before"]["timeNs"] <= end:
-            raise ValueError("Overlapping takeover trials")
+            raise ValueError("Overlapping shipping trials")
         end = resources["after"]["timeNs"]
         results[name] = checked_trial(data, index, study)
         if index == 0:
@@ -346,7 +365,7 @@ def replay(probe, study=TAKEOVER):
     folder = probe / study.directory
     report = summarize(probe, folder, study)
     if report != read_json(folder / "summary.json"):
-        raise ValueError("Stale shipment takeover report")
+        raise ValueError("Stale shipping recovery report")
     return report
 
 
@@ -356,19 +375,30 @@ def main():
     parser.add_argument("probe", type=Path)
     parser.add_argument("--sdk", type=Path)
     parser.add_argument("--work", type=Path)
-    parser.add_argument(
+    parser.set_defaults(study=TAKEOVER)
+    studies = parser.add_mutually_exclusive_group()
+    studies.add_argument(
+        "--cancellation",
+        dest="study",
+        action="store_const",
+        const=CANCELLATION,
+        help="Cancel while authorizing payment and interrupt compensation",
+    )
+    studies.add_argument(
         "--contenders",
-        action="store_true",
+        dest="study",
+        action="store_const",
+        const=CONTENDERS,
         help="Race four workers and interrupt reconciliation",
     )
     args = parser.parse_args()
-    study = CONTENDERS if args.contenders else TAKEOVER
+    study = args.study
     probe = args.probe.resolve()
     if args.sdk is None and args.work is None:
         report = replay(probe, study)
     elif args.sdk and args.work and not args.work.resolve().is_relative_to(probe):
         folder = order_recovery.collect(
-            probe,
+            probe / study.source,
             args.sdk,
             args.work.resolve(),
             SDK,

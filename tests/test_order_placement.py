@@ -49,6 +49,78 @@ NATIVE = PROBE / "native"
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
 
+    def test_order_recovery_cancellation(self):
+        """Count net effects independently from SDK status and compensation reports."""
+        probe = PROBE.parent / "order-recovery"
+        study = order_recovery_takeover.CANCELLATION
+        report = order_recovery_takeover.replay(probe, study)
+        totals = Counter()
+        for name, trial in read_trials(probe / "cancellation").items():
+            for row in trial["cases"]:
+                events = [event["action"] for event in row["ledger"]]
+                totals.update(events)
+                self.assertNotIn("book", events)
+                self.assertEqual(events.count("applied-reserve"), 1)
+                self.assertEqual(events.count("applied-release"), 1)
+                self.assertEqual(
+                    events.count("applied-authorize"), events.count("applied-revoke")
+                )
+                if "applied-revoke" in events:
+                    self.assertLess(
+                        events.index("applied-revoke"), events.index("applied-release")
+                    )
+                self.assertEqual(
+                    report["trials"][name][row["order"]]["terminal"], "Cancelled"
+                )
+        self.assertEqual(totals["cancel"], 18)
+        self.assertEqual(totals["applied-authorize"], 15)
+        self.assertEqual(totals["declined"], 3)
+        self.assertEqual(totals["timeout"], 3)
+
+    def test_order_recovery_cancellation_corruption(self):
+        """Reject a misplaced cancel, wrong receipt, lost correction or duplicate effect."""
+        folder = PROBE.parent / "order-recovery/cancellation"
+        trial = read_trials(folder, ("first",))["first"]
+        cases = {row["order"]: row for row in trial["cases"]}
+        queued = cases["queued"]["start"]["messages"][0]
+        crash = cases["crash-revoke"]
+        release = cases["crash-release"]
+        payment = cases["lost"]["start"]["messages"][-1]
+        entry = next(item for item in crash["ledger"] if item["action"] == "revoke")
+        late = cases["early"]["ledger"].copy()
+        cancel = next(item for item in late if item["action"] == "cancel")
+        late.remove(cancel)
+        late.append(cancel)
+        for target, key, bad, message in (
+            (queued, "queued", 0, "boundary"),
+            (queued, "duplicate", "Applied", "boundary"),
+            (cases["early"], "ledger", late, "service order"),
+            (entry, "payload", "crash-revoke/reserve", "receipt"),
+            (crash["start"], "exit", 0, "interruption"),
+            (crash["cut"]["operations"], "revoke", "Dispositioned", "interruption"),
+            (release["final"], "fence", release["cut"]["fence"], "recovery"),
+            (
+                release,
+                "ledger",
+                release["ledger"] + [{"action": "release"}],
+                "service order",
+            ),
+            (payment["operations"]["authorize"], "lookups", 0, "terminal"),
+            (payment["effects"]["authorize"], "correction", "release", "compensation"),
+            (payment, "consumed", 0, "terminal"),
+            (cases["refused"]["after"], "revision", -1, "Replay"),
+        ):
+            with self.subTest(field=key, message=message):
+                original = target[key]
+                target[key] = bad
+                try:
+                    with self.assertRaisesRegex(ValueError, message):
+                        order_recovery_takeover.checked_trial(
+                            trial, 0, order_recovery_takeover.CANCELLATION
+                        )
+                finally:
+                    target[key] = original
+
     def test_order_recovery_contenders(self):
         """Cross-check worker counts and the extra lookup after each interruption."""
         probe = PROBE.parent / "order-recovery"
