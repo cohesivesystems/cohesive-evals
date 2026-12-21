@@ -47,20 +47,23 @@ class EvidenceTests(unittest.TestCase):
                 self.assertEqual(sha(archive / "search.tar.gz"), report["handoff"]["search"])
                 for name, digest in report["inputs"].items():
                     self.assertEqual(sha(HERE / name), digest, name)
-                cases = report["cases"]
-                reference = cases["reference"]
-                self.assertEqual(reference["kind"], "passed")
-                self.assertEqual(reference["recovered"], ["North", "South"])
-                self.assertEqual(reference["newOrders"], ["South", "North", "South"])
-                self.assertEqual(reference["commitments"], {"North": 3, "South": 2})
-                self.assertEqual(reference["retainedReviews"], 3)
-                for provider, minimum in (("North", 1), ("South", 2)):
-                    self.assertGreaterEqual(reference["attempts"][provider]["POST"], minimum)
-                for fault, label in (("reroute", "inherited/unexpected-attempt/South"),
-                                     ("sticky", "first-new/wrong-provider")):
-                    failed = cases[fault]
-                    self.assertEqual((failed["kind"], failed["assertion"]), ("behavioral", label))
-                    self.assertNotEqual(failed["expected"], failed["observed"])
+                self.assert_schedule(report["cases"])
+
+    def assert_schedule(self, cases):
+        """Apply the same positive schedule and named control expectations across all stacks."""
+        reference = cases["reference"]
+        self.assertEqual(reference["kind"], "passed")
+        self.assertEqual(reference["recovered"], ["North", "South"])
+        self.assertEqual(reference["newOrders"], ["South", "North", "South"])
+        self.assertEqual(reference["commitments"], {"North": 3, "South": 2})
+        self.assertEqual(reference["retainedReviews"], 3)
+        for provider, minimum in (("North", 1), ("South", 2)):
+            self.assertGreaterEqual(reference["attempts"][provider]["POST"], minimum)
+        for fault, label in (("reroute", "inherited/unexpected-attempt/South"),
+                             ("sticky", "first-new/wrong-provider")):
+            failed = cases[fault]
+            self.assertEqual((failed["kind"], failed["assertion"]), ("behavioral", label))
+            self.assertNotEqual(failed["expected"], failed["observed"])
 
     def test_pinned_provider_replay(self):
         """Check the new candidate against the exact old inputs and the original failure labels."""
@@ -85,3 +88,19 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(cases[fault]["kind"], "behavioral")
             self.assertEqual(cases[fault]["assertion"], baseline["cases"][fault]["assertion"])
             self.assertNotEqual(cases[fault]["expected"], cases[fault]["observed"])
+
+    def test_alchemy_evolution(self):
+        """Verify the real predecessor, immutable inputs and matching external grades for native Domain."""
+        folder = HERE / "alchemy"
+        report = read_json(folder / "results.json")
+        self.assertEqual(report["arm"], "alchemy-native")
+        self.assertEqual(report["moves"]["kind"], "passed")
+        self.assertEqual(len(report["moves"]["items"]), 3)
+        self.assertEqual(report["single"], dict(kind="passed", providerReservations=1, revision=1,
+                                                retainedReviews=3, restarts=2))
+        for name, digest in report["inputs"].items():
+            self.assertEqual(sha(folder / name), digest, name)
+        self.assertEqual(report["lock"], report["application"]["package-lock.json"])
+        self.assertEqual(report["application"]["tests/partner.test.js"], sha(folder / "partner.test.js"))
+        self.assertEqual(report["wire"], read_json(TASKS / "partner-reservation/evidence/conventional/wire-fuzz.json"))
+        self.assert_schedule(report["cases"])

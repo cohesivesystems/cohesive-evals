@@ -114,3 +114,26 @@ The [separate provider-binding replay](replay/README.md) uses the same
 saved Cohesive handoff with a new SDK. It replaces the reservation store
 and polling service with generic entity creation, a pinned destination
 and a receipt transition. The table above describes the original run.
+
+## Three implementations
+
+The [Alchemy reference](alchemy/README.md) evolves a native Domain application through
+reassignment, single-provider reservation and P1. The two C# applications retain their
+original inputs. The Cohesive column below uses the [SDK replay](replay/README.md).
+All three passed the same P1 schedule and detected both wrong-provider controls.
+
+| Responsibility | Conventional C# | Native Alchemy | Cohesive C# |
+| --- | --- | --- | --- |
+| Admit once | Npgsql insert from orders, unique order key, compare after conflict | Order lookup, ID index and serialized Domain command. Only the first request emits an event | Order lookup, repository create-if-absent and comparison on conflict |
+| Keep the original route | Persist provider and key in separate columns | Include provider and key in the accepted event and aggregate state | Pin provider, connection and key as one delivery identity |
+| Read pre-upgrade work | Migrate old rows to North | Decode missing provider as North | Migrate old keys to the North account while preserving the wire key |
+| Recover | Poll pending rows and issue GET then POST on a miss | Policy invokes ExternalSystem. Startup checks indexed IDs and reuses settlement and HTTP code | DeliverFrom derives work from the receipt transition. RequestProviders selects the retained account |
+| Record confirmation | UPDATE only an outstanding key | Confirm checks the key, tolerates the same receipt and rejects replacement | Transition guard and SDK claim, version and receipt checks |
+| Additional model checks | Shared external oracle | Domain Story exercises replay, conflict and stale confirmation | [Offline effect probe](replay/model/README.md) checks eligibility, request projection, confirmation and retention |
+
+The C# conventional change is a small extension of an existing worker. Alchemy makes the
+first acceptance an explicit domain event. Cohesive reuses its confirmation rule in the
+worker and in offline inspection. The three applications still own order existence,
+the meaning of an identical request and their HTTP surfaces. A useful next experiment
+would put these decisions into an atomic order/reservation command and race admission
+against order cancellation. That would exercise a cross-entity invariant absent from P1.
