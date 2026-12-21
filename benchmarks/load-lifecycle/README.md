@@ -1,6 +1,6 @@
 # Load Lifecycle
 
-**References qualified locally · no author sessions or SDK changes.** Can an author add
+**[Stage 2 calibration](calibration/README.md) · 16 sessions completed.** Can an author add
 partial delivery without releasing a vehicle early, counting a receipt twice
 or publishing a stale load? See the [program plan](../EVALUATION-PLAN.md),
 [business contract](contract.md) and [obligations](obligations.md).
@@ -69,7 +69,7 @@ Effect Cluster 2.0.0-beta.88 and Effect 4.2.1. Verify compatibility at
 qualification before locking versions. Check how much work lives in Effect
 before interpreting the Alchemy contrast.
 
-For the first calibration propose four matched blocks of four authors, one
+The first calibration used four matched blocks of four authors, one
 fresh session per stack per block, balanced so each stack runs once in each
 position. Use one model, 60,000 charged tokens and 45 minutes per session.
 Retain a draft at the first explicit verification checkpoint and a sealed final.
