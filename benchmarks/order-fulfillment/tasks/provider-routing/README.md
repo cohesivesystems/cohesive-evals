@@ -147,3 +147,9 @@ the meaning of an identical request and their HTTP surfaces.
 3. [Compensating cancellation](compensation/README.md) adds a partner release
    operation. A shopper can now cancel after admission. Recover both lost
    responses and return stock to the original provider.
+
+## Next evolution
+
+[P2](preferences/README.md) applies customer preferences only within permitted
+warehouse routes and preserves the original destination through recovery and
+cancellation. It starts from the latest qualified reference in each condition.
