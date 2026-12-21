@@ -38,3 +38,58 @@ class FallbackTests(unittest.TestCase):
         with self.assertRaises(v1.WrongObservation) as failure:
             self.audit(3, "another")
         self.assertEqual(failure.exception.result["assertion"], "same-key")
+
+
+class FallbackEvidenceTests(unittest.TestCase):
+    """Require all four live schedules to belong to one immutable application per condition."""
+
+    def checked(self, name):
+        """Reject drift in pinned executable inputs or predecessor evidence."""
+        report = checks.p1.read_json(checks.HERE / name)
+        for path, digest in report["inputs"].items():
+            self.assertEqual(checks.p1.sha(checks.HERE / path), digest, path)
+        return report
+
+    def test_all_references(self):
+        """Reconcile positive commitments, refusals, lost replies and retained controls."""
+        for arm in ("conventional", "cohesive", "alchemy"):
+            with self.subTest(arm=arm):
+                name = arm + "-results.json"
+                parent = checks.p1.read_json(checks.p3.HERE / name)
+                report = self.checked(name)
+                self.assertEqual(report["arm"], arm)
+                self.assertEqual(report["parent"], parent["application"])
+                self.assertNotEqual(report["application"], report["parent"])
+                self.assertEqual(report["handoff"], parent["handoff"])
+                self.assertEqual(report["control"]["kind"], "behavioral")
+                self.assertEqual(report["control"]["assertion"], "alternate-commit")
+                self.assertEqual(report["control"]["observed"], [])
+                self.assertEqual(report["fallback"], dict(
+                    kind="passed", orders=7, kills=3, alternateWins=[SOUTH, NORTH],
+                    declined=["limited", "both"], invalidProofs=["bad-key", "bad-code"],
+                    commitments={NORTH: 6, SOUTH: 1}, release=SOUTH))
+                for stage in ("capabilities", "preferences", "compensation"):
+                    self.assertEqual(report[stage]["kind"], "passed")
+                self.assertEqual(report["capabilities"]["commitments"], {NORTH: 5, SOUTH: 3})
+                self.assertEqual(report["preferences"]["commitments"], {NORTH: 8, SOUTH: 3})
+                self.assertEqual(report["compensation"]["lostReplies"], ["reserve", "release"])
+                self.assertEqual(report["compensation"]["p1"]["kind"], "passed")
+                self.assertEqual(sum(report["compensation"]["races"].values()), checks.race.ROUNDS)
+
+    def test_early_lookup(self):
+        """The live control changes call order while preserving the final commitments."""
+        control = self.checked("early.json")
+        self.assertEqual(control["parent"], self.checked("conventional-results.json")["application"])
+        self.assertNotEqual(control["parent"], control["application"])
+        self.assertEqual(control["early"], dict(kind="behavioral", assertion="proof-before-crossing",
+                                                expected=True, observed=False))
+
+    def test_offline_model(self):
+        """The inspected declarations must be the same ones exercised by live delivery."""
+        probe = self.checked("inspection.json")
+        model = self.checked("cohesive-results.json")
+        self.assertEqual(model["sdk"]["revision"], "f673f357b007c1789e00d07e8366fdc6961c6f69")
+        self.assertEqual(model["sdk"]["manifest"],
+                         "b6732bbd9164b603c7cbb5bf9bcbad7fdb5b96e3113b01ee922a3bbcc8931997")
+        self.assertEqual(probe["application"], model["application"])
+        self.assertEqual(probe["providers"], [NORTH, SOUTH])
