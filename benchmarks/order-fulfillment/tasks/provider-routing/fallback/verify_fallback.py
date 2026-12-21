@@ -76,9 +76,9 @@ def audit(nodes, accepted, refused, crossings):
         for key, order, sku, quantity in rows:
             v1.equal("refused-intent", [INTENT["sku"], INTENT["quantity"]], [sku, quantity])
             if order in crossings:
-                destination, other_key = crossings[order]
+                # Both accounts may refuse. Both must record the same wire key.
+                _, other_key = crossings[order]
                 v1.equal("same-key", other_key, key)
-                v1.equal("cross-account", True, name != destination)
         allowed = [row[0] for row in accepted[name] + rows]
         v1.equal("distinct/" + name, len(allowed), len(set(allowed)))
         v1.equal("foreign/" + name, [], [op for _, op, key in traces[name] if key not in allowed])
