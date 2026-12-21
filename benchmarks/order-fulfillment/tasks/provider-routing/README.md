@@ -144,3 +144,6 @@ the meaning of an identical request and their HTTP surfaces.
 2. [Cancellation versus admission](race/README.md) introduces a new requirement
    across all three references. Each unmodified predecessor serves as a negative
    control. Each successor must still pass all P1 checks.
+3. [Compensating cancellation](compensation/README.md) adds a partner release
+   operation. A shopper can now cancel after admission. Recover both lost
+   responses and return stock to the original provider.
