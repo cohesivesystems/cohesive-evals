@@ -134,6 +134,13 @@ All three passed the same P1 schedule and detected both wrong-provider controls.
 The C# conventional change is a small extension of an existing worker. Alchemy makes the
 first acceptance an explicit domain event. Cohesive reuses its confirmation rule in the
 worker and in offline inspection. The three applications still own order existence,
-the meaning of an identical request and their HTTP surfaces. A useful next experiment
-would put these decisions into an atomic order/reservation command and race admission
-against order cancellation. That would exercise a cross-entity invariant absent from P1.
+the meaning of an identical request and their HTTP surfaces.
+
+## Follow-up experiments
+
+1. [Atomic admission and declarative binding](atomic/README.md) moves the Cohesive
+   admission decision into a Process and projects POST and GET from a service.
+   It reuses the SDK replay's checked source and pending handoff.
+2. [Cancellation versus admission](race/README.md) introduces a new requirement
+   across all three references. Each unmodified predecessor serves as a negative
+   control. Each successor must still pass all P1 checks.
