@@ -28,6 +28,7 @@ from cohesive_evals import (
     order_recovery_parallel,
     order_recovery_serial,
     order_recovery_storage,
+    order_recovery_takeover,
     order_reduction,
     order_saturation,
     order_tail,
@@ -47,6 +48,48 @@ NATIVE = PROBE / "native"
 
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
+
+    def test_order_recovery_takeover(self):
+        """An expired owner loses its fence and only a confirmed absence allows retry."""
+        report = order_recovery_takeover.replay(PROBE.parent / "order-recovery")
+        self.assertEqual(len(report["trials"]), 3)
+        for trial in report["trials"].values():
+            self.assertEqual(trial["live"]["winner"], "original")
+            for name in ("paused", "absent"):
+                self.assertEqual(trial[name]["winner"], "replacement")
+                before, after = trial[name]["fence"]
+                self.assertGreater(after, before)
+                self.assertEqual(trial[name]["reconciliations"], 1)
+            self.assertEqual(trial["paused"]["attempts"], 1)
+            self.assertEqual(trial["absent"]["attempts"], 2)
+
+    def test_order_recovery_takeover_corruption(self):
+        """Reject spurious ownership, a repeated charge, a stale write and a noisy replay."""
+        folder = PROBE.parent / "order-recovery/takeover"
+        trial = read_trials(folder, ("first",))["first"]
+        live, paused, absent = trial["races"]
+        for target, key, bad, message in (
+            (live["held"], "renewed", live["before"]["renewed"], "ownership"),
+            (live["replacement"], "steps", ["Applied"], "worker outcome"),
+            (paused["late"], "steps", ["Applied"], "worker outcome"),
+            (paused["final"], "revision", paused["final"]["revision"] + 1, "Stale"),
+            (paused["replay"], "http", 1, "replay"),
+            (
+                trial["history"],
+                "paused",
+                trial["history"]["paused"] + ["authorize"],
+                "history",
+            ),
+            (trial["actors"]["absent"], 2, absent["late"]["worker"], "calling worker"),
+            (absent["replacement"], "attempts", 1, "evidence"),
+            (absent["after"], "owner", absent["late"]["worker"], "replay"),
+        ):
+            with self.subTest(key=key, message=message):
+                original = target[key]
+                target[key] = bad
+                with self.assertRaisesRegex(ValueError, message):
+                    order_recovery_takeover.checked_trial(trial, 0)
+                target[key] = original
 
     def test_order_recovery_serial(self):
         """Independently reconstruct matched latencies and equal-work rate ratios."""
