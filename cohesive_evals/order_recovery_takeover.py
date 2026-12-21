@@ -1,6 +1,8 @@
 """Verify ordered effects and checkpoint ownership when workers contest one shipment."""
 
 import argparse
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from cohesive_evals import order_isolation, order_recovery
@@ -13,7 +15,7 @@ SCENARIOS = {"live": "clean", "paused": "lost", "absent": "retry"}
 LEASE_TICKS = 30_000_000  # Three seconds in .NET TimeSpan ticks.
 
 
-def check_snapshot(state, worker, fence, *, complete):
+def check_snapshot(state, worker, fence, *, complete, pending="Dispatched"):
     """Require a valid lease and the expected payment and terminal state at this boundary."""
     if (
         state["owner"] != worker
@@ -21,14 +23,14 @@ def check_snapshot(state, worker, fence, *, complete):
         or state["revision"] <= 0
         or state["expires"] - state["renewed"] != LEASE_TICKS
         or state["terminal"] != ("Completed" if complete else "None")
-        or state["payment"] != ("Dispositioned" if complete else "Dispatched")
+        or state["payment"] != ("Dispositioned" if complete else pending)
     ):
         raise ValueError("Wrong ownership or checkpoint state")
 
 
-def check_result(result, steps, *, complete, attempts, reconciliations):
+def check_result(result, *paths, complete, attempts, reconciliations):
     """Check each recovery boundary and the evidence counts returned by this worker."""
-    if result["steps"] != steps:
+    if result["steps"] not in paths:
         raise ValueError(f"Wrong worker outcome for {result['worker']}")
     if (
         result["terminal"] != ("Completed" if complete else "None")
@@ -124,39 +126,204 @@ def check_race(race, history, actors):
     }
 
 
-def checked_trial(data, index):
-    """Require all three cases exactly once in the prescribed process launch order."""
-    cases = list(SCENARIOS)
+def check_cohort(order, contest, held, workers):
+    """Prove four distinct workers contested one revision and observed one new fence."""
+    entries = contest["attempts"]
+    if len(entries) != 4:
+        raise ValueError("Expected four contenders")
+    winners = [entry for entry in entries if entry["claim"]["disposition"] == "Applied"]
+    if len(winners) != 1:
+        raise ValueError("Expected exactly one successful acquisition")
+    winner = winners[0]
+    fence = held["fence"] + 1
+    for entry in entries:
+        worker, ready, claim = entry["worker"], entry["ready"], entry["claim"]
+        result = entry["outcome"]
+        if (
+            worker in workers
+            or not worker
+            or ready["owner"] != worker
+            or result["worker"] != worker
+            or ready["order"] != order
+            or ready["revision"] != held["revision"]
+        ):
+            raise ValueError("Wrong contender identity or revision")
+        workers.add(worker)
+        released = contest["released"]
+        if not (0 < ready["time"] <= released <= claim["begin"] < claim["end"]):
+            raise ValueError("Invalid acquisition barrier")
+        if claim["holder"] != winner["worker"] or claim["fence"] != fence:
+            raise ValueError("Contenders disagree about ownership")
+        if entry is not winner:
+            if (
+                entry["exit"] != 0
+                or claim["disposition"] != "RevisionConflict"
+                or result["http"]
+            ):
+                raise ValueError("Losing contender performed work")
+            check_result(
+                result,
+                ["RevisionConflict"],
+                complete=False,
+                attempts=1,
+                reconciliations=0,
+            )
+
+    # Linux Stopwatch uses the same monotonic clock across these processes.
+    last_start = max(entry["claim"]["begin"] for entry in entries)
+    first_end = min(entry["claim"]["end"] for entry in entries)
+    if last_start >= first_end:
+        raise ValueError("Acquisitions did not all overlap")
+    saved = contest["saved"]
+    if (
+        saved["revision"] <= held["revision"]
+        or saved["owner"] != winner["worker"]
+        or saved["fence"] != fence
+    ):
+        raise ValueError("Winner did not retain the new fence")
+    return winner
+
+
+def check_interruption(order, winner, saved, retry):
+    """Require a real exit after the lookup with no observation committed by that owner."""
+    expected = {
+        "lookup": 404 if retry else 200,
+        "body": "" if retry else f"{order}/authorize",
+    }
+    if winner["exit"] != 78 or winner["outcome"] != {
+        "worker": winner["worker"],
+        **expected,
+    }:
+        raise ValueError("Missing crash after provider response")
+    check_snapshot(
+        saved,
+        winner["worker"],
+        saved["fence"],
+        complete=False,
+        pending="ReconciliationRequired",
+    )
+    if saved["lookups"] != 0 or saved["attempts"] != 1:
+        raise ValueError("Interrupted observation was published")
+
+
+def check_contenders(race, history, actors):
+    """Check recovery across one or two ownership changes and the original worker's late return."""
+    order = race["order"]
+    retry = order.startswith("absent")
+    crash = order.endswith("-crash")
+    late, fresh = race["late"], race["replay"]
+    workers = {late["worker"], fresh["worker"]}
+    if len(workers) != 2 or len(race["rounds"]) != 1 + int(crash):
+        raise ValueError("Incorrect worker generations")
+    state = race["before"]
+    check_snapshot(state, late["worker"], 1, complete=False)
+    if state["lookups"] or state["attempts"] != 1:
+        raise ValueError("Wrong initial payment state")
+
+    expected_actors = [late["worker"], late["worker"]]
+    for index, phase in enumerate(race["rounds"]):
+        if phase["waitTicks"] <= LEASE_TICKS or phase["held"] != state:
+            raise ValueError("Order changed during expiry wait")
+        contest = phase["contest"]
+        winner = check_cohort(order, contest, state, workers)
+        state = contest["saved"]
+        expected_actors.append(winner["worker"])  # One GET per winning worker.
+        if crash and index == 0:
+            check_interruption(order, winner, state, retry)
+
+    # A restarted owner begins with an outstanding reconciliation. Only the
+    # first owner needs to turn an expired dispatch into that pending state.
+    steps = [] if crash else ["Unsupported", "ReconciliationRequired"]
+    if retry:
+        steps.extend(["Unsupported", "RetryEligible"])
+    steps.append("Applied")
+    if winner["exit"] or winner["outcome"]["http"] <= 0:
+        raise ValueError("Missing final provider work")
+    evidence = {"attempts": 1 + int(retry), "reconciliations": 1}
+    check_result(winner["outcome"], steps, complete=True, **evidence)
+    check_snapshot(state, winner["worker"], state["fence"], complete=True)
+    if state["attempts"] != evidence["attempts"] or state["lookups"] != 1:
+        raise ValueError("Wrong persisted payment history")
+    # The old owner can lose during heartbeat validation (StaleFence) or
+    # on reacquisition after HTTP returns (LeaseHeld). Neither may publish.
+    check_result(late, ["StaleFence"], ["LeaseHeld"], complete=True, **evidence)
+    check_result(fresh, ["Replayed"], complete=True, **evidence)
+    if race["final"] != state or race["after"] != state or fresh["http"]:
+        raise ValueError("Late return or replay mutated the order")
+
+    reads = 1 + int(crash)
+    lookup = "absent-authorize" if retry else "found-authorize"
+    payment = ["authorize"] if retry else ["authorize", "applied-authorize"]
+    payment.extend([lookup] * reads)
+    if retry:
+        payment.extend(["authorize", "applied-authorize"])
+    expected_actors.extend([winner["worker"]] * (1 + int(retry)))
+    if (
+        history != ["reserve", "applied-reserve", *payment, "book", "applied-book"]
+        or actors != expected_actors
+    ):
+        raise ValueError("Wrong provider history or actor")
+    return {
+        "contests": len(race["rounds"]),
+        "originalDisposition": late["steps"][0],
+        "finalFence": state["fence"],
+        "providerLookups": reads,
+        "paymentAttempts": state["attempts"],
+        "committedReconciliations": state["lookups"],
+    }
+
+
+@dataclass(frozen=True)
+class Study:
+    """Bind each archive to its case rotation, overlays and independent assertions."""
+
+    directory: str
+    cases: tuple[str, ...]
+    overlays: tuple[str, ...]
+    check: Callable
+
+    def patches(self, probe):
+        """Apply overlays in order to keep the existing driver and manifests pinned."""
+        return tuple(probe / name / f"{name}.patch" for name in self.overlays)
+
+
+TAKEOVER = Study("takeover", tuple(SCENARIOS), ("takeover",), check_race)
+CONTENDERS = Study(
+    "contenders",
+    ("paid", "absent", "paid-crash", "absent-crash"),
+    ("takeover", "contenders"),
+    check_contenders,
+)
+
+
+def checked_trial(data, index, study=TAKEOVER):
+    """Require all cases exactly once in the prescribed process launch order."""
+    cases = list(study.cases)
     if (
         data["trial"] != index
         or data["count"] != len(cases)
         or data["delayMs"] != 10
         or data["strategies"] != sorted(cases)
         or [race["order"] for race in data["races"]] != cases[index:] + cases[:index]
-        or data["history"].keys() != SCENARIOS.keys()
-        or data["actors"].keys() != SCENARIOS.keys()
+        or data["history"].keys() != set(cases)
+        or data["actors"].keys() != set(cases)
         or data["effects"] != 3 * len(cases)
     ):
         raise ValueError("Wrong takeover schedule or effect count")
     rows = {}
     for race in data["races"]:
         name = race["order"]
-        rows[name] = check_race(race, data["history"][name], data["actors"][name])
+        rows[name] = study.check(race, data["history"][name], data["actors"][name])
     return rows
 
 
-def patches(probe):
-    """Pin the takeover controller separately from the historical shipping driver."""
-    return (probe / "takeover/takeover.patch",)
-
-
-def summarize(probe, folder):
+def summarize(probe, folder, study=TAKEOVER):
     """Validate native inputs, guest isolation and every order including CPU exclusions."""
     manifest = read_json(folder / "inputs.json")
     if manifest["sdk"] != SDK or "serverArgs" in manifest or "environment" in manifest:
         raise ValueError("Unexpected takeover build or environment")
     trials = matrix.iter_verified_trials(
-        folder, probe / "matrix", patches(probe), TRIALS
+        folder, probe / "matrix", study.patches(probe), TRIALS
     )
     results = {}
     excluded = []
@@ -166,18 +333,18 @@ def summarize(probe, folder):
         if resources["before"]["timeNs"] <= end:
             raise ValueError("Overlapping takeover trials")
         end = resources["after"]["timeNs"]
-        results[name] = checked_trial(data, index)
+        results[name] = checked_trial(data, index, study)
         if index == 0:
             for token, slot, rejected in order_recovery.excluded_inputs(folder, data):
-                checked_trial(rejected, slot)
+                checked_trial(rejected, slot, study)
                 excluded.append(token)
     return {"trials": results, "excluded": excluded}
 
 
-def replay(probe):
+def replay(probe, study=TAKEOVER):
     """Fail when the committed summary differs from the verified provider evidence."""
-    folder = probe / "takeover"
-    report = summarize(probe, folder)
+    folder = probe / study.directory
+    report = summarize(probe, folder, study)
     if report != read_json(folder / "summary.json"):
         raise ValueError("Stale shipment takeover report")
     return report
@@ -189,20 +356,26 @@ def main():
     parser.add_argument("probe", type=Path)
     parser.add_argument("--sdk", type=Path)
     parser.add_argument("--work", type=Path)
+    parser.add_argument(
+        "--contenders",
+        action="store_true",
+        help="Race four workers and interrupt reconciliation",
+    )
     args = parser.parse_args()
+    study = CONTENDERS if args.contenders else TAKEOVER
     probe = args.probe.resolve()
     if args.sdk is None and args.work is None:
-        report = replay(probe)
+        report = replay(probe, study)
     elif args.sdk and args.work and not args.work.resolve().is_relative_to(probe):
         folder = order_recovery.collect(
             probe,
             args.sdk,
             args.work.resolve(),
             SDK,
-            patches(probe),
-            count=len(SCENARIOS),
+            study.patches(probe),
+            count=len(study.cases),
         )
-        report = summarize(probe, folder)
+        report = summarize(probe, folder, study)
         dump(folder / "summary.json", report)
     else:
         parser.error("Supply both --sdk and an external --work directory")

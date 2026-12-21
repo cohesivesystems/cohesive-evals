@@ -49,6 +49,68 @@ NATIVE = PROBE / "native"
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
 
+    def test_order_recovery_contenders(self):
+        """Cross-check worker counts and the extra lookup after each interruption."""
+        probe = PROBE.parent / "order-recovery"
+        study = order_recovery_takeover.CONTENDERS
+        report = order_recovery_takeover.replay(probe, study)
+        totals = Counter()
+        for name, data in read_trials(probe / "contenders").items():
+            for race in data["races"]:
+                case = race["order"]
+                result = report["trials"][name][case]
+                lookups = [
+                    call
+                    for call in data["history"][case]
+                    if call in ("found-authorize", "absent-authorize")
+                ]
+                self.assertEqual(result["providerLookups"], len(lookups))
+                self.assertEqual(result["committedReconciliations"], 1)
+                for phase in race["rounds"]:
+                    for entry in phase["contest"]["attempts"]:
+                        totals[entry["claim"]["disposition"]] += 1
+                        if entry["exit"] == 78:
+                            totals["crash"] += 1
+        self.assertEqual(totals, {"Applied": 18, "RevisionConflict": 54, "crash": 6})
+
+    def test_order_recovery_contender_corruption(self):
+        """Reject false races, false exits, lost lookups and late overwrites."""
+        folder = PROBE.parent / "order-recovery/contenders"
+        trial = read_trials(folder, ("first",))["first"]
+        race = next(r for r in trial["races"] if r["order"] == "paid-crash")
+        first, second = (phase["contest"] for phase in race["rounds"])
+        winner = next(a for a in first["attempts"] if a["exit"] == 78)
+        loser = next(a for a in first["attempts"] if a["exit"] == 0)
+        last = max(first["attempts"], key=lambda a: a["claim"]["end"])
+        earliest_end = min(a["claim"]["end"] for a in first["attempts"])
+        history = trial["history"]["paid-crash"].copy()
+        history.remove("found-authorize")
+        for target, key, bad, message in (
+            (loser["claim"], "disposition", "Applied", "exactly one"),
+            (loser["ready"], "revision", -1, "revision"),
+            (first, "released", 0, "barrier"),
+            (last["claim"], "begin", earliest_end, "overlap"),
+            (loser["outcome"], "http", 1, "Losing contender"),
+            (winner, "exit", 0, "Missing crash"),
+            (winner["outcome"], "lookup", 404, "Missing crash"),
+            (first["saved"], "lookups", 1, "Interrupted observation"),
+            (second["saved"], "fence", first["saved"]["fence"], "new fence"),
+            (trial["history"], "paid-crash", history, "provider history"),
+            (trial["actors"]["paid-crash"], 3, winner["worker"], "provider history"),
+            (race["late"], "steps", ["Applied"], "worker outcome"),
+            (race["final"], "revision", -1, "Late return"),
+        ):
+            with self.subTest(field=key, message=message):
+                original = target[key]
+                target[key] = bad
+                try:
+                    with self.assertRaisesRegex(ValueError, message):
+                        order_recovery_takeover.checked_trial(
+                            trial, 0, order_recovery_takeover.CONTENDERS
+                        )
+                finally:
+                    target[key] = original
+
     def test_order_recovery_takeover(self):
         """An expired owner loses its fence and only a confirmed absence allows retry."""
         report = order_recovery_takeover.replay(PROBE.parent / "order-recovery")
