@@ -1,0 +1,76 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -25,11 +25,7 @@
+ builder.Services.AddSingleton<ReadReviews>(p => ReviewReader.Prepare(p.GetRequiredService<NpgsqlDataSource>()));
+ builder.Services.AddHostedService<ReviewService>();
+ builder.Services.AddSingleton<PartnerReservationStore>();
+-builder.Services.AddHttpClient("PartnerInventory", client =>
+-{
+-    client.BaseAddress = new Uri("http://127.0.0.1:8181/");
+-    client.Timeout = TimeSpan.FromSeconds(1);
+-}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
++builder.Services.AddSingleton(ReservationRoute.Register(builder));
+ builder.Services.AddHostedService<PartnerReservations>();
+ var app = builder.Build();
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
+--- a/src/Fulfillment.Application/PartnerReservationStore.cs
++++ b/src/Fulfillment.Application/PartnerReservationStore.cs
+@@ -4,24 +4,25 @@
+ namespace Fulfillment.Application;
+ 
+ internal sealed record PartnerIntent(string OrderId, string Sku, int Quantity);
+-internal sealed record PendingPartnerReservation(string Key, PartnerIntent Intent);
++internal sealed record PendingPartnerReservation(string Key, PartnerIntent Intent, string Provider);
+ internal sealed record PartnerReservationView(string State, string? Reference, int Revision);
+ 
+-internal sealed class PartnerReservationStore(NpgsqlDataSource database)
++internal sealed class PartnerReservationStore(NpgsqlDataSource database, ReservationRoute route)
+ {
+     public async Task<int> Admit(PartnerIntent intent)
+     {
+         // Store UTF-8 bytes so all JSON strings (including embedded NULs) round-trip.
+         var sku = Encoding.UTF8.GetBytes(intent.Sku);
+         await using var insert = database.CreateCommand("""
+-            INSERT INTO partner_reservations (order_id, sku, quantity, provider_key)
+-            SELECT id, $2, $3, $4 FROM orders WHERE id = $1
++            INSERT INTO partner_reservations (order_id, sku, quantity, provider_key, provider)
++            SELECT id, $2, $3, $4, $5 FROM orders WHERE id = $1
+             ON CONFLICT (order_id) DO NOTHING
+             """);
+         insert.Parameters.AddWithValue(intent.OrderId);
+         insert.Parameters.AddWithValue(sku);
+         insert.Parameters.AddWithValue(intent.Quantity);
+         insert.Parameters.AddWithValue(Guid.NewGuid().ToString("D"));
++        insert.Parameters.AddWithValue(route.Provider);
+         if (await insert.ExecuteNonQueryAsync() == 1) return StatusCodes.Status202Accepted;
+ 
+         // A separate statement gets a fresh snapshot if the insert waited on concurrent admission.
+@@ -56,7 +57,7 @@
+     public async Task<List<PendingPartnerReservation>> ReadPending(CancellationToken cancellationToken)
+     {
+         await using var command = database.CreateCommand("""
+-            SELECT provider_key, order_id, sku, quantity FROM partner_reservations
++            SELECT provider_key, order_id, sku, quantity, provider FROM partner_reservations
+             WHERE provider_reference IS NULL
+             """);
+         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+@@ -64,7 +65,7 @@
+         while (await reader.ReadAsync(cancellationToken))
+         {
+             pending.Add(new(reader.GetString(0),
+-                new(reader.GetString(1), Encoding.UTF8.GetString(reader.GetFieldValue<byte[]>(2)), reader.GetInt32(3))));
++                new(reader.GetString(1), Encoding.UTF8.GetString(reader.GetFieldValue<byte[]>(2)), reader.GetInt32(3)), reader.GetString(4)));
+         }
+         return pending;
+     }
+--- a/src/Fulfillment.Application/PartnerReservations.cs
++++ b/src/Fulfillment.Application/PartnerReservations.cs
+@@ -52,7 +52,7 @@
+     {
+         try
+         {
+-            using var client = clients.CreateClient("PartnerInventory");
++            using var client = clients.CreateClient(pending.Provider);
+             using var lookup = await client.GetAsync(
+                 $"reservations/by-key/{Uri.EscapeDataString(pending.Key)}", cancellationToken);
+ 
