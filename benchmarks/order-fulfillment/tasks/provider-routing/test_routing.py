@@ -104,3 +104,15 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(report["application"]["tests/partner.test.js"], sha(folder / "partner.test.js"))
         self.assertEqual(report["wire"], read_json(TASKS / "partner-reservation/evidence/conventional/wire-fuzz.json"))
         self.assert_schedule(report["cases"])
+
+    def test_atomic_admission(self):
+        """Pin the service replay to the original unresolved order and check both broken routes."""
+        folder = HERE / "atomic"
+        report = read_json(folder / "results.json")
+        replay = read_json(HERE / "replay/results.json")
+        for name in ("sdk", "handoff"):
+            self.assertEqual(replay[name], report[name])
+        for name, digest in report["inputs"].items():
+            self.assertEqual(sha(folder / name), digest, name)
+        self.assertEqual(report["application"]["Admission.cs"], sha(folder / "Admission.cs"))
+        self.assert_schedule(report["cases"])
