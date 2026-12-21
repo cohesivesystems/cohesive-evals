@@ -61,3 +61,27 @@ class EvidenceTests(unittest.TestCase):
                     failed = cases[fault]
                     self.assertEqual((failed["kind"], failed["assertion"]), ("behavioral", label))
                     self.assertNotEqual(failed["expected"], failed["observed"])
+
+    def test_pinned_provider_replay(self):
+        """Check the new candidate against the exact old inputs and the original failure labels."""
+        folder = HERE / "replay"
+        replay = read_json(folder / "results.json")
+        baseline = read_json(HERE / "cohesive-results.json")
+        self.assertEqual(baseline["handoff"], replay["handoff"])
+        self.assertEqual(replay["sdk"], "62d776dbf469a7349aa872ee3b6854b8074bfd1c")
+        self.assertEqual(replay["manifest"], "36c097f077179cdd86f5edae8316b39d46e85b4d6daa57775052ae4dffde8f09")
+        for name, digest in replay["inputs"].items():
+            self.assertEqual(sha(folder / name), digest, name)
+        self.assertEqual(replay["application"]["PartnerReservations.cs"], sha(folder / "PartnerReservations.cs"))
+        self.assertNotIn("PartnerReservationStore.cs", replay["application"])
+        cases = replay["cases"]
+        reference = cases["reference"]
+        for key in ("kind", "recovered", "newOrders", "commitments", "retainedReviews"):
+            self.assertEqual(baseline["cases"]["reference"][key], reference[key], key)
+        for provider, submissions in (("North", 1), ("South", 2)):
+            self.assertGreaterEqual(reference["attempts"][provider]["POST"], submissions)
+            self.assertGreaterEqual(reference["attempts"][provider]["GET"], 1)
+        for fault in ("reroute", "sticky"):
+            self.assertEqual(cases[fault]["kind"], "behavioral")
+            self.assertEqual(cases[fault]["assertion"], baseline["cases"][fault]["assertion"])
+            self.assertNotEqual(cases[fault]["expected"], cases[fault]["observed"])

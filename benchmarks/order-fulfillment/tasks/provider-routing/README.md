@@ -107,3 +107,10 @@ argument, which failed compilation under warnings-as-errors. It received
 no behavioral credit. The corrected control changes the assigned provider
 at configuration time. Both final runs start from the unmodified v1
 applications and restore fresh copies of each pending checkpoint.
+
+## Follow-up SDK replay
+
+The [separate provider-binding replay](replay/README.md) uses the same
+saved Cohesive handoff with a new SDK. It replaces the reservation store
+and polling service with generic entity creation, a pinned destination
+and a receipt transition. The table above describes the original run.
