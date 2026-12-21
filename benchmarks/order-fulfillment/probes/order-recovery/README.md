@@ -1,5 +1,9 @@
 # Shipping orders through a durable process
 
+[Bounded checkpoint reuse](parallel/cache/README.md) increased paired throughput by 28.7% at four lanes and 32.7% at eight with one shared PostgreSQL adapter. One-lane throughput fell 3.5% across two sweeps.
+
+[Concurrent shipping](parallel/README.md) measured **3.11×** paired throughput at eight lanes versus one, with median latency rising from **350 to 879 ms**. The sweep covers 648 independent PostgreSQL orders with equal numbers of clean payments, lost replies and retries.
+
 [Write stall investigation](storage/stalls/README.md) traced eight reproduced delays to PostgreSQL synchronizing its write-ahead log. The latest alternating comparison retained 13 stalls on the parent and none on the candidate. The clean order median moved from 354 to 299 ms. No SDK or durability setting changed for this comparison.
 
 [Checkpoint reconstruction](storage/loads/README.md) reduced median clean orders from **337 to 289 ms** in alternating trials. The initial comparison measured **339 to 320 ms** with intermittent write stalls. Separate worker allocation controls measured **214 to 202 MB**.

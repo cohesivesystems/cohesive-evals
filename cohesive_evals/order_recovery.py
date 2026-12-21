@@ -165,7 +165,14 @@ STALL_NS = 50_000_000
 
 
 def excluded_trials(folder, reference):
-    """Verify noisy reproductions separately. Never include them in qualifying timing data."""
+    """Validate serial recovery outcomes even when the host was too busy for timing."""
+    for name, index, trial in excluded_inputs(folder, reference):
+        check_orders(trial, index, allocations=False)
+        yield name, trial
+
+
+def excluded_inputs(folder, reference):
+    """Check excluded digests, binary identity and host failure before workload replay."""
     index = folder / "excluded.json"
     if not index.exists():
         return
@@ -196,8 +203,7 @@ def excluded_trials(folder, reference):
                 raise
         else:
             raise ValueError("Qualifying trial in excluded archive")
-        check_orders(trial, TRIALS.index(trial_name), allocations=False)
-        yield name, trial
+        yield name, TRIALS.index(trial_name), trial
 
 
 def store_intervals(data):
@@ -333,7 +339,16 @@ def prepare_worker(probe, sdk, work, revision, patches, sdk_patch=None):
 
 
 def collect(
-    probe, sdk, work, revision, patches, *, names=TRIALS, sdk_patch=None, server_args=()
+    probe,
+    sdk,
+    work,
+    revision,
+    patches,
+    *,
+    names=TRIALS,
+    sdk_patch=None,
+    server_args=(),
+    count=COUNT,
 ):
     """Export a clean SDK and run the isolated shipping matrix, pinning any instrumentation."""
     source = probe / "matrix"
@@ -345,7 +360,7 @@ def collect(
         revision,
         patches + ((sdk_patch,) if sdk_patch else ()),
         names,
-        str(COUNT),
+        str(count),
         isolation=order_isolation.QuietHost,
         server_args=server_args,
     )

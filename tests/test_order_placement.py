@@ -25,6 +25,8 @@ from cohesive_evals import (
     order_races,
     order_read_write,
     order_recovery,
+    order_recovery_parallel,
+    order_recovery_serial,
     order_recovery_storage,
     order_reduction,
     order_saturation,
@@ -45,6 +47,302 @@ NATIVE = PROBE / "native"
 
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
+
+    def test_order_recovery_serial(self):
+        """Independently reconstruct matched latencies and equal-work rate ratios."""
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_serial.replay(probe)["all"]
+        ratios, rates = [], []
+        for trial in read_trials(probe / "parallel/cache/serial").values():
+            rounds = {}
+            leads = Counter()
+            for pair in trial["pairs"]:
+                rows = [pair[slot]["row"] for slot in ("first", "second")]
+                if rows[0]["replay"]:
+                    continue
+                case, leader, step, _ = rows[0]["order"].split("-")
+                leads[case, leader] += 1
+                before, after = sorted(rows, key=lambda r: r["order"])
+                ratios.append(after["elapsed"] / before["elapsed"])
+                totals = rounds.setdefault(step, [0, 0])
+                totals[0] += before["elapsed"]
+                totals[1] += after["elapsed"]
+            self.assertEqual(len(leads), 6)
+            self.assertEqual(set(leads.values()), {24})
+            rates.extend(a / b for a, b in rounds.values())
+        self.assertEqual((len(ratios), len(rates)), (432, 18))
+        self.assertAlmostEqual(
+            report["paired"]["elapsedMs"]["pairedRatio"], median(ratios)
+        )
+        self.assertAlmostEqual(report["serviceRateRatio"], median(rates))
+
+    def test_order_recovery_host_windows(self):
+        """Only retain samples inside a batch under both extreme clock alignments."""
+        # The last batch must end by 20 s. It starts 8 s after the restart,
+        # which must be at least 4 s after the initial host snapshot.
+        batch = {"start": 108_000_000_000, "elapsed": 6_000_000_000}
+        data = {
+            "resources": {
+                "before": {"timeNs": 0},
+                "after": {"timeNs": 20_000_000_000},
+                "physicalHost": {
+                    "cores": 10,
+                    "during": [
+                        {"timeNs": t * 10**9, "otherTenths": t * 100}
+                        for t in (13, 15, 17, 19)
+                    ],
+                },
+            },
+            "restart": {"begin": 100_000_000_000},
+            "batches": [batch],
+        }
+        self.assertEqual(order_recovery_serial.host_samples(data, batch), [15, 17])
+
+    def test_order_recovery_serial_corruption(self):
+        """Reject a substituted adapter, overlapping workers and a broken ledger."""
+        folder = PROBE.parent / "order-recovery/parallel/cache/serial"
+        manifest = read_json(folder / "inputs.json")
+        trial = read_trials(folder, ("first",))["first"]
+        check = order_recovery_serial.checked_pairs
+        first = trial["pairs"][0]["first"]["row"]
+        second = trial["pairs"][0]["second"]["row"]
+        for target, key, bad, message in (
+            (
+                trial["candidateBuild"],
+                "adapter",
+                trial["baselineBuild"]["adapter"],
+                "Wrong worker",
+            ),
+            (second, "begin", first["begin"] + first["elapsed"] - 1, "Overlapping"),
+            (trial["history"], first["order"], [], "Wrong service history"),
+        ):
+            with self.subTest(key=key):
+                original = target[key]
+                target[key] = bad
+                with self.assertRaisesRegex(ValueError, message):
+                    check(trial, 0, manifest)
+                target[key] = original
+
+    def test_order_recovery_parallel_cache(self):
+        """Require identical shared-adapter clients and independently pair load medians."""
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_parallel.replay(probe, study="cache")
+        folder = probe / "parallel/cache"
+        before, after = (
+            read_json(folder / role / "inputs.json")
+            for role in ("baseline", "candidate")
+        )
+        self.assertNotEqual(before["sdk"], after["sdk"])
+        self.assertEqual(before["sources"], after["sources"])
+        self.assertEqual(
+            before["sources"], read_json(probe / "parallel/inputs.json")["sources"]
+        )
+        samples = {}
+        for role in ("baseline", "candidate"):
+            trials = [
+                trial
+                for series in (folder, folder / "repeat")
+                for trial in read_trials(series / role).values()
+            ]
+            self.assertEqual(len(trials), 6)
+            for width in (1, 4, 8):
+                medians = []
+                for trial in trials:
+                    for batch in trial["batches"]:
+                        if batch["round"] < 0 or batch["width"] != width:
+                            continue
+                        durations = [
+                            sum(
+                                c["elapsed"]
+                                for c in row["calls"]
+                                if c["kind"] == "load"
+                            )
+                            for lane in batch["lanes"]
+                            for row in lane
+                        ]
+                        self.assertEqual(len(durations), 24)
+                        medians.append(median(durations))
+                self.assertEqual(len(medians), 18)
+                samples[role, width] = medians
+        for width in (1, 4, 8):
+            ratios = [
+                new / old
+                for new, old in zip(
+                    samples["candidate", width], samples["baseline", width], strict=True
+                )
+            ]
+            result = report["paired"][str(width)]["loadMs"]
+            self.assertAlmostEqual(result["pairedRatio"], median(ratios))
+            self.assertEqual(result["faster"], sum(x < 1 for x in ratios))
+            before, after = (
+                arm["widths"][str(width)]["batchNs"]
+                for arm in report["timings"].values()
+            )
+            self.assertAlmostEqual(
+                report["paired"][str(width)]["throughputRatio"],
+                median(a / b for a, b in zip(before, after, strict=True)),
+            )
+
+    def test_order_recovery_parallel_mixed_clients(self):
+        """Reject the per-lane control mislabeled as the shared-adapter cache study."""
+        probe = PROBE.parent / "order-recovery"
+        builds = order_recovery_parallel.cache_builds(probe)
+        revision, _ = builds["candidate"]
+        builds["candidate"] = (
+            revision,
+            order_recovery_parallel.overlays(probe, "candidate"),
+        )
+        with self.assertRaisesRegex(ValueError, "Changed native operation inputs"):
+            order_recovery_parallel.compare_builds(
+                probe, probe / "parallel/cache", builds
+            )
+
+    def test_order_recovery_parallel_loads(self):
+        """Independently reconcile load phases and paired wall times across both placements."""
+        probe = PROBE.parent / "order-recovery"
+        folder = probe / "parallel" / "loads"
+        report = order_recovery_parallel.replay(probe, study="loads")
+        wall = {}
+        for role, profiles in report["profiles"].items():
+            raw = read_trials(folder / "profiles" / role, ("first",))["first"]
+            timings = read_trials(folder / role)
+            rejected = folder / role / "excluded"
+            self.assertEqual(
+                sorted(report["timings"][role]["excluded"]),
+                sorted(p.name.removesuffix(".json.gz") for p in rejected.glob("*.json.gz")),
+            )
+            for width, counts in profiles.items():
+                with self.subTest(role=role, width=width):
+                    loads = [
+                        call
+                        for b in raw["batches"]
+                        if b["width"] == int(width) and b["round"] >= 0
+                        for lane in b["lanes"]
+                        for row in lane
+                        for call in row["calls"]
+                        if call["kind"] == "load"
+                    ]
+                    self.assertEqual(counts["orders"], 72)
+                    self.assertEqual(counts["calls"], len(loads))
+                    self.assertEqual(sum(counts["paths"].values()), len(loads))
+                    self.assertEqual(
+                        counts["paths"]["other"],
+                        sum("other" in c["phases"] for c in loads),
+                    )
+                    means = counts["msPerOrder"]
+                    self.assertAlmostEqual(
+                        means["load"], sum(c["elapsed"] for c in loads) / 72e6
+                    )
+                    self.assertAlmostEqual(
+                        means["load"], sum(v for k, v in means.items() if k != "load")
+                    )
+                    wall[role, width] = [
+                        b["elapsed"]
+                        for trial in timings.values()
+                        for b in trial["batches"]
+                        if b["round"] >= 0 and b["width"] == int(width)
+                    ]
+        for width, values in report["paired"].items():
+            ratios = [
+                new / old
+                for new, old in zip(
+                    wall["candidate", width], wall["baseline", width], strict=True
+                )
+            ]
+            self.assertEqual(len(ratios), 9)
+            self.assertAlmostEqual(
+                values["batchDuration"]["pairedRatio"], median(ratios)
+            )
+
+    def test_order_recovery_parallel_clock_corruption(self):
+        """Reject switched clocks, impossible receipt reuse and times outside the wrapper."""
+        folder = PROBE.parent / "order-recovery/parallel/loads/profiles/baseline"
+        data = read_trials(folder, ("first",))["first"]
+        call = next(
+            c
+            for b in data["batches"]
+            for lane in b["lanes"]
+            for row in lane
+            for c in row["calls"]
+            if c["kind"] == "load" and "history" in c["phases"]
+        )
+        check = order_recovery_parallel.load_path
+        with self.assertRaisesRegex(ValueError, "non-load"):
+            check(dict(call, kind="commit"))
+        with self.assertRaisesRegex(ValueError, "intervals"):
+            check(dict(call, elapsed=1))
+        phases = {"other" if k == "same" else k: v for k, v in call["phases"].items()}
+        with self.assertRaisesRegex(ValueError, "reconstruction path"):
+            check(dict(call, phases=phases))
+
+    def test_order_recovery_parallel(self):
+        """Recalculate rates from elapsed batches and verify the workload stays balanced."""
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_parallel.replay(probe)
+        trials = read_trials(probe / "parallel")
+        for width in (1, 4, 8):
+            with self.subTest(width=width):
+                batches = [
+                    batch
+                    for trial in trials.values()
+                    for batch in trial["batches"]
+                    if batch["round"] >= 0 and batch["width"] == width
+                ]
+                self.assertEqual(len(batches), 9)
+                for batch in batches:
+                    outcomes = Counter(
+                        row["order"].split("-")[0]
+                        for lane in batch["lanes"]
+                        for row in lane
+                    )
+                    self.assertEqual(outcomes, {"clean": 8, "lost": 8, "retry": 8})
+                values = report["widths"][str(width)]
+                self.assertEqual(values["orders"], 216)
+                self.assertAlmostEqual(
+                    values["ordersPerSecond"], 216e9 / sum(b["elapsed"] for b in batches)
+                )
+                self.assertLessEqual(values["meanConcurrency"], width)
+                times = sorted(
+                    row["elapsed"]
+                    for batch in batches
+                    for lane in batch["lanes"]
+                    for row in lane
+                )
+                self.assertEqual(values["p99Ms"], times[-3] / 1e6)
+                affected = sum(
+                    any(c["elapsed"] >= 50_000_000 for c in row["calls"])
+                    for b in batches
+                    for lane in b["lanes"]
+                    for row in lane
+                )
+                self.assertEqual(values["ordersWithLongCalls"], affected)
+
+    def test_order_recovery_parallel_corruption(self):
+        """Reject serial execution mislabeled as parallel and cross-order evidence."""
+        folder = PROBE.parent / "order-recovery" / "parallel"
+        data = read_trials(folder, ("first",))["first"]
+        batch = next(
+            b for b in data["batches"] if b["width"] == 8 and b["round"] == 0
+        )
+        lane = batch["lanes"][0]
+        check = order_recovery_parallel.checked_batches
+        lane[0], lane[1] = lane[1], lane[0]
+        with self.assertRaisesRegex(ValueError, "service history"):
+            check(data, 0)
+        lane[0], lane[1] = lane[1], lane[0]
+        duration = batch["elapsed"]
+        batch["elapsed"] = 1
+        with self.assertRaisesRegex(ValueError, "outside measured batch"):
+            check(data, 0)
+        batch["elapsed"] = duration
+        begin = batch["start"]
+        for sequence in batch["lanes"]:
+            for row in sequence:
+                row["begin"] = begin
+                begin += row["elapsed"]
+        batch["elapsed"] = begin - batch["start"]
+        with self.assertRaisesRegex(ValueError, "did not run concurrently"):
+            check(data, 0)
 
     def test_order_recovery_storage_exclusions(self):
         """Recheck each excluded attempt against CPU limits and accepted hashes."""

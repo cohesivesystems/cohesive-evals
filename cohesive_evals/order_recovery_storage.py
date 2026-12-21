@@ -555,29 +555,38 @@ def alternating_trials():
 
 def collect_alternating(probe, sdk, work):
     """Build both pins once and alternate complete native trials on fresh databases."""
+    builds = {role: (revision, ()) for role, revision in MATCHED.items()}
+    return collect_pair(probe, sdk, work, builds, recovery.COUNT)
+
+
+def collect_pair(probe, sdk, work, builds, count, *, repeat=False):
+    """Capture two pinned worker builds in matching rotations with fresh databases."""
     source = probe / "matrix"
     folder = work / "results"
     clients = {}
     manifests = {}
-    for role, revision in MATCHED.items():
-        client = recovery.prepare_worker(probe, sdk, work / role, revision, ())
+    for role, (revision, patches) in builds.items():
+        client = recovery.prepare_worker(probe, sdk, work / role, revision, patches)
         clients[role] = client
-        manifests[role] = matrix.trial_manifest(source, client, revision, ())
-        manifests[role]["trials"] = {}
-        (folder / role).mkdir(parents=True)
-    for index, name, role in alternating_trials():
-        target = folder / role / f"{name}.json.gz"
-        matrix.capture_trial(
-            clients[role],
-            work / role / name,
-            target,
-            index,
-            str(recovery.COUNT),
-            isolation=order_isolation.QuietHost,
-        )
-        manifests[role]["trials"][target.name] = sha(target)
-    for role, manifest in manifests.items():
-        dump(folder / role / "inputs.json", manifest)
+        manifests[role] = matrix.trial_manifest(source, client, revision, patches)
+    # Reuse exactly the same assemblies when checking run-to-run variability.
+    for series in ("", "repeat") if repeat else ("",):
+        for role in builds:
+            manifests[role]["trials"] = {}
+            (folder / series / role).mkdir(parents=True)
+        for index, name, role in alternating_trials():
+            target = folder / series / role / f"{name}.json.gz"
+            matrix.capture_trial(
+                clients[role],
+                work / role / series / name,
+                target,
+                index,
+                str(count),
+                isolation=order_isolation.QuietHost,
+            )
+            manifests[role]["trials"][target.name] = sha(target)
+        for role, manifest in manifests.items():
+            dump(folder / series / role / "inputs.json", manifest)
     return folder
 
 
