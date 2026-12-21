@@ -93,3 +93,59 @@ class FallbackEvidenceTests(unittest.TestCase):
                          "b6732bbd9164b603c7cbb5bf9bcbad7fdb5b96e3113b01ee922a3bbcc8931997")
         self.assertEqual(probe["application"], model["application"])
         self.assertEqual(probe["providers"], [NORTH, SOUTH])
+
+
+class DurableFallbackEvidenceTests(unittest.TestCase):
+    """Bind the stronger recovery schedule to its controls, SDK and inherited checks."""
+
+    folder = checks.HERE / "durable"
+
+    def assert_recovered(self, result):
+        """Require ledger-backed recovery without assuming exactly-once delivery."""
+        self.assertEqual(result["kind"], "passed")
+        self.assertEqual(result["originalAttemptsAfterRestart"], 0)
+        self.assertEqual(result["alternateRecovery"][0], "GET")
+        self.assertEqual(result["newReservations"], 1)
+        self.assertEqual(result["release"], SOUTH)
+        self.assertEqual(result["kills"], 1)
+
+    def test_offline_controls(self):
+        """The predecessor must contact the original account and the other arms must recover."""
+        for arm, filename in (("conventional", "conventional"), ("alchemy", "alchemy"), ("cohesive", "before")):
+            with self.subTest(arm=arm):
+                parent = checks.HERE / (arm + "-results.json")
+                report = checks.p1.read_json(self.folder / (filename + ".json"))
+                self.assertEqual(report["arm"], arm)
+                self.assertEqual(report["application"], checks.p1.read_json(parent)["application"])
+                self.assertEqual(report["parent"], checks.p1.sha(parent))
+                self.assertEqual(report["grader"], checks.p1.sha(self.folder / "verify_offline.py"))
+                if arm == "cohesive":
+                    failure = report["result"]
+                    self.assertEqual(failure["kind"], "behavioral")
+                    self.assertEqual(failure["assertion"], "original-contacted")
+                    self.assertGreater(failure["observed"], 0)
+                else:
+                    self.assert_recovered(report["result"])
+
+    def test_durable_replay(self):
+        """Keep the same graded tree across recovery, earlier obligations and offline probes."""
+        report = checks.p1.read_json(self.folder / "results.json")
+        parent = checks.p1.read_json(checks.HERE / "cohesive-results.json")
+        for name, digest in report["inputs"].items():
+            self.assertEqual(checks.p1.sha(self.folder / name), digest, name)
+        self.assertEqual(report["parent"], parent["application"])
+        self.assertNotEqual(report["application"], report["parent"])
+        self.assertEqual(report["handoff"], parent["handoff"])
+        self.assertEqual(report["sdk"]["revision"], "b4cdb08cd0644c3d73f19fc6808ab2e26f3332c8")
+        self.assertEqual(report["sdk"]["manifest"], "57239bbfdd8b4182d159dcfd905c1bf6092cee5e9cf137f0272eca942ed4a8bb")
+        self.assert_recovered(report["offline"])
+        self.assertEqual(report["inspected"], [NORTH, SOUTH])
+        self.assertEqual(report["fallback"], parent["fallback"])
+        for label in ("capabilities", "preferences"):
+            self.assertEqual(report[label]["kind"], "passed")
+            self.assertEqual(report[label]["commitments"], parent[label]["commitments"])
+        recovery = report["compensation"]
+        self.assertEqual(recovery["kind"], "passed")
+        self.assertEqual(recovery["p1"]["kind"], "passed")
+        self.assertEqual(recovery["lostReplies"], ["reserve", "release"])
+        self.assertEqual(sum(recovery["races"].values()), checks.race.ROUNDS)

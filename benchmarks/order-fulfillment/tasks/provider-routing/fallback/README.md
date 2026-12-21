@@ -7,6 +7,10 @@ different account can accept the same key independently. Switching requires
 a promise from the first account that this key cannot have a commitment,
 now or later. The provider must retain and replay that decision.
 
+**[Durable recovery replay](durable/README.md)** adds a stronger crash check.
+The newer SDK records a confirmed refusal before contacting the alternate.
+The three implementations below describe the original P4 checkpoint.
+
 ## Three implementations
 
 | Application | What survives a crash | How the next account becomes reachable |
@@ -40,7 +44,7 @@ predicate, and receipt delivery under the existing row-version check.
 The application maps the winning identity to `return_key` and uses it as
 the release effect key. Confirmed legacy rows inherit the existing identity.
 
-There is an availability tradeoff. If a refusal was observed and a later
+The original SDK has an availability tradeoff. If a refusal was observed and a later
 receipt was lost, the SDK needs the earlier account to replay the refusal
 before it can recover the later receipt. The other two implementations can
 resume from a locally persisted refusal. Once the winner is retained, all
