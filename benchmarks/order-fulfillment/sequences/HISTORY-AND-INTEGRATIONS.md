@@ -44,7 +44,7 @@ Start from A2, independently of H1. [First qualification PR scope](https://githu
 | [I5](../tasks/partner-formats/README.md) | Accept a second partner’s different protocol and schema. | Give both sources the same external ID. Check independent identity, normalized quantities and progress. |
 | [I6](../tasks/partner-corrections/README.md) | Isolate invalid records and reprocess corrected ones. | Mix valid and invalid records, then correct one twice. Require progress for valid neighbors and one successful correction. |
 | [I7](../tasks/partner-overrides/README.md) | Preserve manual edits when partner amendments arrive. | An operator overrides the requested ship date. Amend that date and an untouched delivery note together. Preserve the override, apply the other update and explain the skipped change even after display wording changes. |
-| I8 | Show coverage, lag and unresolved ingestion failures per source. | Pause one source and leave a gap before its latest record. Compare displayed coverage and ages to a controlled clock and source ledger. |
+| [I8](../tasks/partner-coverage/README.md) | Show coverage, lag and unresolved ingestion failures per source. | Pause one source and leave a gap before its latest record. Compare displayed coverage and ages to a controlled clock and source ledger. |
 
 ### Field reconciliation
 
