@@ -1,6 +1,8 @@
 # Shipping orders through a durable process
 
-[Bounded checkpoint reuse](parallel/cache/README.md) increased paired throughput by 28.7% at four lanes and 32.7% at eight with one shared PostgreSQL adapter. One-lane throughput fell 3.5% across two sweeps.
+[Competing workers](takeover/README.md) verified nine orders across live renewal and worker takeover. A replacement reconciled each interrupted payment and retried only after confirmed absence. Six stale workers returned without changing the completed order.
+
+[Bounded checkpoint reuse](parallel/cache/README.md) increased paired throughput by 28.7% at four lanes and 32.7% at eight with one shared PostgreSQL adapter. One-lane throughput fell 3.5% across two sweeps. The [adjacent-order comparison](parallel/cache/serial/README.md) found similar single-worker costs and evidence of unequal host load in the earlier sweeps.
 
 [Concurrent shipping](parallel/README.md) measured **3.11×** paired throughput at eight lanes versus one, with median latency rising from **350 to 879 ms**. The sweep covers 648 independent PostgreSQL orders with equal numbers of clean payments, lost replies and retries.
 
