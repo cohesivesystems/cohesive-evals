@@ -19,7 +19,7 @@ from intake_checks import request, require
 
 intake = i7.intake
 PROJECT = i7.updates.PROJECT
-SDK = "037be60da7e739a3fa24b69929b7c3d1a8953696e910f73d91fb56657039d74a"
+SDK = "29ca4aade1f58b66eb6d051769bd44dfc09944da57fa493d444a670c1076e77e"
 NOW = 1_800_000_900
 GET = "partner-a"
 POST = "partner-b"

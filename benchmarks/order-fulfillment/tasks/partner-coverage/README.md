@@ -43,7 +43,7 @@ the independent manifest. No new tables are needed.
 
 ## SDK follow-up
 
-The I8 SDK (`03ce066f`) supplies both. `AddPostgresIngestion` registers a
+The I8 SDK (`9c40c031`) supplies both. `AddPostgresIngestion` registers a
 repeatable-read implementation when the ledger and issue store share
 the built-in PostgreSQL data source. It validates the checkpoint and
 retrieves the exact open record/revision pairs in one batch. Custom
@@ -108,9 +108,9 @@ the Cohesive issue endpoint. The report passed but the issue lookup returned
 upstream servers. Both implementations use the same fixture.
 
 These are reference checks on bounded manifests. There is no performance
-or agent-authoring result. Grading ran in separate local passes over
-the same verified source trees and I7 snapshots. The command below runs
-the checks sequentially.
+or agent-authoring result. Both arms ran on isolated restores of their I7 handoffs.
+After the SDK review, a second run on 9c40c031 reproduced all grades
+from 03ce066f, including the observed values for all five controls per arm.
 
 ## Reproduce
 
@@ -118,7 +118,7 @@ Complete [I7](../partner-overrides/README.md#reproduce). Keep that shell,
 its paths, the two A2 checkpoints and the two I7 outputs. Each invocation
 needs an unused output directory. Run the live checks with Docker.
 Set `coverage_sdk` to the directory containing the 25 packages and
-`dependency-manifest.json` for `0.1.0-eval.03ce066f`. The runner checks the
+`dependency-manifest.json` for `0.1.0-eval.9c40c031`. The runner checks the
 pinned manifest, verifies packages and regenerates the application lock
 file offline before grading.
 
