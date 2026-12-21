@@ -1,0 +1,63 @@
+"""Check v1 source pins, provider isolation and P1 reference grades without network calls."""
+
+import unittest
+
+from qualify_routing import HERE, NORTH, SOUTH, TASKS, check_attempts, read_json, sha, v1
+
+
+class AttemptTests(unittest.TestCase):
+    """Detect mistakes that can leave the final reservation counts unchanged."""
+
+    def setUp(self):
+        """Give each provider a different request under an independent identity."""
+        self.records = {NORTH: [["north-key"]], SOUTH: [["south-key"]]}
+        self.calls = {NORTH: [["GET", "north-key"]], SOUTH: [["POST", "south-key"]]}
+
+    def test_replay_is_allowed(self):
+        """An additional attempt under the original key does not imply another commitment."""
+        self.calls[NORTH].append(["POST", "north-key"])
+        check_attempts("test", self.records, self.calls)
+
+    def test_wrong_lookup_without_commit(self):
+        """A cross-provider lookup is observable even when the caller eventually uses the right store."""
+        self.calls[SOUTH].append(["GET", "north-key"])
+        with self.assertRaises(v1.WrongObservation) as failure:
+            check_attempts("test", self.records, self.calls)
+        self.assertEqual(failure.exception.assertion, "test/unexpected-attempt/South")
+        self.assertEqual(failure.exception.result["observed"], ["GET"])
+
+    def test_new_key_is_not_a_replay(self):
+        """An unknown submission must be visible even if the provider refuses it."""
+        self.calls[NORTH].append(["POST", "rotated"])
+        with self.assertRaises(v1.WrongObservation):
+            check_attempts("test", self.records, self.calls)
+
+
+class EvidenceTests(unittest.TestCase):
+    """Check each archived run against the independent warehouse and failure schedule."""
+
+    def test_references_and_controls(self):
+        """Require the two original receipts, all three new destinations and the precise negative results."""
+        for arm in ("conventional", "cohesive"):
+            with self.subTest(arm=arm):
+                report = read_json(HERE / f"{arm}-results.json")
+                self.assertEqual(arm, report["arm"])
+                archive = TASKS / "payment/evidence" / arm
+                self.assertEqual(sha(archive / "checkpoint.json"), report["handoff"]["checkpoint"])
+                self.assertEqual(sha(archive / "search.tar.gz"), report["handoff"]["search"])
+                for name, digest in report["inputs"].items():
+                    self.assertEqual(sha(HERE / name), digest, name)
+                cases = report["cases"]
+                reference = cases["reference"]
+                self.assertEqual(reference["kind"], "passed")
+                self.assertEqual(reference["recovered"], ["North", "South"])
+                self.assertEqual(reference["newOrders"], ["South", "North", "South"])
+                self.assertEqual(reference["commitments"], {"North": 3, "South": 2})
+                self.assertEqual(reference["retainedReviews"], 3)
+                for provider, minimum in (("North", 1), ("South", 2)):
+                    self.assertGreaterEqual(reference["attempts"][provider]["POST"], minimum)
+                for fault, label in (("reroute", "inherited/unexpected-attempt/South"),
+                                     ("sticky", "first-new/wrong-provider")):
+                    failed = cases[fault]
+                    self.assertEqual((failed["kind"], failed["assertion"]), ("behavioral", label))
+                    self.assertNotEqual(failed["expected"], failed["observed"])
