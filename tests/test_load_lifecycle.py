@@ -1,5 +1,6 @@
-"""Check the proposed Load Lifecycle obligation graph with synthetic scorer inputs."""
+"""Check Load Lifecycle scoring examples and the initial qualification evidence."""
 
+import json
 from pathlib import Path
 import re
 import unittest
@@ -95,3 +96,41 @@ class LoadLifecycleTests(unittest.TestCase):
                     self.assertIn(control, row["blockedBy"][dependent])
                     self.assertNotIn("receipt.partial", row["blockedBy"])
                     self.assertEqual([control], row["regressions"])
+
+
+class ReferenceEvidenceTests(unittest.TestCase):
+    """Replay stored outcomes without requiring SDK, Node or database installations."""
+
+    def setUp(self):
+        """Load the retained clean runs and the separately reported negative controls."""
+        report = json.loads((ROOT / "qualification.json").read_text())
+        self.assertTrue(report["passed"])
+        self.data = report["conditions"]
+
+    def test_clean_runs(self):
+        """Check two complete paths per stack and independently recompute their scores."""
+        self.assertEqual({"Conventional", "Cohesive", "conventional-ts", "alchemy"},
+                         set(self.data["arms"]))
+        for arm, evidence in self.data["arms"].items():
+            with self.subTest(arm=arm):
+                self.assertEqual(2, len(evidence["runs"]))
+                for steps, scores in zip(evidence["runs"], evidence["scores"], strict=True):
+                    self.assertEqual(score(GRAPH, {"steps": steps}), scores)
+                    self.assertTrue(all(row["strict"] for row in scores))
+                    for step, total in zip(steps, (13, 34), strict=True):
+                        schedules = step["schedules"]
+                        self.assertEqual(total, sum(map(len, schedules.values())))
+                        self.assertTrue(step["outcomes"].keys() <= schedules.keys())
+
+    def test_negative_controls(self):
+        """Require two repeatable, divergent witnesses for each planned mutation."""
+        controls = self.data["controls"]
+        self.assertEqual({"booking.exclusive", "dispatch.recheck", "receipt.partial",
+                          "receipt.exact", "interaction.capacity", "interaction.release",
+                          "interaction.recovery", "interaction.remainder", "interaction.retry",
+                          "interaction.search"}, set(controls))
+        for label, result in controls.items():
+            with self.subTest(label=label):
+                first, second = result["witnesses"]
+                self.assertEqual(first, second)
+                self.assertNotEqual(first["expected"], first["actual"])
