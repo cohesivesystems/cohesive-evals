@@ -13,6 +13,7 @@ from cohesive_evals.order_details import matrix
 from cohesive_evals.paired import TRIALS, compare
 
 SDK = "437068088118b4c3eb0520599f6725747f351ff6"
+BOUNDED = "9b186974d1bce2d7e5ac1de926fa277649c8b391"
 
 WIDTHS = (1, 4, 8)
 COUNT = 24
@@ -234,24 +235,45 @@ def verified(probe, folder, revision, patches, names):
 
 
 def summarize(
-    probe, folder, *, revision=storage.RESTORED, role="baseline", windows=None
+    probe,
+    folder,
+    *,
+    revision=storage.RESTORED,
+    patches=None,
+    windows=None,
+    repeat=False,
 ):
-    """Recompute batch rates, retaining per-round times for the adapter comparison."""
+    """Recompute batch rates and retain per-round times for paired comparisons."""
     groups = {width: [] for width in WIDTHS}
-    trials = verified(probe, folder, revision, overlays(probe, role), TRIALS)
-    for name, data, batches in trials:
+    if patches is None:
+        patches = overlays(probe, "baseline")
+    excluded = []
+    folders = [folder]
+    if repeat:
+        folders.append(folder.parent / "repeat" / folder.name)
+        manifests = [read_json(f / "inputs.json") for f in folders]
+        if manifests[0]["binaries"] != manifests[1]["binaries"]:
+            raise ValueError("Changed binaries between shipping sweeps")
+    for series, source in enumerate(folders):
+        trials = verified(probe, source, revision, patches, TRIALS)
+        for name, data, batches in trials:
+            if windows is not None:
+                if any(
+                    "phases" in call
+                    for batch in data["batches"]
+                    for lane in batch["lanes"]
+                    for row in lane
+                    for call in row["calls"]
+                ):
+                    raise ValueError("Unexpected diagnostic clock in timing trial")
+                windows[series, name] = data["resources"]
+            for (_, width), batch in batches.items():
+                groups[width].append(batch)
         if windows is not None:
-            if any(
-                "phases" in call
-                for batch in data["batches"]
-                for lane in batch["lanes"]
-                for row in lane
-                for call in row["calls"]
-            ):
-                raise ValueError("Unexpected diagnostic clock in timing trial")
-            windows[name, role] = data["resources"]
-        for (_, width), batch in batches.items():
-            groups[width].append(batch)
+            # CPU exclusions must pass recovery checks but never enter timing groups.
+            for attempt, index, raw in recovery.excluded_inputs(source, data):
+                checked_batches(raw, index)
+                excluded.append(f"repeat/{attempt}" if series else attempt)
     baseline = [ns for ns, _ in groups[1]]
     widths = {}
     for width, series in groups.items():
@@ -263,14 +285,8 @@ def summarize(
                     median(row[metric] for _, row in rows) for _, rows in series
                 ]
         widths[str(width)] = report
-    report = {"sdk": revision, "restarts": len(TRIALS), "widths": widths}
+    report = {"sdk": revision, "restarts": len(TRIALS) * len(folders), "widths": widths}
     if windows is not None:
-        # A CPU exclusion must still satisfy every recovery assertion. Never
-        # append these samples to a timing group.
-        excluded = []
-        for attempt, index, raw in recovery.excluded_inputs(folder, data):
-            checked_batches(raw, index)
-            excluded.append(attempt)
         report["excluded"] = excluded
     return report
 
@@ -278,38 +294,74 @@ def summarize(
 def load_summary(probe, folder):
     """Compare identical SDK pins with phase diagnostics separate from native timings."""
     profiles = {}
-    timings = {}
-    windows = {}
     for role in ("baseline", "candidate"):
         patches = overlays(probe, role, clocks=True)
         diagnostic = folder / "profiles" / role
         ((_, data, _),) = verified(probe, diagnostic, SDK, patches, TRIALS[:1])
         profiles[role] = profile(data)
+    return {
+        "profiles": profiles,
+        **compare_builds(probe, folder, placement_builds(probe)),
+    }
+
+
+def placement_builds(probe):
+    """Keep the SDK fixed and change only which adapter the worker uses."""
+    return {role: (SDK, overlays(probe, role)) for role in ("baseline", "candidate")}
+
+
+def cache_builds(probe):
+    """Keep a single shared adapter in both runs and change only the SDK pin."""
+    shared = overlays(probe, "baseline")
+    return {"baseline": (SDK, shared), "candidate": (BOUNDED, shared)}
+
+
+def compare_builds(probe, folder, builds, *, repeat=False):
+    """Verify alternating windows and pair equal workloads by trial, width and round."""
+    timings = {}
+    windows = {}
+    for role, (revision, patches) in builds.items():
+        windows[role] = {}
         timings[role] = summarize(
-            probe, folder / role, revision=SDK, role=role, windows=windows
+            probe,
+            folder / role,
+            revision=revision,
+            patches=patches,
+            windows=windows[role],
+            repeat=repeat,
         )
     previous = 0
-    for _, name, role in storage.alternating_trials():
-        window = windows[name, role]
-        if not previous < window["before"]["timeNs"] < window["after"]["timeNs"]:
-            raise ValueError("Overlapping or misordered shipping trials")
-        previous = window["after"]["timeNs"]
+    for series in range(2 if repeat else 1):
+        for _, name, role in storage.alternating_trials():
+            window = windows[role][series, name]
+            if not previous < window["before"]["timeNs"] < window["after"]["timeNs"]:
+                raise ValueError("Overlapping or misordered shipping trials")
+            previous = window["after"]["timeNs"]
     paired = {}
     for width in map(str, WIDTHS):
         base = timings["baseline"]["widths"][width]
-        lane = timings["candidate"]["widths"][width]
+        candidate = timings["candidate"]["widths"][width]
         paired[width] = {
-            key: compare(lane[key], base[key]) for key in ("loadMs", "elapsedMs")
+            key: compare(candidate[key], base[key]) for key in ("loadMs", "elapsedMs")
         }
         # Compare elapsed times for equal work so 'faster' always means less time.
-        paired[width]["batchDuration"] = compare(lane["batchNs"], base["batchNs"])
-    return {"sdk": SDK, "profiles": profiles, "timings": timings, "paired": paired}
+        paired[width]["batchDuration"] = compare(candidate["batchNs"], base["batchNs"])
+        if repeat:
+            # With 18 pairs the median rate ratio can differ from the inverse
+            # of the median duration ratio. Calculate it from the rates directly.
+            paired[width]["throughputRatio"] = median(
+                new / old
+                for new, old in zip(
+                    candidate["batchRates"], base["batchRates"], strict=True
+                )
+            )
+    return {"sdk": timings["candidate"]["sdk"], "timings": timings, "paired": paired}
 
 
 def collect_loads(probe, sdk, work):
     """Build both instrumented profiles, then alternate uninstrumented timed workers."""
-    builds = {}
-    for role in ("baseline", "candidate"):
+    builds = placement_builds(probe)
+    for role in builds:
         patches = overlays(probe, role, clocks=True)
         recovery.collect(
             probe,
@@ -321,7 +373,6 @@ def collect_loads(probe, sdk, work):
             sdk_patch=patches[-1],
             count=COUNT,
         )
-        builds[role] = (SDK, overlays(probe, role))
     folder = storage.collect_pair(probe, sdk, work, builds, COUNT)
     (folder / "profiles").mkdir()
     for role in builds:
@@ -329,36 +380,66 @@ def collect_loads(probe, sdk, work):
     return folder
 
 
-def replay(probe, *, loads=False):
+def report_for(probe, folder, study):
+    """Recompute the selected experiment without changing historical worker pins."""
+    if study == "loads":
+        return load_summary(probe, folder)
+    if study == "cache":
+        return compare_builds(probe, folder, cache_builds(probe), repeat=True)
+    if study == "parallel":
+        return summarize(probe, folder)
+    raise ValueError("Unknown shipping study")
+
+
+def replay(probe, *, study="parallel"):
     """Reject archived results that no longer agree with the raw trial series."""
     folder = probe / "parallel"
-    if loads:
-        folder = folder / "loads"
-    report = load_summary(probe, folder) if loads else summarize(probe, folder)
+    if study != "parallel":
+        folder = folder / study
+    report = report_for(probe, folder, study)
     if report != read_json(folder / "summary.json"):
         raise ValueError("Stale concurrent shipping report")
     return report
 
 
 def main():
-    """Replay the archive or collect the complete sweep in a fresh external directory."""
+    """Replay a shipping study or collect in a fresh external directory."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("probe", type=Path)
-    parser.add_argument(
+    studies = parser.add_mutually_exclusive_group()
+    parser.set_defaults(study="parallel")
+    studies.add_argument(
         "--loads",
-        action="store_true",
-        help="Profile checkpoint loads and compare adapter placement",
+        dest="study",
+        action="store_const",
+        const="loads",
+        help="Compare adapter placement with separate load profiles",
+    )
+    studies.add_argument(
+        "--cache",
+        dest="study",
+        action="store_const",
+        const="cache",
+        help="Compare one shared adapter across SDK revisions",
     )
     parser.add_argument("--sdk", type=Path)
     parser.add_argument("--work", type=Path)
     args = parser.parse_args()
     probe = args.probe.resolve()
     if args.sdk is None and args.work is None:
-        report = replay(probe, loads=args.loads)
+        report = replay(probe, study=args.study)
     elif args.sdk and args.work and not args.work.resolve().is_relative_to(probe):
-        if args.loads:
+        if args.study == "loads":
             folder = collect_loads(probe, args.sdk, args.work.resolve())
-            report = load_summary(probe, folder)
+        elif args.study == "cache":
+            folder = storage.collect_pair(
+                probe,
+                args.sdk,
+                args.work.resolve(),
+                cache_builds(probe),
+                COUNT,
+                repeat=True,
+            )
         else:
             folder = recovery.collect(
                 probe,
@@ -368,12 +449,12 @@ def main():
                 overlays(probe, "baseline"),
                 count=COUNT,
             )
-            report = summarize(probe, folder)
+        report = report_for(probe, folder, args.study)
         dump(folder / "summary.json", report)
     else:
         parser.error("Supply both --sdk and an external --work, or neither")
-    if args.loads:
-        print("Verified concurrent checkpoint loads on", report["sdk"])
+    if args.study != "parallel":
+        print("Verified", args.study, "on", report["sdk"])
         return
     for width, entry in report["widths"].items():
         print(width, "lanes", round(entry["ordersPerSecond"], 2), "orders/s")

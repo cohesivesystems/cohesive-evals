@@ -47,11 +47,85 @@ NATIVE = PROBE / "native"
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
 
+    def test_order_recovery_parallel_cache(self):
+        """Require identical shared-adapter clients and independently pair load medians."""
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_parallel.replay(probe, study="cache")
+        folder = probe / "parallel/cache"
+        before, after = (
+            read_json(folder / role / "inputs.json")
+            for role in ("baseline", "candidate")
+        )
+        self.assertNotEqual(before["sdk"], after["sdk"])
+        self.assertEqual(before["sources"], after["sources"])
+        self.assertEqual(
+            before["sources"], read_json(probe / "parallel/inputs.json")["sources"]
+        )
+        samples = {}
+        for role in ("baseline", "candidate"):
+            trials = [
+                trial
+                for series in (folder, folder / "repeat")
+                for trial in read_trials(series / role).values()
+            ]
+            self.assertEqual(len(trials), 6)
+            for width in (1, 4, 8):
+                medians = []
+                for trial in trials:
+                    for batch in trial["batches"]:
+                        if batch["round"] < 0 or batch["width"] != width:
+                            continue
+                        durations = [
+                            sum(
+                                c["elapsed"]
+                                for c in row["calls"]
+                                if c["kind"] == "load"
+                            )
+                            for lane in batch["lanes"]
+                            for row in lane
+                        ]
+                        self.assertEqual(len(durations), 24)
+                        medians.append(median(durations))
+                self.assertEqual(len(medians), 18)
+                samples[role, width] = medians
+        for width in (1, 4, 8):
+            ratios = [
+                new / old
+                for new, old in zip(
+                    samples["candidate", width], samples["baseline", width], strict=True
+                )
+            ]
+            result = report["paired"][str(width)]["loadMs"]
+            self.assertAlmostEqual(result["pairedRatio"], median(ratios))
+            self.assertEqual(result["faster"], sum(x < 1 for x in ratios))
+            before, after = (
+                arm["widths"][str(width)]["batchNs"]
+                for arm in report["timings"].values()
+            )
+            self.assertAlmostEqual(
+                report["paired"][str(width)]["throughputRatio"],
+                median(a / b for a, b in zip(before, after, strict=True)),
+            )
+
+    def test_order_recovery_parallel_mixed_clients(self):
+        """Reject the per-lane control mislabeled as the shared-adapter cache study."""
+        probe = PROBE.parent / "order-recovery"
+        builds = order_recovery_parallel.cache_builds(probe)
+        revision, _ = builds["candidate"]
+        builds["candidate"] = (
+            revision,
+            order_recovery_parallel.overlays(probe, "candidate"),
+        )
+        with self.assertRaisesRegex(ValueError, "Changed native operation inputs"):
+            order_recovery_parallel.compare_builds(
+                probe, probe / "parallel/cache", builds
+            )
+
     def test_order_recovery_parallel_loads(self):
         """Independently reconcile load phases and paired wall times across both placements."""
         probe = PROBE.parent / "order-recovery"
         folder = probe / "parallel" / "loads"
-        report = order_recovery_parallel.replay(probe, loads=True)
+        report = order_recovery_parallel.replay(probe, study="loads")
         wall = {}
         for role, profiles in report["profiles"].items():
             raw = read_trials(folder / "profiles" / role, ("first",))["first"]
