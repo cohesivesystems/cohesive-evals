@@ -1,0 +1,81 @@
+{
+  "arm": "cohesive",
+  "parent": "47b26c40b09b28ed5ea5db8fdc6e24889ad6d40f0cc7fe89b284d9aaec970490",
+  "application": "f4abc96b6a1a366afe0949f57d955a853eaecbed558d708d047b7c5169e93f43",
+  "sdk": "ec0fd87303d98491113375f31d614244e0860c2c",
+  "manifest": "b446018be23ff83a7ca72f142dfce7c9478aff26bea6fd86e8e0fadc701431ec",
+  "handoff": {
+    "checkpoint": "69ce31efea7ab1f0c8cab00539e735fa5dcf858b76384f686571240e46a22420",
+    "database": "b10fac19a58a6fdfe0ea2b0d2889bcdec6a9c58d69ad680a85e5a4ff04ca2eef",
+    "north": "d5ce865a2b45f235e72159c6d82cab4d8525944315e0d39eda370020b7c676a8",
+    "retained": "665dbdf719b6879a340ef4f9ce1906b7c993949d0eaf1f4fed007612e0778263",
+    "search": "8f921572eefdf239675958b637515108be30dbf8a18a1e1ea573eceeecb32857"
+  },
+  "result": {
+    "kind": "passed",
+    "p1": {
+      "kind": "passed",
+      "recovered": [
+        "North",
+        "South"
+      ],
+      "newOrders": [
+        "South",
+        "North",
+        "South"
+      ],
+      "commitments": {
+        "North": 3,
+        "South": 2
+      },
+      "attempts": {
+        "North": {
+          "GET": 2,
+          "POST": 1
+        },
+        "South": {
+          "GET": 3,
+          "POST": 2
+        }
+      },
+      "retainedReviews": 3
+    },
+    "lostReplies": [
+      "reserve",
+      "release"
+    ],
+    "kills": 2,
+    "races": {
+      "cancel": 2,
+      "reserve": 6
+    },
+    "releaseAttempts": {
+      "North": {
+        "GET": 8,
+        "POST": 7
+      },
+      "South": {
+        "GET": 2,
+        "POST": 1
+      }
+    },
+    "releases": {
+      "North": 7,
+      "South": 1
+    },
+    "retainedSubmitted": true,
+    "binarySku": true
+  },
+  "inputs": {
+    "binding.patch": "866494add4718512dffaf3b8622bcb9bef853c45f76bbb31a37b2112628b4fe9",
+    "qualify_subjects.py": "6aa81aa1fbcc69773f4b20b2cf4c4dd37d862fb6c6f067b82d7e06da238b3114",
+    "../cohesive-results.json": "48a8666650759aa84a21f9a240f905da35422da10b937926f6e1ca031e38dbe7",
+    "../Inspect.cs": "59bf803636d6db48bac70788e8f486a18cc9b90c6d12b1bf36c260bc8f082b29",
+    "../inspect_effects.py": "ff4078670b98ba3a3e753651c674e50e5482688d61dd57c7eefc5efe8cdc7884",
+    "../../../driver/sdk_release.py": "b796d5d43d40fb3019912cf47453d44885e911bd1201b288fafdcb197e3d45ee"
+  },
+  "offlineProviders": [
+    "North",
+    "South"
+  ]
+}

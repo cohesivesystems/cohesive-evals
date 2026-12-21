@@ -88,3 +88,9 @@ python3.11 "$p/compensation/qualify_compensation.py" alchemy \
 python3.11 "$p/compensation/inspect_effects.py" "$scratch/return-cohesive"
 python3.11 -m unittest discover -s "$p"
 ```
+
+## Follow-up on mixed responses
+
+The [Subjects replay](subjects/README.md) preserves this reference and its
+qualification. On SDK ec0fd873 the cancellation service can directly declare
+both 200 and 202. The replay uses the same task, cold handoff and grader.
