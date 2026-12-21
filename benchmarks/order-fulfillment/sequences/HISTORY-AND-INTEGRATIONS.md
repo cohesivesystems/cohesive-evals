@@ -66,7 +66,7 @@ Start from v1 `partner-reservation` with an unresolved request. [First qualifica
 | Step | Product request | Independent check |
 |---|---|---|
 | [P1](../tasks/provider-routing/README.md) | Route new reservations by warehouse. | Lose a committed reply, change the route and restart. Resolve the original provider’s reference and use the new provider for the next request. |
-| P2 | Honor customer preferences within permitted warehouse routes. | Give two customers opposite preferences and attempt to select a provider outside the allowed set. |
+| [P2](../tasks/provider-routing/preferences/README.md) | Honor customer preferences within permitted warehouse routes. | Give two customers opposite preferences and attempt to select a provider outside the allowed set. |
 | P3 | Require providers to support the requested service. | Make the preferred provider ineligible. Check the alternative and the case where none qualify. |
 | P4 | Fall back safely during an outage. | Allow a second provider after definitive non-acceptance. A timeout after a possible commit must reconcile first. Inspect both providers’ attempts and reservations. |
 | P5 | Compare concurrent quotes before reserving. | Reverse reply order and include a late quote. Check the winning eligible price under a fixed deadline and tie rule. Only the winner receives a reservation. |

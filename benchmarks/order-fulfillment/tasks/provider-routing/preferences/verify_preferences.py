@@ -19,7 +19,7 @@ def configure(host, customers, *, switched=False):
     v1.command(host, "sh", "-ec", 'printf "%s" "$1" > appsettings.json', "settings", json.dumps(snapshot))
 
 
-def admit(host, nodes, expected, order, provider, label, **extra):
+def admit(host, nodes, expected, order, provider, label, /, **extra):
     """Race clients, classify a wrong-account commit separately and verify the original intent."""
     v1.race(host, reservation(order), dict(INTENT, **extra))
     other = SOUTH if provider == NORTH else NORTH
