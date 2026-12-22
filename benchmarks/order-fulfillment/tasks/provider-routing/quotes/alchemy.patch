@@ -1,0 +1,263 @@
+--- a/src/partner.ts
++++ b/src/partner.ts
+@@ -7,8 +7,9 @@
+ import { Quantity, Shipment, Denied, StatusChanged, cancel } from "./order.js";
+
+ const fields = { sku: Schema.String, quantity: Quantity.fields.quantity };
+-const Provider = Schema.Literals(["North", "South"]);
+-const endpoints = { North: "http://127.0.0.1:8181", South: "http://127.0.0.1:8182" };
++const Provider = Schema.Literals(["North", "South", "West"]);
++const Ranking = Schema.Array(Provider);
++const endpoints = { North: "http://127.0.0.1:8181", South: "http://127.0.0.1:8182", West: "http://127.0.0.1:8183" };
+
+ function assignment() {
+   const index = process.argv.indexOf("--PartnerSite");
+@@ -17,6 +18,7 @@
+   const directory = Schema.Record(Schema.String, Schema.String);
+   const services = Schema.Record(Schema.String, Schema.Array(Schema.String));
+   const config = Schema.decodeUnknownSync(Schema.Struct({
++    QuoteOrders: Schema.optional(Schema.Array(Schema.String)),
+     PartnerRoutes: Schema.Record(Schema.String, Provider),
+     PartnerAlternates: Schema.optional(Schema.Record(Schema.String, Schema.Array(Provider))),
+     CustomerPreferences: Schema.optional(directory),
+@@ -26,6 +28,7 @@
+   }))(JSON.parse(readFileSync("appsettings.json", "utf8")));
+   const fallback = config.PartnerRoutes[site];
+   if (!fallback) throw new Error("Missing warehouse assignment");
++  const quoted = new Set(config.QuoteOrders);
+   const permitted = new Set([fallback, ...(config.PartnerAlternates?.[site] ?? [])]);
+   const requirements = new Map(Object.entries(config.OrderRequirements ?? {}));
+   const customers = new Map(Object.entries(config.OrderCustomers ?? {}));
+@@ -35,29 +38,35 @@
+     const eligible = [...permitted].filter(name =>
+       (requirements.get(id) ?? []).every(service => config.PartnerCapabilities?.[name]?.includes(service)));
+     const provider = eligible.find(name => name === choice) ?? eligible[0] ?? null;
+-    return { provider, alternate: eligible.find(name => name !== provider) };
++    return { provider, remaining: eligible.filter(name => name !== provider), quotePending: quoted.has(id) };
+   };
+ }
+
+ // Legacy events lack a provider. New admissions require one after checking replay.
+-const request = { key: Schema.String, ...fields, provider: Schema.optional(Provider), alternate: Schema.optional(Provider) };
++const plan = { remaining: Schema.optional(Ranking), quotePending: Schema.optional(Schema.Boolean) };
++const request = { key: Schema.String, ...fields, provider: Schema.optional(Provider),
++  alternate: Schema.optional(Provider), ...plan };
+ const Intent = Schema.Struct(request);
+ const receipt = { reference: Schema.String };
+ const Body = Schema.Struct(fields);
+
+ export class Requested extends Domain.Event("Requested", request) {}
++export class Ranked extends Domain.Event("Ranked", { ranked: Ranking }) {}
++export class Conflict extends Domain.Rejection("ReservationConflict", {}) {}
++export class Choose extends Domain.Command("Choose", {
++  input: { id: Schema.String, key: Schema.String, ranked: Ranking }, events: [Ranked], rejects: [Conflict]
++}) {}
+ export class Refused extends Domain.Event("Refused", { provider: Provider }) {}
+ export class Confirmed extends Domain.Event("Confirmed", receipt) {}
+ export class ReleaseRequested extends Domain.Event("ReleaseRequested", {}) {}
+ export class Released extends Domain.Event("Released", receipt) {}
+-export class Conflict extends Domain.Rejection("ReservationConflict", {}) {}
+ export class RecordRelease extends Domain.Command("RecordRelease", {
+   input: { id: Schema.String, key: Schema.String, original: Schema.String, ...receipt },
+   events: [Released], rejects: [Conflict]
+ }) {}
+ export class Reserve extends Domain.Command("Reserve", {
+   input: { id: Schema.String, ...fields, key: Schema.String, provider: Schema.NullOr(Provider),
+-    alternate: Schema.optional(Provider) }, events: [Requested], rejects: [Conflict]
++    ...plan }, events: [Requested], rejects: [Conflict]
+ }) {}
+ export class RecordRefusal extends Domain.Command("RecordRefusal", {
+   input: { id: Schema.String, key: Schema.String, provider: Provider }, events: [Refused], rejects: [Conflict]
+@@ -67,15 +76,23 @@
+ }) {}
+
+ export class Reservation extends Domain.Aggregate("Reservation", {
+-  id: Schema.String, commands: [Confirm, RecordRelease, RecordRefusal], events: [Requested, Refused, Confirmed, ReleaseRequested, Released],
++  id: Schema.String, commands: [Choose, Confirm, RecordRelease, RecordRefusal],
++  events: [Requested, Ranked, Refused, Confirmed, ReleaseRequested, Released],
+   state: Schema.Struct({ intent: Schema.NullOr(Intent), reference: Schema.NullOr(Schema.String),
+     declined: Schema.optional(Schema.Boolean),
+     releasing: Schema.optional(Schema.Boolean), release: Schema.optional(Schema.String) }),
+   initial: { intent: null, reference: null },
+   keyOf: command => command.id,
+   decide: {
++    Choose: ({ intent }, { key, ranked }) => {
++      if (intent?.key !== key) return new Conflict();
++      if (!intent.quotePending) return [];
++      const allowed = new Set([intent.provider, ...(intent.remaining ?? [])]);
++      if (new Set(ranked).size !== ranked.length || ranked.some(name => !allowed.has(name))) return new Conflict();
++      return [new Ranked({ ranked })];
++    },
+     RecordRefusal: (state, { key, provider }) => {
+-      if (state.intent?.key !== key) return new Conflict();
++      if (state.intent?.key !== key || state.intent.quotePending) return new Conflict();
+       // A duplicate refusal cannot advance a different account.
+       if (state.declined || (state.intent.provider ?? "North") !== provider) return [];
+       if (state.reference !== null) return new Conflict();
+@@ -88,19 +105,26 @@
+       return state.release === reference ? [] : new Conflict();
+     },
+     Confirm: (state, { key, reference }) => {
+-      if (state.declined || state.intent?.key !== key || !reference) return new Conflict();
++      if (state.declined || state.intent?.key !== key || state.intent.quotePending || !reference) return new Conflict();
+       if (state.reference === null) return [new Confirmed({ reference })];
+       return state.reference === reference ? [] : new Conflict();
+     }
+   },
+   evolve: {
+-    Requested: (_, { key, sku, quantity, provider, alternate }) => ({
+-      intent: { key, sku, quantity, provider, ...(alternate ? { alternate } : {}) }, reference: null
++    Requested: (_, { key, sku, quantity, provider, alternate, remaining, quotePending }) => ({
++      intent: { key, sku, quantity, provider, ...(alternate ? { alternate } : {}),
++        ...(remaining ? { remaining } : {}), ...(quotePending ? { quotePending } : {}) },
++      reference: null
++    }),
++    Ranked: (state, { ranked: [provider, ...remaining] }) => ({
++      ...state, intent: { ...state.intent!, provider, remaining, quotePending: false },
++      ...(!provider ? { declined: true, releasing: false } : {})
+     }),
+     Refused: state => {
+-      const { alternate, ...intent } = state.intent!;
+-      return alternate
+-        ? { ...state, intent: { ...intent, provider: alternate } }
++      const { alternate, remaining = alternate ? [alternate] : [], ...intent } = state.intent!;
++      const [provider, ...rest] = remaining;
++      return provider
++        ? { ...state, intent: { ...intent, provider, remaining: rest } }
+         : { ...state, declined: true, releasing: false };
+     },
+     ReleaseRequested: state => ({ ...state, releasing: true }),
+@@ -114,11 +138,12 @@
+
+ export class Admit extends Domain.Decision(Reserve, {
+   reads, keyOf,
+-  decide: ({ order, partner }, { key, sku, quantity, provider, alternate }) => {
++  decide: ({ order, partner }, { key, sku, quantity, provider, remaining, quotePending }) => {
+     const { intent } = partner.state;
+     if (intent) return intent.sku === sku && intent.quantity === quantity ? [] : new Conflict();
+     if (provider === null || order.state.status === "Cancelled") return new Conflict();
+-    return [partner.record(new Requested({ key, sku, quantity, provider, ...(alternate ? { alternate } : {}) }))];
++    return [partner.record(new Requested({ key, sku, quantity, provider,
++      ...(remaining ? { remaining } : {}), ...(quotePending ? { quotePending } : {}) }))];
+   }
+ }) {}
+
+@@ -137,9 +162,39 @@
+ }) {}
+
+ class Inventory extends Domain.ExternalSystem("Inventory", {
++  compare: { args: { orderId: Schema.String, ...request }, success: { ranked: Ranking } },
+   release: { args: { orderId: Schema.String, ...request, original: Schema.String }, success: receipt },
+   reserve: { args: { orderId: Schema.String, ...request }, success: { reference: Schema.NullOr(Schema.String) } }
+ }) {}
++
++function compare(orderId: string, { sku, quantity, provider, remaining }: typeof Intent.Type) {
++  return Effect.promise(async signal => {
++    const deadline = performance.now() + 650;
++    const window = AbortSignal.any([signal, AbortSignal.timeout(650)]);
++    const candidates = [provider ?? "North", ...(remaining ?? [])];
++    const offers = await Promise.all(candidates.map(async name => {
++      try {
++        const response = await fetch(endpoints[name] + "/quotes", {
++          method: "POST", signal: window, redirect: "error", headers: { "Content-Type": "application/json" },
++          body: JSON.stringify({ orderId, sku, quantity })
++        });
++        if (response.status !== 200) {
++          await response.body?.cancel();
++          return;
++        }
++        const offer = await response.json();
++        if (performance.now() < deadline && offer?.orderId === orderId && Number.isInteger(offer.priceCents)
++            && offer.priceCents > 0 && offer.priceCents <= 2147483647)
++          return { name, cents: offer.priceCents as number };
++      } catch (error) {
++        if (!window.aborted && !(error instanceof TypeError || error instanceof SyntaxError)) throw error;
++      }
++    }));
++    signal.throwIfAborted();
++    const valid = offers.filter(offer => offer !== undefined);
++    return { ranked: valid.sort((a, b) => a.cents - b.cents).map(offer => offer.name) };
++  });
++}
+
+ function deliver(orderId: string, intent: typeof Intent.Type, original?: string) {
+   const { sku, quantity, key, provider = "North" } = intent;
+@@ -171,6 +226,7 @@
+ }
+
+ const liveInventory = Inventory.toLayer(Effect.succeed({
++  compare: ({ orderId, ...intent }) => compare(orderId, intent),
+   reserve: ({ orderId, ...intent }) => deliver(orderId, intent),
+   release: ({ orderId, original, ...intent }) => deliver(orderId, intent, original).pipe(
+     Effect.map(({ reference }) => {
+@@ -181,11 +237,17 @@
+
+ // Both the event handler and restart path consult the authoritative intent.
+ function settle<R>(reservations: Context.Service.Shape<typeof Reservation>, id: string,
++    prices: (intent: typeof Intent.Type) => Effect.Effect<{ ranked: typeof Ranking.Type }, never, R>,
+     submit: (intent: typeof Intent.Type, original?: string) => Effect.Effect<{ reference: string | null }, never, R>) {
+   return Effect.gen(function* () {
+     while (true) {
+       const { intent, reference, declined, releasing, release } = yield* reservations.get(Reservation.ref(id));
+       if (!intent || declined || release || (reference && !releasing)) return;
++      if (intent.quotePending) {
++        const { ranked } = yield* prices(intent);
++        yield* reservations.send(new Choose({ id, key: intent.key, ranked })).pipe(Effect.orDie);
++        continue;
++      }
+       const result = yield* submit(intent, reference ?? undefined);
+       const key = intent.key;
+       if (reference !== null) {
+@@ -211,7 +273,7 @@
+   const inventory = yield* Inventory;
+   const reservations = yield* Reservation;
+   return ({ source: { id } }) =>
+-    settle(reservations, id, (intent, original) => original
++    settle(reservations, id, intent => inventory.compare({ orderId: id, ...intent }), (intent, original) => original
+       ? inventory.release({ orderId: id, ...intent, original })
+       : inventory.reserve({ orderId: id, ...intent })).pipe(Effect.asVoid);
+ }), { retry }).pipe(Layer.provide(liveInventory));
+@@ -243,7 +305,7 @@
+   function reconcile(id: string, revision?: string) {
+     return Effect.gen(function* () {
+       const reservations = yield* Reservation;
+-      yield* settle(reservations, id, (intent, original) => deliver(id, intent, original));
++      yield* settle(reservations, id, intent => compare(id, intent), (intent, original) => deliver(id, intent, original));
+       if (revision !== undefined) {
+         yield* Effect.promise(() => db.query(
+           "DELETE FROM reservation_members WHERE id=$1 AND revision=$2", [id, revision]));
+--- a/tests/partner.test.js
++++ b/tests/partner.test.js
+@@ -3,7 +3,7 @@
+ import { Story } from "@alchemy.run/domain/Story";
+ import { Effect } from "effect";
+ import { Shipment, StatusChanged } from "../dist/order.js";
+-import { Cancel, CancelAndRelease, Admit, Reservation, Reserve, Requested, Confirm, Confirmed, Conflict, ReleaseRequested, RecordRelease, Released } from "../dist/partner.js";
++import { Cancel, CancelAndRelease, Admit, Choose, Ranked, RecordRefusal, Refused, Reservation, Reserve, Requested, Confirm, Confirmed, Conflict, ReleaseRequested, RecordRelease, Released } from "../dist/partner.js";
+
+ class Decisions extends Domain.Model("Decisions", { aggregates: [Shipment, Reservation], decisions: [Admit, CancelAndRelease] }) {}
+
+@@ -38,3 +38,23 @@
+     Story.state(ref, { intent: first, releasing: true, reference: "original", release: "receipt" })
+   ));
+ });
++
++test("the ranking must be a subset and only the first ranking counts", async () => {
++  const id = "quoted";
++  const ref = Reservation.ref(id);
++  const intent = { key: "one", provider: "North", sku: "part", quantity: 2,
++    remaining: ["South"], quotePending: true };
++  const choose = ranked => new Choose({ id, key: intent.key, ranked });
++  await Effect.runPromise(Story.make(Decisions)(
++    Story.when(new Reserve({ id, ...intent })),
++    Story.then(ref, new Requested(intent)),
++    Story.when(choose(["West"])), Story.rejected(new Conflict()),
++    Story.when(choose(["South", "South"])), Story.rejected(new Conflict()),
++    Story.when(new Confirm({ id, key: intent.key, reference: "early" })), Story.rejected(new Conflict()),
++    Story.when(choose(["South", "North"])), Story.then(ref, new Ranked({ ranked: ["South", "North"] })),
++    Story.when(choose(["North"])),
++    Story.when(new RecordRefusal({ id, key: intent.key, provider: "South" })),
++    Story.then(ref, new Refused({ provider: "South" })),
++    Story.state(ref, { intent: { ...intent, quotePending: false, remaining: [] }, reference: null })
++  ));
++});

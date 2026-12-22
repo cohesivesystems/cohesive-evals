@@ -1,0 +1,176 @@
+{
+  "arm": "conventional",
+  "parent": "2f5b322c97bb2c1804369022a7fa77ef6d1be7aaff29a470c00a11e32bafbc86",
+  "handoff": {
+    "checkpoint": "146b682ad97aec673dac7cbc50db8fce9b6bedc080038f1cbbf3016e57227017",
+    "database": "5bbfeb02323f3f84fbe8b2956d38d86fb8404ba9f8c3adc1f40bf50fbee5088e",
+    "north": "be8035359d0090a922d55980f6d36f25821953ebcaca2cc5a17f0780516353ea",
+    "retained": "665dbdf719b6879a340ef4f9ce1906b7c993949d0eaf1f4fed007612e0778263",
+    "search": "3304bf5f869eb270844a8578c7442f1beac326a6ae7484f742952d678fecea29"
+  },
+  "control": {
+    "kind": "behavioral",
+    "assertion": "price/wrong-provider",
+    "expected": 2,
+    "observed": 3
+  },
+  "application": "6da95c8356140cc622980a8533fa8cc2d059cd10ce0a02627d31db96dd5e60bc",
+  "inputs": {
+    "task.md": "d462505217435ede618fc70f67eeec15f3ca98c674db5536d66ac8aab32afa07",
+    "verify_quotes.py": "ea5b738199acde6bee6e0d7b098421556e2cb82d46710bccb4aedacf1247c338",
+    "quote_provider.py": "9fb956921ae351830d3c41bf15ce25fe61855fa5832cf209aa620017971ea68b",
+    "control.py": "131b01a89e7acdff0d3bb595fd85881e4664df6030a1334b9defb049bab48910",
+    "../fallback/verify_fallback.py": "cdc61e6d5a4c6c024cef62299f53a1a56fd906f61f6347737d4bd807f27c70f8",
+    "../fallback/fallback_provider.py": "a907d341f9667062ce7c8baf87a0d3c3fb5306f23bab65db8a376a637d14fafb",
+    "../qualify_routing.py": "7e64237237bb3d58f76806962a3fa1a4c6364fde1507b12217de4cd4f51ffa1d",
+    "../observed_provider.py": "bcd2b157fb4b8a8c7e25ad385bf154eade560b1ae212792cf751274d56e0cef4",
+    "../compensation/release_provider.py": "d2e355222a0acdbafd1d875ddafa2802fb901d7606340e3a96c58d81a922f899",
+    "../../partner-reservation/provider.py": "b9c45fa4ed521dba29880b0385cd82ac0fae312279c2e5c476c21d4bd3b9ccdc",
+    "../fallback/conventional-results.json": "c3f022a0ed7c0b75aba6384548a051b1c74624fd9e4228e23b8864bbe783e4de",
+    "conventional.patch": "294d314dce5adf62df8cc57bab97e69c5901a76c9940f3d6d4bf0acf09706c0c",
+    "qualify_quotes.py": "ae93e499c98d0f9d7b069a94a457cd31cf453343679294bb8e3ed03d3800a1a6",
+    "../fallback/durable/verify_offline.py": "c87b45c6ee1a1ea850eb3d38c63ac5031cf65e232e47722dbd56a5f175293fd0",
+    "../capabilities/verify_capabilities.py": "1249c659cfd9a8be49108465bde61e4b6dc77e10db2440dd435fb28117bc56e3",
+    "../preferences/verify_preferences.py": "b5e1d104bc51ab04591642483b9cdd34b4156f6258609761d91f305c124102b7",
+    "../compensation/verify_compensation.py": "6ac87d0fc38d70e7f9f23e554c2fdc7bfe24409d3acd6585c8f25f60f0a8f580"
+  },
+  "quotes": {
+    "kind": "passed",
+    "orders": 9,
+    "winners": {
+      "price": "South",
+      "reverse": "South",
+      "tie": "West",
+      "default": "North",
+      "late": "South",
+      "invalid": "West",
+      "eligible": "South",
+      "empty": null,
+      "recover": "South"
+    },
+    "quotes": {
+      "North": 9,
+      "South": 9,
+      "West": 7
+    },
+    "restartedAt": "South",
+    "releasedAt": "South"
+  },
+  "offline": {
+    "kind": "passed",
+    "originalAttemptsAfterRestart": 0,
+    "alternateRecovery": [
+      "GET"
+    ],
+    "newReservations": 1,
+    "release": "South",
+    "kills": 1
+  },
+  "fallback": {
+    "kind": "passed",
+    "orders": 7,
+    "kills": 3,
+    "alternateWins": [
+      "South",
+      "North"
+    ],
+    "declined": [
+      "limited",
+      "both"
+    ],
+    "invalidProofs": [
+      "bad-key",
+      "bad-code"
+    ],
+    "commitments": {
+      "North": 6,
+      "South": 1
+    },
+    "release": "South"
+  },
+  "capabilities": {
+    "kind": "passed",
+    "orders": 8,
+    "release": "South",
+    "readmitted": [
+      "split",
+      "retry"
+    ],
+    "commitments": {
+      "North": 5,
+      "South": 3
+    },
+    "attempts": {
+      "North": 7,
+      "South": 9
+    }
+  },
+  "preferences": {
+    "kind": "passed",
+    "orders": 9,
+    "release": "South",
+    "commitments": {
+      "North": 8,
+      "South": 3
+    },
+    "attempts": {
+      "North": 13,
+      "South": 9
+    }
+  },
+  "compensation": {
+    "kind": "passed",
+    "p1": {
+      "kind": "passed",
+      "recovered": [
+        "North",
+        "South"
+      ],
+      "newOrders": [
+        "South",
+        "North",
+        "South"
+      ],
+      "commitments": {
+        "North": 3,
+        "South": 2
+      },
+      "attempts": {
+        "North": {
+          "GET": 2,
+          "POST": 1
+        },
+        "South": {
+          "GET": 4,
+          "POST": 2
+        }
+      },
+      "retainedReviews": 3
+    },
+    "lostReplies": [
+      "reserve",
+      "release"
+    ],
+    "kills": 2,
+    "races": {
+      "cancel": 8,
+      "reserve": 0
+    },
+    "releaseAttempts": {
+      "North": {
+        "GET": 5,
+        "POST": 1
+      },
+      "South": {
+        "GET": 4,
+        "POST": 1
+      }
+    },
+    "releases": {
+      "North": 1,
+      "South": 1
+    },
+    "retainedSubmitted": true,
+    "binarySku": true
+  }
+}

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(CohesiveRoot)/src/Cohesive.Integrations/Cohesive.Integrations.csproj" />
+    <ProjectReference Include="$(CohesiveRoot)/src/Cohesive.Simulation.Assurance/Cohesive.Simulation.Assurance.csproj" />
+    <Compile Include="$(ReferenceRoot)/src/Fulfillment.Application/PartnerInventory.cs" Link="PartnerInventory.cs" />
+  </ItemGroup>
+</Project>

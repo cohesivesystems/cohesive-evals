@@ -1,0 +1,120 @@
+--- a/src/Fulfillment.Application/PartnerInventory.cs
++++ b/src/Fulfillment.Application/PartnerInventory.cs
+@@ -1,7 +1,9 @@
++using System.Text.Json.Serialization;
+ using Cohesive.Integrations.Authoring;
+
+ namespace Fulfillment.Application;
+
++internal sealed record PartnerQuote(string OrderId, [property: JsonNumberHandling(JsonNumberHandling.Strict)] int PriceCents);
+ internal sealed record ReleaseIntent(string OrderId, string ReservationReference);
+ internal sealed record Refusal(string Code, string Key);
+ internal sealed record Settlement(string Reference, string ReturnKey, bool Declined);
+@@ -9,6 +11,8 @@
+
+ internal sealed class PartnerInventory : IntegrationModel<PartnerIntent>
+ {
++    public RequestHandle<PartnerIntent,PartnerQuote> Quote { get; }
++
+     public RequestHandle<PartnerIntent,PartnerReceipt> Reserve { get; }
+
+     public RequestHandle<ReleaseIntent,PartnerReceipt> Release { get; }
+@@ -17,6 +21,7 @@
+     {
+         var retry = Recovery("reservation-recovery").StableRequestIdentity()
+             .ReconcileAmbiguousOutcomes().ReusePriorDisposition().RetainEvidenceFor(TimeSpan.FromDays(1));
++        Quote = Request<PartnerIntent>("quote").Result<PartnerQuote>("estimate").SingleAttempt(TimeSpan.FromSeconds(1));
+         Reserve = Request<PartnerIntent>("reserve").Result<PartnerReceipt>("reserved").Failure<Refusal>("unavailable").Recovery(retry);
+         Release = Request<ReleaseIntent>("release").Result<PartnerReceipt>("released").Recovery(retry);
+     }
+--- a/src/Fulfillment.Application/PartnerReservations.cs
++++ b/src/Fulfillment.Application/PartnerReservations.cs
+@@ -25,8 +25,10 @@
+     public static void Register(WebApplicationBuilder builder)
+     {
+         var services = builder.Services;
+-        RegisterClient("North", 8181);
+-        RegisterClient("South", 8182);
++        (string Name, string Connection, int Port)[] destinations =
++            [("North", "north-v1", 8181), ("South", "south-v1", 8182), ("West", "west-v1", 8183)];
++        foreach (var account in destinations) RegisterClient(account.Name, account.Port);
++        var json = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new WireIntent() } };
+
+         var domain = new FulfillmentDomain();
+         services.AddSingleton(domain);
+@@ -70,12 +72,11 @@
+         services.AddSingleton(p =>
+         {
+             var clients = p.GetRequiredService<IHttpClientFactory>();
+-            var json = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new WireIntent() } };
+             IdempotentJsonRequest<PartnerIntent, ProviderDecision<PartnerReceipt, Refusal>> Bind(string name) =>
+                 model.Reserve.BindIdempotentJson<Refusal>(clients.CreateClient(name), "reservations",
+                     "reservations/by-key", "unavailable", HttpStatusCode.UnprocessableEntity, json);
+             return new Accounts(
+-                ("North", "north-v1", Bind("North")), ("South", "south-v1", Bind("South")));
++                destinations.Select(d => (d.Name, d.Connection, Bind(d.Name))).ToArray());
+         });
+         services.AddSingleton(p => ReservationChoices.Bind(p.GetRequiredService<IConfiguration>(),
+             p.GetRequiredService<Accounts>()));
+@@ -85,20 +86,28 @@
+             IdempotentJsonRequest<ReleaseIntent, PartnerReceipt> Bind(string name) =>
+                 model.Release.BindIdempotentJson(clients.CreateClient(name), "releases", "releases/by-key");
+             return new RequestProviders<ReleaseIntent, PartnerReceipt>(
+-                ("North", "north-v1", Bind("North")), ("South", "south-v1", Bind("South")));
++                destinations.Select(d => (d.Name, d.Connection, Bind(d.Name))).ToArray());
+         });
+         services.AddHostedService(p => p.GetRequiredService<PostgresPersistenceRegistration>().DeliverFrom(
+             partners, Partition, p.GetRequiredService<ILogger<PartnerReservation>>(), routes =>
+             {
+                 routes.RequireAll(model);
+                 routes.Bind(release, p.GetRequiredService<RequestProviders<ReleaseIntent, PartnerReceipt>>());
++                var accounts = p.GetRequiredService<Accounts>();
++                var clients = p.GetRequiredService<IHttpClientFactory>();
+                 var fallback = new RequestProviderFallback<PartnerIntent, PartnerReceipt, Refusal>(
+-                    p.GetRequiredService<Accounts>(), (key, no) => no.Key == key && no.Code == "NotAccepted");
+-                routes.Bind(reserve, fallback,
++                    accounts, (key, no) => no.Key == key && no.Code == "NotAccepted");
++                var quotes = new ProviderQuoteRound<PartnerIntent, PartnerQuote>(
++                    TimeSpan.FromMilliseconds(650),
++                    (input, offer) => offer.OrderId == input.OrderId && offer.PriceCents > 0 ? offer.PriceCents : null,
++                    destinations.Select(d => (accounts.Select(d.Name, d.Connection),
++                        model.Quote.BindSingleAttemptJson(clients.CreateClient(d.Name), "quotes", json))).ToArray());
++                routes.Bind(reserve, fallback, quotes,
+                     accepted: win => !string.IsNullOrWhiteSpace(win.Receipt.Reference)
+                         ? new Settlement(win.Receipt.Reference, win.Identity, false)
+                         : throw new JsonException("Missing receipt."),
+-                    exhausted: _ => new Settlement("", "", true));
++                    exhausted: _ => new Settlement("", "", true),
++                    noOffer: () => new Settlement("", "", true));
+             }, new() { Parallelism = 8 }));
+
+         void RegisterClient(string name, int port) => services.AddHttpClient(name, client =>
+--- a/src/Fulfillment.Application/ReservationChoices.cs
++++ b/src/Fulfillment.Application/ReservationChoices.cs
+@@ -4,12 +4,15 @@
+ namespace Fulfillment.Application;
+
+ internal sealed record ReservationChoices(
+-    RequestProviderDecision Default, FrozenDictionary<string, RequestProviderDecision> Overrides)
++    RequestProviderDecision Default, FrozenDictionary<string, RequestProviderDecision> Overrides,
++    FrozenSet<string> QuoteOrders)
+ {
+     public string Pin(string id)
+     {
+         var decision = Overrides.GetValueOrDefault(id, Default);
+-        return decision.Destination is null ? "" : decision.PinFallback(Guid.NewGuid().ToString("D"));
++        if (decision.Destination is null) return "";
++        var key = Guid.NewGuid().ToString("D");
++        return QuoteOrders.Contains(id) ? decision.PinForQuotes(key) : decision.PinFallback(key);
+     }
+
+     public static ReservationChoices Bind(IConfiguration config, RequestProviders<PartnerIntent, ProviderDecision<PartnerReceipt, Refusal>> providers)
+@@ -32,6 +35,7 @@
+         }
+
+         var overrides = customers.Keys.Union(needs.Keys).ToFrozenDictionary(id => id, Select, StringComparer.Ordinal);
+-        return new(policy.Choose([]), overrides);
++        var quoted = config.GetSection("QuoteOrders").Get<string[]>() ?? [];
++        return new(policy.Choose([]), overrides, quoted.ToFrozenSet(StringComparer.Ordinal));
+     }
+ }

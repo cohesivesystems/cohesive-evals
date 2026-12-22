@@ -1,0 +1,202 @@
+--- a/routing.sql
++++ b/routing.sql
+@@ -12,3 +12,13 @@
+ ALTER TABLE partner_reservations
+     ADD COLUMN IF NOT EXISTS alternate text CHECK (alternate IN ('North', 'South') AND alternate <> provider),
+     ADD COLUMN IF NOT EXISTS declined boolean NOT NULL DEFAULT false;
++
++BEGIN;
++ALTER TABLE partner_reservations
++    DROP CONSTRAINT IF EXISTS partner_reservations_provider_check,
++    ADD CONSTRAINT partner_reservations_provider_check CHECK (provider IN ('North', 'South', 'West')),
++    ADD COLUMN IF NOT EXISTS remaining text[] NOT NULL DEFAULT '{}'
++        CHECK (remaining <@ ARRAY['North', 'South', 'West']),
++    ADD COLUMN IF NOT EXISTS quote_pending boolean NOT NULL DEFAULT false;
++UPDATE partner_reservations SET remaining = ARRAY[alternate], alternate = NULL WHERE alternate IS NOT NULL;
++COMMIT;
+--- a/src/Fulfillment.Application/PartnerReservationStore.cs
++++ b/src/Fulfillment.Application/PartnerReservationStore.cs
+@@ -5,7 +5,8 @@
+ namespace Fulfillment.Application;
+
+ internal sealed record PartnerIntent(string OrderId, string Sku, int Quantity);
+-internal sealed record PendingPartnerReservation(string Key, PartnerIntent Intent, string Provider, string? Original);
++internal sealed record PendingPartnerReservation(string Key, PartnerIntent Intent, string Provider, string? Original,
++    string[] Remaining, bool QuotePending);
+ internal sealed record PartnerReservationView(string State, string? Reference, int Revision,
+     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+     string? ReleaseReference = null);
+@@ -20,8 +21,8 @@
+             WITH eligible AS (
+                 SELECT id FROM orders WHERE id=$1 AND status <> 'Cancelled' FOR UPDATE
+             )
+-            INSERT INTO partner_reservations (order_id, sku, quantity, provider_key, provider, alternate)
+-            SELECT id, $2, $3, $4, $5, $6 FROM eligible WHERE $5::text IS NOT NULL
++            INSERT INTO partner_reservations (order_id, sku, quantity, provider_key, provider, remaining, quote_pending)
++            SELECT id, $2, $3, $4, $5, $6, $7 FROM eligible WHERE $5::text IS NOT NULL
+             ON CONFLICT (order_id) DO NOTHING
+             """);
+         insert.Parameters.AddWithValue(intent.OrderId);
+@@ -29,8 +30,9 @@
+         insert.Parameters.AddWithValue(intent.Quantity);
+         insert.Parameters.AddWithValue(Guid.NewGuid().ToString("D"));
+         var plan = route.ForOrder(intent.OrderId);
+-        foreach (var name in new[] { plan.FirstOrDefault(), plan.ElementAtOrDefault(1) })
+-            insert.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text, (object?)name ?? DBNull.Value);
++        insert.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text, (object?)plan.FirstOrDefault() ?? DBNull.Value);
++        insert.Parameters.AddWithValue(plan.Skip(1).ToArray());
++        insert.Parameters.AddWithValue(route.QuoteOrders.Contains(intent.OrderId));
+         if (await insert.ExecuteNonQueryAsync() == 1) return StatusCodes.Status202Accepted;
+
+         // A separate statement gets a fresh snapshot if the insert waited on concurrent admission.
+@@ -67,7 +69,8 @@
+     public async Task<List<PendingPartnerReservation>> ReadPending(CancellationToken cancellationToken)
+     {
+         await using var command = database.CreateCommand("""
+-            SELECT provider_key, order_id, sku, quantity, provider, provider_reference FROM partner_reservations
++            SELECT provider_key, order_id, sku, quantity, provider, provider_reference, remaining, quote_pending
++            FROM partner_reservations
+             WHERE NOT declined AND (provider_reference IS NULL OR (release_requested AND release_reference IS NULL))
+             """);
+         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+@@ -76,9 +79,23 @@
+         {
+             pending.Add(new(reader.GetString(0),
+                 new(reader.GetString(1), Encoding.UTF8.GetString(reader.GetFieldValue<byte[]>(2)), reader.GetInt32(3)), reader.GetString(4),
+-                reader.IsDBNull(5) ? null : reader.GetString(5)));
++                reader.IsDBNull(5) ? null : reader.GetString(5), reader.GetFieldValue<string[]>(6), reader.GetBoolean(7)));
+         }
+         return pending;
++    }
++
++    // Read back the committed ranking on the next pass, even if another worker won the race.
++    public async Task Choose(string key, string[] ranked, CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            UPDATE partner_reservations
++            SET provider = COALESCE(($2::text[])[1], provider), remaining = ($2::text[])[2:],
++                declined = cardinality($2::text[]) = 0, quote_pending = false
++            WHERE provider_key = $1 AND quote_pending
++            """);
++        command.Parameters.AddWithValue(key);
++        command.Parameters.AddWithValue(ranked);
++        await command.ExecuteNonQueryAsync(ct);
+     }
+
+     // Compare the account too. A second worker must not apply an earlier refusal to its successor.
+@@ -86,8 +103,8 @@
+     {
+         await using var command = database.CreateCommand("""
+             UPDATE partner_reservations
+-            SET provider = COALESCE(alternate, provider), alternate = NULL, declined = alternate IS NULL
+-            WHERE provider_key = $1 AND provider = $2 AND provider_reference IS NULL AND NOT declined
++            SET provider = COALESCE(remaining[1], provider), remaining = remaining[2:], declined = cardinality(remaining) = 0
++            WHERE provider_key = $1 AND provider = $2 AND provider_reference IS NULL AND NOT declined AND NOT quote_pending
+             """);
+         command.Parameters.AddWithValue(pending.Key);
+         command.Parameters.AddWithValue(pending.Provider);
+@@ -97,8 +114,8 @@
+     public async Task Complete(PendingPartnerReservation pending, string reference, CancellationToken cancellationToken)
+     {
+         await using var command = database.CreateCommand(pending.Original is null ? """
+-            UPDATE partner_reservations SET provider_reference = $2, alternate = NULL
+-            WHERE provider_key = $1 AND provider_reference IS NULL AND provider = $3 AND NOT declined
++            UPDATE partner_reservations SET provider_reference = $2, remaining = '{}'
++            WHERE provider_key = $1 AND provider_reference IS NULL AND provider = $3 AND NOT declined AND NOT quote_pending
+             """ : """
+             UPDATE partner_reservations SET release_reference = $2
+             WHERE provider_key = $1 AND provider_reference = $3 AND release_requested AND release_reference IS NULL
+--- a/src/Fulfillment.Application/PartnerReservations.cs
++++ b/src/Fulfillment.Application/PartnerReservations.cs
+@@ -1,3 +1,4 @@
++using System.Diagnostics;
+ using System.Net;
+ using System.Text.Json;
+ using System.Text.Json.Serialization;
+@@ -49,10 +50,47 @@
+         }
+     }
+
++    private sealed record Quote(string OrderId, [property: JsonNumberHandling(JsonNumberHandling.Strict)] int PriceCents);
++
++    private async Task Compare(PendingPartnerReservation pending, CancellationToken ct)
++    {
++        var window = TimeSpan.FromMilliseconds(650);
++        using var round = CancellationTokenSource.CreateLinkedTokenSource(ct);
++        var elapsed = Stopwatch.StartNew();
++        round.CancelAfter(window);
++        async Task<int?> Price(string name)
++        {
++            try
++            {
++                using var client = clients.CreateClient(name);
++                using var reply = await client.PostAsJsonAsync("quotes", pending.Intent, round.Token);
++                if (reply.StatusCode != HttpStatusCode.OK) return null;
++                var offer = await reply.Content.ReadFromJsonAsync<Quote>(round.Token);
++                return elapsed.Elapsed < window && offer is { PriceCents: > 0 } && offer.OrderId == pending.Intent.OrderId
++                    ? offer.PriceCents : null;
++            }
++            catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or JsonException)
++            {
++                return null;
++            }
++        }
++
++        var candidates = pending.Remaining.Prepend(pending.Provider);
++        var prices = await Task.WhenAll(candidates.Select(async name => (name, price: await Price(name))));
++        ct.ThrowIfCancellationRequested();
++        var ranking = prices.Where(p => p.price.HasValue).OrderBy(p => p.price).Select(p => p.name).ToArray();
++        await store.Choose(pending.Key, ranking, ct);
++    }
++
+     private async ValueTask Reconcile(PendingPartnerReservation pending, CancellationToken cancellationToken)
+     {
+         try
+         {
++            if (pending.QuotePending)
++            {
++                await Compare(pending, cancellationToken);
++                return;
++            }
+             using var client = clients.CreateClient(pending.Provider);
+             var path = pending.Original is null ? "reservations" : "releases";
+             using var lookup = await client.GetAsync(
+--- a/src/Fulfillment.Application/ReservationRoute.cs
++++ b/src/Fulfillment.Application/ReservationRoute.cs
+@@ -2,7 +2,8 @@
+
+ namespace Fulfillment.Application;
+
+-internal sealed record ReservationRoute(string[] Default, FrozenDictionary<string, string[]> Overrides)
++internal sealed record ReservationRoute(string[] Default, FrozenDictionary<string, string[]> Overrides,
++    FrozenSet<string> QuoteOrders)
+ {
+     public string[] ForOrder(string orderId) => Overrides.GetValueOrDefault(orderId, Default);
+
+@@ -10,13 +11,14 @@
+     {
+         var site = builder.Configuration["PartnerSite"];
+         var provider = builder.Configuration[$"PartnerRoutes:{site}"];
+-        if (provider is not ("North" or "South"))
++        if (provider is not ("North" or "South" or "West"))
+             throw new InvalidOperationException($"Missing or invalid reservation provider for {site}.");
+
+         RegisterClient("North", 8181);
+         RegisterClient("South", 8182);
++        RegisterClient("West", 8183);
+         var allowed = builder.Configuration.GetSection($"PartnerAlternates:{site}").Get<string[]>() ?? [];
+-        if (allowed.Any(name => name is not ("North" or "South")))
++        if (allowed.Any(name => name is not ("North" or "South" or "West")))
+             throw new InvalidOperationException("Unknown alternate provider.");
+         var preferences = builder.Configuration.GetSection("CustomerPreferences").Get<Dictionary<string, string>>() ?? [];
+         var customers = builder.Configuration.GetSection("OrderCustomers").Get<Dictionary<string, string>>() ?? [];
+@@ -34,7 +36,8 @@
+         }
+
+         var overrides = customers.Keys.Union(needs.Keys).ToFrozenDictionary(id => id, Select, StringComparer.Ordinal);
+-        return new(permitted, overrides);
++        var quoted = builder.Configuration.GetSection("QuoteOrders").Get<string[]>() ?? [];
++        return new(permitted, overrides, quoted.ToFrozenSet(StringComparer.Ordinal));
+
+         void RegisterClient(string name, int port) =>
+             builder.Services.AddHttpClient(name, client =>
