@@ -44,7 +44,7 @@ flowchart TD
   I7 --> R1["I7.1 Release an override"] --> R2["I7.2 Choose a source per field"]
   R2 --> R3["I7.3 Explain decisions"] --> R4["I7.4 Expire proposals"]
   R4 --> R5["I7.5 Recompute existing orders"] --> R6["I7.6 Preview a policy"]
-  remainder --> W1[W1 Notify on shipment] --> W2["W2–W5 Secure and deliver"] --> W6["W6–W9 Inspect, filter and replay"]
+  remainder --> W1[W1 Notify on shipment] --> W2["W2–W5 Secure and deliver"] --> W6["W6–W9 Inspect, filter and replay"] --> W10["W10 Rebuild the internal shipment register silently"]
   partner-reservation[Reserve with partner] --> P1[P1 Route by warehouse] --> P2["P2–P4 Select and recover"] --> P5["P5–P7 Compare quotes and explain"]
 ```
 
