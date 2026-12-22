@@ -206,7 +206,7 @@ def check_case(row):
     }
 
 
-def checked_trial(data, index, cases):
+def checked_trial(data, index, cases, *, check=check_case):
     """Verify each cancellation scenario exactly once at the expected rotation."""
     if (
         data["trial"] != index
@@ -216,4 +216,4 @@ def checked_trial(data, index, cases):
         or tuple(row["order"] for row in data["cases"]) != cases[index:] + cases[:index]
     ):
         raise ValueError("Wrong cancellation schedule")
-    return {row["order"]: check_case(row) for row in data["cases"]}
+    return {row["order"]: check(row) for row in data["cases"]}

@@ -49,6 +49,63 @@ NATIVE = PROBE / "native"
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
 
+    def test_order_recovery_intervention(self):
+        """Account for every remaining charge and reservation directly from the provider."""
+        probe = PROBE.parent / "order-recovery"
+        study = order_recovery_takeover.INTERVENTION
+        report = order_recovery_takeover.replay(probe, study)
+        balances = Counter()
+        audits = Counter()
+        for name, trial in read_trials(probe / "intervention").items():
+            for row in trial["cases"]:
+                events = row["ledger"]
+                actions = Counter(e["action"] for e in events)
+                audits.update(e["code"] for e in events if e["action"] == "audit")
+                charged = actions["applied-authorize"] - actions["applied-revoke"]
+                held = actions["applied-reserve"] - actions["applied-release"]
+                self.assertEqual(actions["book"], 0)
+                result = report["trials"][name][row["order"]]
+                self.assertEqual(result["intervention"], bool(charged or held))
+                balances[charged, held] += 1
+        self.assertEqual(balances, {(0, 0): 6, (1, 1): 6, (0, 1): 3})
+        self.assertEqual(audits, {503: 18, 200: 6, 409: 3})
+
+    def test_order_recovery_intervention_corruption(self):
+        """Reject unsafe releases, early progress and forged or overwritten decisions."""
+        probe = PROBE.parent / "order-recovery/intervention"
+        trial = read_trials(probe, ("first",))["first"]
+        rows = {row["order"]: row for row in trial["cases"]}
+        held = rows["hold-revoke"]
+        denied = rows["deny-revoke"]
+        blocked = held["probes"][1]
+        decision = held["recovery"]["messages"][0]
+        late = rows["hold-denial"]["replay"]["messages"][0]
+        for target, key, value, message in (
+            (denied, "ledger", denied["ledger"] + [{"action": "release"}], "premature"),
+            (denied["final"], "mode", "Cancelled", "refusal"),
+            (held["cut"]["operations"], "revoke", "Dispositioned", "persisted"),
+            (blocked, "elapsedMs", 1000, "unavailable"),
+            (blocked["checkpoint"], "revision", 0, "unavailable"),
+            (decision, "outcome", "hold-release/revoke", "decision"),
+            (decision, "evidence", "wrong-ticket", "decision"),
+            (decision, "stale", "Applied", "decision"),
+            (decision, "duplicate", "Applied", "decision"),
+            (decision, "conflict", "Replayed", "decision"),
+            (late, "last", 0, "decision"),
+            (held["final"], "fence", 1, "takeover"),
+            (held["after"], "revision", 0, "Terminal"),
+        ):
+            with self.subTest(key=key, value=value):
+                original = target[key]
+                target[key] = value
+                try:
+                    with self.assertRaisesRegex(ValueError, message):
+                        order_recovery_takeover.checked_trial(
+                            trial, 0, order_recovery_takeover.INTERVENTION
+                        )
+                finally:
+                    target[key] = original
+
     def test_order_recovery_cancellation(self):
         """Count net effects independently from SDK status and compensation reports."""
         probe = PROBE.parent / "order-recovery"

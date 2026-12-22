@@ -6,7 +6,12 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
-from cohesive_evals import order_isolation, order_recovery, order_recovery_cancellation
+from cohesive_evals import (
+    order_isolation,
+    order_recovery,
+    order_recovery_cancellation,
+    order_recovery_intervention,
+)
 from cohesive_evals.evidence import dump, read_json
 from cohesive_evals.order_details import matrix
 from cohesive_evals.paired import TRIALS
@@ -283,6 +288,7 @@ class Study:
     overlays: tuple[str, ...]
     verify: Callable
     source: str = "."
+    sdk: str = SDK
 
     def patches(self, probe):
         """Apply overlays in order to keep the existing driver and manifests pinned."""
@@ -329,6 +335,17 @@ CANCELLATION = Study(
     order_recovery_cancellation.checked_trial,
     source="cancellation",
 )
+INTERVENTION = Study(
+    "intervention",
+    tuple(order_recovery_intervention.CASES),
+    ("cancellation", "intervention"),
+    partial(
+        order_recovery_cancellation.checked_trial,
+        check=order_recovery_intervention.check_case,
+    ),
+    source="intervention",
+    sdk="412c063b8f1536a79d50bc2d0c69d216346e8fc8",
+)
 
 
 def checked_trial(data, index, study=TAKEOVER):
@@ -339,7 +356,11 @@ def checked_trial(data, index, study=TAKEOVER):
 def summarize(probe, folder, study=TAKEOVER):
     """Validate native inputs, guest isolation and every order including CPU exclusions."""
     manifest = read_json(folder / "inputs.json")
-    if manifest["sdk"] != SDK or "serverArgs" in manifest or "environment" in manifest:
+    if (
+        manifest["sdk"] != study.sdk
+        or "serverArgs" in manifest
+        or "environment" in manifest
+    ):
         raise ValueError("Unexpected shipping build or environment")
     trials = matrix.iter_verified_trials(
         folder, probe / study.source / "matrix", study.patches(probe), TRIALS
@@ -378,6 +399,13 @@ def main():
     parser.set_defaults(study=TAKEOVER)
     studies = parser.add_mutually_exclusive_group()
     studies.add_argument(
+        "--intervention",
+        dest="study",
+        action="store_const",
+        const=INTERVENTION,
+        help="Exercise refused corrections and operator decisions after an outage",
+    )
+    studies.add_argument(
         "--cancellation",
         dest="study",
         action="store_const",
@@ -401,7 +429,7 @@ def main():
             probe / study.source,
             args.sdk,
             args.work.resolve(),
-            SDK,
+            study.sdk,
             study.patches(probe),
             count=len(study.cases),
         )
