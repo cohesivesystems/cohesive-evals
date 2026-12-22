@@ -1,0 +1,141 @@
+--- a/CommitFault.cs
++++ b/CommitFault.cs
+@@ -25,23 +25,33 @@
+     }
+
+-    readonly bool admission = order.StartsWith("admit-");
+-    bool Match(ProcessDurableCheckpoint checkpoint) => order.StartsWith("finish-")
+-        ? checkpoint.Continuation.Terminal.Kind == ExecutionTerminalOutcomeKind.Completed
+-        : checkpoint.DurableOperations.Any(op =>
+-            op.Request.Contract.Definition.DefinitionId.Value == "authorize" &&
+-            op.Status == (admission ? DurableOperationStatus.Dispositioned : DurableOperationStatus.Acknowledged));
++    object? split;
++    readonly List<object> writes = [];
++
++    public void ObserveLease(string kind, ProcessStoreMutationResult result)
++    {
++        if (split != null)
++            writes.Add(new { lease = kind, disposition = result.Disposition.ToString(),
++                revision = result.Snapshot?.Revision.Ordinal });
++    }
+
+     public async Task<ProcessStoreMutationResult> Commit(OperationContext context, ProcessDurableCommit commit,
+         IProcessDurableStore inner)
+     {
+-        if (!Match(commit.Checkpoint)) return await inner.CommitAsync(context, commit);
+-        var split = await Server.Disconnect(control);
++        var payment = commit.Checkpoint.DurableOperations.SingleOrDefault(op =>
++            op.Request.Contract.Definition.DefinitionId.Value == "authorize");
++        var cut = order == "receipt-only" ? DurableOperationStatus.Acknowledged : DurableOperationStatus.Dispatched;
++        if (split == null && payment?.Status == cut)
++            split = await Server.Disconnect(control);
+         var result = await inner.CommitAsync(context, commit);
+-        Console.WriteLine(JsonSerializer.Serialize(new
++        if (split == null) return result;
++        writes.Add(new
+         {
+-            split, prior = commit.ExpectedRevision.Ordinal, commit = commit.Id.Value,
+-            disposition = result.Disposition.ToString(), revision = result.Snapshot?.Revision.Ordinal
+-        }));
+-        // Do not allow another activation or a lease renewal on the old primary.
++            prior = commit.ExpectedRevision.Ordinal, commit = commit.Id.Value,
++            disposition = result.Disposition.ToString(), revision = result.Snapshot?.Revision.Ordinal,
++            status = payment?.Status.ToString()
++        });
++        if (payment?.Status != DurableOperationStatus.Acknowledged) return result;
++        Console.WriteLine(JsonSerializer.Serialize(new { split, writes }));
++        // Stop only after the original provider has acted and the old primary has its receipt.
+         Environment.Exit(79);
+         return result;
+--- a/Program.cs
++++ b/Program.cs
+@@ -26,10 +26,13 @@
+ builder.Logging.ClearProviders();
+ await using var app = builder.Build();
+-string[] schedule = ["admit-lost", "payment-lost", "finish-lost"];
++string[] schedule = ["receipt-only", "dispatch-lost", "key-evicted"];
+ await CommitFault.Prepare(host);
+ await Server.Prepare(host);
+
+-Dictionary<string, string> keys = [];
+-HashSet<string> effects = [];
++// Provider state survives every promotion. Retention of the key and
++// retention of the actual charge are independent.
++Dictionary<string, (string Id, int Effect)> keys = [];
++List<string> effects = [];
++Dictionary<string, List<object>> requests = [];
+ Dictionary<string, List<string>> history = [];
+ const int delayMs = 10;
+@@ -41,15 +44,24 @@
+     lock (keys)
+     {
+-        if (key.Length == 0 || (keys.TryGetValue(id, out var prior) && prior != key))
++        bool hit = keys.TryGetValue(key, out var saved);
++        if (key.Length == 0 || (hit && saved.Id != id))
+             return Results.BadRequest();
+-        keys.TryAdd(id, key);
+         if (!history.TryGetValue(order, out var calls)) history[order] = calls = [];
++        if (!requests.TryGetValue(order, out var log)) requests[order] = log = [];
+         if (request.Method == "GET")
+         {
+-            calls.Add(effects.Contains(id) ? "found-" + action : "absent-" + action);
+-            return effects.Contains(id) ? Results.Text(id) : Results.NotFound();
++            log.Add(new { method = request.Method, action, key, hit, effect = saved.Effect });
++            calls.Add(hit ? "found-" + action : "absent-" + action);
++            return hit ? Results.Text(id) : Results.NotFound();
+         }
+         calls.Add(action);
+-        if (effects.Add(id)) calls.Add("applied-" + action);
++        if (!hit)
++        {
++            effects.Add(id);
++            saved = (id, effects.Count);
++            keys.Add(key, saved);
++            calls.Add("applied-" + action);
++        }
++        log.Add(new { method = request.Method, action, key, hit, effect = saved.Effect });
+         return Results.Text(id);
+     }
+@@ -117,5 +129,15 @@
+     var cut = await Inspect(order, host);
+     var initial = history[order].ToArray();
+-    await Task.Delay(TimeSpan.FromSeconds(4));
++    // Negative control only. Forget the payment key, preserving the actual charge.
++    string? evicted = null;
++    lock (keys)
++    {
++        if (order == "key-evicted")
++        {
++            evicted = keys.Single(pair => pair.Value.Id == $"{order}/authorize").Key;
++            keys.Remove(evicted);
++        }
++    }
++    await Task.Delay(TimeSpan.FromSeconds(5));
+     var recovery = await Launch(order, "resume");
+     var final = await Inspect(order, host);
+@@ -123,5 +145,9 @@
+     var replay = await Launch(order, "replay");
+     var after = await Inspect(order, host);
+-    cases.Add(new { order, before, local, replica, lag, start, cut, initial, recovery, final, completed, replay, after, ledger = history[order] });
++    cases.Add(new
++    {
++        order, before, local, replica, lag, start, cut, initial, evicted,
++        recovery, final, completed, replay, after, ledger = history[order], requests = requests[order]
++    });
+ }
+ // Re-read every order after the final promotion, including those finished before later crashes.
+@@ -131,4 +157,4 @@
+ Console.WriteLine(JsonSerializer.Serialize(new
+ {
+-    trial, count, delayMs, strategies = schedule, cases, retained
++    trial, count, delayMs, strategies = schedule, cases, retained, effects
+ }));
+--- a/MeasuredStore.cs
++++ b/MeasuredStore.cs
+@@ -29,4 +29,6 @@
+             long start = Stopwatch.GetTimestamp();
+             var result = await action();
++            if (kind is "acquire" or "renew" && result is ProcessStoreMutationResult mutation)
++                fault?.ObserveLease(kind, mutation);
+             long elapsed = Stopwatch.GetTimestamp() - start;
+             long allocated = GC.GetTotalAllocatedBytes(true) - bytes;

@@ -49,6 +49,750 @@ NATIVE = PROBE / "native"
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
 
+    def check_recovery_mutations(self, trial, study, mutations):
+        """Reject each corrupted observation independently and restore the archived value."""
+        for obj, key, value, reason in mutations:
+            with self.subTest(field=key, value=value):
+                original = obj[key]
+                obj[key] = value
+                try:
+                    with self.assertRaisesRegex(ValueError, reason):
+                        order_recovery_takeover.checked_trial(trial, 0, study)
+                finally:
+                    obj[key] = original
+
+    def test_order_recovery_sdk_guard(self):
+        """Require a crash after lookup and a fresh worker that never submits payment."""
+        study = order_recovery_takeover.SDK_GUARD
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_takeover.replay(probe, study)
+        clusters = set()
+        for name, trial in read_trials(probe / study.directory).items():
+            clusters.add(trial["cases"][0]["before"]["cluster"])
+            rows = {row["order"]: row for row in trial["cases"]}
+            for order, posts, charges, reads, bookings in (
+                ("retained", 2, 1, 0, 1),
+                ("evicted", 2, 2, 0, 1),
+                ("guarded", 1, 1, 2, 1),
+                ("unpaid", 0, 0, 2, 0),
+            ):
+                outcome = report["trials"][name][order]
+                self.assertEqual(outcome["paymentPosts"], posts)
+                self.assertEqual(outcome["referenceReads"], reads)
+                self.assertEqual(trial["effects"].count(f"{order}/authorize"), charges)
+                self.assertEqual(trial["effects"].count(f"{order}/book"), bookings)
+            for order in ("guarded", "unpaid"):
+                row = rows[order]
+                self.assertEqual(row["interrupted"]["exit"], 137)
+                self.assertEqual(row["marked"]["operations"]["authorize"]["lookups"], 0)
+                self.assertEqual(row["final"]["operations"]["authorize"]["lookups"], 1)
+                self.assertEqual(row["recovery"]["messages"][0]["Invocations"], [])
+                self.assertFalse(row["final"]["dispatched"])
+            self.assertEqual(
+                rows["guarded"]["final"]["receipt"], rows["guarded"]["local"]["receipt"]
+            )
+            self.assertEqual(
+                rows["unpaid"]["final"]["operations"]["authorize"]["status"],
+                "EscalationRequired",
+            )
+        self.assertEqual(len(clusters), 3)
+
+    def test_order_recovery_sdk_guard_corruption(self):
+        """Reject missing interruption, manufactured dispatch or incorrect recovery evidence."""
+        study = order_recovery_takeover.SDK_GUARD
+        folder = PROBE.parent / "order-recovery" / study.directory
+        trial = read_trials(folder, ("first",))["first"]
+        rows = {row["order"]: row for row in trial["cases"]}
+        paid, unpaid = rows["guarded"], rows["unpaid"]
+        interrupted = paid["interrupted"]
+        first = interrupted["messages"][1]
+        resumed = paid["recovery"]["messages"][0]
+        mutations = (
+            (interrupted, "exit", 0, "interrupted worker"),
+            (interrupted, "worker", paid["recovery"]["worker"], "distinct replacement"),
+            (paid["marked"], "fence", 1, "checkpoint"),
+            (paid["marked"], "revision", paid["cut"]["revision"], "checkpoint"),
+            (paid["marked"], "receipt", paid["local"]["receipt"], "checkpoint"),
+            (paid["marked"]["operations"]["authorize"], "lookups", 1, "checkpoint"),
+            (paid, "atCrash", paid["initial"], "repeat only"),
+            (first["lookup"], "phase", "PreCall", "repeat only"),
+            (first, "Invocations", [{}], "repeat only"),
+            (resumed, "Invocations", [{}], "repeat only"),
+            (resumed, "Lookups", [], "repeat only"),
+            (paid["final"], "dispatched", True, "invented dispatch"),
+            (paid["final"], "recovery", None, "checkpoint"),
+            (paid["requests"][3], "method", "POST", "lookup"),
+            (unpaid["requests"][2], "status", 200, "lookup"),
+            (unpaid["final"], "unresolved", None, "unresolved"),
+            (rows["evicted"], "interrupted", interrupted, "ordinary control"),
+        )
+        self.check_recovery_mutations(trial, study, mutations)
+
+    def test_order_recovery_claim_loss(self):
+        """Compare the same pending payment state with and without host-directed lookup."""
+        study = order_recovery_takeover.CLAIM_LOSS
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_takeover.replay(probe, study)
+        clusters = set()
+        for name, trial in read_trials(probe / study.directory).items():
+            rows = trial["cases"]
+            clusters.add(rows[0]["before"]["cluster"])
+            self.assertEqual([r["lag"]["timeline"] for r in rows], [2, 3, 4, 5])
+            for row in rows:
+                payment = row["cut"]["operations"]["authorize"]
+                self.assertEqual(
+                    (payment["status"], payment["attempts"]), ("Pending", 0)
+                )
+                (invocation,) = row["recovery"]["messages"][0]["Invocations"]
+                self.assertEqual(invocation["ordinal"], 1)
+                self.assertEqual(row["cut"]["revision"], row["replica"]["revision"])
+            by_order = {r["order"]: r for r in rows}
+            self.assertEqual(
+                by_order["guarded"]["cut"]["operations"]["authorize"],
+                by_order["unpaid"]["cut"]["operations"]["authorize"],
+            )
+            for order, posts, charges, reads in (
+                ("retained", 2, 1, 0),
+                ("evicted", 2, 2, 0),
+                ("guarded", 1, 1, 1),
+                ("unpaid", 0, 0, 2),
+            ):
+                result = report["trials"][name][order]
+                self.assertEqual(
+                    (
+                        result["paymentPosts"],
+                        result["charges"],
+                        result["referenceReads"],
+                    ),
+                    (posts, charges, reads),
+                )
+                self.assertEqual(trial["effects"].count(f"{order}/authorize"), charges)
+                self.assertEqual(
+                    trial["effects"].count(f"{order}/book"), int(order != "unpaid")
+                )
+            self.assertEqual(
+                report["trials"][name]["unpaid"]["payment"], "EscalationRequired"
+            )
+        self.assertEqual(len(clusters), 3)
+
+    def test_order_recovery_claim_loss_corruption(self):
+        """Reject false claim loss, a fabricated host signal or a concealed second charge."""
+        study = order_recovery_takeover.CLAIM_LOSS
+        folder = PROBE.parent / "order-recovery" / study.directory
+        trial = read_trials(folder, ("first",))["first"]
+        rows = {row["order"]: row for row in trial["cases"]}
+        guarded, evicted, unpaid = (
+            rows[name] for name in ("guarded", "evicted", "unpaid")
+        )
+        resumed = guarded["recovery"]["messages"][0]["Invocations"][0]
+        initial = guarded["start"]["messages"][0]
+        mutations = (
+            (initial, "writes", initial["writes"][1:], "dispatch"),
+            (initial, "Invocations", [], "invocation"),
+            (
+                guarded["replica"],
+                "revision",
+                guarded["local"]["revision"],
+                "Standby changed",
+            ),
+            (guarded["lag"], "received", guarded["lag"]["boundary"], "WAL gap"),
+            (guarded["final"]["operations"]["authorize"], "attempts", 2, "checkpoint"),
+            (resumed, "ordinal", 2, "ordinal"),
+            (resumed, "reconcileFirst", False, "host policy"),
+            (resumed, "key", "changed", "payment key"),
+            (guarded["requests"][2], "keyPresent", True, "lookup"),
+            (guarded["requests"][2], "receipt", evicted["local"]["receipt"], "lookup"),
+            (rows["retained"]["requests"][2], "hit", False, "key hit"),
+            (
+                evicted["requests"][2],
+                "effect",
+                evicted["requests"][1]["effect"],
+                "charge identity",
+            ),
+            (evicted["requests"][2], "key", "changed", "HTTP payment key"),
+            (unpaid["requests"][1], "method", "POST", "lookup"),
+            (unpaid["final"], "unresolved", None, "unresolved"),
+            (unpaid, "ledger", [*unpaid["ledger"], "book"], "booking"),
+            (
+                trial,
+                "effects",
+                list(dict.fromkeys(trial["effects"])),
+                "Provider effects",
+            ),
+        )
+        self.check_recovery_mutations(trial, study, mutations)
+
+    def test_order_recovery_payment_reference(self):
+        """Correlate one original charge with recovered receipts or durable escalation."""
+        study = order_recovery_takeover.PAYMENT_REFERENCE
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_takeover.replay(probe, study)
+        clusters = set()
+        for name, trial in read_trials(probe / study.directory).items():
+            clusters.add(trial["cases"][0]["before"]["cluster"])
+            self.assertEqual([r["lag"]["timeline"] for r in trial["cases"]], [2, 3, 4])
+            for row in trial["cases"]:
+                order = row["order"]
+                result = report["trials"][name][order]
+                self.assertEqual(result["paymentPosts"], 1)
+                self.assertEqual(trial["effects"].count(f"{order}/authorize"), 1)
+                self.assertEqual(row["local"]["revision"] - row["cut"]["revision"], 3)
+                self.assertEqual(
+                    row["cut"]["operations"]["authorize"]["status"], "Claimed"
+                )
+                self.assertEqual(row["evicted"], row["requests"][1]["key"])
+                reads = [r for r in row["requests"] if r["method"] == "GET"]
+                self.assertTrue(
+                    all(not r["key"] and not r["keyPresent"] for r in reads)
+                )
+                if order == "offline":
+                    self.assertEqual(result["lookupResponses"], [503, 503])
+                    self.assertEqual(result["payment"], "EscalationRequired")
+                    self.assertNotIn(f"{order}/book", trial["effects"])
+                    self.assertIsNone(result["receipt"])
+                else:
+                    self.assertEqual(
+                        result["lookupResponses"],
+                        [200] if order == "visible" else [404, 200],
+                    )
+                    self.assertEqual(result["receipt"], row["local"]["receipt"])
+                    self.assertEqual(result["terminal"], "Completed")
+                    self.assertEqual(trial["effects"].count(f"{order}/book"), 1)
+        self.assertEqual(len(clusters), 3)
+
+    def test_order_recovery_payment_reference_corruption(self):
+        """Reject reused keys, mismatched or fabricated receipts and hidden extra charges."""
+        study = order_recovery_takeover.PAYMENT_REFERENCE
+        folder = PROBE.parent / "order-recovery" / study.directory
+        trial = read_trials(folder, ("first",))["first"]
+        cases = {row["order"]: row for row in trial["cases"]}
+        visible, delayed, offline = (
+            cases[k] for k in ("visible", "delayed", "offline")
+        )
+        read = visible["requests"][2]
+        mutations = (
+            (visible, "evicted", None, "key evicted"),
+            (visible["cut"], "receipt", read["receipt"], "Standby changed"),
+            (read, "reference", "wrong-order", "reference lookup"),
+            (read, "method", "POST", "reference lookup"),
+            (read, "key", visible["evicted"], "reference lookup"),
+            (read, "keyPresent", True, "reference lookup"),
+            (read, "receipt", delayed["local"]["receipt"], "reference lookup"),
+            (delayed["requests"][2], "status", 200, "reference lookup"),
+            (delayed["final"], "failureCode", None, "lookup failure"),
+            (delayed["final"], "receipt", None, "stored payment"),
+            (offline["final"], "unresolved", None, "lookup failure"),
+            (offline["final"], "receipt", read["receipt"], "stored payment"),
+            (offline, "replay", visible["replay"], "Unresolved payment"),
+            (offline, "ledger", [*offline["ledger"], "book"], "call order"),
+            (
+                offline,
+                "requests",
+                [*offline["requests"], offline["requests"][1]],
+                "request count",
+            ),
+            (
+                trial,
+                "effects",
+                [*trial["effects"], "offline/authorize"],
+                "Provider effects",
+            ),
+        )
+        self.check_recovery_mutations(trial, study, mutations)
+
+    def test_order_recovery_dispatch_loss(self):
+        """Count actual provider submissions and effects separately across fresh clusters."""
+        probe = PROBE.parent / "order-recovery"
+        study = order_recovery_takeover.DISPATCH_LOSS
+        report = order_recovery_takeover.replay(probe, study)
+        clusters = set()
+        for name, trial in read_trials(probe / study.directory).items():
+            clusters.add(trial["cases"][0]["before"]["cluster"])
+            self.assertEqual([r["lag"]["timeline"] for r in trial["cases"]], [2, 3, 4])
+            for row in trial["cases"]:
+                order = row["order"]
+                lookup = order == "receipt-only"
+                charges = 2 if order == "key-evicted" else 1
+                payments = [c for c in row["requests"] if c["action"] == "authorize"]
+                self.assertEqual(
+                    [p["method"] for p in payments],
+                    ["POST", "GET" if lookup else "POST"],
+                )
+                self.assertEqual(len({p["key"] for p in payments}), 1)
+                self.assertEqual(len({p["effect"] for p in payments}), charges)
+                self.assertEqual(trial["effects"].count(f"{order}/authorize"), charges)
+                self.assertEqual(
+                    row["local"]["revision"] - row["cut"]["revision"],
+                    1 if lookup else 3,
+                )
+                self.assertEqual(row["final"]["terminal"], "Completed")
+                self.assertEqual(report["trials"][name][order]["charges"], charges)
+        self.assertEqual(len(clusters), 3)
+
+    def test_order_recovery_dispatch_loss_corruption(self):
+        """Reject fabricated dispatch loss, key changes and concealed duplicate effects."""
+        study = order_recovery_takeover.DISPATCH_LOSS
+        folder = PROBE.parent / "order-recovery" / study.directory
+        trial = read_trials(folder, ("first",))["first"]
+        cases = {row["order"]: row for row in trial["cases"]}
+        row = cases["dispatch-lost"]
+        lost = cases["key-evicted"]
+        message = row["start"]["messages"][0]
+        writes = message["writes"]
+        retry = row["requests"][2]
+        mutations = (
+            (row["start"], "exit", 0, "exit"),
+            (message, "writes", [writes[0], writes[-1]], "dispatch"),
+            (
+                message,
+                "writes",
+                [{**writes[0], "lease": "acquire"}, *writes[1:]],
+                "Ambiguous",
+            ),
+            (writes[1], "disposition", "Applied", "reacquisition"),
+            (writes[2], "revision", writes[0]["revision"], "locally applied"),
+            (writes[0], "status", "Acknowledged", "dispatch"),
+            (writes[-1], "commit", writes[0]["commit"], "commit identity"),
+            (writes[-1], "disposition", "Replayed", "locally applied"),
+            (row["replica"], "revision", row["local"]["revision"], "Standby changed"),
+            (row["lag"], "received", row["lag"]["boundary"], "WAL gap"),
+            (row["final"]["operations"]["authorize"], "attempts", 1, "checkpoint"),
+            (row["requests"][3], "key", retry["key"], "Key reused"),
+            (retry, "key", "changed", "payment key"),
+            (retry, "hit", False, "provider hit"),
+            (cases["receipt-only"]["requests"][2], "method", "POST", "HTTP method"),
+            (lost, "evicted", None, "eviction"),
+            (
+                lost["requests"][2],
+                "effect",
+                lost["requests"][1]["effect"],
+                "effect identity",
+            ),
+            (lost, "ledger", row["ledger"], "provider history"),
+            (
+                trial,
+                "effects",
+                list(dict.fromkeys(trial["effects"])),
+                "Provider ledger",
+            ),
+        )
+        self.check_recovery_mutations(trial, study, mutations)
+
+    def test_order_recovery_lag(self):
+        """Reconcile exactly one lost acknowledged revision without resubmitting any action."""
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_takeover.replay(probe, order_recovery_takeover.LAG)
+        clusters = set()
+        for name, trial in read_trials(probe / "lag").items():
+            rows = trial["cases"]
+            clusters.add(rows[0]["before"]["cluster"])
+            self.assertEqual([r["lag"]["timeline"] for r in rows], [2, 3, 4])
+            ledger = Counter(call for row in rows for call in row["ledger"])
+            self.assertEqual(ledger["found-authorize"], 1)
+            for action in ("reserve", "authorize", "book"):
+                self.assertEqual(ledger[action], 3)
+                self.assertEqual(ledger["applied-" + action], 3)
+            for row in rows:
+                self.assertEqual(row["local"]["revision"], row["cut"]["revision"] + 1)
+                self.assertEqual(row["replica"], row["cut"])
+                self.assertEqual(row["cut"]["terminal"], "None")
+                self.assertEqual(row["final"]["terminal"], "Completed")
+                self.assertEqual(row["final"]["fence"], 2)
+            results = report["trials"][name]
+            self.assertEqual(results["finish-lost"]["localTerminal"], "Completed")
+            self.assertEqual(results["payment-lost"]["lookups"], 1)
+            self.assertEqual(results["admit-lost"]["payment"], "Acknowledged")
+        self.assertEqual(len(clusters), 3)
+
+    def test_order_recovery_lag_corruption(self):
+        """Reject false local success, continued streaming, changed replies and duplicate calls."""
+        folder = PROBE.parent / "order-recovery/lag"
+        trial = read_trials(folder, ("first",))["first"]
+        cases = {row["order"]: row for row in trial["cases"]}
+        row = cases["payment-lost"]
+        write = row["start"]["messages"][0]
+        log = row["lag"]
+        mutations = (
+            (row["start"], "exit", 0, "worker exit"),
+            (write, "disposition", "Replayed", "local commit"),
+            (write, "revision", write["prior"], "local commit"),
+            (row["local"], "revision", write["prior"], "local commit"),
+            (row["replica"], "fence", 2, "standby snapshot"),
+            (cases["finish-lost"]["local"], "terminal", "None", "inconsistent"),
+            (cases["admit-lost"]["local"], "inbox", 1, "inconsistent"),
+            (log, "received", log["boundary"], "WAL gap"),
+            (log, "replayed", row["before"]["flushed"], "WAL gap"),
+            (log, "pause", "paused", "WAL gap"),
+            (log, "controller", 0, "postmaster"),
+            (write["split"], "start", log["boundary"], "WAL gap"),
+            (write["split"], "received", "0/0", "WAL gap"),
+            (row, "ledger", [*row["ledger"], "authorize"], "provider calls"),
+            (row["final"], "fence", 1, "inconsistent"),
+            (trial["retained"]["admit-lost"], "inbox", 2, "Earlier order"),
+        )
+        self.check_recovery_mutations(trial, order_recovery_takeover.LAG, mutations)
+
+    def test_order_recovery_promotion(self):
+        """Verify a continuous chain of six promotions per independent PostgreSQL cluster."""
+        self.check_server_orders(order_recovery_takeover.PROMOTION)
+
+    def test_order_recovery_promotion_corruption(self):
+        """Reject wrong standbys, reused timelines and promotion without durable WAL."""
+        folder = PROBE.parent / "order-recovery/promotion"
+        trial = read_trials(folder, ("first",))["first"]
+        cases = {row["order"]: row for row in trial["cases"]}
+        row = cases["payment-after"]
+        before, log = row["before"], row["promotion"]
+        mutations = (
+            (before, "standbyCluster", "1", "standby"),
+            (before, "standbyStarted", before["started"], "standby"),
+            (before, "standbyFsync", "off", "standby"),
+            (before, "standbyFullPages", "off", "standby"),
+            (before, "sender", before["nextPort"], "source"),
+            (before, "inRecovery", False, "standby"),
+            (before, "receivedTimeline", 0, "timeline"),
+            (log, "port", before["port"], "standby"),
+            (log, "timeline", before["timeline"], "timeline"),
+            (log, "current", log["prior"], "postmaster"),
+            (log, "prior", 90000, "history"),
+            (log, "inRecovery", True, "postmaster"),
+            (log, "received", before["flushed"], "standby WAL"),
+            (log, "flushed", log["applied"], "standby WAL"),
+            (log, "replayed", log["boundary"], "unapplied"),
+            (log, "applied", log["replayed"], "unapplied"),
+            (log, "pause", "not paused", "unapplied"),
+            (cases["payment-before"]["promotion"], "pause", "paused", "pause"),
+            (trial["retained"]["admit-before"], "fence", 0, "Earlier order"),
+        )
+        self.check_recovery_mutations(trial, order_recovery_takeover.PROMOTION, mutations)
+
+    def test_order_recovery_restart(self):
+        """Count durable writes, queued replies and provider calls across real server exits."""
+        self.check_server_orders(order_recovery_takeover.RESTART)
+
+    def check_server_orders(self, study):
+        """Count the actual effects and compare all six before/after commit decisions."""
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_takeover.replay(probe, study)
+        clusters = set()
+        for name, trial in read_trials(probe / study.directory).items():
+            rows = trial["cases"]
+            clusters.add(rows[0]["before"]["cluster"])
+            self.assertEqual(len({row[study.directory]["current"] for row in rows}), 6)
+            if study is order_recovery_takeover.PROMOTION:
+                self.assertEqual(
+                    [row["promotion"]["timeline"] for row in rows], list(range(2, 8))
+                )
+                self.assertEqual(
+                    Counter(row["promotion"]["pause"] for row in rows),
+                    {"paused": 3, "not paused": 3},
+                )
+            self.assertEqual(
+                Counter(
+                    row["cut"]["revision"] - row["start"]["messages"][0]["revision"]
+                    for row in rows
+                ),
+                {0: 3, 1: 3},
+            )
+            ledger = Counter(call for row in rows for call in row["ledger"])
+            self.assertEqual(ledger["found-authorize"], 1)
+            for action in ("reserve", "authorize", "book"):
+                self.assertEqual(ledger[action], 6)
+                self.assertEqual(ledger["applied-" + action], 6)
+            results = report["trials"][name]
+            self.assertEqual(
+                Counter(r["workerResult"] for r in results.values()),
+                {"CommitOutcomeUnknown": 6},
+            )
+            self.assertEqual(Counter(r["terminal"] for r in results.values()), {"Completed": 6})
+            self.assertEqual(results["admit-before"]["payment"], "Acknowledged")
+            self.assertEqual(results["admit-after"]["payment"], "Dispositioned")
+        self.assertEqual(len(clusters), 3)
+
+    def test_order_recovery_restart_corruption(self):
+        """Reject a false crash, a broken WAL chain or loss of an earlier order."""
+        folder = PROBE.parent / "order-recovery/restart"
+        trial = read_trials(folder, ("first",))["first"]
+        rows = {row["order"]: row for row in trial["cases"]}
+        queued = rows["admit-after"]
+        log = queued["restart"]
+        fault = queued["start"]["messages"][0]["failure"]
+        mutations = (
+            (queued["before"], "fsync", "off", "cluster"),
+            (queued["before"], "fullPages", "off", "cluster"),
+            (log, "cluster", "1", "cluster"),
+            (log, "started", queued["before"]["started"], "postmaster"),
+            (log, "current", log["prior"], "postmaster"),
+            (log, "prior", 90000, "history"),
+            (log, "status", 0, "postmaster"),
+            (log, "barrier", "advisory", "backend"),
+            (log, "backend", 90001, "backend"),
+            (log, "inRecovery", True, "postmaster"),
+            (log, "redoStart", "0/1", "redo"),
+            (log, "redoEnd", log["redoStart"], "redo"),
+            (log, "flushed", "invalid", "WAL"),
+            (fault, "attempts", ["disconnect", "55000", "55000"], "retry"),
+            (queued["cut"], "inbox", 1, "checkpoint"),
+            (queued["cut"], "consumed", 2, "checkpoint"),
+            (rows["admit-before"]["cut"], "inbox", 2, "checkpoint"),
+            (trial["retained"]["admit-before"], "revision", 0, "Earlier order"),
+        )
+        self.check_recovery_mutations(trial, order_recovery_takeover.RESTART, mutations)
+
+    def test_order_recovery_commit_loss(self):
+        """Reconcile client uncertainty with persisted progress and provider-side effects."""
+        probe = PROBE.parent / "order-recovery"
+        study = order_recovery_takeover.COMMIT_LOSS
+        report = order_recovery_takeover.replay(probe, study)
+        for name, trial in read_trials(probe / "commit-loss").items():
+            outcomes = Counter()
+            calls = Counter()
+            for row in trial["cases"]:
+                observed = report["trials"][name][row["order"]]
+                self.assertEqual(observed["terminal"], "Completed")
+                calls.update(row["ledger"])
+                message = row["start"]["messages"][0]
+                if message["steps"] == ["CommitOutcomeUnknown"]:
+                    delta = row["cut"]["revision"] - message["revision"]
+                    outcomes["committed" if delta else "rolled back"] += 1
+                else:
+                    outcomes[message["failure"]["attempts"][-1]] += 1
+            self.assertEqual(
+                outcomes, {"committed": 2, "rolled back": 2, "Applied": 1, "Replayed": 1}
+            )
+            for action in ("reserve", "authorize", "book"):
+                self.assertEqual(calls[action], 6)
+                self.assertEqual(calls["applied-" + action], 6)
+            self.assertEqual(calls["found-authorize"], 1)
+
+    def test_order_recovery_commit_loss_corruption(self):
+        """Reject false cut points, fabricated recoveries, missing receipts and extra calls."""
+        probe = PROBE.parent / "order-recovery/commit-loss"
+        trial = read_trials(probe, ("first",))["first"]
+        cases = {row["order"]: row for row in trial["cases"]}
+        paid = cases["payment-after"]
+        lost = cases["payment-before"]
+        finish = cases["finish-before"]
+        brief = cases["brief-after"]["start"]["messages"][0]["failure"]
+        message = paid["start"]["messages"][0]
+        for obj, key, bad, expected in (
+            (brief, "attempts", ["disconnect", "Applied"], "retry sequence"),
+            (message["failure"], "barrier", "advisory", "boundary"),
+            (message["failure"], "closed", False, "failure"),
+            (message, "steps", ["Applied"], "worker result"),
+            (paid["cut"], "revision", message["revision"], "durable checkpoint"),
+            (paid["cut"]["operations"]["authorize"], "acknowledged", None, "checkpoint"),
+            (lost["final"]["operations"]["authorize"], "lookups", 0, "checkpoint"),
+            (lost, "completed", paid["completed"], "provider"),
+            (lost["final"], "fence", 1, "checkpoint"),
+            (finish["cut"], "consumed", 3, "checkpoint"),
+            (finish["final"], "bound", False, "checkpoint"),
+            (finish["after"], "revision", 0, "replay"),
+            (finish, "ledger", finish["ledger"] + ["book"], "provider"),
+            (cases["finish-after"]["final"], "fence", 2, "mutated"),
+        ):
+            with self.subTest(field=key, expected=expected):
+                original = obj[key]
+                obj[key] = bad
+                try:
+                    with self.assertRaisesRegex(ValueError, expected):
+                        order_recovery_takeover.checked_trial(
+                            trial, 0, order_recovery_takeover.COMMIT_LOSS
+                        )
+                finally:
+                    obj[key] = original
+
+    def test_order_recovery_intervention(self):
+        """Account for every remaining charge and reservation directly from the provider."""
+        probe = PROBE.parent / "order-recovery"
+        study = order_recovery_takeover.INTERVENTION
+        report = order_recovery_takeover.replay(probe, study)
+        balances = Counter()
+        audits = Counter()
+        for name, trial in read_trials(probe / "intervention").items():
+            for row in trial["cases"]:
+                events = row["ledger"]
+                actions = Counter(e["action"] for e in events)
+                audits.update(e["code"] for e in events if e["action"] == "audit")
+                charged = actions["applied-authorize"] - actions["applied-revoke"]
+                held = actions["applied-reserve"] - actions["applied-release"]
+                self.assertEqual(actions["book"], 0)
+                result = report["trials"][name][row["order"]]
+                self.assertEqual(result["intervention"], bool(charged or held))
+                balances[charged, held] += 1
+        self.assertEqual(balances, {(0, 0): 6, (1, 1): 6, (0, 1): 3})
+        self.assertEqual(audits, {503: 18, 200: 6, 409: 3})
+
+    def test_order_recovery_intervention_corruption(self):
+        """Reject unsafe releases, early progress and forged or overwritten decisions."""
+        probe = PROBE.parent / "order-recovery/intervention"
+        trial = read_trials(probe, ("first",))["first"]
+        rows = {row["order"]: row for row in trial["cases"]}
+        held = rows["hold-revoke"]
+        denied = rows["deny-revoke"]
+        blocked = held["probes"][1]
+        decision = held["recovery"]["messages"][0]
+        late = rows["hold-denial"]["replay"]["messages"][0]
+        for target, key, value, message in (
+            (denied, "ledger", denied["ledger"] + [{"action": "release"}], "premature"),
+            (denied["final"], "mode", "Cancelled", "refusal"),
+            (held["cut"]["operations"], "revoke", "Dispositioned", "persisted"),
+            (blocked, "elapsedMs", 1000, "unavailable"),
+            (blocked["checkpoint"], "revision", 0, "unavailable"),
+            (decision, "outcome", "hold-release/revoke", "decision"),
+            (decision, "evidence", "wrong-ticket", "decision"),
+            (decision, "stale", "Applied", "decision"),
+            (decision, "duplicate", "Applied", "decision"),
+            (decision, "conflict", "Replayed", "decision"),
+            (late, "last", 0, "decision"),
+            (held["final"], "fence", 1, "takeover"),
+            (held["after"], "revision", 0, "Terminal"),
+        ):
+            with self.subTest(key=key, value=value):
+                original = target[key]
+                target[key] = value
+                try:
+                    with self.assertRaisesRegex(ValueError, message):
+                        order_recovery_takeover.checked_trial(
+                            trial, 0, order_recovery_takeover.INTERVENTION
+                        )
+                finally:
+                    target[key] = original
+
+    def test_order_recovery_cancellation(self):
+        """Count net effects independently from SDK status and compensation reports."""
+        probe = PROBE.parent / "order-recovery"
+        study = order_recovery_takeover.CANCELLATION
+        report = order_recovery_takeover.replay(probe, study)
+        totals = Counter()
+        for name, trial in read_trials(probe / "cancellation").items():
+            for row in trial["cases"]:
+                events = [event["action"] for event in row["ledger"]]
+                totals.update(events)
+                self.assertNotIn("book", events)
+                self.assertEqual(events.count("applied-reserve"), 1)
+                self.assertEqual(events.count("applied-release"), 1)
+                self.assertEqual(
+                    events.count("applied-authorize"), events.count("applied-revoke")
+                )
+                if "applied-revoke" in events:
+                    self.assertLess(
+                        events.index("applied-revoke"), events.index("applied-release")
+                    )
+                self.assertEqual(
+                    report["trials"][name][row["order"]]["terminal"], "Cancelled"
+                )
+        self.assertEqual(totals["cancel"], 18)
+        self.assertEqual(totals["applied-authorize"], 15)
+        self.assertEqual(totals["declined"], 3)
+        self.assertEqual(totals["timeout"], 3)
+
+    def test_order_recovery_cancellation_corruption(self):
+        """Reject a misplaced cancel, wrong receipt, lost correction or duplicate effect."""
+        folder = PROBE.parent / "order-recovery/cancellation"
+        trial = read_trials(folder, ("first",))["first"]
+        cases = {row["order"]: row for row in trial["cases"]}
+        queued = cases["queued"]["start"]["messages"][0]
+        crash = cases["crash-revoke"]
+        release = cases["crash-release"]
+        payment = cases["lost"]["start"]["messages"][-1]
+        entry = next(item for item in crash["ledger"] if item["action"] == "revoke")
+        late = cases["early"]["ledger"].copy()
+        cancel = next(item for item in late if item["action"] == "cancel")
+        late.remove(cancel)
+        late.append(cancel)
+        for target, key, bad, message in (
+            (queued, "queued", 0, "boundary"),
+            (queued, "duplicate", "Applied", "boundary"),
+            (cases["early"], "ledger", late, "service order"),
+            (entry, "payload", "crash-revoke/reserve", "receipt"),
+            (crash["start"], "exit", 0, "interruption"),
+            (crash["cut"]["operations"], "revoke", "Dispositioned", "interruption"),
+            (release["final"], "fence", release["cut"]["fence"], "recovery"),
+            (
+                release,
+                "ledger",
+                release["ledger"] + [{"action": "release"}],
+                "service order",
+            ),
+            (payment["operations"]["authorize"], "lookups", 0, "terminal"),
+            (payment["effects"]["authorize"], "correction", "release", "compensation"),
+            (payment, "consumed", 0, "terminal"),
+            (cases["refused"]["after"], "revision", -1, "Replay"),
+        ):
+            with self.subTest(field=key, message=message):
+                original = target[key]
+                target[key] = bad
+                try:
+                    with self.assertRaisesRegex(ValueError, message):
+                        order_recovery_takeover.checked_trial(
+                            trial, 0, order_recovery_takeover.CANCELLATION
+                        )
+                finally:
+                    target[key] = original
+
+    def test_order_recovery_contenders(self):
+        """Cross-check worker counts and the extra lookup after each interruption."""
+        probe = PROBE.parent / "order-recovery"
+        study = order_recovery_takeover.CONTENDERS
+        report = order_recovery_takeover.replay(probe, study)
+        totals = Counter()
+        for name, data in read_trials(probe / "contenders").items():
+            for race in data["races"]:
+                case = race["order"]
+                result = report["trials"][name][case]
+                lookups = [
+                    call
+                    for call in data["history"][case]
+                    if call in ("found-authorize", "absent-authorize")
+                ]
+                self.assertEqual(result["providerLookups"], len(lookups))
+                self.assertEqual(result["committedReconciliations"], 1)
+                for phase in race["rounds"]:
+                    for entry in phase["contest"]["attempts"]:
+                        totals[entry["claim"]["disposition"]] += 1
+                        if entry["exit"] == 78:
+                            totals["crash"] += 1
+        self.assertEqual(totals, {"Applied": 18, "RevisionConflict": 54, "crash": 6})
+
+    def test_order_recovery_contender_corruption(self):
+        """Reject false races, false exits, lost lookups and late overwrites."""
+        folder = PROBE.parent / "order-recovery/contenders"
+        trial = read_trials(folder, ("first",))["first"]
+        race = next(r for r in trial["races"] if r["order"] == "paid-crash")
+        first, second = (phase["contest"] for phase in race["rounds"])
+        winner = next(a for a in first["attempts"] if a["exit"] == 78)
+        loser = next(a for a in first["attempts"] if a["exit"] == 0)
+        last = max(first["attempts"], key=lambda a: a["claim"]["end"])
+        earliest_end = min(a["claim"]["end"] for a in first["attempts"])
+        history = trial["history"]["paid-crash"].copy()
+        history.remove("found-authorize")
+        for target, key, bad, message in (
+            (loser["claim"], "disposition", "Applied", "exactly one"),
+            (loser["ready"], "revision", -1, "revision"),
+            (first, "released", 0, "barrier"),
+            (last["claim"], "begin", earliest_end, "overlap"),
+            (loser["outcome"], "http", 1, "Losing contender"),
+            (winner, "exit", 0, "Missing crash"),
+            (winner["outcome"], "lookup", 404, "Missing crash"),
+            (first["saved"], "lookups", 1, "Interrupted observation"),
+            (second["saved"], "fence", first["saved"]["fence"], "new fence"),
+            (trial["history"], "paid-crash", history, "provider history"),
+            (trial["actors"]["paid-crash"], 3, winner["worker"], "provider history"),
+            (race["late"], "steps", ["Applied"], "worker outcome"),
+            (race["final"], "revision", -1, "Late return"),
+        ):
+            with self.subTest(field=key, message=message):
+                original = target[key]
+                target[key] = bad
+                try:
+                    with self.assertRaisesRegex(ValueError, message):
+                        order_recovery_takeover.checked_trial(
+                            trial, 0, order_recovery_takeover.CONTENDERS
+                        )
+                finally:
+                    target[key] = original
+
     def test_order_recovery_takeover(self):
         """An expired owner loses its fence and only a confirmed absence allows retry."""
         report = order_recovery_takeover.replay(PROBE.parent / "order-recovery")
