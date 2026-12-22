@@ -27,12 +27,16 @@ RESTART_CASES = {
     for point in ("admit", "payment", "finish")
     for side in ("before", "after")
 }
-SERVER_ARGS = (
-    "-c",
-    "synchronous_commit=local",
-    "-c",
-    "synchronous_standby_names=fixture_absent",
-)
+
+
+def server_args(standby="fixture_absent"):
+    """Use local durability except on the selected synchronous commit session."""
+    return (
+        "-c",
+        "synchronous_commit=local",
+        "-c",
+        f"synchronous_standby_names={standby}",
+    )
 
 
 def check_worker(process, steps, revision):
@@ -186,41 +190,93 @@ def wal_position(lsn):
     return (int(high, 16) << 32) + int(low, 16)
 
 
-def check_restarts(data, results):
-    """Require a single cluster, a new postmaster and crash redo at each selected commit."""
+def check_redo(before, restart, result):
+    """Require redo from the original checkpoint on the restarted server."""
+    start = wal_position(restart["redoStart"])
+    end = wal_position(restart["redoEnd"])
+    if before["checkpointRedo"] != restart["redoStart"] or not (
+        0 < start < end < wal_position(restart["flushed"])
+    ):
+        raise ValueError("Missing or inconsistent crash redo")
+    result["redo"] = [restart["redoStart"], restart["redoEnd"]]
+    return start
+
+
+def check_promotion(before, promotion, result):
+    """Verify a streaming, distinct standby became writable on the next timeline."""
+    timeline = before["timeline"]
+    if (
+        before["standbyCluster"] != before["cluster"]
+        or before["standbyStarted"] != promotion["started"]
+        or before["inRecovery"] is not True
+        or before["standbyFsync"] != "on"
+        or before["standbyFullPages"] != "on"
+        or before["sender"] != before["port"]
+        or before["port"] == before["nextPort"]
+        or before["nextPort"] != promotion["port"]
+        or before["receivedTimeline"] != timeline
+        or promotion["timeline"] != timeline + 1
+    ):
+        raise ValueError("Wrong standby, replication source or promotion timeline")
+
+    start = wal_position(before["flushed"])
+    boundary = wal_position(promotion["boundary"])
+    received = wal_position(promotion["received"])
+    replayed = wal_position(promotion["replayed"])
+    applied = wal_position(promotion["applied"])
+    # The new timeline branches from replay, not necessarily the last byte
+    # received on the old timeline. Verify durability on each side separately.
+    if not (
+        0 < start < boundary <= received
+        and start < replayed <= applied <= received
+        and applied < wal_position(promotion["flushed"])
+    ):
+        raise ValueError("Missing standby WAL or inconsistent replay positions")
+    # A pre-commit flush can end inside a record. Only a committed write
+    # requires replay through the observed commit boundary after promotion.
+    if promotion["barrier"] == "SyncRep":
+        if promotion["pause"] != "paused" or not replayed < boundary <= applied:
+            raise ValueError("No evidence of a flushed but unapplied commit")
+    elif promotion["pause"] != "not paused":
+        raise ValueError("Unexpected replay pause before local commit")
+    result["timeline"] = [timeline, promotion["timeline"]]
+    result["wal"] = {
+        key: promotion[key] for key in ("boundary", "received", "replayed", "applied")
+    }
+    return start
+
+
+def check_server_history(data, results, *, event, verify):
+    """Verify consecutive primary deaths and retention of orders across the entire trial."""
     previous = None
     for row in data["cases"]:
         before = row["before"]
-        restart = row["restart"]
+        server = row[event]
         failure = row["start"]["messages"][0]["failure"]
         if (
             not before["cluster"].isdecimal()
-            or before["cluster"] != restart["cluster"]
+            or before["cluster"] != server["cluster"]
             or before["fsync"] != "on"
             or before["fullPages"] != "on"
-            or not 0 < before["started"] < restart["started"]
-            or restart["prior"] == restart["current"]
-            or min(restart["prior"], restart["current"], restart["backend"]) <= 1
-            or restart["status"] != 137
-            or restart["inRecovery"] is not False
-            or restart["barrier"] != failure["barrier"]
-            or restart["backend"] != failure["backend"]
+            or not 0 < before["started"] < server["started"]
+            or len({server["prior"], server["current"], server["backend"]}) != 3
+            or min(server["prior"], server["current"], server["backend"]) <= 1
+            or server["status"] != 137
+            or server["inRecovery"] is not False
+            or server["barrier"] != failure["barrier"]
+            or server["backend"] != failure["backend"]
         ):
             raise ValueError("Wrong cluster, postmaster exit or interrupted backend")
-        start = wal_position(restart["redoStart"])
-        end = wal_position(restart["redoEnd"])
-        if before["checkpointRedo"] != restart[
-            "redoStart"
-        ] or not 0 < start < end < wal_position(restart["flushed"]):
-            raise ValueError("Missing or inconsistent crash redo")
+        start = verify(before, server, results[row["order"]])
         if previous and (
             before["cluster"] != previous["cluster"]
             or before["started"] != previous["started"]
-            or restart["prior"] != previous["current"]
+            or server["prior"] != previous["current"]
+            or before.get("timeline") != previous.get("timeline")
+            or before.get("port") != previous.get("port")
             or start < wal_position(previous["flushed"])
         ):
             raise ValueError("Discontinuous server restart history")
-        previous = restart
-        results[row["order"]]["redo"] = [restart["redoStart"], restart["redoEnd"]]
+        previous = server
     if data["retained"] != {row["order"]: row["final"] for row in data["cases"]}:
         raise ValueError("Earlier order changed after a later crash")

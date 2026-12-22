@@ -49,16 +49,70 @@ NATIVE = PROBE / "native"
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
 
+    def test_order_recovery_promotion(self):
+        """Verify a continuous chain of six promotions per independent PostgreSQL cluster."""
+        self.check_server_orders(order_recovery_takeover.PROMOTION)
+
+    def test_order_recovery_promotion_corruption(self):
+        """Reject wrong standbys, reused timelines and promotion without durable WAL."""
+        folder = PROBE.parent / "order-recovery/promotion"
+        trial = read_trials(folder, ("first",))["first"]
+        cases = {row["order"]: row for row in trial["cases"]}
+        row = cases["payment-after"]
+        before, log = row["before"], row["promotion"]
+        for obj, key, value, reason in (
+            (before, "standbyCluster", "1", "standby"),
+            (before, "standbyStarted", before["started"], "standby"),
+            (before, "standbyFsync", "off", "standby"),
+            (before, "standbyFullPages", "off", "standby"),
+            (before, "sender", before["nextPort"], "source"),
+            (before, "inRecovery", False, "standby"),
+            (before, "receivedTimeline", 0, "timeline"),
+            (log, "port", before["port"], "standby"),
+            (log, "timeline", before["timeline"], "timeline"),
+            (log, "current", log["prior"], "postmaster"),
+            (log, "prior", 90000, "history"),
+            (log, "inRecovery", True, "postmaster"),
+            (log, "received", before["flushed"], "standby WAL"),
+            (log, "flushed", log["applied"], "standby WAL"),
+            (log, "replayed", log["boundary"], "unapplied"),
+            (log, "applied", log["replayed"], "unapplied"),
+            (log, "pause", "not paused", "unapplied"),
+            (cases["payment-before"]["promotion"], "pause", "paused", "pause"),
+            (trial["retained"]["admit-before"], "fence", 0, "Earlier order"),
+        ):
+            with self.subTest(field=key, value=value):
+                original = obj[key]
+                obj[key] = value
+                try:
+                    with self.assertRaisesRegex(ValueError, reason):
+                        order_recovery_takeover.checked_trial(
+                            trial, 0, order_recovery_takeover.PROMOTION
+                        )
+                finally:
+                    obj[key] = original
+
     def test_order_recovery_restart(self):
         """Count durable writes, queued replies and provider calls across real server exits."""
+        self.check_server_orders(order_recovery_takeover.RESTART)
+
+    def check_server_orders(self, study):
+        """Count the actual effects and compare all six before/after commit decisions."""
         probe = PROBE.parent / "order-recovery"
-        study = order_recovery_takeover.RESTART
         report = order_recovery_takeover.replay(probe, study)
         clusters = set()
-        for name, trial in read_trials(probe / "restart").items():
+        for name, trial in read_trials(probe / study.directory).items():
             rows = trial["cases"]
             clusters.add(rows[0]["before"]["cluster"])
-            self.assertEqual(len({row["restart"]["current"] for row in rows}), 6)
+            self.assertEqual(len({row[study.directory]["current"] for row in rows}), 6)
+            if study is order_recovery_takeover.PROMOTION:
+                self.assertEqual(
+                    [row["promotion"]["timeline"] for row in rows], list(range(2, 8))
+                )
+                self.assertEqual(
+                    Counter(row["promotion"]["pause"] for row in rows),
+                    {"paused": 3, "not paused": 3},
+                )
             self.assertEqual(
                 Counter(
                     row["cut"]["revision"] - row["start"]["messages"][0]["revision"]

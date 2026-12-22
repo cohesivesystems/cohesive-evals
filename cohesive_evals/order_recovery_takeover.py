@@ -379,24 +379,40 @@ COMMIT_LOSS = Study(
     partial(check_cases, check=order_recovery_commit_loss.check_case),
     source="commit-loss",
     sdk="bfc103bf286a8ad7d444162c82a1a020337670cf",
-    server_args=order_recovery_commit_loss.SERVER_ARGS,
+    server_args=order_recovery_commit_loss.server_args(),
 )
-RESTART = Study(
-    "restart",
-    tuple(order_recovery_commit_loss.RESTART_CASES),
-    ("commit-loss", "restart"),
-    partial(
-        check_cases,
-        check=partial(
-            order_recovery_commit_loss.check_case,
-            scenarios=order_recovery_commit_loss.RESTART_CASES,
+
+
+def server_crash_study(name, overlays, verify, standby):
+    """Bind common commit cuts to a server recovery protocol and its WAL checks."""
+    module = order_recovery_commit_loss
+    return Study(
+        name,
+        tuple(module.RESTART_CASES),
+        overlays,
+        partial(
+            check_cases,
+            check=partial(module.check_case, scenarios=module.RESTART_CASES),
+            history=partial(module.check_server_history, event=name, verify=verify),
         ),
-        history=order_recovery_commit_loss.check_restarts,
-    ),
-    source="restart",
-    sdk=COMMIT_LOSS.sdk,
-    server_args=COMMIT_LOSS.server_args,
-    supervisor="supervisor.sh",
+        source=name,
+        sdk=COMMIT_LOSS.sdk,
+        server_args=module.server_args(standby),
+        supervisor="supervisor.sh",
+    )
+
+
+RESTART = server_crash_study(
+    "restart",
+    ("commit-loss", "restart"),
+    order_recovery_commit_loss.check_redo,
+    "fixture_absent",
+)
+PROMOTION = server_crash_study(
+    "promotion",
+    (*RESTART.overlays, "promotion"),
+    order_recovery_commit_loss.check_promotion,
+    "shipping_standby",
 )
 
 
@@ -450,6 +466,13 @@ def main():
     parser.add_argument("--work", type=Path)
     parser.set_defaults(study=TAKEOVER)
     studies = parser.add_mutually_exclusive_group()
+    studies.add_argument(
+        "--promotion",
+        dest="study",
+        action="store_const",
+        const=PROMOTION,
+        help="Fail the primary during a checkpoint and promote a physical standby",
+    )
     studies.add_argument(
         "--restart",
         dest="study",
