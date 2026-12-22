@@ -1,6 +1,7 @@
 """Exercise W3 across an abrupt restart with only one of two credentials rotated."""
 
 import argparse
+from contextlib import contextmanager
 import base64
 import json
 from pathlib import Path
@@ -41,6 +42,19 @@ def audit(rows, customer):
     return len(identities)
 
 
+@contextmanager
+def signed_receivers(host, active):
+    """Provide two independently provisioned W3 inboxes through sender replacement."""
+    inbox = HERE.parent / "receiver.py"
+    verifier = HERE / "signed.py"
+    with external_service(host, verifier, 8184, modules=[inbox]) as a, external_service(
+            host, HERE / "peer.py", 8185, modules=[inbox, verifier]) as b:
+        receivers = dict(a=a, b=b)
+        for key, receiver in receivers.items():
+            provision(receiver, "/tmp/active.json", active[key])
+        yield receivers
+
+
 def qualify(arm, parent, work):
     """Verify both signed event types through the inherited W2 crash and recovery schedule."""
     settings, expected = CASES["shared-shipment"]
@@ -51,18 +65,11 @@ def qualify(arm, parent, work):
                   WEBHOOK_SIGNING_FILE=FILE) as (host, runtime, database, build):
         if build.returncode:
             return dict(kind="build", detail=(build.stdout + build.stderr)[-1600:])
-        inbox = HERE.parent / "receiver.py"
-        verifier = HERE / "signed.py"
-        with external_service(host, verifier, 8184, modules=[inbox]) as a, external_service(
-                host, HERE / "peer.py", 8185, modules=[inbox, verifier]) as b:
-            receivers = dict(a=a, b=b)
-            for key, receiver in receivers.items():
-                provision(receiver, "/tmp/active.json", active[key])
-
+        with signed_receivers(host, active) as receivers:
             def rotate():
                 """Replace A's key only while the sender is down and both receipts are outstanding."""
                 active["a"] = credential("new")
-                provision(a, "/tmp/active.json", active["a"])
+                provision(receivers["a"], "/tmp/active.json", active["a"])
                 provision(host, FILE, active)
 
             result = exercise(host, runtime, receivers, expected, on_restart=rotate)

@@ -60,6 +60,14 @@ def inspect(logs, draft, expected):
     return observed, acknowledged
 
 
+def create_draft(host):
+    """Create one order through the public route and return its assigned identifier."""
+    body, status = command(host, "curl", "-sS", "--max-time", "5", "-X", "POST", "-w", "\\n%{http_code}",
+                           "http://127.0.0.1:5088/orders").stdout.rsplit("\n", 1)
+    expect("draft/create", int(status), 201)
+    return json.loads(body)["id"]
+
+
 def exercise(host, runtime, receivers, expected, *, on_restart=None):
     """Keep the same receivers through two restarts and compare all attempts with the allowed pairs."""
     wanted = {(topic, recipient) for topic, customers in expected.items() for recipient in customers}
@@ -69,10 +77,7 @@ def exercise(host, runtime, receivers, expected, *, on_restart=None):
         return {name: attempts(container) for name, container in receivers.items()}
 
     with t.serve(host, runtime=runtime):
-        body, status = command(host, "curl", "-sS", "--max-time", "5", "-X", "POST", "-w", "\\n%{http_code}",
-                               "http://127.0.0.1:5088/orders").stdout.rsplit("\n", 1)
-        expect("draft/create", int(status), 201)
-        draft = json.loads(body)["id"]
+        draft = create_draft(host)
         expect("draft/missing", t.http(host, "cancel", key="missing")[0], 404)
         expect("draft/reject", t.http(host, "cancel")[0], 409)
         expect("ship/reject", t.http(host, "ship", 2)[0], 409)
