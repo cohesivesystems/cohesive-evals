@@ -15,7 +15,7 @@ sys.path.insert(0, str(HISTORY))
 # The transfer driver already loaded a different module named qualify.
 history = runpy.run_path(str(HISTORY / "qualify.py"))
 
-MANIFEST = "5fde7e915aad648e730bde3b01a3c82ffdb7ac310417fa92cf33e2727be3b6b9"
+MANIFEST = "c2cef4b95d32543254c946eacfbf245e9179b7b9475542f21efecc4409dca775"
 
 
 def upgrade(parent, feed):
