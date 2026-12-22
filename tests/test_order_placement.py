@@ -61,6 +61,91 @@ class PlacementTests(unittest.TestCase):
                 finally:
                     obj[key] = original
 
+    def test_order_recovery_host(self):
+        """Verify both host crash cuts, stale release and repair after a second rollback."""
+        study = order_recovery_takeover.HOST_RECOVERY
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_takeover.replay(probe, study)
+        clusters = set()
+        for name, trial in read_trials(probe / study.directory).items():
+            clusters.add(trial["cases"][0]["before"]["cluster"])
+            timelines = []
+            for row in trial["cases"]:
+                timelines.append(row["lag"]["timeline"])
+                if row["secondLag"]:
+                    timelines.append(row["secondLag"]["timeline"])
+                self.assertFalse(row["denied"]["messages"][0]["allowed"])
+                self.assertEqual(row["held"], row["restored"])
+                self.assertEqual(row["initial"], row["atRelease"])
+            self.assertEqual(timelines, list(range(2, 10)))
+            rows = {row["order"]: row for row in trial["cases"]}
+            for order, repair, charges, reads in (
+                ("before", "Applied", 1, 1),
+                ("after", "Replayed", 1, 1),
+                ("stale", None, 2, 0),
+                ("reapply", "Applied", 1, 1),
+                ("unpaid", "Applied", 0, 1),
+            ):
+                result = report["trials"][name][order]
+                self.assertEqual(result["repair"], repair)
+                self.assertEqual(result["charges"], charges)
+                self.assertEqual(result["referenceReads"], reads)
+                self.assertEqual(trial["effects"].count(f"{order}/authorize"), charges)
+                self.assertEqual(
+                    trial["effects"].count(f"{order}/book"), int(order != "unpaid")
+                )
+                if repair and charges:
+                    self.assertEqual(
+                        rows[order]["local"]["receipt"], rows[order]["final"]["receipt"]
+                    )
+            self.assertEqual(
+                report["trials"][name]["unpaid"]["payment"], "EscalationRequired"
+            )
+        self.assertEqual(len(clusters), 3)
+
+    def test_order_recovery_host_corruption(self):
+        """Reject a false crash, rollback, release, repair or settlement."""
+        study = order_recovery_takeover.HOST_RECOVERY
+        folder = PROBE.parent / "order-recovery" / study.directory
+        trial = read_trials(folder, ("first",))["first"]
+        rows = {row["order"]: row for row in trial["cases"]}
+        before, after = rows["before"], rows["after"]
+        stale, fixed, unpaid = rows["stale"], rows["reapply"], rows["unpaid"]
+        mutations = (
+            (before["installer"], "exit", 0, "host exit"),
+            (after["installer"]["messages"][0], "boundary", "before", "crash boundary"),
+            (after["installed"], "phase", None, "marker revision"),
+            (
+                after["repair"]["messages"][0],
+                "installed",
+                "Applied",
+                "Replacement host",
+            ),
+            (fixed["installer"]["messages"][0], "revision", 15, "local confirmation"),
+            (fixed["secondLag"], "status", 0, "postmaster exit"),
+            (fixed["secondLag"], "received", fixed["secondLag"]["boundary"], "WAL gap"),
+            (fixed["secondBefore"], "port", 1, "standby"),
+            (fixed["secondReplica"], "revision", 16, "second promotion"),
+            (fixed["restored"], "operation", "other", "identity"),
+            (fixed["denied"]["messages"][0], "allowed", True, "quarantine"),
+            (fixed["held"], "revision", 16, "quarantine"),
+            (fixed["repair"]["messages"][0], "confirmed", None, "Replacement host"),
+            (
+                fixed["recovery"]["messages"][0],
+                "confirmed",
+                fixed["lag"]["timeline"],
+                "confirmation",
+            ),
+            (fixed["recovery"]["messages"][1], "Invocations", [{}], "action"),
+            (fixed, "atRelease", [], "quarantine"),
+            (stale, "repair", fixed["repair"], "Stale confirmation"),
+            (stale["requests"][2], "hit", True, "key hit"),
+            (unpaid["requests"][1], "method", "POST", "lookup"),
+            (unpaid["final"], "unresolved", None, "reread"),
+            (trial["retained"]["before"], "revision", 0, "Earlier order"),
+        )
+        self.check_recovery_mutations(trial, study, mutations)
+
     def test_order_recovery_sdk_guard(self):
         """Require a crash after lookup and a fresh worker that never submits payment."""
         study = order_recovery_takeover.SDK_GUARD

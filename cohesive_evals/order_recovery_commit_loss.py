@@ -355,11 +355,18 @@ def lag_signal(row):
 
 def check_server_history(data, results, *, event, verify, signal=commit_signal):
     """Verify consecutive primary deaths and retention of orders across the entire trial."""
+    events = (
+        (row["before"], row[event], signal(row), results[row["order"]])
+        for row in data["cases"]
+    )
+    check_server_chain(events, verify)
+    check_retained(data)
+
+
+def check_server_chain(events, verify):
+    """Check ordered server deaths and WAL continuity, including repeated promotions per order."""
     previous = None
-    for row in data["cases"]:
-        before = row["before"]
-        server = row[event]
-        backend, barrier = signal(row)
+    for before, server, (backend, barrier), result in events:
         if (
             not before["cluster"].isdecimal()
             or before["cluster"] != server["cluster"]
@@ -374,7 +381,7 @@ def check_server_history(data, results, *, event, verify, signal=commit_signal):
             or server["backend"] != backend
         ):
             raise ValueError("Wrong cluster, postmaster exit or interrupted backend")
-        start = verify(before, server, results[row["order"]])
+        start = verify(before, server, result)
         if previous and (
             before["cluster"] != previous["cluster"]
             or before["started"] != previous["started"]
@@ -385,5 +392,9 @@ def check_server_history(data, results, *, event, verify, signal=commit_signal):
         ):
             raise ValueError("Discontinuous server restart history")
         previous = server
+
+
+def check_retained(data):
+    """Require every completed or blocked order to survive the last database crash."""
     if data["retained"] != {row["order"]: row["final"] for row in data["cases"]}:
         raise ValueError("Earlier order changed after a later crash")
