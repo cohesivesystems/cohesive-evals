@@ -1,5 +1,7 @@
 # Shipping orders through a durable process
 
+[Recovery host crashes and repeated failover](host-recovery/README.md) showed why a host must reconfirm the guard after database rollback. Repeating the instruction recovered nine original payments across two host crash boundaries and a second promotion. Trusting the previous confirmation duplicated all three control payments.
+
 [SDK reconciliation after claim loss and a worker crash](sdk-guard/README.md) kept all six replacements from submitting a payment. Three recovered original receipts and three escalated unpaid orders. All three unguarded orders with evicted keys were charged twice.
 
 [Loss of the first payment claim](claim-loss/README.md) reset the observed attempt number to one. With the provider key evicted, all three ordinary retries charged twice. A recovery host that required a reference lookup recovered all three existing charges and held three genuinely unpaid orders for review.
