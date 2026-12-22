@@ -1,0 +1,29 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -66,7 +66,25 @@
+ HostSetup.Configure(app);
+ var history = app.Services.GetRequiredService<PostgresWebhookHistory>();
+ await history.InitializeAsync();
+-app.MapWebhookOperations(
++var register = shipping.Ship.Subscribe("shipment-register", shipping.Shipped);
++await app.MapOperationsAsync(async ct =>
++    {
++        // Decode committed facts only. No hosted reader or delivery checkpoint.
++        var source = app.Services.GetRequiredService<FulfillmentBackend>().Shipments.Repository;
++        var context = Cohesive.Prelude.OperationContext.Create(cancellationToken: ct);
++        var entries = new List<ShipmentEntry>();
++        long after = 0;
++        while (true)
++        {
++            var page = await source.ReadOutbox(context, after);
++            if (page.IsEmpty) return entries;
++            foreach (var commit in page)
++                foreach (var envelope in commit.Commit.Envelopes)
++                    if (register.TryRead(envelope, out var fact))
++                        entries.Add(new(envelope.Context.EmissionId.Value, fact.OrderId, fact.Quantity, fact.Remaining));
++            after = page[^1].Sequence;
++        }
++    },
+     async (customer, id, ct) => (await history.ReadAsync(customer, new(id), ct))
+         .Select(a => new Attempt(a.Id, a.Manual ? "manual" : "automatic", a.Outcome.ToString().ToLowerInvariant())).ToArray(),
+     (customer, id, ct) => history.RedeliverAsync(customer, new(id), ct));
