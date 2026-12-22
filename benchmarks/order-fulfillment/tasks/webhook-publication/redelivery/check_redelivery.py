@@ -7,12 +7,12 @@ from qualify_redelivery import WrongObservation, qualify, t
 from check_controls import inject
 
 
-def check(parents, references, output, arm, defect, path, before, after, assertion):
+def check(parents, references, output, arm, defect, path, before, after, assertion, *, grader=qualify):
     """Reject build errors, infrastructure failures and unrelated observations as control evidence."""
     work = output / defect
     inject(references / arm, work, path, before, after)
     try:
-        result = qualify(arm, parents / arm, work)
+        result = grader(arm, parents / arm, work)
     except WrongObservation as error:
         if error.assertion != assertion:
             raise
