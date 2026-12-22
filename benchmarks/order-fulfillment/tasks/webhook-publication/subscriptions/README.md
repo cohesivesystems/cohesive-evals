@@ -2,11 +2,11 @@
 
 [Contract](task.md) · [Verification](qualify_subscriptions.py) · [Evidence](results.json) · [W1](../README.md)
 
-This development replay starts from the three W1 sources at `291d07b22`. The [preparation step](../prepare_webhooks.py) verifies the source digest of each predecessor before applying the W2 overlay. The SDK stays on [10b9304c](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-10b9304c). Each schedule restores its arm's original remainder database. This measures fixed subscriptions on a clean branch. It does not exercise an in-place change to a live customer's permissions or subscriptions.
+This development replay starts from the three W1 sources at `291d07b22`. The [preparation step](../prepare_webhooks.py) verifies the source digest of each predecessor before applying the W2 overlay. W1 remains on [10b9304c](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-10b9304c). After checking that source, the Cohesive overlay upgrades to [823be116](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-823be116). Each schedule restores its arm's original remainder database. This measures fixed subscriptions on a clean branch. It does not exercise an in-place change to a live customer's permissions or subscriptions.
 
-All three references passed the four W2 schedules. Each recorded 16 delivery attempts and eight distinct customer commits, with no unauthorized attempts or activity on the final restart. Each also passed the W1 rollback and lost-reply checks and all 310 inherited observations. All three defective variants failed at the intended assertions.
+All three references passed the four W2 schedules. Each recorded eight distinct customer commits, with no unauthorized attempts or activity on the final restart. Cohesive and Alchemy each made 16 attempts. Conventional C# made 17, including one extra attempt at customer A in the split-choice schedule. The receiver deduplicated that retry. Each also passed the W1 rollback and lost-reply checks and all 310 inherited observations. All three defective variants failed at the intended assertions.
 
-The application sources and independent checks match the earlier W2 run at `e601e6ceb`. For Cohesive the SDK packages and lockfile changed. The new reader holds one PostgreSQL session per active subscription. Each customer and event pair has its own name and cursor. To replace an older reader, [drain it and verify its existing binding first](../README.md#upgrading-the-subscriber).
+The independent checks and both comparison applications match the earlier run at `71c9cae32`. The Cohesive application changes only its cancellation command and endpoint, alongside its packages and lockfile. The new reader holds one PostgreSQL session per active subscription. Each customer and event pair has its own name and cursor. To replace an older reader, [drain it and verify its existing binding first](../README.md#upgrading-the-subscriber).
 
 The additional Cohesive upgrade used the original W1 manual sender with an outstanding acknowledgement, then installed W2 under the single-customer configuration. The replacement recovered both events with their original IDs and payloads.
 
@@ -35,9 +35,38 @@ The [controls](check_controls.py) remove the authorization check in Cohesive, ig
 
 The two C# references share the [trusted configuration parser](Subscribers.cs). Alchemy uses Zod. Each application owns the decision to intersect grants and requests. The Cohesive model owns event contracts, atomic publication and subscription progress. Deployment must keep subscriber names stable. W2 does not promise isolated progress during a prolonged outage, which belongs to W4.
 
-### Remaining Cohesive work
+### Bodyless cancellation
 
-The W1 typed shipment route accepts a JSON body. The draft cancellation route has no body. During the original replay on `e4781078`, preparing `Command<Unit, CancellationOutcome>` failed at startup because the SDK classified Unit as opaque. The tested fallback binds a typed `CancelDraft` from the route ID and explicitly executes the command with an operation context, concurrency retry and response mapping. A parameterless command declaration and a matching bodyless endpoint binding would remove that code. The ordinary parameterless transition already used this shape before W2.
+At `71c9cae32` the handler created a `CancelDraft` DTO just to repeat the route ID. It assembled the operation context and retried write conflicts by hand. The new declaration uses `orders.Command<CancellationOutcome>` with an explicit ID. Its input is the same portable singleton as a parameterless transition. The change in input contract advances the command revision from 4 to 5. The event contract is unchanged. The upgrade test covers pending W1 shipments only and makes no claim about replay of revision 4 cancellation receipts.
+
+```csharp
+app.MapCommand("/orders/{id}/cancel", Prepare(domain.OrderTransitions.Cancel),
+    _ => Guid.NewGuid().ToString("N"),
+    (order, _) => TypedResults.Ok(new OrderSummary(order.Id, order.Status.ToString())),
+    (id, outcome) => outcome switch
+    {
+        CancellationOutcome.AlreadyCancelled => TypedResults.Ok(new OrderSummary(id, "Cancelled")),
+        CancellationOutcome.NotCancellable => TypedResults.Conflict(new ErrorResponse("OrderNotCancellable")),
+        _ => Results.Problem()
+    }, retryConflicts: 3);
+```
+
+Each HTTP request gets a fresh key. The binding retains it across internal retries. An already-cancelled order fails the domain guard before the event step and the endpoint maps that outcome to success. A second request exercises the guard even with a different key.
+
+### Application complexity
+
+[Measurements](complexity.csv) use each application's own W1 parent. The combined column starts one step earlier, at the repaired remainder checkpoint.
+
+| Reference | W2 code lines added, net | W2 additional decisions | W2 cognitive increase | W2 files touched | Combined W1 + W2 net lines |
+|---|---:|---:|---:|---:|---:|
+| Conventional C# | 45 | 21 | 34 | 6 | 112 |
+| Cohesive C# at `71c9cae32` | 55 | 21 | 33 | 4 | 85 |
+| Cohesive C# with bodyless commands | 39 | 16 | 21 | 4 | 69 |
+| Native Alchemy | 21 | 9 | 12 | 2 | 71 |
+
+The endpoint change removes 16 net application lines, five decisions and 12 cognitive points. File count and peak nesting stay unchanged. The new SDK work adds 59 net code lines across four production files measured separately. Combined growth is close for Cohesive and Alchemy, whose starting applications contain 867 and 490 code lines respectively. Final application sizes are 936 and 561 lines.
+
+The same development analyzer, `cohesive_evals/complexity.py` (SHA-256 `275c3008610605232874133a44373d426eced8c052034cc56b7f0d4506387e89`), measured both versions with `checkpoint(after, before)`. Inputs are the production sources under `src` excluding build directories. The TypeScript grammar also parses both JavaScript modules. Lines exclude comments and whitespace. Cognitive points count branch decisions with a nesting penalty and logical operators without a penalty. These are syntax measures. They omit complexity inside library calls and do not measure comprehension or model tokens. The SDK row compares only changed production C# files between `10b9304c` and `823be116`.
 
 ## Reproduction
 
@@ -46,9 +75,10 @@ Use the [W1 prerequisites](../README.md#reproduction) through the pair build and
 ```sh
 s="$w/subscriptions"
 root="$scratch/w2"
+gh release download eval-sdk-823be116 --repo cohesivesystems/cohesive --dir "$scratch/823be116"
 python3.11 "$w/prepare_webhooks.py" conventional "$root/conventional" --pair "$scratch/pair" --subscriptions
 python3.11 "$w/prepare_webhooks.py" cohesive "$root/cohesive" --pair "$scratch/pair" \
-  --previous "$scratch/147e7120" --feed "$scratch/10b9304c" --subscriptions
+  --previous "$scratch/147e7120" --feed "$scratch/10b9304c" --subscriptions --subscription-feed "$scratch/823be116"
 python3.11 "$w/prepare_webhooks.py" alchemy "$root/alchemy" --subscriptions
 python3.11 "$s/test_subscriptions.py"
 for arm in conventional cohesive alchemy; do
