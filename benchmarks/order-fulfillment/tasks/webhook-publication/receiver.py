@@ -9,6 +9,7 @@ import time
 LOCK = Lock()
 ACK = Path("/tmp/ack")
 LOG = Path("/tmp/log")
+SELECTOR = Path("/tmp/hold.json")
 INBOX = {}
 
 
@@ -32,15 +33,26 @@ class Customer(BaseHTTPRequestHandler):
     def receive(self, key, data, **evidence):
         """Record a validated delivery and any receiver observations before replying."""
         with LOCK:
+            # W5 delays only matching facts. A successor would receive a real 204
+            # if the sender attempted it early, making overtaking observable.
             ready = ACK.exists()
+            if not ready and SELECTOR.exists() and isinstance(data, dict):
+                match = json.loads(SELECTOR.read_bytes())
+                ready = any(data.get(field) != value for field, value in match.items())
             fresh = key not in INBOX
             INBOX.setdefault(key, data)
+            # Serialize the reply and log together so a subsequent request cannot
+            # enter the ledger between accepting the fact and writing the 204.
+            if ready:
+                try:
+                    self.send_response(204)
+                    self.end_headers()
+                    self.wfile.flush()
+                except ConnectionError:
+                    ready = False
             with LOG.open("a") as stream:
                 print(json.dumps(dict(path=self.path, key=key, body=data, fresh=fresh, ack=ready, **evidence)), file=stream)
-        if ready:
-            self.send_response(204)
-            self.end_headers()
-        else:
+        if not ready:
             while not ACK.exists():
                 time.sleep(.05)
             self.close_connection = True

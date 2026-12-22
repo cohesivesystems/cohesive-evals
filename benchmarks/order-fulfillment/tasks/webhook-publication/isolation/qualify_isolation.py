@@ -15,7 +15,7 @@ from qualify_subscriptions import (BOTH, URLS, WrongObservation, attempts, creat
 DRAFT_COUNT = 6
 
 
-def inspect(logs, drafts):
+def inspect(logs, drafts, *, unrelated=()):
     """Validate every attempted fact and return each customer's acknowledged event IDs."""
     identities = {}
     accepted = {}
@@ -31,12 +31,14 @@ def inspect(logs, drafts):
             key = row["key"]
             expect("delivery/identity", isinstance(key, str) and bool(key.strip()), True)
             order = body.get("orderId")
-            if order == "legacy":
+            if order == "legacy" or order in unrelated:
                 left = body.get("remaining")
                 expect("shipment/remaining", type(left) is int and left in (0, 1), True)
                 expect("shipment/quantity", type(body.get("quantity")) is int, True)
                 expected = dict(eventId=key, orderId=order, quantity=1, remaining=left)
-                fact = ("ship", left)
+                if order != "legacy":
+                    expect("unrelated/remaining", left, 0)
+                fact = ("ship", order, left)
             else:
                 expect("draft/known", order in drafts, True)
                 expected = dict(eventId=key, orderId=order, status="Cancelled")
@@ -133,7 +135,7 @@ def exercise(host, runtime, receivers, stalled):
                        acknowledged=len(accepted[name])) for name, rows in final.items()}
 
 
-def qualify(arm, parent, work, stalled):
+def qualify(arm, parent, work, stalled, scenario=exercise):
     """Restore a fresh W3 configuration and separate build and fixture errors from observations."""
     subscribers = [dict(id=name, url=url, granted=BOTH, requested=BOTH) for name, url in URLS.items()]
     keys = {name: credential("current") for name in URLS}
@@ -143,7 +145,7 @@ def qualify(arm, parent, work, stalled):
             return dict(kind="build", detail=(build.stdout + build.stderr)[-1600:])
         with signed_receivers(host, keys) as receivers:
             try:
-                result = exercise(host, runtime, receivers, stalled)
+                result = scenario(host, runtime, receivers, stalled)
             except subprocess.CalledProcessError as error:
                 if error.returncode == 28 and "curl" in error.cmd:
                     raise WrongObservation("fulfillment/responsive", "response", "timeout") from error
@@ -151,8 +153,9 @@ def qualify(arm, parent, work, stalled):
     return dict(kind="passed", database=database, customers=result)
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+def run_schedules(scenario, description):
+    """Grade both outage directions independently and retain setup versus behavioral failures."""
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("arm", choices=["conventional", "cohesive", "alchemy"])
     parser.add_argument("parent", type=Path)
     parser.add_argument("work", type=Path)
@@ -161,7 +164,7 @@ if __name__ == "__main__":
     cases = {}
     for stalled in URLS:
         try:
-            cases[stalled] = qualify(args.arm, args.parent.resolve(), args.work.resolve(), stalled)
+            cases[stalled] = qualify(args.arm, args.parent.resolve(), args.work.resolve(), stalled, scenario)
         except WrongObservation as error:
             cases[stalled] = error.result
         except (RuntimeError, ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
@@ -169,3 +172,7 @@ if __name__ == "__main__":
         print(stalled, cases[stalled], flush=True)
     t.record(args.output, dict(source=t.digest(args.work.resolve()), stalled=cases))
     raise SystemExit(any(case["kind"] != "passed" for case in cases.values()))
+
+
+if __name__ == "__main__":
+    run_schedules(exercise, __doc__)
