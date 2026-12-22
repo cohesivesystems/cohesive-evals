@@ -61,6 +61,84 @@ class PlacementTests(unittest.TestCase):
                 finally:
                     obj[key] = original
 
+    def test_order_recovery_dispatch_loss(self):
+        """Count actual provider submissions and effects separately across fresh clusters."""
+        probe = PROBE.parent / "order-recovery"
+        study = order_recovery_takeover.DISPATCH_LOSS
+        report = order_recovery_takeover.replay(probe, study)
+        clusters = set()
+        for name, trial in read_trials(probe / study.directory).items():
+            clusters.add(trial["cases"][0]["before"]["cluster"])
+            self.assertEqual([r["lag"]["timeline"] for r in trial["cases"]], [2, 3, 4])
+            for row in trial["cases"]:
+                order = row["order"]
+                lookup = order == "receipt-only"
+                charges = 2 if order == "key-evicted" else 1
+                payments = [c for c in row["requests"] if c["action"] == "authorize"]
+                self.assertEqual(
+                    [p["method"] for p in payments],
+                    ["POST", "GET" if lookup else "POST"],
+                )
+                self.assertEqual(len({p["key"] for p in payments}), 1)
+                self.assertEqual(len({p["effect"] for p in payments}), charges)
+                self.assertEqual(trial["effects"].count(f"{order}/authorize"), charges)
+                self.assertEqual(
+                    row["local"]["revision"] - row["cut"]["revision"],
+                    1 if lookup else 3,
+                )
+                self.assertEqual(row["final"]["terminal"], "Completed")
+                self.assertEqual(report["trials"][name][order]["charges"], charges)
+        self.assertEqual(len(clusters), 3)
+
+    def test_order_recovery_dispatch_loss_corruption(self):
+        """Reject fabricated dispatch loss, key changes and concealed duplicate effects."""
+        study = order_recovery_takeover.DISPATCH_LOSS
+        folder = PROBE.parent / "order-recovery" / study.directory
+        trial = read_trials(folder, ("first",))["first"]
+        cases = {row["order"]: row for row in trial["cases"]}
+        row = cases["dispatch-lost"]
+        lost = cases["key-evicted"]
+        message = row["start"]["messages"][0]
+        writes = message["writes"]
+        retry = row["requests"][2]
+        mutations = (
+            (row["start"], "exit", 0, "exit"),
+            (message, "writes", [writes[0], writes[-1]], "dispatch"),
+            (
+                message,
+                "writes",
+                [{**writes[0], "lease": "acquire"}, *writes[1:]],
+                "Ambiguous",
+            ),
+            (writes[1], "disposition", "Applied", "reacquisition"),
+            (writes[2], "revision", writes[0]["revision"], "locally applied"),
+            (writes[0], "status", "Acknowledged", "dispatch"),
+            (writes[-1], "commit", writes[0]["commit"], "commit identity"),
+            (writes[-1], "disposition", "Replayed", "locally applied"),
+            (row["replica"], "revision", row["local"]["revision"], "Standby changed"),
+            (row["lag"], "received", row["lag"]["boundary"], "WAL gap"),
+            (row["final"]["operations"]["authorize"], "attempts", 1, "checkpoint"),
+            (row["requests"][3], "key", retry["key"], "Key reused"),
+            (retry, "key", "changed", "payment key"),
+            (retry, "hit", False, "provider hit"),
+            (cases["receipt-only"]["requests"][2], "method", "POST", "HTTP method"),
+            (lost, "evicted", None, "eviction"),
+            (
+                lost["requests"][2],
+                "effect",
+                lost["requests"][1]["effect"],
+                "effect identity",
+            ),
+            (lost, "ledger", row["ledger"], "provider history"),
+            (
+                trial,
+                "effects",
+                list(dict.fromkeys(trial["effects"])),
+                "Provider ledger",
+            ),
+        )
+        self.check_recovery_mutations(trial, study, mutations)
+
     def test_order_recovery_lag(self):
         """Reconcile exactly one lost acknowledged revision without resubmitting any action."""
         probe = PROBE.parent / "order-recovery"

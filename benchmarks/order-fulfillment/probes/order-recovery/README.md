@@ -1,5 +1,7 @@
 # Shipping orders through a durable process
 
+[Lost payment dispatch](dispatch-loss/README.md) caused six payment resubmissions with the original key. Three retained keys prevented duplicate charges. Three deliberately evicted keys led to a second simulated charge each, even though every order completed.
+
 [Asynchronous standby lag](lag/README.md) lost one locally acknowledged checkpoint per order. All nine orders recovered without duplicate submissions. Three completed orders briefly appeared unfinished, and three lost payment receipts required a provider lookup.
 
 [Standby promotion](promotion/README.md) covered 18 primary failures with the relevant WAL flushed on a physical standby. Every order completed with one reservation, payment and booking. Earlier orders retained their terminal snapshots through subsequent promotions.

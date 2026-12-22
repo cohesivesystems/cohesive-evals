@@ -81,7 +81,15 @@ def check_failure(case, failure):
 
 
 def check_snapshot(
-    order, state, owner, fence, *, payment=None, terminal=True, lookup=False
+    order,
+    state,
+    owner,
+    fence,
+    *,
+    payment=None,
+    terminal=True,
+    lookup=False,
+    payment_attempts=1,
 ):
     """Reconstruct the exact receipt, inbox and trace requirements at one observed cut."""
     operations = {}
@@ -91,9 +99,11 @@ def check_snapshot(
         status = payment if name == "authorize" and payment else "Dispositioned"
         operations[name] = {
             "status": status,
-            "attempts": 1,
+            "attempts": payment_attempts if name == "authorize" else 1,
             "lookups": int(lookup and name == "authorize"),
-            "acknowledged": None if status == "Dispatched" else f"{order}/{name}",
+            "acknowledged": None
+            if status in ("Claimed", "Dispatched")
+            else f"{order}/{name}",
             "admission": "Accepted" if status == "Dispositioned" else None,
         }
     consumed = 1 if payment else (3 if terminal else 2)

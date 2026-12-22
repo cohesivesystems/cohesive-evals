@@ -11,6 +11,7 @@ from cohesive_evals import (
     order_recovery,
     order_recovery_cancellation,
     order_recovery_commit_loss,
+    order_recovery_dispatch,
     order_recovery_intervention,
 )
 from cohesive_evals.evidence import dump, read_json
@@ -297,7 +298,7 @@ class Study:
         """Pin the complete container command, including any crash supervisor."""
         if not self.supervisor:
             return self.server_args
-        script = (probe / self.directory / self.supervisor).read_text()
+        script = (probe / self.source / self.supervisor).read_text()
         return ("sh", "-ec", script, "shipping-restart", *self.server_args)
 
     def patches(self, probe):
@@ -437,6 +438,22 @@ LAG = Study(
 )
 
 
+DISPATCH_LOSS = Study(
+    "dispatch-loss",
+    tuple(order_recovery_dispatch.CASES),
+    (*LAG.overlays, "dispatch-loss"),
+    partial(
+        check_cases,
+        check=order_recovery_dispatch.check_case,
+        history=order_recovery_dispatch.check_history,
+    ),
+    source=LAG.source,
+    sdk=LAG.sdk,
+    server_args=LAG.server_args,
+    supervisor=LAG.supervisor,
+)
+
+
 def checked_trial(data, index, study=TAKEOVER):
     """Verify a full rotation with the assertions for the selected workload."""
     return study.verify(data, index, study.cases)
@@ -487,6 +504,13 @@ def main():
     parser.add_argument("--work", type=Path)
     parser.set_defaults(study=TAKEOVER)
     studies = parser.add_mutually_exclusive_group()
+    studies.add_argument(
+        "--dispatch-loss",
+        dest="study",
+        action="store_const",
+        const=DISPATCH_LOSS,
+        help="Compare lost payment dispatch with retained and evicted provider keys",
+    )
     studies.add_argument(
         "--lag",
         dest="study",
