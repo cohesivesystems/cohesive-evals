@@ -1,5 +1,19 @@
 # Shipping orders through a durable process
 
+[SDK reconciliation after claim loss and a worker crash](sdk-guard/README.md) kept all six replacements from submitting a payment. Three recovered original receipts and three escalated unpaid orders. All three unguarded orders with evicted keys were charged twice.
+
+[Loss of the first payment claim](claim-loss/README.md) reset the observed attempt number to one. With the provider key evicted, all three ordinary retries charged twice. A recovery host that required a reference lookup recovered all three existing charges and held three genuinely unpaid orders for review.
+
+[Payment recovery by business reference](payment-reference/README.md) avoided resubmission after both dispatch and the provider key were lost. Six orders recovered their original receipts and completed. Three remained unbooked for review while the provider was unavailable. All nine had one simulated charge each.
+
+[Lost payment dispatch](dispatch-loss/README.md) caused six payment resubmissions with the original key. Three retained keys prevented duplicate charges. Three deliberately evicted keys led to a second simulated charge each, even though every order completed.
+
+[Asynchronous standby lag](lag/README.md) lost one locally acknowledged checkpoint per order. All nine orders recovered without duplicate submissions. Three completed orders briefly appeared unfinished, and three lost payment receipts required a provider lookup.
+
+[Standby promotion](promotion/README.md) covered 18 primary failures with the relevant WAL flushed on a physical standby. Every order completed with one reservation, payment and booking. Earlier orders retained their terminal snapshots through subsequent promotions.
+
+[PostgreSQL crash recovery](restart/README.md) covered 18 abrupt server exits at payment acknowledgement, inbox admission and order completion. All 18 orders survived recovery and later restarts with one reservation, payment and booking each.
+
 [PostgreSQL commit loss](commit-loss/README.md) covered 18 orders. Twelve workers exhausted their retry budget with an unknown outcome. Six writes had committed and six had rolled back. Every order completed with one reservation, charge and booking.
 
 [Operator intervention](intervention/README.md) covered 15 failed or ambiguous corrections. Six cancellations completed after verified provider outcomes. Nine confirmed refusals ended in review with outstanding obligations. No correction was submitted twice.

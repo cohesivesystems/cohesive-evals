@@ -10,8 +10,11 @@ from cohesive_evals import (
     order_isolation,
     order_recovery,
     order_recovery_cancellation,
+    order_recovery_claim,
     order_recovery_commit_loss,
+    order_recovery_dispatch,
     order_recovery_intervention,
+    order_recovery_reference,
 )
 from cohesive_evals.evidence import dump, read_json
 from cohesive_evals.order_details import matrix
@@ -291,6 +294,16 @@ class Study:
     source: str = "."
     sdk: str = SDK
     server_args: tuple[str, ...] = ()
+    supervisor: str | None = None
+
+    def database_args(self, probe):
+        """Pin the complete container command, including any crash supervisor."""
+        if not self.supervisor:
+            return self.server_args
+        script = (probe / self.source / self.supervisor).read_text()
+        # The first primary listens on 5432. Each promotion advances one port.
+        script = script.replace("@last_port@", str(5432 + len(self.cases)))
+        return ("sh", "-ec", script, "shipping-restart", *self.server_args)
 
     def patches(self, probe):
         """Apply overlays in order to keep the existing driver and manifests pinned."""
@@ -318,7 +331,7 @@ def check_ownership(data, index, cases, *, check):
     return rows
 
 
-def check_cases(data, index, cases, *, check):
+def check_cases(data, index, cases, *, check, history=None):
     """Verify each shipping scenario exactly once at the expected rotation."""
     if (
         data["trial"] != index
@@ -328,7 +341,10 @@ def check_cases(data, index, cases, *, check):
         or tuple(row["order"] for row in data["cases"]) != cases[index:] + cases[:index]
     ):
         raise ValueError("Wrong shipping schedule")
-    return {row["order"]: check(row) for row in data["cases"]}
+    results = {row["order"]: check(row) for row in data["cases"]}
+    if history is not None:
+        history(data, results)
+    return results
 
 
 TAKEOVER = Study(
@@ -368,7 +384,110 @@ COMMIT_LOSS = Study(
     partial(check_cases, check=order_recovery_commit_loss.check_case),
     source="commit-loss",
     sdk="bfc103bf286a8ad7d444162c82a1a020337670cf",
-    server_args=order_recovery_commit_loss.SERVER_ARGS,
+    server_args=order_recovery_commit_loss.server_args(),
+)
+
+
+def server_crash_study(name, overlays, verify, standby):
+    """Bind common commit cuts to a server recovery protocol and its WAL checks."""
+    module = order_recovery_commit_loss
+    return Study(
+        name,
+        tuple(module.RESTART_CASES),
+        overlays,
+        partial(
+            check_cases,
+            check=partial(module.check_case, scenarios=module.RESTART_CASES),
+            history=partial(module.check_server_history, event=name, verify=verify),
+        ),
+        source=name,
+        sdk=COMMIT_LOSS.sdk,
+        server_args=module.server_args(standby),
+        supervisor="supervisor.sh",
+    )
+
+
+RESTART = server_crash_study(
+    "restart",
+    ("commit-loss", "restart"),
+    order_recovery_commit_loss.check_redo,
+    "fixture_absent",
+)
+PROMOTION = server_crash_study(
+    "promotion",
+    (*RESTART.overlays, "promotion"),
+    order_recovery_commit_loss.check_promotion,
+    "shipping_standby",
+)
+
+
+LAG = Study(
+    "lag",
+    tuple(order_recovery_commit_loss.LAG_CASES),
+    (*COMMIT_LOSS.overlays, "lag"),
+    partial(
+        check_cases,
+        check=order_recovery_commit_loss.check_lag_case,
+        history=partial(
+            order_recovery_commit_loss.check_server_history,
+            event="lag",
+            verify=order_recovery_commit_loss.check_lag,
+            signal=order_recovery_commit_loss.lag_signal,
+        ),
+    ),
+    source="lag",
+    sdk=COMMIT_LOSS.sdk,
+    server_args=order_recovery_commit_loss.server_args(""),
+    supervisor="supervisor.sh",
+)
+
+
+def lag_variant(name, parent, cases, check, history, *, sdk=None):
+    """Reuse the pinned standby and build inputs while extending the worker and assertions."""
+    return Study(
+        name,
+        tuple(cases),
+        (*parent.overlays, name),
+        partial(check_cases, check=check, history=history),
+        source=parent.source,
+        sdk=sdk or parent.sdk,
+        server_args=parent.server_args,
+        supervisor=parent.supervisor,
+    )
+
+
+DISPATCH_LOSS = lag_variant(
+    "dispatch-loss",
+    LAG,
+    order_recovery_dispatch.CASES,
+    order_recovery_dispatch.check_case,
+    order_recovery_dispatch.check_history,
+)
+PAYMENT_REFERENCE = lag_variant(
+    "payment-reference",
+    DISPATCH_LOSS,
+    order_recovery_reference.RESPONSES,
+    order_recovery_reference.check_case,
+    order_recovery_reference.check_history,
+)
+
+
+CLAIM_LOSS = lag_variant(
+    "claim-loss",
+    PAYMENT_REFERENCE,
+    order_recovery_claim.CASES,
+    order_recovery_claim.check_case,
+    order_recovery_claim.check_history,
+)
+
+
+SDK_GUARD = lag_variant(
+    "sdk-guard",
+    CLAIM_LOSS,
+    order_recovery_claim.CASES,
+    partial(order_recovery_claim.check_case, sdk_guard=True),
+    partial(order_recovery_claim.check_history, sdk_guard=True),
+    sdk="483707a7d289423c4c8f4ab392f11dfc2d586376",
 )
 
 
@@ -382,7 +501,7 @@ def summarize(probe, folder, study=TAKEOVER):
     manifest = read_json(folder / "inputs.json")
     if (
         manifest["sdk"] != study.sdk
-        or manifest.get("serverArgs", []) != list(study.server_args)
+        or manifest.get("serverArgs", []) != list(study.database_args(probe))
         or "environment" in manifest
     ):
         raise ValueError("Unexpected shipping build or environment")
@@ -423,6 +542,55 @@ def main():
     parser.set_defaults(study=TAKEOVER)
     studies = parser.add_mutually_exclusive_group()
     studies.add_argument(
+        "--sdk-guard",
+        dest="study",
+        action="store_const",
+        const=SDK_GUARD,
+        help="Kill the recovery worker after payment lookup and resume from the SDK marker",
+    )
+    studies.add_argument(
+        "--claim-loss",
+        dest="study",
+        action="store_const",
+        const=CLAIM_LOSS,
+        help="Compare payment retries with host-directed reconciliation after losing a claim",
+    )
+    studies.add_argument(
+        "--payment-reference",
+        dest="study",
+        action="store_const",
+        const=PAYMENT_REFERENCE,
+        help="Recover a lost charge receipt through an independent business reference",
+    )
+    studies.add_argument(
+        "--dispatch-loss",
+        dest="study",
+        action="store_const",
+        const=DISPATCH_LOSS,
+        help="Compare lost payment dispatch with retained and evicted provider keys",
+    )
+    studies.add_argument(
+        "--lag",
+        dest="study",
+        action="store_const",
+        const=LAG,
+        help="Promote an asynchronous standby missing one acknowledged checkpoint",
+    )
+    studies.add_argument(
+        "--promotion",
+        dest="study",
+        action="store_const",
+        const=PROMOTION,
+        help="Fail the primary during a checkpoint and promote a physical standby",
+    )
+    studies.add_argument(
+        "--restart",
+        dest="study",
+        action="store_const",
+        const=RESTART,
+        help="Crash and restart PostgreSQL during checkpoint persistence",
+    )
+    studies.add_argument(
         "--commit-loss",
         dest="study",
         action="store_const",
@@ -462,7 +630,7 @@ def main():
             args.work.resolve(),
             study.sdk,
             study.patches(probe),
-            server_args=study.server_args,
+            server_args=study.database_args(probe),
             count=len(study.cases),
         )
         report = summarize(probe, folder, study)
