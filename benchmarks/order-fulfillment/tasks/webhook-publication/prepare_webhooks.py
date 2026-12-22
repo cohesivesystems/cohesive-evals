@@ -1,4 +1,4 @@
-"""Rehydrate W1 applications from sealed remainder sources and the published SDK feed."""
+"""Rehydrate W1 and W2 applications from sealed remainder sources and the published SDK feed."""
 
 import argparse
 import runpy
@@ -56,6 +56,19 @@ def build(args):
     if args.arm == "conventional":
         shutil.copy(HERE / "ShipmentCustomer.cs", work / t.PROJECT)
     t.apply(work, HERE / (args.arm + ".patch"))
+    if args.subscriptions:
+        attach_subscriptions(args.arm, work)
+
+
+def attach_subscriptions(arm, work):
+    """Require the exact W1 predecessor before applying a fixed-choice W2 overlay."""
+    original = t.read_json(HERE / "subscription-results.json")["references"][arm]
+    if t.digest(work) != original["source"]:
+        raise ValueError(f"Unexpected {arm} W1 source")
+    stage = HERE / "subscriptions"
+    if arm != "alchemy":
+        shutil.copy(stage / "Subscribers.cs", work / t.PROJECT)
+    t.apply(work, stage / (arm + ".patch"))
 
 
 if __name__ == "__main__":
@@ -66,4 +79,5 @@ if __name__ == "__main__":
     parser.add_argument("--previous", type=Path)
     parser.add_argument("--feed", type=Path)
     parser.add_argument("--image")
+    parser.add_argument("--subscriptions", action="store_true", help="Evolve the W1 reference through W2")
     build(parser.parse_args())

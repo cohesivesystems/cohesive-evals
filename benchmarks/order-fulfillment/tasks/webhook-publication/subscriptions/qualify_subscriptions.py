@@ -82,15 +82,22 @@ def exercise(host, runtime, receivers, expected):
         until("routing/before-crash", lambda: inspect(logs(), draft, expected)[0] == wanted)
         time.sleep(.4)
         interrupt(host)
-    expect("routing/withheld", inspect(logs(), draft, expected), (wanted, set()))
+    seen, ready = inspect(logs(), draft, expected)
+    expect("routing/before-restart", sorted(seen), sorted(wanted))
+    expect("routing/withheld", sorted(ready), [])
     for receiver in receivers.values():
         subprocess.run(["docker", "exec", receiver, "touch", "/tmp/ack"], check=True)
     with t.serve(host, runtime=runtime):
         expect("draft/replay", t.http(host, "cancel", key=draft), cancelled)
         until("routing/recovered", lambda: inspect(logs(), draft, expected)[1] == wanted)
+        # A returned reservation balance is a different operation from cancelling a draft.
+        expect("grant/release", t.http(host, "release-quantity", 1)[0], 200)
+        expect("reservation/return", t.http(host, "cancel-remainder")[0], 200)
         time.sleep(.8)
         delivered = logs()
-        expect("routing/exact", inspect(delivered, draft, expected), (wanted, wanted))
+        observed, ready = inspect(delivered, draft, expected)
+        expect("routing/exact", sorted(observed), sorted(wanted))
+        expect("routing/acknowledged", sorted(ready), sorted(wanted))
     with t.serve(host, runtime=runtime):
         time.sleep(1.2)
         expect("routing/quiet", logs(), delivered)

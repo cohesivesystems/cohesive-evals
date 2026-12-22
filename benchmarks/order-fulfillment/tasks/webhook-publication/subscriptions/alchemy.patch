@@ -1,0 +1,134 @@
+--- a/src/native.mjs
++++ b/src/native.mjs
+@@ -76,7 +76,7 @@
+       command = action === "ship" ? new Ship({ id, eventId: crypto.randomUUID(), quantity: body.quantity }) : new ReleaseQuantity({ id, quantity: body.quantity });
+     } else if (action !== "shipping") {
+       if (!Schema.is(Action)(action)) return { code: 404 };
+-      command = new Move({ id, action });
++      command = new Move({ id, action, ...(action === "cancel" ? { eventId: crypto.randomUUID() } : {}) });
+     }
+     const { native_pending, ...snapshot } = source;
+     const { state: stored, denied } = await execute(id, native_pending, snapshot, command);
+--- a/src/order.ts
++++ b/src/order.ts
+@@ -1,9 +1,12 @@
++import { z } from "zod";
+ import * as Domain from "@alchemy.run/domain";
+ import { Effect, Layer, Schedule, Schema } from "effect";
+
+ const Notice = Schema.Struct({ eventId: Schema.String, quantity: Schema.Int, remaining: Schema.Int });
++const Cancellation = Schema.Struct({ eventId: Schema.String, status: Schema.Literal("Cancelled") });
++const Pending = Schema.Union([Notice, Cancellation]);
+ const Shipping = Schema.Struct({
+-  pending: Schema.optional(Schema.Array(Notice)),
++  pending: Schema.optional(Schema.Array(Pending)),
+   status: Schema.String, held: Schema.Boolean, remaining: Schema.Int, released: Schema.optional(Schema.Int)
+ });
+ type State = typeof Shipping.Type;
+@@ -14,6 +17,7 @@
+ export class Denied extends Domain.Rejection("Denied", {}) {}
+ export class StatusChanged extends Domain.Event("StatusChanged", { status: Schema.String }) {}
+ export class HoldChanged extends Domain.Event("HoldChanged", { held: Schema.Boolean }) {}
++export class DraftCancelled extends Domain.Event("DraftCancelled", { eventId: Schema.String }) {}
+ export class Shipped extends Domain.Event("Shipped", { quantity: Schema.Int, eventId: Schema.optional(Schema.String) }) {}
+
+ export class Granted extends Domain.Event("Granted", { quantity: Schema.Int }) {}
+@@ -28,8 +32,8 @@
+ }) {}
+
+ export class Move extends Domain.Command("Move", {
+-  input: { id: Schema.String, action: Action },
+-  events: [StatusChanged, HoldChanged], rejects: [Denied]
++  input: { id: Schema.String, action: Action, eventId: Schema.optional(Schema.String) },
++  events: [StatusChanged, HoldChanged, DraftCancelled], rejects: [Denied]
+ }) {}
+
+ export class Delivered extends Domain.Event("Delivered", { eventId: Schema.String }) {}
+@@ -42,12 +46,13 @@
+   events: [Shipped], rejects: [Denied]
+ }) {}
+
+-function move(order: State, { action }: Move) {
++function move(order: State, { action, eventId }: Move) {
+   switch (action) {
+     case "submit":
+       return order.status === "Draft" ? [new StatusChanged({ status: "Submitted" })] : new Denied();
+     case "cancel":
+-      return ["Draft", "Cancelled"].includes(order.status) ? [new StatusChanged({ status: "Cancelled" })] : new Denied();
++      if (order.status === "Cancelled") return [];
++      return order.status === "Draft" && eventId ? [new DraftCancelled({ eventId })] : new Denied();
+     case "pack":
+     case "unpack":
+       return ["Submitted", "Packed"].includes(order.status)
+@@ -75,6 +80,9 @@
+     ({ ...order, pending: order.pending?.filter(n => n.eventId !== event.eventId) ?? [] }),
+   StatusChanged: (order: State, event: StatusChanged) => ({ ...order, status: event.status }),
+   HoldChanged: (order: State, event: HoldChanged) => ({ ...order, held: event.held, released: 0 }),
++  DraftCancelled: (order: State, event: DraftCancelled) => ({
++    ...order, status: "Cancelled", pending: [...(order.pending ?? []), { eventId: event.eventId, status: "Cancelled" as const }]
++  }),
+   Shipped: (order: State, event: Shipped) => {
+     const remaining = order.remaining - event.quantity;
+     // Events written before subscription have no notification identity.
+@@ -95,25 +103,39 @@
+   evolve
+ }) {}
+
+-class Notify extends Domain.Policy("Notify", { from: Shipment, on: [Shipped] }) {}
++class Notify extends Domain.Policy("Notify", { from: Shipment, on: [Shipped, DraftCancelled] }) {}
+ const retry = Schedule.spaced("250 millis");
+
+ export class Customer extends Domain.ExternalSystem("Customer", {
++  cancel: { args: { orderId: Schema.String, ...Cancellation.fields }, success: { received: Schema.Boolean } },
+   deliver: { args: { orderId: Schema.String, ...Notice.fields }, success: { received: Schema.Boolean } }
+ }) {}
+
+-const send = (payload: typeof Notice.Type & { orderId: string }) =>
+-  Effect.promise(async signal => {
+-    const reply = await fetch(process.env.SHIPMENT_WEBHOOK!, {
++const configured = process.env.WEBHOOK_SUBSCRIPTIONS;
++const subscribers = configured === undefined
++  ? [{ id: "customer", url: process.env.SHIPMENT_WEBHOOK!, granted: ["shipment"], requested: ["shipment"] }]
++  : z.array(z.object({
++      id: z.string().min(1), url: z.url({ protocol: /^https?$/ }),
++      granted: z.array(z.string()), requested: z.array(z.string())
++    })).parse(JSON.parse(configured));
++if (new Set(subscribers.map(s => s.id)).size !== subscribers.length) throw new Error("Duplicate subscriber");
++
++type Payload = typeof Pending.Type & { orderId: string };
++const send = (payload: Payload) => Effect.promise(async signal => {
++  const topic = "status" in payload ? "draft-cancelled" : "shipment";
++  const targets = subscribers.filter(s => s.granted.includes(topic) && s.requested.includes(topic));
++  await Promise.all(targets.map(async target => {
++    const reply = await fetch(target.url, {
+       method: "POST", redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(2000)]),
+       headers: { "Content-Type": "application/json", "Idempotency-Key": payload.eventId },
+       body: JSON.stringify(payload)
+     });
+-    if (reply.status !== 204) throw new Error("Unacknowledged shipment");
+-    return { received: true };
+-  });
++    if (reply.status !== 204) throw new Error("Unacknowledged delivery");
++  }));
++  return { received: true };
++});
+
+-type Deliver<R> = (payload: typeof Notice.Type & { orderId: string }) => Effect.Effect<{ received: boolean }, never, R>;
++type Deliver<R> = (payload: Payload) => Effect.Effect<{ received: boolean }, never, R>;
+ const publish = <R>(id: string, deliver: Deliver<R>) => Effect.gen(function* () {
+   const orders = yield* Shipment;
+   const state = yield* orders.get(Shipment.ref(id));
+@@ -127,11 +149,11 @@
+ export const customer = Notify.toLayer(Effect.gen(function* () {
+   const orders = yield* Shipment;
+   const client = yield* Customer;
+-  return ({ source }) => publish(source.id, payload => client.deliver(payload))
++  return ({ source }) => publish(source.id, payload => "status" in payload ? client.cancel(payload) : client.deliver(payload))
+     .pipe(Effect.provideService(Shipment, orders));
+ }), { retry });
+
+ export class Fulfillment extends Domain.Model("Fulfillment", { aggregates: [Shipment], policies: [Notify] }) {}
+-const live = Customer.toLayer(Effect.succeed({ deliver: send }));
++const live = Customer.toLayer(Effect.succeed({ deliver: send, cancel: send }));
+ export const modelLayer = Fulfillment.layer(customer.pipe(Layer.provide(live)));
+ export const resume = (id: string) => publish(id, send).pipe(Effect.catchDefect(Effect.fail), Effect.retry(retry));

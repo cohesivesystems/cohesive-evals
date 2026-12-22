@@ -1,6 +1,6 @@
 # W1 · Customer shipment webhooks
 
-[Task](task.md) · [Webhook sequence](../../sequences/HISTORY-AND-INTEGRATIONS.md) · [Issue 405](https://github.com/cohesivesystems/cohesive-evals/issues/405)
+[Task](task.md) · [W2 customer subscriptions](subscriptions/README.md) · [Webhook sequence](../../sequences/HISTORY-AND-INTEGRATIONS.md) · [Issue 405](https://github.com/cohesivesystems/cohesive-evals/issues/405)
 
 This reference qualification branches from repaired v1 remainder. Each application starts from its own database with the same held order, one previous shipment and two outstanding units. The C# hosts use the existing remainder archives. Native Alchemy builds the sealed transfer-03 source, checks recovery of a failed SQL mirror and carries forward an actual partial shipment. No P-series provider logic enters these hosts.
 
