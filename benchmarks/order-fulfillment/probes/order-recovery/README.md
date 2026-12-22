@@ -1,5 +1,7 @@
 # Shipping orders through a durable process
 
+[PostgreSQL commit loss](commit-loss/README.md) covered 18 orders. Twelve workers exhausted their retry budget with an unknown outcome. Six writes had committed and six had rolled back. Every order completed with one reservation, charge and booking.
+
 [Operator intervention](intervention/README.md) covered 15 failed or ambiguous corrections. Six cancellations completed after verified provider outcomes. Nine confirmed refusals ended in review with outstanding obligations. No correction was submitted twice.
 
 [Payment cancellation](cancellation/README.md) covered 18 orders, including six interruptions during compensation. All 15 charges were reversed before releasing inventory. Three refused payments required only inventory release. No order was booked.
