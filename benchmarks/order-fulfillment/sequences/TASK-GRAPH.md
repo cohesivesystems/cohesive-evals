@@ -41,6 +41,7 @@ flowchart TD
   A2 --> H1[H1 Read a past revision] --> H2[H2 Recover current state] --> H3["H3–H5 Rebuild, evolve and simulate"]
   A2 --> I1[I1 Accept partner orders] --> I2["I2–I6 Ingest and recover"] --> I7[I7 Preserve operator overrides]
   I7 --> I8[I8 Report ingestion gaps]
+  I8 --> C1[C1 Preserve warehouse assignments on amendment]
   I7 --> R1["I7.1 Release an override"] --> R2["I7.2 Choose a source per field"]
   R2 --> R3["I7.3 Explain decisions"] --> R4["I7.4 Expire proposals"]
   R4 --> R5["I7.5 Recompute existing orders"] --> R6["I7.6 Preview a policy"]

@@ -92,6 +92,12 @@ Start from v1 `remainder`. [First qualification PR scope](https://github.com/coh
 
 ## Combined follow-up
 
+[C1 · Preserve the warehouse assignment](../tasks/combined-amendment/README.md)
+starts a continuous application path at the I8 handoff. A mixed amendment
+requests a new warehouse and date, reduces the quantity and changes a note.
+Verify the two independent override decisions after another edit, restart
+and replay. No external reservation or notification is due yet.
+
 An amendment changes the warehouse on an order awaiting its first reservation. A manual override blocks the change. An operator wants to see why, preview accepting the change and identify who would receive the reservation request and warehouse-change notifications. Then expose the same authorized inspection through MCP.
 
-Qualify this separately on one continuous path. Start at I8, add the single-provider reservation contract from v1, then apply P1–P7 and W1–W9 in order. Add warehouse-change subscriptions and a reservation request on approval. Recheck each prerequisite on this new parent before reuse. Never splice together independently authored checkpoints. Compare the preview with execution on a disposable copy and verify that previewing changes no live orders, reservations or deliveries. Check that rebuilding internal state stays silent and only an explicit replay sends historical notifications.
+Qualify this separately on one continuous path. Carry each C1 application and database forward. Before relying on provider execution or delivery, add the single-provider reservation contract from v1, then apply P1–P7 and W1–W10 in order. Add warehouse-change subscriptions and a reservation request on approval. Recheck each prerequisite on this new parent before reuse. Never splice together independently authored checkpoints. Compare the preview with execution on a disposable copy and verify that previewing changes no live orders, reservations or deliveries. Check that rebuilding internal state stays silent and only an explicit replay sends historical notifications.
