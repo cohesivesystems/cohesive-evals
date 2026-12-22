@@ -6,7 +6,9 @@ This reference qualification branches from repaired v1 remainder. Each applicati
 
 ## Observations
 
-[SDK replay results](subscription-results.json) use the [typed subscription prerelease](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-e4781078). The conventional and Alchemy source digests and all three database digests match the [original run](results.json) at `515cfdae4`. Each application passed 310 inherited checks. Each recorded three attempts, two distinct customer commits, no notification on rollback and a quiet final restart. Shipping won every ship-first schedule and cancellation won the remaining schedules, including all nine races. Race frequency has no score. All four broken controls failed at the intended assertions.
+[SDK replay results](subscription-results.json) use the [typed subscription prerelease](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-10b9304c). The conventional and Alchemy source digests and all three database digests match the [original run](results.json) at `515cfdae4`. Each application passed 310 inherited checks. Each recorded three attempts, two distinct customer commits, no notification on rollback and a quiet final restart. Each deterministic schedule followed its forced order. In the nine races, shipping won all three on Alchemy and cancellation won all six on C# hosts. Both outcomes are valid. Only successful shipments produced notifications. All four broken controls failed at the intended assertions.
+
+The previous typed replay at `634e222fb` used SDK `e4781078`. The new replay updates the SDK packages and lockfile while keeping the C# sources, grader and restored databases fixed.
 
 ### Replacing the manual publisher
 
@@ -37,6 +39,12 @@ builder.Services.AddPostgresWebhook(webhook, sp => sp.GetRequiredService<Fulfill
 
 The application still opens its command store, specifies the authority and partition, authorizes the command and declares the outcome mappings. The SDK projects the typed receipt, filters and decodes committed events, and handles the HTTP attempts and cursor. An unacknowledged event can cause the entire commit to be delivered again. The receiver deduplicates by emission ID. Keep projections stable across worker replacements.
 
+### Upgrading the subscriber
+
+Stop the old reader before deploying the replacement. Older versions do not take the new PostgreSQL lease. Verify the original event contract, customer URL and acknowledgement status before binding an existing cursor for the first time. The store preserves the position and records a binding fingerprint. A second active reader or a different binding under the same name fails at startup. Changing the name starts a new cursor and can replay retained events.
+
+The hosted reader retries transient database failures from durable progress. A permanent fault after startup stops that reader and leaves the command API running. Monitor reader errors independently of API health. The SDK tests cover these cases separately from the W1 customer checks.
+
 ## Checks and limits
 
 The [customer](receiver.py) logs attempts and commits the first body for each key before responding. It withholds replies through two equal shipments, survives the sender kill and acknowledges retries on the replacement. The [grader](verify.py) verifies both payloads, header identity and a quiet restart. It injects a deferred database error on a separate restore. The trigger watches the order update on C# and the authoritative event insertion on Alchemy. A nontransactional sequence witnesses the abort. The Alchemy SQL mirror can fail after an event is already committed.
@@ -55,12 +63,12 @@ tasks="$PWD/benchmarks/order-fulfillment/tasks"
 w="$tasks/webhook-publication"
 scratch=$(mktemp -d)
 python3.11 "$tasks/build.py" "$scratch/pair"
-for rev in 147e7120 e4781078; do
+for rev in 147e7120 10b9304c; do
   gh release download "eval-sdk-$rev" --repo cohesivesystems/cohesive --dir "$scratch/$rev"
 done
 python3.11 "$w/prepare_webhooks.py" conventional "$scratch/conventional" --pair "$scratch/pair"
 python3.11 "$w/prepare_webhooks.py" cohesive "$scratch/cohesive" --pair "$scratch/pair" \
-  --previous "$scratch/147e7120" --feed "$scratch/e4781078"
+  --previous "$scratch/147e7120" --feed "$scratch/10b9304c"
 python3.11 "$w/prepare_webhooks.py" alchemy "$scratch/alchemy"
 python3.11 "$w/test_webhooks.py"
 for arm in conventional cohesive alchemy; do
