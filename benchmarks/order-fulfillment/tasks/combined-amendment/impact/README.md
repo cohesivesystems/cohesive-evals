@@ -9,6 +9,8 @@ path. The host now takes trusted `AMENDMENT_POLICY` JSON at startup. C3
 predicts initial eligibility and authorized audience at review time. It
 does not run quotes, fallback, quotas, admission or webhook transport.
 
+[C4](delivery/README.md) follows the preview with committed assignments and customer delivery on all three references.
+
 ## Observed answers
 
 The current order has **one** outstanding unit. It entered with two.
