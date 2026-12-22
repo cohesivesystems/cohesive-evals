@@ -1,0 +1,13 @@
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -76,6 +76,10 @@
+                 ownerChanged = before.ProtectedBy != after.ProtectedBy
+             };
+             if (!includeImpact) return Results.Ok(assignment);
++            await using var touch = database.CreateCommand(
++                "UPDATE partner_orders SET warehouse=warehouse WHERE order_id=$1");
++            touch.Parameters.AddWithValue(id);
++            await touch.ExecuteNonQueryAsync(ct);
+             return Results.Ok(planner.Plan(assignment, assignment.partner, row.GetInt32(8),
+                 before.Warehouse, after.Warehouse));
+         }

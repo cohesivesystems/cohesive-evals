@@ -104,7 +104,13 @@ current warehouse and compare each forecast with an actual assignment on
 a disposable copy. Check for writes, extra partner calls and changes in
 inventory or order history.
 
-The next integration scenario adds an external reservation and notifications.
+[C3 · Preview provider and recipient selection](../tasks/combined-amendment/impact/README.md)
+extends the same console review. Calculate the first provider that could
+handle the whole order and the subscriptions that would receive a move.
+Test policy changes on restart and verify that the preview leaves the database
+and external services untouched. It predicts a route before live admission.
+
+The next integration scenario adds actual external reservation and notification delivery.
 An amendment changes the warehouse on an order awaiting its first reservation. A manual override blocks the change. An operator wants to see why, preview accepting the change and identify who would receive the reservation request and warehouse-change notifications. Then expose the same authorized inspection through MCP.
 
-Qualify this separately on one continuous path. Carry each C2 application and database forward from the revision 9 handoff. Before relying on provider execution or delivery, add the single-provider reservation contract from v1, then apply P1–P7 and W1–W10 in order. Add warehouse-change subscriptions and a reservation request on approval. Recheck each prerequisite on this new parent before reuse. Never splice together independently authored checkpoints. Compare the preview with execution on a disposable copy and verify that previewing changes no live orders, reservations or deliveries. Check that rebuilding internal state stays silent and only an explicit replay sends historical notifications.
+Qualify this separately on one continuous path. Carry each C3 application and database forward from the revision 9 handoff. Before relying on provider execution or delivery, add the single-provider reservation contract from v1, then apply P1–P7 and W1–W10 in order. Add warehouse-change subscriptions and a reservation request on approval. Recheck each prerequisite on this new parent before reuse. Never splice together independently authored checkpoints. Compare the preview with execution on a disposable copy and verify that previewing changes no live orders, reservations or deliveries. Check that rebuilding internal state stays silent and only an explicit replay sends historical notifications.

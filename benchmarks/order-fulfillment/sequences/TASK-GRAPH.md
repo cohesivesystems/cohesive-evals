@@ -43,6 +43,7 @@ flowchart TD
   I7 --> I8[I8 Report ingestion gaps]
   I8 --> C1[C1 Preserve warehouse assignments on amendment]
   C1 --> C2[C2 Explain and preview a blocked assignment]
+  C2 --> C3[C3 Preview reservation routing and webhook recipients]
   I7 --> R1["I7.1 Release an override"] --> R2["I7.2 Choose a source per field"]
   R2 --> R3["I7.3 Explain decisions"] --> R4["I7.4 Expire proposals"]
   R4 --> R5["I7.5 Recompute existing orders"] --> R6["I7.6 Preview a policy"]
