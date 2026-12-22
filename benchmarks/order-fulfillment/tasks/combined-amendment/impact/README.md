@@ -1,6 +1,6 @@
 # C3 · Preview reservation routing and warehouse-change recipients
 
-[Contract](task.md) · [Independent answers](impact_checks.py) · [Runner](qualify_c3.py) · [Evidence](results.json) · [Offline SDK replay](replay/README.md) · [Single assignment replay](assignment/README.md)
+[Contract](task.md) · [Independent answers](impact_checks.py) · [Runner](qualify_c3.py) · [Evidence](results.json) · [Offline SDK replay](replay/README.md) · [Single assignment replay](assignment/README.md) · [Durable change replay](publication/README.md)
 
 The three references passed on their own [C2](../preview/README.md)
 applications and databases. Freeze `e2435cff3` predates all three patches.
