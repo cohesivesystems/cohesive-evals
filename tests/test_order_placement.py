@@ -61,6 +61,84 @@ class PlacementTests(unittest.TestCase):
                 finally:
                     obj[key] = original
 
+    def test_order_recovery_payment_reference(self):
+        """Correlate one original charge with recovered receipts or durable escalation."""
+        study = order_recovery_takeover.PAYMENT_REFERENCE
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_takeover.replay(probe, study)
+        clusters = set()
+        for name, trial in read_trials(probe / study.directory).items():
+            clusters.add(trial["cases"][0]["before"]["cluster"])
+            self.assertEqual([r["lag"]["timeline"] for r in trial["cases"]], [2, 3, 4])
+            for row in trial["cases"]:
+                order = row["order"]
+                result = report["trials"][name][order]
+                self.assertEqual(result["paymentPosts"], 1)
+                self.assertEqual(trial["effects"].count(f"{order}/authorize"), 1)
+                self.assertEqual(row["local"]["revision"] - row["cut"]["revision"], 3)
+                self.assertEqual(
+                    row["cut"]["operations"]["authorize"]["status"], "Claimed"
+                )
+                self.assertEqual(row["evicted"], row["requests"][1]["key"])
+                reads = [r for r in row["requests"] if r["method"] == "GET"]
+                self.assertTrue(
+                    all(not r["key"] and not r["keyPresent"] for r in reads)
+                )
+                if order == "offline":
+                    self.assertEqual(result["lookupResponses"], [503, 503])
+                    self.assertEqual(result["payment"], "EscalationRequired")
+                    self.assertNotIn(f"{order}/book", trial["effects"])
+                    self.assertIsNone(result["receipt"])
+                else:
+                    self.assertEqual(
+                        result["lookupResponses"],
+                        [200] if order == "visible" else [404, 200],
+                    )
+                    self.assertEqual(result["receipt"], row["local"]["receipt"])
+                    self.assertEqual(result["terminal"], "Completed")
+                    self.assertEqual(trial["effects"].count(f"{order}/book"), 1)
+        self.assertEqual(len(clusters), 3)
+
+    def test_order_recovery_payment_reference_corruption(self):
+        """Reject reused keys, mismatched or fabricated receipts and hidden extra charges."""
+        study = order_recovery_takeover.PAYMENT_REFERENCE
+        folder = PROBE.parent / "order-recovery" / study.directory
+        trial = read_trials(folder, ("first",))["first"]
+        cases = {row["order"]: row for row in trial["cases"]}
+        visible, delayed, offline = (
+            cases[k] for k in ("visible", "delayed", "offline")
+        )
+        read = visible["requests"][2]
+        mutations = (
+            (visible, "evicted", None, "key evicted"),
+            (visible["cut"], "receipt", read["receipt"], "Standby changed"),
+            (read, "reference", "wrong-order", "reference lookup"),
+            (read, "method", "POST", "reference lookup"),
+            (read, "key", visible["evicted"], "reference lookup"),
+            (read, "keyPresent", True, "reference lookup"),
+            (read, "receipt", delayed["local"]["receipt"], "reference lookup"),
+            (delayed["requests"][2], "status", 200, "reference lookup"),
+            (delayed["final"], "failureCode", None, "lookup failure"),
+            (delayed["final"], "receipt", None, "stored payment"),
+            (offline["final"], "unresolved", None, "lookup failure"),
+            (offline["final"], "receipt", read["receipt"], "stored payment"),
+            (offline, "replay", visible["replay"], "Unresolved payment"),
+            (offline, "ledger", [*offline["ledger"], "book"], "call order"),
+            (
+                offline,
+                "requests",
+                [*offline["requests"], offline["requests"][1]],
+                "request count",
+            ),
+            (
+                trial,
+                "effects",
+                [*trial["effects"], "offline/authorize"],
+                "Provider effects",
+            ),
+        )
+        self.check_recovery_mutations(trial, study, mutations)
+
     def test_order_recovery_dispatch_loss(self):
         """Count actual provider submissions and effects separately across fresh clusters."""
         probe = PROBE.parent / "order-recovery"

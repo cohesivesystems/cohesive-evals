@@ -102,7 +102,7 @@ def check_snapshot(
             "attempts": payment_attempts if name == "authorize" else 1,
             "lookups": int(lookup and name == "authorize"),
             "acknowledged": None
-            if status in ("Claimed", "Dispatched")
+            if status in ("Claimed", "Dispatched", "EscalationRequired")
             else f"{order}/{name}",
             "admission": "Accepted" if status == "Dispositioned" else None,
         }

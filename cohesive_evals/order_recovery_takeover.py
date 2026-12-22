@@ -13,6 +13,7 @@ from cohesive_evals import (
     order_recovery_commit_loss,
     order_recovery_dispatch,
     order_recovery_intervention,
+    order_recovery_reference,
 )
 from cohesive_evals.evidence import dump, read_json
 from cohesive_evals.order_details import matrix
@@ -438,19 +439,33 @@ LAG = Study(
 )
 
 
-DISPATCH_LOSS = Study(
+def lag_variant(name, parent, cases, check, history):
+    """Reuse the pinned standby and build inputs while extending the worker and assertions."""
+    return Study(
+        name,
+        tuple(cases),
+        (*parent.overlays, name),
+        partial(check_cases, check=check, history=history),
+        source=parent.source,
+        sdk=parent.sdk,
+        server_args=parent.server_args,
+        supervisor=parent.supervisor,
+    )
+
+
+DISPATCH_LOSS = lag_variant(
     "dispatch-loss",
-    tuple(order_recovery_dispatch.CASES),
-    (*LAG.overlays, "dispatch-loss"),
-    partial(
-        check_cases,
-        check=order_recovery_dispatch.check_case,
-        history=order_recovery_dispatch.check_history,
-    ),
-    source=LAG.source,
-    sdk=LAG.sdk,
-    server_args=LAG.server_args,
-    supervisor=LAG.supervisor,
+    LAG,
+    order_recovery_dispatch.CASES,
+    order_recovery_dispatch.check_case,
+    order_recovery_dispatch.check_history,
+)
+PAYMENT_REFERENCE = lag_variant(
+    "payment-reference",
+    DISPATCH_LOSS,
+    order_recovery_reference.RESPONSES,
+    order_recovery_reference.check_case,
+    order_recovery_reference.check_history,
 )
 
 
@@ -504,6 +519,13 @@ def main():
     parser.add_argument("--work", type=Path)
     parser.set_defaults(study=TAKEOVER)
     studies = parser.add_mutually_exclusive_group()
+    studies.add_argument(
+        "--payment-reference",
+        dest="study",
+        action="store_const",
+        const=PAYMENT_REFERENCE,
+        help="Recover a lost charge receipt through an independent business reference",
+    )
     studies.add_argument(
         "--dispatch-loss",
         dest="study",

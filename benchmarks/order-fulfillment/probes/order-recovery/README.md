@@ -1,5 +1,7 @@
 # Shipping orders through a durable process
 
+[Payment recovery by business reference](payment-reference/README.md) avoided resubmission after both dispatch and the provider key were lost. Six orders recovered their original receipts and completed. Three remained unbooked for review while the provider was unavailable. All nine had one simulated charge each.
+
 [Lost payment dispatch](dispatch-loss/README.md) caused six payment resubmissions with the original key. Three retained keys prevented duplicate charges. Three deliberately evicted keys led to a second simulated charge each, even though every order completed.
 
 [Asynchronous standby lag](lag/README.md) lost one locally acknowledged checkpoint per order. All nine orders recovered without duplicate submissions. Three completed orders briefly appeared unfinished, and three lost payment receipts required a provider lookup.
