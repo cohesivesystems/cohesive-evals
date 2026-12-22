@@ -101,9 +101,9 @@ def check_snapshot(
             "status": status,
             "attempts": payment_attempts if name == "authorize" else 1,
             "lookups": int(lookup and name == "authorize"),
-            "acknowledged": None
-            if status in ("Pending", "Claimed", "Dispatched", "EscalationRequired")
-            else f"{order}/{name}",
+            "acknowledged": f"{order}/{name}"
+            if status in ("Acknowledged", "Dispositioned")
+            else None,
             "admission": "Accepted" if status == "Dispositioned" else None,
         }
     consumed = 1 if payment else (3 if terminal else 2)

@@ -61,6 +61,73 @@ class PlacementTests(unittest.TestCase):
                 finally:
                     obj[key] = original
 
+    def test_order_recovery_sdk_guard(self):
+        """Require a crash after lookup and a fresh worker that never submits payment."""
+        study = order_recovery_takeover.SDK_GUARD
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_takeover.replay(probe, study)
+        clusters = set()
+        for name, trial in read_trials(probe / study.directory).items():
+            clusters.add(trial["cases"][0]["before"]["cluster"])
+            rows = {row["order"]: row for row in trial["cases"]}
+            for order, posts, charges, reads, bookings in (
+                ("retained", 2, 1, 0, 1),
+                ("evicted", 2, 2, 0, 1),
+                ("guarded", 1, 1, 2, 1),
+                ("unpaid", 0, 0, 2, 0),
+            ):
+                outcome = report["trials"][name][order]
+                self.assertEqual(outcome["paymentPosts"], posts)
+                self.assertEqual(outcome["referenceReads"], reads)
+                self.assertEqual(trial["effects"].count(f"{order}/authorize"), charges)
+                self.assertEqual(trial["effects"].count(f"{order}/book"), bookings)
+            for order in ("guarded", "unpaid"):
+                row = rows[order]
+                self.assertEqual(row["interrupted"]["exit"], 137)
+                self.assertEqual(row["marked"]["operations"]["authorize"]["lookups"], 0)
+                self.assertEqual(row["final"]["operations"]["authorize"]["lookups"], 1)
+                self.assertEqual(row["recovery"]["messages"][0]["Invocations"], [])
+                self.assertFalse(row["final"]["dispatched"])
+            self.assertEqual(
+                rows["guarded"]["final"]["receipt"], rows["guarded"]["local"]["receipt"]
+            )
+            self.assertEqual(
+                rows["unpaid"]["final"]["operations"]["authorize"]["status"],
+                "EscalationRequired",
+            )
+        self.assertEqual(len(clusters), 3)
+
+    def test_order_recovery_sdk_guard_corruption(self):
+        """Reject missing interruption, manufactured dispatch or incorrect recovery evidence."""
+        study = order_recovery_takeover.SDK_GUARD
+        folder = PROBE.parent / "order-recovery" / study.directory
+        trial = read_trials(folder, ("first",))["first"]
+        rows = {row["order"]: row for row in trial["cases"]}
+        paid, unpaid = rows["guarded"], rows["unpaid"]
+        interrupted = paid["interrupted"]
+        first = interrupted["messages"][1]
+        resumed = paid["recovery"]["messages"][0]
+        mutations = (
+            (interrupted, "exit", 0, "interrupted worker"),
+            (interrupted, "worker", paid["recovery"]["worker"], "distinct replacement"),
+            (paid["marked"], "fence", 1, "checkpoint"),
+            (paid["marked"], "revision", paid["cut"]["revision"], "checkpoint"),
+            (paid["marked"], "receipt", paid["local"]["receipt"], "checkpoint"),
+            (paid["marked"]["operations"]["authorize"], "lookups", 1, "checkpoint"),
+            (paid, "atCrash", paid["initial"], "repeat only"),
+            (first["lookup"], "phase", "PreCall", "repeat only"),
+            (first, "Invocations", [{}], "repeat only"),
+            (resumed, "Invocations", [{}], "repeat only"),
+            (resumed, "Lookups", [], "repeat only"),
+            (paid["final"], "dispatched", True, "invented dispatch"),
+            (paid["final"], "recovery", None, "checkpoint"),
+            (paid["requests"][3], "method", "POST", "lookup"),
+            (unpaid["requests"][2], "status", 200, "lookup"),
+            (unpaid["final"], "unresolved", None, "unresolved"),
+            (rows["evicted"], "interrupted", interrupted, "ordinary control"),
+        )
+        self.check_recovery_mutations(trial, study, mutations)
+
     def test_order_recovery_claim_loss(self):
         """Compare the same pending payment state with and without host-directed lookup."""
         study = order_recovery_takeover.CLAIM_LOSS

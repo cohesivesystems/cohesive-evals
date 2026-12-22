@@ -442,7 +442,7 @@ LAG = Study(
 )
 
 
-def lag_variant(name, parent, cases, check, history):
+def lag_variant(name, parent, cases, check, history, *, sdk=None):
     """Reuse the pinned standby and build inputs while extending the worker and assertions."""
     return Study(
         name,
@@ -450,7 +450,7 @@ def lag_variant(name, parent, cases, check, history):
         (*parent.overlays, name),
         partial(check_cases, check=check, history=history),
         source=parent.source,
-        sdk=parent.sdk,
+        sdk=sdk or parent.sdk,
         server_args=parent.server_args,
         supervisor=parent.supervisor,
     )
@@ -478,6 +478,16 @@ CLAIM_LOSS = lag_variant(
     order_recovery_claim.CASES,
     order_recovery_claim.check_case,
     order_recovery_claim.check_history,
+)
+
+
+SDK_GUARD = lag_variant(
+    "sdk-guard",
+    CLAIM_LOSS,
+    order_recovery_claim.CASES,
+    partial(order_recovery_claim.check_case, sdk_guard=True),
+    partial(order_recovery_claim.check_history, sdk_guard=True),
+    sdk="483707a7d289423c4c8f4ab392f11dfc2d586376",
 )
 
 
@@ -531,6 +541,13 @@ def main():
     parser.add_argument("--work", type=Path)
     parser.set_defaults(study=TAKEOVER)
     studies = parser.add_mutually_exclusive_group()
+    studies.add_argument(
+        "--sdk-guard",
+        dest="study",
+        action="store_const",
+        const=SDK_GUARD,
+        help="Kill the recovery worker after payment lookup and resume from the SDK marker",
+    )
     studies.add_argument(
         "--claim-loss",
         dest="study",

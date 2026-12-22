@@ -1,5 +1,7 @@
 # Shipping orders through a durable process
 
+[SDK reconciliation after claim loss and a worker crash](sdk-guard/README.md) kept all six replacements from submitting a payment. Three recovered original receipts and three escalated unpaid orders. All three unguarded orders with evicted keys were charged twice.
+
 [Loss of the first payment claim](claim-loss/README.md) reset the observed attempt number to one. With the provider key evicted, all three ordinary retries charged twice. A recovery host that required a reference lookup recovered all three existing charges and held three genuinely unpaid orders for review.
 
 [Payment recovery by business reference](payment-reference/README.md) avoided resubmission after both dispatch and the provider key were lost. Six orders recovered their original receipts and completed. Three remained unbooked for review while the provider was unavailable. All nine had one simulated charge each.

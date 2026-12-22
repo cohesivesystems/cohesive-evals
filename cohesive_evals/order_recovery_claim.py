@@ -29,10 +29,11 @@ CASES = {
 }
 
 
-def check_case(row):
+def check_case(row, *, sdk_guard=False):
     """Establish zero surviving attempts, then check the new invocation and final state."""
     order = row["order"]
     case = CASES[order]
+    interrupted = sdk_guard and case.reconcile
     writes = ["Claimed"]
     if case.paid:
         writes.extend(["Claimed", "Dispatched", "acquire", "renew", "Acknowledged"])
@@ -60,10 +61,10 @@ def check_case(row):
         order,
         final,
         recovery["worker"],
-        2,
+        3 if interrupted else 2,
         payment=None if case.paid else "EscalationRequired",
         terminal=case.paid,
-        lookup=not case.paid,
+        lookup=interrupted or not case.paid,
     )
     if start["worker"] == recovery["worker"] or final["revision"] <= cut["revision"]:
         raise ValueError("Missing transfer of payment responsibility")
@@ -77,10 +78,27 @@ def check_case(row):
     ):
         raise ValueError("Unexpected payment evidence before recovery")
     failure = None if case.paid else "payment-http-404"
-    if final["failureCode"] != failure or final["unresolved"] != failure:
+    code = "operation.historyLost" if interrupted else failure
+    if final["failureCode"] != code or final["unresolved"] != failure:
         raise ValueError("Wrong evidence for unresolved payment")
 
+    if sdk_guard:
+        check_guard(row, case)
     check_completion(row, case.paid)
+    result = {
+        "split": split,
+        "localRevision": local["revision"],
+        "promotedRevision": cut["revision"],
+        "survivingAttempts": cut["operations"]["authorize"]["attempts"],
+        "payment": final["operations"]["authorize"]["status"],
+        "terminal": final["terminal"],
+    }
+    if interrupted:
+        result["guardRevision"] = row["interrupted"]["messages"][0]["revision"]
+        result["postCrashRevision"] = row["marked"]["revision"]
+        result["replacementFence"] = final["fence"]
+        return result
+
     original = start["messages"][0]["Invocations"]
     resumed = recovery["messages"][0]["Invocations"]
     if (
@@ -101,18 +119,98 @@ def check_case(row):
             "Wrong invocation ordinal, host policy, payment key or eviction"
         )
     return {
-        "split": split,
-        "localRevision": local["revision"],
-        "promotedRevision": cut["revision"],
-        "survivingAttempts": cut["operations"]["authorize"]["attempts"],
+        **result,
         "recoveryOrdinal": resumed[0]["ordinal"],
         "reconcileFirst": resumed[0]["reconcileFirst"],
-        "payment": final["operations"]["authorize"]["status"],
-        "terminal": final["terminal"],
     }
 
 
-def check_history(data, results):
+def check_guard(row, case):
+    """Check the worker death between provider response and recording its observation."""
+    report = row["recovery"]["messages"][0]
+    local, cut, final = (row[key] for key in ("local", "cut", "final"))
+    if (
+        local["dispatched"] is not case.paid
+        or cut["dispatched"] is not False
+        or any(s[k] is not None for s in (local, cut) for k in ("phase", "recovery"))
+    ):
+        raise ValueError("Incorrect pre-promotion dispatch evidence")
+    if case.paid and row["replay"] is not None:
+        replay = row["replay"]["messages"][0]
+        if replay["Lookups"] or replay["Invocations"]:
+            raise ValueError("Terminal replay performed payment work")
+    crash, marked = row["interrupted"], row["marked"]
+    if not case.reconcile:
+        if (
+            crash is not None
+            or marked is not None
+            or row["atCrash"] != row["initial"]
+            or report["Lookups"]
+            or final["dispatched"] is not True
+            or final["phase"] is not None
+            or final["recovery"] is not None
+        ):
+            raise ValueError("Unexpected recovery in ordinary control")
+        return
+
+    if not crash or not marked or (case.paid and not row["replay"]):
+        raise ValueError("Missing interrupted worker, checkpoint or replay")
+    workers = {row[name]["worker"] for name in ("start", "recovery", "interrupted")}
+    if (
+        crash["exit"] != 137
+        or len(crash["messages"]) != 2
+        or len(workers) != 3
+        or (case.paid and row["replay"]["worker"] in workers)
+    ):
+        raise ValueError("Missing interrupted worker or distinct replacement")
+    check_snapshot(
+        row["order"],
+        marked,
+        crash["worker"],
+        2,
+        payment="ReconciliationRequired",
+        terminal=False,
+    )
+    mark, interrupted = crash["messages"]
+    # Takeover and the guard commit each advance the revision. Entering
+    # reconciliation renews the worker lease before the first provider GET.
+    if (
+        mark != {"marked": "ReconciliationRequired", "revision": cut["revision"] + 2}
+        or marked["revision"] != mark["revision"] + 1
+        or final["revision"] <= marked["revision"]
+        or marked["failureCode"] != "operation.historyLost"
+        or any(marked[k] is not None for k in ("receipt", "unresolved", "recovery"))
+        or any(
+            s["dispatched"] is not False or s["phase"] != "HistoryLoss"
+            for s in (marked, final)
+        )
+        or final["recovery"] != ("Reconcile" if case.paid else None)
+    ):
+        raise ValueError("Invalid recovery checkpoint or invented dispatch")
+
+    lookup = interrupted["lookup"]
+    key = lookup["key"]
+    evidence = local["receipt"] if case.paid else "payment-http-404"
+    event = "reference-200" if case.paid else "reference-404"
+    first = {"ordinal": 1, "key": key, "reconcileFirst": False}
+    if (
+        not isinstance(key, str)
+        or not key
+        or row["start"]["messages"][0]["Invocations"] != ([first] if case.paid else [])
+        or row["evicted"] != (key if case.evicted else None)
+        or row["atCrash"] != [*row["initial"], event]
+        or lookup
+        != {"key": key, "ordinal": 1, "phase": "HistoryLoss", "evidence": evidence}
+        or report["Lookups"] != [lookup]
+        or interrupted["Invocations"]
+        or report["Invocations"]
+    ):
+        raise ValueError(
+            "Recovery workers must repeat only the original reference lookup"
+        )
+
+
+def check_history(data, results, *, sdk_guard=False):
     """Reconstruct the provider ledger in order, including any repeated charge."""
     check_server_history(
         data, results, event="lag", verify=check_lag, signal=lag_signal
@@ -120,16 +218,18 @@ def check_history(data, results):
     effects = []
     keys = set()
     for row in data["cases"]:
-        check_provider(row, results[row["order"]], effects, keys)
+        check_provider(row, results[row["order"]], effects, keys, sdk_guard=sdk_guard)
     if effects != data["effects"]:
         raise ValueError("Provider effects disagree with observed requests")
 
 
-def check_provider(row, result, effects, keys):
+def check_provider(row, result, effects, keys, *, sdk_guard):
     """Check one order against the independent sequence of charge IDs and used keys."""
     order = row["order"]
     case = CASES[order]
-    payment_key = row["recovery"]["messages"][0]["Invocations"][0]["key"]
+    interrupted = sdk_guard and case.reconcile
+    method = "Lookups" if interrupted else "Invocations"
+    payment_key = row["recovery"]["messages"][0][method][0]["key"]
     reference = f"shop-1-{order}-authorization"
     calls = row["requests"]
     history = []
@@ -163,7 +263,8 @@ def check_provider(row, result, effects, keys):
         keys.add(key)
         return effect
 
-    if len(calls) != (4 if case.paid else 3) or payment_key in keys:
+    expected_calls = (4 if case.paid else 3) + int(interrupted and case.paid)
+    if len(calls) != expected_calls or payment_key in keys:
         raise ValueError("Wrong request count or reused payment key")
     post("reserve")
     if payment_key in keys:
@@ -173,7 +274,8 @@ def check_provider(row, result, effects, keys):
     if row["initial"] != history or row["local"]["receipt"] != receipt:
         raise ValueError("Wrong original submission or local receipt")
     if case.reconcile:
-        for status in [200] if case.paid else [404, 404]:
+        statuses = [200] * (2 if interrupted else 1) if case.paid else [404, 404]
+        for status in statuses:
             if next(observed) != {
                 "method": "GET",
                 "reference": reference,
