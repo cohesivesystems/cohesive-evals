@@ -1,0 +1,13 @@
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -57,6 +57,10 @@
+             await using var row = await query.ExecuteReaderAsync(ct);
+             if (!await row.ReadAsync(ct)) return Results.NotFound();
+
++            await using var touch = database.CreateCommand(
++                "UPDATE partner_orders SET warehouse=warehouse WHERE order_id=$1");
++            touch.Parameters.AddWithValue(id);
++            await touch.ExecuteNonQueryAsync(ct);
+             var decision = new BlockedWarehouse(row.GetString(5), row.GetString(6), row.GetString(7));
+             var before = new Routing(row.GetString(3), row.GetString(4));
+             var after = AssignTo(decision.Requested, user);

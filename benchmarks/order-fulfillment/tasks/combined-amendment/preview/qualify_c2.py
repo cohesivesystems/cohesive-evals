@@ -177,7 +177,7 @@ def main():
     parser.add_argument("root", type=Path, help="C1 handoffs and graded <arm>-final applications")
     parser.add_argument("arm", choices=("conventional", "cohesive", "alchemy"))
     parser.add_argument("output", type=Path)
-    parser.add_argument("--control", choices=("actor", "retained", "write"))
+    parser.add_argument("--control", choices=("actor", "retained", "write", "transition"))
     args = parser.parse_args()
     out = args.output.resolve()
     out.mkdir(parents=True)

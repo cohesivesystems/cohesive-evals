@@ -1,0 +1,54 @@
+--- a/src/feeds.ts
++++ b/src/feeds.ts
+@@ -1,5 +1,5 @@
+ import { createHash } from "node:crypto";
+-import { type Context, Effect } from "effect";
++import { type Context, DateTime, Effect } from "effect";
+ import type { FastifyInstance, FastifyRequest } from "fastify";
+ import type pg from "pg";
+ import { Assign, Import, Intake, Reschedule } from "./intake.js";
+@@ -165,13 +165,40 @@
+       const { partner, externalId, revision } = await state(id);
+       return revision ? { orderId: id, partner, externalId, revision } : reply.code(404).send();
+     });
++    type OrderState = Awaited<ReturnType<typeof state>>;
++    const routing = ({ warehouse = "east", warehouseOwner = "" }: OrderState) =>
++      ({ warehouse, protectedBy: warehouseOwner });
++    function blocked(order: OrderState, revision: string) {
++      if (!order.conflicts || !Object.hasOwn(order.conflicts, revision)) return;
++      return { ...order.conflicts[revision], reason: "ManualOverride", field: "warehouse" };
++    }
+     api.get<Path>("/orders/:id/warehouse", async ({ params }, reply) => {
+-      const { revision, warehouse = "east", warehouseOwner = "" } = await state(params.id);
+-      return revision ? { warehouse, protectedBy: warehouseOwner } : reply.code(404).send();
++      const order = await state(params.id);
++      return order.revision ? routing(order) : reply.code(404).send();
+     });
+     api.get<Path>("/orders/:id/warehouse/decisions/:revision", async ({ params }, reply) => {
+-      const value = (await state(params.id)).conflicts?.[params.revision];
+-      return value ? { ...value, reason: "ManualOverride", field: "warehouse" } : reply.code(404).send();
++      return blocked(await state(params.id), params.revision) ?? reply.code(404).send();
++    });
++    api.get<Path>("/orders/:id/warehouse/decisions/:revision/preview", async (req, reply) => {
++      const { id, revision } = req.params;
++      const order = await state(id);
++      const decision = blocked(order, revision);
++      if (!decision) return reply.code(404).send();
++
++      const operator = actors.get(credential(req)!)!;
++      const command = new Assign({ id, operator, warehouse: decision.requested });
++      const prediction = Intake.predict(order, command, { now: DateTime.nowUnsafe() });
++      if (prediction._tag === "Rejected") return reply.code(409).send();
++      if (prediction._tag === "Unpredictable") return reply.code(503).send();
++
++      const before = routing(order);
++      const after = routing(prediction.state);
++      return {
++        orderId: id, partner: order.partner, externalId: order.externalId,
++        decisionRevision: Number(revision), currentRevision: order.revision, decision, before, after,
++        warehouseChanged: before.warehouse !== after.warehouse,
++        ownerChanged: before.protectedBy !== after.protectedBy
++      };
+     });
+     api.post<Path & { Body: { warehouse: string } }>("/orders/:id/warehouse", async (req, reply) => {
+       const id = req.params.id;
