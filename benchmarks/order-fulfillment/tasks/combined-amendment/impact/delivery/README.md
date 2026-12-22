@@ -51,7 +51,13 @@ The Cohesive starting point already had transactional event capture.
 These are reference implementations, with no model sessions, timing,
 quality score or cost comparison.
 
-### The remaining Cohesive work
+### Cohesive policy replay
+
+The [versioned policy replay](policy/README.md) uses one declared recipient set
+for preview and committed delivery. It retains the original comparison and
+records fresh qualification separately.
+
+### Initial Cohesive implementation
 
 The application uses a content hash of the destination and subscriptions
 to scope each immutable move topic and its reader names. It stores those
