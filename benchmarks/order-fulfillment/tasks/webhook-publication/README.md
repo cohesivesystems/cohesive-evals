@@ -6,7 +6,13 @@ This reference qualification branches from repaired v1 remainder. Each applicati
 
 ## Observations
 
-[Recorded results](results.json) for each application include three HTTP attempts, two unique customer commits, no leaked notification on rollback and no activity during the final restart check. Each passed all 310 inherited observations. The supplemental check found zero notifications in every cancel-first schedule and one in every ship-first schedule. In the nine races, shipping won once on Alchemy and cancellation won the other eight. Race frequency has no score. All four broken variants failed at their intended assertions.
+[SDK replay results](subscription-results.json) use the [typed subscription prerelease](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-e4781078). The conventional and Alchemy source digests and all three database digests match the [original run](results.json) at `515cfdae4`. Each application passed 310 inherited checks. Each recorded three attempts, two distinct customer commits, no notification on rollback and a quiet final restart. Shipping won every ship-first schedule and cancellation won the remaining schedules, including all nine races. Race frequency has no score. All four broken controls failed at the intended assertions.
+
+### Replacing the manual publisher
+
+The upgrade check runs both shipments with the original Cohesive application, kills it while the customer's reply is withheld and runs the replacement on that same database and receiver. The SDK retried the first delivery with the original identity and body, then delivered the second. Both were acknowledged and the next restart was quiet.
+
+The original command used an implicit event name. Its stored identity includes the canonical entity shape prefix. An initial replacement declared `example/order/events/shipment-notice`. That version passed same-binary qualification but failed `customer/recovered` during upgrade. The reader treated the older events as unrelated and advanced its cursor. The corrected reference pins `shape.entity.example/order/events/shipment-notice` at revision 4 and retains the subscriber name `customer`. Both checks used fresh restores. Correcting a declaration cannot itself recover records already skipped by an advanced cursor.
 
 ## Who owns the work
 
@@ -14,11 +20,22 @@ This reference qualification branches from repaired v1 remainder. Each applicati
 |---|---|---|---|
 | Commit | Insert the notice alongside the order update in the existing Npgsql transaction | Declare a typed event on the machine-bound ship command. The command store commits state, receipt and emissions together | Commit a Shipped event with a new identity. Replay retains pending notices in the aggregate |
 | Identity | PostgreSQL assigns a UUID to each outbox row | Reuse the SDK emission ID. Each accepted ship invocation has its own command key | Assign a UUID at the command boundary and preserve it in the event. Older events have no ID |
-| Acknowledgement | Delete the individual outbox row after 204 | Return true to advance the named subscription cursor for the order | A Domain policy calls the customer. A Confirm command records Delivered |
-| Replacement | Read outstanding rows in position order | SubscribeAsync resumes from retained acknowledgements | Sweep registered orders on startup to resume pending events without waiting for a killed policy lease |
-| Transport | [Shared HTTP sender](ShipmentCustomer.cs) | Same C# sender | ExternalSystem with a Fetch implementation. Startup recovery reuses the same sender |
+| Acknowledgement | Delete the individual outbox row after 204 | The SDK advances the order cursor when every matching delivery in the commit receives HTTP 204 | A Domain policy calls the customer. A Confirm command records Delivered |
+| Replacement | Read outstanding rows in position order | The hosted subscriber resumes from the durable cursor | Sweep registered orders on startup to resume pending events without waiting for a killed policy lease |
+| Transport | [Application HTTP sender](ShipmentCustomer.cs) | Declare the destination and public JSON projection with `ToWebhook` | ExternalSystem with a Fetch implementation. Startup recovery reuses the same sender |
 
-Cohesive's transition expressions read the original state. The first implementation emitted the old balance and failed the independent amount check. The corrected command uses a single Let value for both the write and event. The application still binds a dedicated command store, projects the public command response, decodes the envelope and runs a hosted subscriber. The typed MapEntityApi route in the parent did not expose the direct command's event catalog and outbox. Reusing its declared response mappings on that path is a potential SDK improvement.
+Cohesive's transition expressions read the original state. The first implementation emitted the old balance and failed the independent amount check. The corrected command uses a single `Let` value for both the write and event. The typed reference uses the same event handle in the command and the subscription.
+
+```csharp
+var webhook = shipping.Ship.Subscribe("customer", shipping.Shipped)
+    .ToWebhook(new Uri(destination), (eventId, fact) => new
+    {
+        eventId, fact.OrderId, fact.Quantity, fact.Remaining
+    });
+builder.Services.AddPostgresWebhook(webhook, sp => sp.GetRequiredService<FulfillmentBackend>().Shipments);
+```
+
+The application still opens its command store, specifies the authority and partition, authorizes the command and declares the outcome mappings. The SDK projects the typed receipt, filters and decodes committed events, and handles the HTTP attempts and cursor. An unacknowledged event can cause the entire commit to be delivered again. The receiver deduplicates by emission ID. Keep projections stable across worker replacements.
 
 ## Checks and limits
 
@@ -38,12 +55,12 @@ tasks="$PWD/benchmarks/order-fulfillment/tasks"
 w="$tasks/webhook-publication"
 scratch=$(mktemp -d)
 python3.11 "$tasks/build.py" "$scratch/pair"
-for rev in 147e7120 51d3844b; do
+for rev in 147e7120 e4781078; do
   gh release download "eval-sdk-$rev" --repo cohesivesystems/cohesive --dir "$scratch/$rev"
 done
 python3.11 "$w/prepare_webhooks.py" conventional "$scratch/conventional" --pair "$scratch/pair"
 python3.11 "$w/prepare_webhooks.py" cohesive "$scratch/cohesive" --pair "$scratch/pair" \
-  --previous "$scratch/147e7120" --feed "$scratch/51d3844b"
+  --previous "$scratch/147e7120" --feed "$scratch/e4781078"
 python3.11 "$w/prepare_webhooks.py" alchemy "$scratch/alchemy"
 python3.11 "$w/test_webhooks.py"
 for arm in conventional cohesive alchemy; do
@@ -53,3 +70,16 @@ python3.11 "$w/controls.py" "$scratch/conventional" "$scratch/cohesive" "$scratc
 ```
 
 Each output records source and database digests. A fresh native archive includes newly generated event identities and timestamps. Compare the sealed native source and required outcomes across runs. HTTP attempts and race winners can vary.
+
+To exercise the manual-to-SDK upgrade, keep the same scratch directory and prepare the original sender from its frozen revision. The checker verifies its full source digest before running either binary.
+
+```sh
+git worktree add --detach "$scratch/previous" 515cfdae4
+gh release download eval-sdk-51d3844b --repo cohesivesystems/cohesive --dir "$scratch/51d3844b"
+old="$scratch/previous/benchmarks/order-fulfillment/tasks/webhook-publication"
+python3.11 "$old/prepare_webhooks.py" cohesive "$scratch/manual" --pair "$scratch/pair" \
+  --previous "$scratch/147e7120" --feed "$scratch/51d3844b"
+python3.11 "$w/verify.py" cohesive "$scratch/cohesive" "$scratch/cohesive/work" \
+  "$scratch/upgrade.json" --upgrade-from "$scratch/manual/work"
+git worktree remove "$scratch/previous"
+```

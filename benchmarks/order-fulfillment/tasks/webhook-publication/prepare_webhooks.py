@@ -15,7 +15,7 @@ sys.path.insert(0, str(HISTORY))
 # The transfer driver already loaded a different module named qualify.
 history = runpy.run_path(str(HISTORY / "qualify.py"))
 
-MANIFEST = "2c0322c06f2563a9c3035f89a1d88608abd3ba65afaa8b9dea5b700d7aa7507c"
+MANIFEST = "5fde7e915aad648e730bde3b01a3c82ffdb7ac310417fa92cf33e2727be3b6b9"
 
 
 def upgrade(parent, feed):
@@ -29,7 +29,13 @@ def upgrade(parent, feed):
     for item in release["packages"]:
         shutil.copy(checked(feed / item["file"], item["sha256"]), packages)
     project = parent / t.PROJECT / "Fulfillment.Application.csproj"
-    project.write_text(project.read_text().replace("147e7120", release["sourceRevision"][:8]))
+    version = release["packageVersion"]
+    source = project.read_text().replace("0.1.0-eval.147e7120", version)
+    dependency = f'<PackageReference Include="Cohesive.Adapters.Postgres.Integrations" Version="[{version}]" />'
+    marker = '<PackageReference Include="Cohesive.Adapters.Postgres.Services"'
+    if source.count(marker) != 1:
+        raise ValueError("Unexpected W1 starter project")
+    project.write_text(source.replace(marker, dependency + "\n" + marker))
     relock(parent, str(t.PROJECT))
 
 
@@ -47,7 +53,7 @@ def build(args):
         parent = history["reconstruct"](args.pair, root)
     work = root / "work"
     shutil.copytree(parent, work)
-    if args.arm != "alchemy":
+    if args.arm == "conventional":
         shutil.copy(HERE / "ShipmentCustomer.cs", work / t.PROJECT)
     t.apply(work, HERE / (args.arm + ".patch"))
 

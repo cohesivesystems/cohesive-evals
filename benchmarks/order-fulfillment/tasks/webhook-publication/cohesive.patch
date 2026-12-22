@@ -1,24 +1,19 @@
 --- a/src/Fulfillment.Application/FulfillmentBackend.cs
 +++ b/src/Fulfillment.Application/FulfillmentBackend.cs
-@@ -10,13 +10,16 @@
- using Cohesive.Model;
- using Cohesive.Identity;
- using Cohesive.Storage;
-+using Cohesive.Storage.Processes;
-+using Cohesive.Transitions.IR;
- using Microsoft.AspNetCore.Mvc;
- using Npgsql;
+@@ -15,9 +15,10 @@
 
  namespace Fulfillment.Application;
 
 -public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillmentBackend
-+public sealed class FulfillmentBackend(NpgsqlDataSource database, IServiceProvider services) : IFulfillmentBackend
++public sealed class FulfillmentBackend(NpgsqlDataSource database, IServiceProvider services,
++    FulfillmentDomain domain) : IFulfillmentBackend
  {
+-    readonly FulfillmentDomain domain = new();
 +    public PostgresCommandStore Shipments { get; private set; } = null!;
-     readonly FulfillmentDomain domain = new();
      IEntityRepository<Order> orders = null!;
      IEntityRepository<InventoryItem> inventory = null!;
-@@ -47,6 +50,9 @@
+     IEntityRepository<Reservation> reservations = null!;
+@@ -47,6 +48,9 @@
              storage.Entity(domain.Reservations, mappings.Reservations);
          });
          await bindings.PrepareSchemaAsync(database);
@@ -28,7 +23,7 @@
          var receipts = new PostgresTransitionReceiptOptions("public", "cohesive_process_receipts", FulfillmentStoragePolicy.LocalPartition);
          await using (var command = database.CreateCommand(receipts.SchemaSql)) await command.ExecuteNonQueryAsync();
          var receiptStorage = await receipts.BindAsync(database);
-@@ -150,15 +156,35 @@
+@@ -150,15 +154,20 @@
                      .Conflict(ReleaseOutcome.ExceedsHeldQuantity, "Insufficient held quantity", "Quantity exceeds the unapproved remainder.")
                      .Conflict(ReleaseOutcome.NotPacked, "Order is not packed", "Pack the order before granting an allowance.")
                      .NotRejected(ReleaseOutcome.Granted));
@@ -46,44 +41,38 @@
 +            domain.OrderTransitions.Ship, Shipments.Repository, authority,
 +            (_, request) => ValueTask.FromResult(request.AuthorityScope == authority &&
 +                request.Transition == domain.OrderTransitions.Ship.Transition.Reference));
-+        var materialize = ObservationMaterializer.For<Order>(domain.Orders.Definition.StateShape).Compile();
-+        app.MapCommand(ship, _ => Guid.NewGuid().ToString("N"), (_, _, result) =>
-+        {
-+            if (result.Receipt is not { } receipt)
-+                return result.Result.Failure?.Code == ProcessTransitionOperationAdapterDiagnosticCodes.SubjectMissing
-+                    ? Results.NotFound() : Results.Problem();
-+            if (receipt.Commit.DecisionKind != TransitionDecisionKind.Applied)
-+                return result.Result.RequireValue<ShipOutcome>() switch
-+                {
-+                    ShipOutcome.InvalidQuantity => Results.Json(
-+                        new ApiValidationProblem("orders.ship.InvalidQuantity", "Quantity must be positive.", [])
-+                            { Status = 400, Title = "Invalid quantity", Detail = "Quantity must be positive." },
-+                        contentType: "application/problem+json", statusCode: 400),
-+                    ShipOutcome.Held => Results.Problem(statusCode: 409, title: "Shipment held",
-+                        detail: "Quantity exceeds the released allowance.",
-+                        extensions: new Dictionary<string, object?> { ["code"] = "orders.ship.Held" }),
-+                    ShipOutcome.NotShippable => Results.Problem(statusCode: 409, title: "Cannot ship",
-+                        detail: "Check the packed status and remaining quantity.",
-+                        extensions: new Dictionary<string, object?> { ["code"] = "orders.ship.NotShippable" }),
-+                    _ => Results.Problem()
-+                };
-+            return Results.Ok(ShippingState.From(materialize.Materialize(receipt.Entity.Entity.Observation)));
-+        }, pattern: "/orders/{id}/ship", retryConflicts: 3);
++        app.MapCommand(ship, _ => Guid.NewGuid().ToString("N"),
++            (order, _) => TypedResults.Ok(ShippingState.From(order)),
++            "orders.ship", responses => responses
++                .InvalidInput(ShipOutcome.InvalidQuantity, "Invalid quantity", "Quantity must be positive.")
++                .Conflict(ShipOutcome.Held, "Shipment held", "Quantity exceeds the released allowance.")
++                .Conflict(ShipOutcome.NotShippable, "Cannot ship", "Check the packed status and remaining quantity.")
++                .NotRejected(ShipOutcome.Shipped),
++            pattern: "/orders/{id}/ship", retryConflicts: 3);
          var commands = app.MapGroup("").AddEndpointFilter(RetryConcurrentOrderCommand);
          commands.MapEntityApi<Order>(domain.Orders.Definition, orders, FulfillmentStoragePolicy.LocalPartition, bindings =>
          {
 --- a/src/Fulfillment.Application/FulfillmentDomain.cs
 +++ b/src/Fulfillment.Application/FulfillmentDomain.cs
-@@ -188,7 +188,7 @@
+@@ -101,6 +101,7 @@
+ public enum ShipOutcome { Shipped, InvalidQuantity, Held, NotShippable }
+
+ public sealed record OrderQuantity(int Quantity);
++public sealed record ShipmentNotice(string OrderId, int Quantity, int Remaining);
+
+ /// <summary>Closed lifecycle contract; serialized names are durable domain values.</summary>
+ [JsonConverter(typeof(JsonStringEnumConverter<OrderStatus>))]
+@@ -188,7 +189,8 @@
      public Transition<Order, Unit, bool> CancelRemainder { get; }
      public Transition<Order, OrderQuantity, ReleaseOutcome> ReleaseQuantity { get; }
      public Transition<Order, HoldSetting, bool> ChangeHold { get; }
 -    public Transition<Order, OrderQuantity, ShipOutcome> Ship { get; }
++    public EntityEvent<Order, ShipmentNotice> Shipped { get; }
 +    public EntityCommand<Order, OrderQuantity, ShipOutcome> Ship { get; }
      public Transition<Order, Unit, bool> Pack { get; }
      public Transition<Order, Unit, bool> Unpack { get; }
 
-@@ -217,13 +217,17 @@
+@@ -217,13 +219,18 @@
              .Move(lifecycle.ReleaseQuantity, (_, _) => ReleaseOutcome.NotPacked)
              .Set(new("hold/allow"), order => order.Released, (order, input) => order.Released + input.Quantity)
              .Return(ReleaseOutcome.Granted));
@@ -94,6 +83,7 @@
 -            .Set(new("ship/consume"), order => order.Released, (order, input) => order.ShippingHold ? order.Released - input.Quantity : 0)
 -            .Set(new("ship/remaining"), order => order.Remaining, (order, input) => order.Remaining - input.Quantity)
 -            .Return(ShipOutcome.Shipped));
++        Shipped = orders.Event<ShipmentNotice>(new("shape.entity.example/order/events/shipment-notice"), new("4"));
 +        Ship = orders.Command<OrderQuantity, ShipOutcome>(t =>
 +        {
 +            t.Requires((order, input) => input.Quantity > 0, (_, _) => ShipOutcome.InvalidQuantity)
@@ -102,7 +92,7 @@
 +            var left = t.Let("remaining", (order, input) => order.Remaining - input.Quantity);
 +            t.Set(new("ship/consume"), order => order.Released, (order, input) => order.ShippingHold ? order.Released - input.Quantity : 0)
 +                .Set(new("ship/remaining"), order => order.Remaining, (_, _) => left.Value)
-+                .Emit((order, input) => new ShipmentNotice(order.Id, input.Quantity, left.Value))
++                .Emit(Shipped.Contract, (order, input) => new ShipmentNotice(order.Id, input.Quantity, left.Value))
 +                .Return(ShipOutcome.Shipped);
 +        }, id: "example/order/ship", revision: "4");
          Pack = orders.Transition<bool>(new("example/order/pack"), new("3"), t => t
@@ -110,37 +100,30 @@
          Unpack = orders.Transition<bool>(new("example/order/unpack"), new("3"), t => t
 --- a/src/Fulfillment.Application/Program.cs
 +++ b/src/Fulfillment.Application/Program.cs
-@@ -11,7 +11,10 @@
+@@ -1,3 +1,5 @@
++using Cohesive.Adapters.Postgres.Integrations;
++using Cohesive.Integrations.Authoring;
+ using Fulfillment.Application;
+ using Npgsql;
+ using System.Text.Json.Serialization;
+@@ -11,7 +13,19 @@
      options.SerializerOptions.RespectRequiredConstructorParameters = true;
  });
  builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
 -builder.Services.AddSingleton<IFulfillmentBackend, FulfillmentBackend>();
 +builder.Services.AddSingleton<FulfillmentBackend>();
 +builder.Services.AddSingleton<IFulfillmentBackend>(sp => sp.GetRequiredService<FulfillmentBackend>());
-+builder.Services.AddSingleton<ShipmentCustomer>();
-+builder.Services.AddHostedService<ShipmentPublisher>();
++var domain = new FulfillmentDomain();
++builder.Services.AddSingleton(domain);
++var shipping = domain.OrderTransitions;
++var destination = builder.Configuration["SHIPMENT_WEBHOOK"]
++    ?? throw new InvalidOperationException("Missing shipment customer");
++var webhook = shipping.Ship.Subscribe("customer", shipping.Shipped)
++    .ToWebhook(new Uri(destination), (eventId, fact) => new
++    {
++        eventId, fact.OrderId, fact.Quantity, fact.Remaining
++    });
++builder.Services.AddPostgresWebhook(webhook, sp => sp.GetRequiredService<FulfillmentBackend>().Shipments);
  builder.Services.AddSingleton<OperationQueue>();
  builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
  HostSetup.Configure(builder.Services);
---- /dev/null
-+++ b/src/Fulfillment.Application/ShipmentPublisher.cs
-@@ -0,0 +1,19 @@
-+using Cohesive.Adapters.Postgres;
-+using Cohesive.Execution;
-+
-+namespace Fulfillment.Application;
-+
-+public sealed class ShipmentPublisher(FulfillmentBackend backend, ShipmentCustomer customer) : BackgroundService
-+{
-+    protected override Task ExecuteAsync(CancellationToken ct) =>
-+        backend.Shipments.SubscribeAsync("customer", async (entry, token) =>
-+        {
-+            foreach (var envelope in entry.Commit.Envelopes.Cast<DomainEventEnvelope>())
-+            {
-+                var shipment = envelope.Payload.Value!.Value.Deserialize<ShipmentNotice>()!;
-+                if (!await customer.Deliver(envelope.Context.EmissionId.Value, shipment, token))
-+                    return false;
-+            }
-+            return true;
-+        }, ct);
-+}

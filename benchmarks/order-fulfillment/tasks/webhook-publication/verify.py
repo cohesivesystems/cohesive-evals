@@ -4,7 +4,9 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
+import shutil
 import subprocess
+import tempfile
 import time
 
 from native_parent import HERE, transfer as t
@@ -109,9 +111,9 @@ def rollback(host, db, customer, arm, runtime):
         expect("rollback/silent", attempts(customer), [])
 
 
-def exercise(host, customer, runtime):
+def exercise(host, customer, runtime, first_dll=DLL):
     """Keep the first receipt outstanding through a second shipment and hard restart."""
-    with t.serve(host, runtime=runtime):
+    with t.serve(host, runtime=runtime, dll=first_dll):
         expect("opening/remaining", t.http(host)[1]["remaining"], 2)
         expect("held/reject", t.http(host, "ship", 2)[0], 409)
         expect("grant", t.http(host, "release-quantity", 1)[0], 200)
@@ -194,6 +196,31 @@ def qualify(arm, parent, work, cumulative):
     return dict(kind="passed", **result)
 
 
+def upgrade(previous, current):
+    """Require the SDK sender to recover the frozen manual sender's two pending events."""
+    prior = t.digest(previous)
+    if prior != t.read_json(HERE / "results.json")["references"]["cohesive"]["source"]:
+        raise ValueError("Expected the original W1 Cohesive application")
+    seed = HERE.parent / "remainder/evidence/cohesive"
+    database = t.read_json(seed / "checkpoint.json")["databaseSha256"]
+    with tempfile.TemporaryDirectory() as directory:
+        staged = Path(directory) / "work"
+        shutil.copytree(current, staged)
+        shutil.copytree(previous, staged / "original")
+        with t.compiled_host(staged, environment=dict(SHIPMENT_WEBHOOK=URL)) as (host, build):
+            if not build.returncode:
+                build = command(host, "dotnet", "build", str(Path("original") / t.PROJECT),
+                                "-m:1", "-p:RestoreLockedMode=true", check=False)
+            if build.returncode:
+                return dict(kind="build", detail=(build.stdout + build.stderr)[-2400:])
+            with t.carried_database(host, seed / "database.dump", database) as db:
+                sql(db, (HERE.parent / "remainder/repairs/cohesive.sql").read_text())
+                with external_service(host, HERE / "receiver.py", 8184) as customer:
+                    delivery = exercise(host, customer, t.DOTNET, first_dll="original/" + DLL)
+    return dict(kind="passed", previous=prior, replacement=t.digest(current),
+                database=database, delivery=delivery)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arm", choices=["conventional", "cohesive", "alchemy"])
@@ -201,9 +228,15 @@ if __name__ == "__main__":
     parser.add_argument("work", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--focused", action="store_true")
+    parser.add_argument("--upgrade-from", type=Path, help="Run just the manual-to-SDK delivery scenario")
     args = parser.parse_args()
+    if args.upgrade_from and (args.arm != "cohesive" or args.focused):
+        parser.error("--upgrade-from requires cohesive and excludes --focused")
     try:
-        report = qualify(args.arm, args.parent.resolve(), args.work.resolve(), not args.focused)
+        if args.upgrade_from:
+            report = upgrade(args.upgrade_from.resolve(), args.work.resolve())
+        else:
+            report = qualify(args.arm, args.parent.resolve(), args.work.resolve(), not args.focused)
     except WrongObservation as error:
         report = error.result
     except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
