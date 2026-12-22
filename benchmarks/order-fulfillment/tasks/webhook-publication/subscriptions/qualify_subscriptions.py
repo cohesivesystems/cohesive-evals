@@ -1,6 +1,7 @@
 """Grade W2 using public order responses and two independently retained receiver ledgers."""
 
 import argparse
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import subprocess
@@ -33,6 +34,8 @@ def inspect(logs, draft, expected):
     for recipient, rows in logs.items():
         seen = set()
         for row in rows:
+            if "invalid" in row:
+                raise WrongObservation("authentication/" + recipient, "valid", row["invalid"])
             expect("routing/path", row["path"], "/shipments" if recipient == "a" else "/partner")
             body = row["body"]
             expect("routing/json", isinstance(body, dict), True)
@@ -57,7 +60,7 @@ def inspect(logs, draft, expected):
     return observed, acknowledged
 
 
-def exercise(host, runtime, receivers, expected):
+def exercise(host, runtime, receivers, expected, *, on_restart=None):
     """Keep the same receivers through two restarts and compare all attempts with the allowed pairs."""
     wanted = {(topic, recipient) for topic, customers in expected.items() for recipient in customers}
 
@@ -85,6 +88,8 @@ def exercise(host, runtime, receivers, expected):
     seen, ready = inspect(logs(), draft, expected)
     expect("routing/before-restart", sorted(seen), sorted(wanted))
     expect("routing/withheld", sorted(ready), [])
+    if on_restart is not None:
+        on_restart()
     for receiver in receivers.values():
         subprocess.run(["docker", "exec", receiver, "touch", "/tmp/ack"], check=True)
     with t.serve(host, runtime=runtime):
@@ -106,35 +111,47 @@ def exercise(host, runtime, receivers, expected):
             for name, rows in delivered.items()}
 
 
-def qualify(arm, parent, work, cases):
-    """Restore a fresh W1 archive per fixed configuration and report build failures separately."""
+@contextmanager
+def restored(arm, parent, work, subscribers, *, configure=None, **extra):
+    """Build a host for the given customers and restore its isolated pre-shipment checkpoint."""
     native = arm == "alchemy"
     runtime = t.NODE if native else t.DOTNET
     seed = parent if native else HERE.parents[1] / "remainder/evidence" / arm
     checkpoint = t.read_json(seed / "checkpoint.json")
     database = checkpoint["databaseSha256"]
     options = dict(image=checkpoint["image"]) if native else {}
+    env = dict(t.POSTGRES_ENV if native else {}, **extra, SHIPMENT_WEBHOOK=URL,
+               WEBHOOK_SUBSCRIPTIONS=json.dumps(subscribers))
+    with t.compiled_host(work, runtime=runtime, environment=env, **options) as (host, build):
+        if build.returncode:
+            yield host, runtime, database, build
+            return
+        if configure is not None:
+            configure(host)
+        with t.carried_database(host, seed / "database.dump", database) as db:
+            if native:
+                command(host, *runtime.program, "--migrate")
+            elif arm == "conventional":
+                command(host, "dotnet", DLL, "--migrate-only=true")
+            else:
+                sql(db, (HERE.parents[1] / "remainder/repairs/cohesive.sql").read_text())
+            yield host, runtime, database, build
+
+
+def qualify(arm, parent, work, cases):
+    """Restore a fresh W1 archive per fixed configuration and report build failures separately."""
     result = {}
     for name in cases:
         settings, expected = CASES[name]
         subscribers = [dict(id=key, url=URLS[key], granted=grant, requested=choice)
                        for key, (grant, choice) in zip(URLS, settings)]
-        env = dict(t.POSTGRES_ENV if native else {}, SHIPMENT_WEBHOOK=URL,
-                   WEBHOOK_SUBSCRIPTIONS=json.dumps(subscribers))
-        with t.compiled_host(work, runtime=runtime, environment=env, **options) as (host, build):
+        with restored(arm, parent, work, subscribers) as (host, runtime, database, build):
             if build.returncode:
                 return dict(kind="build", detail=(build.stdout + build.stderr)[-2400:])
-            with t.carried_database(host, seed / "database.dump", database) as db:
-                if native:
-                    command(host, *runtime.program, "--migrate")
-                elif arm == "conventional":
-                    command(host, "dotnet", DLL, "--migrate-only=true")
-                else:
-                    sql(db, (HERE.parents[1] / "remainder/repairs/cohesive.sql").read_text())
-                receiver = HERE.parent / "receiver.py"
-                with external_service(host, receiver, 8184) as first, external_service(
-                        host, HERE / "second.py", 8185, modules=[receiver]) as second:
-                    result[name] = exercise(host, runtime, {"a": first, "b": second}, expected)
+            receiver = HERE.parent / "receiver.py"
+            with external_service(host, receiver, 8184) as first, external_service(
+                    host, HERE / "second.py", 8185, modules=[receiver]) as second:
+                result[name] = exercise(host, runtime, {"a": first, "b": second}, expected)
     return dict(kind="passed", source=t.digest(work), database=database, schedules=result)
 
 
