@@ -144,6 +144,25 @@ def exercise(host, customer, runtime):
                 acknowledgedRemaining=sorted(inspect(rows)), quietRestart=True)
 
 
+def inherited(host, customer, runtime, seed, variant):
+    """Supplement v1 checks with the customer effects of the observed serial or racing outcome."""
+    successful = []
+
+    def tracked(name, operation="shipping", quantity=None, key="legacy"):
+        """Record only ship successes independently checked by the remainder scenario."""
+        reply = t.http(name, operation, quantity, key)
+        if operation == "ship" and reply[0] == 200:
+            successful.append(reply[1]["remaining"])
+        return reply
+
+    subprocess.run(["docker", "exec", customer, "touch", "/tmp/ack"], check=True)
+    observed = scenario(host, variant, seed, runtime=runtime, http=tracked)
+    rows = attempts(customer)
+    expect("remainder/customer", sorted(inspect(rows)), sorted(successful))
+    expect("remainder/commit-count", sum(row["fresh"] for row in rows), len(successful))
+    return dict(seed=seed, variant=variant, checks=len(observed["checks"]), customerCommits=len(successful))
+
+
 def qualify(arm, parent, work, cumulative):
     """Compile once, then run each schedule on its own cold restore."""
     native = arm == "alchemy"
@@ -171,10 +190,7 @@ def qualify(arm, parent, work, cumulative):
                     elif case == "delivery":
                         result["delivery"] = exercise(host, customer, runtime)
                     else:
-                        seed_id, variant = case
-                        subprocess.run(["docker", "exec", customer, "touch", "/tmp/ack"], check=True)
-                        observed = scenario(host, variant, seed_id, runtime=runtime)
-                        result["schedules"].append(dict(seed=seed_id, variant=variant, checks=len(observed["checks"])))
+                        result["schedules"].append(inherited(host, customer, runtime, *case))
     return dict(kind="passed", **result)
 
 
@@ -187,7 +203,7 @@ if __name__ == "__main__":
     parser.add_argument("--focused", action="store_true")
     args = parser.parse_args()
     try:
-        report = qualify(args.arm, args.parent, args.work, not args.focused)
+        report = qualify(args.arm, args.parent.resolve(), args.work.resolve(), not args.focused)
     except WrongObservation as error:
         report = error.result
     except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
