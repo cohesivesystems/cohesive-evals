@@ -416,6 +416,27 @@ PROMOTION = server_crash_study(
 )
 
 
+LAG = Study(
+    "lag",
+    tuple(order_recovery_commit_loss.LAG_CASES),
+    (*COMMIT_LOSS.overlays, "lag"),
+    partial(
+        check_cases,
+        check=order_recovery_commit_loss.check_lag_case,
+        history=partial(
+            order_recovery_commit_loss.check_server_history,
+            event="lag",
+            verify=order_recovery_commit_loss.check_lag,
+            signal=order_recovery_commit_loss.lag_signal,
+        ),
+    ),
+    source="lag",
+    sdk=COMMIT_LOSS.sdk,
+    server_args=order_recovery_commit_loss.server_args(""),
+    supervisor="supervisor.sh",
+)
+
+
 def checked_trial(data, index, study=TAKEOVER):
     """Verify a full rotation with the assertions for the selected workload."""
     return study.verify(data, index, study.cases)
@@ -466,6 +487,13 @@ def main():
     parser.add_argument("--work", type=Path)
     parser.set_defaults(study=TAKEOVER)
     studies = parser.add_mutually_exclusive_group()
+    studies.add_argument(
+        "--lag",
+        dest="study",
+        action="store_const",
+        const=LAG,
+        help="Promote an asynchronous standby missing one acknowledged checkpoint",
+    )
     studies.add_argument(
         "--promotion",
         dest="study",

@@ -49,6 +49,72 @@ NATIVE = PROBE / "native"
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
 
+    def check_recovery_mutations(self, trial, study, mutations):
+        """Reject each corrupted observation independently and restore the archived value."""
+        for obj, key, value, reason in mutations:
+            with self.subTest(field=key, value=value):
+                original = obj[key]
+                obj[key] = value
+                try:
+                    with self.assertRaisesRegex(ValueError, reason):
+                        order_recovery_takeover.checked_trial(trial, 0, study)
+                finally:
+                    obj[key] = original
+
+    def test_order_recovery_lag(self):
+        """Reconcile exactly one lost acknowledged revision without resubmitting any action."""
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_takeover.replay(probe, order_recovery_takeover.LAG)
+        clusters = set()
+        for name, trial in read_trials(probe / "lag").items():
+            rows = trial["cases"]
+            clusters.add(rows[0]["before"]["cluster"])
+            self.assertEqual([r["lag"]["timeline"] for r in rows], [2, 3, 4])
+            ledger = Counter(call for row in rows for call in row["ledger"])
+            self.assertEqual(ledger["found-authorize"], 1)
+            for action in ("reserve", "authorize", "book"):
+                self.assertEqual(ledger[action], 3)
+                self.assertEqual(ledger["applied-" + action], 3)
+            for row in rows:
+                self.assertEqual(row["local"]["revision"], row["cut"]["revision"] + 1)
+                self.assertEqual(row["replica"], row["cut"])
+                self.assertEqual(row["cut"]["terminal"], "None")
+                self.assertEqual(row["final"]["terminal"], "Completed")
+                self.assertEqual(row["final"]["fence"], 2)
+            results = report["trials"][name]
+            self.assertEqual(results["finish-lost"]["localTerminal"], "Completed")
+            self.assertEqual(results["payment-lost"]["lookups"], 1)
+            self.assertEqual(results["admit-lost"]["payment"], "Acknowledged")
+        self.assertEqual(len(clusters), 3)
+
+    def test_order_recovery_lag_corruption(self):
+        """Reject false local success, continued streaming, changed replies and duplicate calls."""
+        folder = PROBE.parent / "order-recovery/lag"
+        trial = read_trials(folder, ("first",))["first"]
+        cases = {row["order"]: row for row in trial["cases"]}
+        row = cases["payment-lost"]
+        write = row["start"]["messages"][0]
+        log = row["lag"]
+        mutations = (
+            (row["start"], "exit", 0, "worker exit"),
+            (write, "disposition", "Replayed", "local commit"),
+            (write, "revision", write["prior"], "local commit"),
+            (row["local"], "revision", write["prior"], "local commit"),
+            (row["replica"], "fence", 2, "standby snapshot"),
+            (cases["finish-lost"]["local"], "terminal", "None", "inconsistent"),
+            (cases["admit-lost"]["local"], "inbox", 1, "inconsistent"),
+            (log, "received", log["boundary"], "WAL gap"),
+            (log, "replayed", row["before"]["flushed"], "WAL gap"),
+            (log, "pause", "paused", "WAL gap"),
+            (log, "controller", 0, "postmaster"),
+            (write["split"], "start", log["boundary"], "WAL gap"),
+            (write["split"], "received", "0/0", "WAL gap"),
+            (row, "ledger", [*row["ledger"], "authorize"], "provider calls"),
+            (row["final"], "fence", 1, "inconsistent"),
+            (trial["retained"]["admit-lost"], "inbox", 2, "Earlier order"),
+        )
+        self.check_recovery_mutations(trial, order_recovery_takeover.LAG, mutations)
+
     def test_order_recovery_promotion(self):
         """Verify a continuous chain of six promotions per independent PostgreSQL cluster."""
         self.check_server_orders(order_recovery_takeover.PROMOTION)
@@ -60,7 +126,7 @@ class PlacementTests(unittest.TestCase):
         cases = {row["order"]: row for row in trial["cases"]}
         row = cases["payment-after"]
         before, log = row["before"], row["promotion"]
-        for obj, key, value, reason in (
+        mutations = (
             (before, "standbyCluster", "1", "standby"),
             (before, "standbyStarted", before["started"], "standby"),
             (before, "standbyFsync", "off", "standby"),
@@ -80,17 +146,8 @@ class PlacementTests(unittest.TestCase):
             (log, "pause", "not paused", "unapplied"),
             (cases["payment-before"]["promotion"], "pause", "paused", "pause"),
             (trial["retained"]["admit-before"], "fence", 0, "Earlier order"),
-        ):
-            with self.subTest(field=key, value=value):
-                original = obj[key]
-                obj[key] = value
-                try:
-                    with self.assertRaisesRegex(ValueError, reason):
-                        order_recovery_takeover.checked_trial(
-                            trial, 0, order_recovery_takeover.PROMOTION
-                        )
-                finally:
-                    obj[key] = original
+        )
+        self.check_recovery_mutations(trial, order_recovery_takeover.PROMOTION, mutations)
 
     def test_order_recovery_restart(self):
         """Count durable writes, queued replies and provider calls across real server exits."""
@@ -143,7 +200,7 @@ class PlacementTests(unittest.TestCase):
         queued = rows["admit-after"]
         log = queued["restart"]
         fault = queued["start"]["messages"][0]["failure"]
-        for obj, key, value, reason in (
+        mutations = (
             (queued["before"], "fsync", "off", "cluster"),
             (queued["before"], "fullPages", "off", "cluster"),
             (log, "cluster", "1", "cluster"),
@@ -162,17 +219,8 @@ class PlacementTests(unittest.TestCase):
             (queued["cut"], "consumed", 2, "checkpoint"),
             (rows["admit-before"]["cut"], "inbox", 2, "checkpoint"),
             (trial["retained"]["admit-before"], "revision", 0, "Earlier order"),
-        ):
-            with self.subTest(field=key, value=value):
-                original = obj[key]
-                obj[key] = value
-                try:
-                    with self.assertRaisesRegex(ValueError, reason):
-                        order_recovery_takeover.checked_trial(
-                            trial, 0, order_recovery_takeover.RESTART
-                        )
-                finally:
-                    obj[key] = original
+        )
+        self.check_recovery_mutations(trial, order_recovery_takeover.RESTART, mutations)
 
     def test_order_recovery_commit_loss(self):
         """Reconcile client uncertainty with persisted progress and provider-side effects."""

@@ -1,5 +1,7 @@
 # Shipping orders through a durable process
 
+[Asynchronous standby lag](lag/README.md) lost one locally acknowledged checkpoint per order. All nine orders recovered without duplicate submissions. Three completed orders briefly appeared unfinished, and three lost payment receipts required a provider lookup.
+
 [Standby promotion](promotion/README.md) covered 18 primary failures with the relevant WAL flushed on a physical standby. Every order completed with one reservation, payment and booking. Earlier orders retained their terminal snapshots through subsequent promotions.
 
 [PostgreSQL crash recovery](restart/README.md) covered 18 abrupt server exits at payment acknowledgement, inbox admission and order completion. All 18 orders survived recovery and later restarts with one reservation, payment and booking each.
