@@ -88,6 +88,7 @@ Start from v1 `remainder`. [First qualification PR scope](https://github.com/coh
 | W7 | Support two payload versions during an upgrade. | Send the same business event to subscribers on different versions and check each against its pinned contract. |
 | W8 | Allow filters on business facts. | Change order state between shipment and delivery. Evaluate filters against the event-time facts. |
 | W9 | Replay an authorized historical interval to a new subscriber. | Overlap replay with live shipments. Verify complete coverage at the boundary, stable identities and no extra sends to existing subscribers. |
+| [W10](../tasks/webhook-publication/rebuild/task.md) | Refresh the internal shipment register without notifying customers. | Include a shipment hidden by every active filter. Check silence, stable histories and snapshot survival, then witness its identity through authorized enrollment. |
 
 ## Combined follow-up
 

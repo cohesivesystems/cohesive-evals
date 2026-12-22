@@ -1,0 +1,23 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -60,7 +60,19 @@
+     replay.Parameters.AddWithValue(s.ShipmentFilter);
+     await replay.ExecuteNonQueryAsync();
+ });
+-app.MapWebhookOperations(customer.History, customer.Redeliver);
++await app.MapOperationsAsync(async ct =>
++{
++    var database = app.Services.GetRequiredService<NpgsqlDataSource>();
++    await using var query = database.CreateCommand("""
++        SELECT event_id, order_id, quantity, remaining
++        FROM shipment_outbox WHERE topic='shipment'
++        """);
++    await using var reader = await query.ExecuteReaderAsync(ct);
++    var entries = new List<ShipmentEntry>();
++    while (await reader.ReadAsync(ct))
++        entries.Add(new(reader.GetGuid(0).ToString(), reader.GetString(1), reader.GetInt32(2), reader.GetInt32(3)));
++    return entries;
++}, customer.History, customer.Redeliver);
+ // The local fixture has one host-provided identity/scope. It exposes no seed,
+ // reset or arbitrary SQL route, and never derives identity from request JSON.
+ app.MapPost("/orders", async (IFulfillmentBackend backend) =>
