@@ -2,7 +2,8 @@
 
 The [contract](task.md), [independent grader](qualify_replay.py) and
 [oracle tests](test_replay.py) were frozen at `787fe65c2` before implementation.
-The references use the W8 SDK, dependencies and checkpoints unchanged.
+All three start from the pinned W8 trees. Only the Cohesive reference
+updates its SDK, to the local evaluation release `0.1.0-eval.a38aeca5`.
 
 A receives five events before B joins and three during replay. The second
 shipment is the exclusive lower bound. Enrollment ends the historical
@@ -32,35 +33,51 @@ alone cannot satisfy the no-repeat assertion.
 | Reference | Production LOC | How enrollment works |
 | --- | ---: | --- |
 | [Conventional C#](conventional.patch) | 917 → 975 (+58) | Retain shipments after acknowledgement. Resolve the boundary in the outbox and append B only to selected later rows in one transaction. |
-| [Cohesive](cohesive.patch) | 1,024 → 1,094 (+70) | Resolve the typed shipment in the retained command log. Seed B's per-order progress through the excluded prefix, then use the existing hosted subscription for both history and live work. |
+| [Cohesive](cohesive.patch) | 1,024 → 1,029 (+5) | Check the grant and declare the exclusive event ID on B's shipment subscription. The SDK handles historical and live delivery. |
 | [Alchemy](alchemy.patch) | 675 → 735 (+60) | Stamp shipment events with an ordering position and retain their facts on each aggregate. An enrollment command queues selected notices for B alongside live notices. |
 
-The two C# applications share [grant validation and enrollment pinning](Enrollment.cs).
-The enrollment marker and initial delivery state commit together. Alchemy
-uses stable command IDs for each order and writes its enrollment marker after
-queuing the selected notices. The [application counts](complexity.csv) use
-the [W2 method](../subscriptions/README.md#application-complexity) and include
-the shared helper in each C# reference. These are developer references.
-No author sessions or token measurements were involved.
+The conventional application uses [Enrollment.cs](Enrollment.cs) to validate
+the grant and pin enrollment in the same transaction as initial delivery
+state. Alchemy uses stable command IDs for each order and writes its
+enrollment marker after queuing the selected notices.
 
-Cohesive already retained the needed events and enforced per-order delivery.
-The application still has to scan the log, collect affected subjects and
-insert rows into `shipment_delivery` before the readers start. This couples
-the reference to the PostgreSQL adapter's private layout. A supported
-subscription start position by emission ID could own the lookup, validate
-the event contract and bind the boundary with the consumer identity.
+The Cohesive application checks that the requested boundary matches the
+authorized shipment-only grant before registering the subscriber. It then
+applies the position to the W8 subscription, keeping its event-time filter,
+signing, payload version and destination.
+
+```csharp
+var shipments = shipping.Ship.Subscribe(
+    subscriber.Id == "customer" ? "customer" : $"ship/{subscriber.Id}", shipping.Shipped);
+if (replay is not null) shipments = shipments.After(new(replay));
+```
+
+PostgreSQL resolves the retained emission by index, checks its scope and
+typed event contract, and pins the position to the consumer. The boundary
+itself need not pass the filter. Matching events later in the same commit
+remain eligible on retry. The reader resumes with ordinary per-order
+checkpoints. The application no longer scans the log, seeds cursor rows or
+maintains a separate enrollment table.
+
+The [application counts](complexity.csv) use the
+[W2 method](../subscriptions/README.md#application-complexity). The first
+Cohesive reference at `139e75be1` added 70 production lines. This revision
+removes 65 of those lines. Separately, the SDK change adds 68 net production
+lines across four C# files. These are developer references. No author
+sessions or token measurements were involved.
 
 ## Checks and limits
 
 The [evidence](results.json) includes unchanged W8 baselines, W9 and its
-fresh reconstruction, W1–W8 grades, credential controls and the three
+fresh reconstruction, W1–W8 grades, credential controls and the four
 [deliberate defects](check_replay.py).
 
 * The unchanged conventional and Alchemy applications never started replay.
   Cohesive included an excluded historical shipment. All three accepted a
   request earlier than the grant.
-* Re-enqueuing A failed `existing/duplicate-send`. Including the anchor
-  failed `audience/b/anchor`. Replacing an event ID failed `replay/original-id`.
+* Re-enqueuing A failed `existing/duplicate-send`. Omitting the start
+  position failed `audience/b/older`. Ignoring the history grant failed
+  `grant/earlier`. Replacing an event ID failed `replay/original-id`.
 * The final-only schedule also tests startup with an overbroad request, a
   missing grant and an unknown shipment. After each refusal both receiver
   logs must be unchanged.
@@ -68,7 +85,15 @@ fresh reconstruction, W1–W8 grades, credential controls and the three
 All three references passed both W9 schedules twice on independently
 reconstructed trees. Each also passed the cumulative W1–W8 checks, including
 310 lifecycle checks and all four subscription schedules. The 22 grader
-tests and five native Alchemy tests passed.
+tests and five native Alchemy tests passed. The SDK suite selected for
+this change passed 428 tests, including live PostgreSQL coverage. An initial
+local shell launcher failed on an empty argument list before producing a
+grade. The fixtures were discarded and the unchanged grader rerun.
+
+These checks cover new enrollment. On restart the original boundary must
+still be retained. Adding, changing or removing the boundary on a bound
+consumer is rejected. Use a new identity for a different position. The
+test does not migrate a consumer seeded by the earlier manual implementation.
 
 All history is generated with the W9 applications on restored databases.
 The test does not recover records already discarded by earlier applications.
@@ -87,14 +112,22 @@ in these controlled schedules. This is no general exactly-once guarantee.
 Follow [W8 setup](../filters/README.md#reproduction). Keep `parents` for
 the W2 archive root and `next` for the W8 applications. Preparation checks
 the W8 tree digest before applying the overlay. Use fresh output directories.
+Supply `feed` with the 23 packages and dependency manifest for W9. Use the
+[W3 packaging recipe](../signing/README.md#reproduction) with SDK revision
+`a38aeca5c75f73fbdd84f38fd0c1933b6a492235` and version `0.1.0-eval.a38aeca5`.
+Use the recorded feed for exact reproduction since repacking can change
+archive hashes.
 
 ```sh
 r="$w/replay"
 w9="$scratch/w9"
 mkdir -p "$w9"
 python3.11 "$r/test_replay.py"
-for arm in conventional cohesive alchemy; do
+python3.11 "$r/prepare_replay.py" cohesive "$next/cohesive" "$w9/cohesive" --feed "$feed"
+for arm in conventional alchemy; do
   python3.11 "$r/prepare_replay.py" "$arm" "$next/$arm" "$w9/$arm"
+done
+for arm in conventional cohesive alchemy; do
   python3.11 "$r/qualify_replay.py" "$arm" "$parents/$arm" "$w9/$arm" "$w9/$arm.json"
   python3.11 "$w/filters/qualify_filters.py" "$arm" "$parents/$arm" "$w9/$arm" "$w9/$arm-w8.json"
   python3.11 "$w/versions/qualify_versions.py" "$arm" "$parents/$arm" "$w9/$arm" "$w9/$arm-w7.json"

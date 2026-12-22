@@ -11,58 +11,19 @@
 
 --- a/src/Fulfillment.Application/Program.cs
 +++ b/src/Fulfillment.Application/Program.cs
-@@ -19,12 +19,13 @@
- builder.Services.AddSingleton(domain);
- builder.Services.AddSingleton(sp => new PostgresWebhookHistory(sp.GetRequiredService<NpgsqlDataSource>()));
+@@ -21,10 +21,15 @@
  var shipping = domain.OrderTransitions;
--foreach (var subscriber in Subscriber.Load(builder.Configuration))
-+var subscribers = Subscriber.Load(builder.Configuration);
-+foreach (var subscriber in subscribers)
+ foreach (var subscriber in Subscriber.Load(builder.Configuration))
  {
++    var replay = subscriber.ReplayAfter;
++    if (subscriber.HistoryAfter != replay || replay is not null &&
++        (string.IsNullOrWhiteSpace(replay) || !subscriber.Accepts("shipment") || subscriber.Accepts("draft-cancelled")))
++        throw new InvalidOperationException("Replay requires a matching shipment-only grant.");
      if (subscriber.Accepts("shipment"))
      {
          var shipments = shipping.Ship.Subscribe(
--            subscriber.Id == "customer" ? "customer" : $"ship/{subscriber.Id}", shipping.Shipped);
-+            Consumer(subscriber), shipping.Shipped);
+             subscriber.Id == "customer" ? "customer" : $"ship/{subscriber.Id}", shipping.Shipped);
++        if (replay is not null) shipments = shipments.After(new(replay));
          shipments = subscriber.ShipmentFilter switch
          {
              "partial" => shipments.Where(fact => fact.Remaining > 0),
-@@ -61,6 +62,38 @@
- HostSetup.Configure(app);
- var history = app.Services.GetRequiredService<PostgresWebhookHistory>();
- await history.InitializeAsync();
-+static string Consumer(Subscriber s) => s.Id == "customer" ? "customer" : $"ship/{s.Id}";
-+await Subscriber.Enroll(app.Services.GetRequiredService<NpgsqlDataSource>(), subscribers, async (s, db, tx) =>
-+{
-+    // The SDK starts a new reader at the beginning. Seed only this new reader's
-+    // per-order cursors through the excluded prefix before hosted delivery starts.
-+    var store = app.Services.GetRequiredService<FulfillmentBackend>().Shipments;
-+    var shipments = shipping.Ship.Subscribe(Consumer(s), shipping.Shipped);
-+    var subjects = new HashSet<string>(StringComparer.Ordinal);
-+    var context = Cohesive.Prelude.OperationContext.Create();
-+    long through = 0;
-+    while (true)
-+    {
-+        var page = await store.Repository.ReadOutbox(context, through);
-+        if (page.IsEmpty) throw new InvalidOperationException("Unknown shipment boundary.");
-+        foreach (var entry in page)
-+        {
-+            through = entry.Sequence;
-+            subjects.Add(entry.Commit.Entity.Entity.EntityId.Value);
-+            if (!entry.Commit.Envelopes.Any(e => e.Context.EmissionId.Value == s.ReplayAfter &&
-+                                                shipments.TryRead(e, out _))) continue;
-+            await using var seed = new NpgsqlCommand("""
-+                INSERT INTO shipment_delivery(subscriber, subject, through)
-+                SELECT $1, unnest($2::text[]), $3
-+                """, db, tx);
-+            seed.Parameters.AddWithValue(Consumer(s));
-+            seed.Parameters.AddWithValue(subjects.ToArray());
-+            seed.Parameters.AddWithValue(through);
-+            await seed.ExecuteNonQueryAsync();
-+            return;
-+        }
-+    }
-+});
- app.MapWebhookOperations(
-     async (customer, id, ct) => (await history.ReadAsync(customer, new(id), ct))
-         .Select(a => new Attempt(a.Id, a.Manual ? "manual" : "automatic", a.Outcome.ToString().ToLowerInvariant())).ToArray(),
