@@ -1,5 +1,11 @@
 # Shipping orders through a durable process
 
+[Operator intervention](intervention/README.md) covered 15 failed or ambiguous corrections. Six cancellations completed after verified provider outcomes. Nine confirmed refusals ended in review with outstanding obligations. No correction was submitted twice.
+
+[Payment cancellation](cancellation/README.md) covered 18 orders, including six interruptions during compensation. All 15 charges were reversed before releasing inventory. Three refused payments required only inventory release. No order was booked.
+
+[Four contenders](contenders/README.md) raced for the same expired lease. Each of 18 contests produced one winner. After six forced exits during payment reconciliation, a fresh winner repeated the lookup. All 12 orders completed with one charge each.
+
 [Competing workers](takeover/README.md) verified nine orders across live renewal and worker takeover. A replacement reconciled each interrupted payment and retried only after confirmed absence. Six stale workers returned without changing the completed order.
 
 [Bounded checkpoint reuse](parallel/cache/README.md) increased paired throughput by 28.7% at four lanes and 32.7% at eight with one shared PostgreSQL adapter. One-lane throughput fell 3.5% across two sweeps. The [adjacent-order comparison](parallel/cache/serial/README.md) found similar single-worker costs and evidence of unequal host load in the earlier sweeps.
