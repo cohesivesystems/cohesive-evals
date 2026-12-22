@@ -1,5 +1,6 @@
 """Verify PostgreSQL checkpoint ambiguity against independent snapshots and provider calls."""
 
+import re
 from dataclasses import dataclass
 
 
@@ -10,6 +11,7 @@ class Scenario:
     checkpoint: str
     committed: bool
     reconnect: bool = False
+    crash: bool = False
 
 
 CASES = {
@@ -19,6 +21,11 @@ CASES = {
     "payment-after": Scenario("payment", committed=True),
     "finish-before": Scenario("finish", committed=False),
     "finish-after": Scenario("finish", committed=True),
+}
+RESTART_CASES = {
+    f"{point}-{side}": Scenario(point, committed=side == "after", crash=True)
+    for point in ("admit", "payment", "finish")
+    for side in ("before", "after")
 }
 SERVER_ARGS = (
     "-c",
@@ -45,17 +52,20 @@ def check_failure(case, failure):
         if case.checkpoint == "finish"
         else "operation-ledger-commit/"
     )
-    # The blocked pre-commit backend reports administrative termination. During
-    # SyncRep the server can close the socket without returning a SQLSTATE.
-    if case.committed:
-        barrier, first, retry = "SyncRep", "disconnect", "Replayed"
+    barrier = "SyncRep" if case.committed else "advisory"
+    if case.crash:
+        # The server stays down until both fresh connections have failed.
+        attempts = ["disconnect", "ConnectionRefused", "ConnectionRefused"]
     else:
-        barrier, first, retry = "advisory", "57P01", "Applied"
-    attempts = [first, retry] if case.reconnect else [first, "55000", "55000"]
+        # Only the backend died. PostgreSQL can still reject new connections
+        # with a SQLSTATE or serve an immediate retry of the original write.
+        first = "disconnect" if case.committed else "57P01"
+        retry = "Replayed" if case.committed else "Applied"
+        attempts = [first, retry] if case.reconnect else [first, "55000", "55000"]
     if (
         failure["barrier"] != barrier
         or failure["attempts"] != attempts
-        or failure["closed"] != (not case.reconnect)
+        or (not case.crash and failure["closed"] != (not case.reconnect))
         or not failure["commit"].startswith(expected)
         or failure["revision"] <= 0
     ):
@@ -79,6 +89,7 @@ def check_snapshot(
             "admission": "Accepted" if status == "Dispositioned" else None,
         }
     consumed = 1 if payment else (3 if terminal else 2)
+    inbox = sum(op["admission"] == "Accepted" for op in operations.values())
     if (
         state["owner"] != f"worker-{owner}"
         or state["fence"] != fence
@@ -87,16 +98,16 @@ def check_snapshot(
         or state["trace"] != ("TerminalReached" if terminal else "WaitRegistered")
         or state["bound"] is not True
         or state["activations"] != consumed + 1
-        or state["inbox"] != (1 if payment else 3)
+        or state["inbox"] != inbox
         or state["consumed"] != consumed
     ):
         raise ValueError("Incomplete or inconsistent PostgreSQL checkpoint")
 
 
-def check_case(row):
+def check_case(row, *, scenarios=CASES):
     """Prove atomic persistence, fenced restart and one provider effect per request."""
     order = row["order"]
-    case = CASES[order]
+    case = scenarios[order]
     start, cut, recovery = row["start"], row["cut"], row["recovery"]
     final, replay = row["final"], row["replay"]
     if (recovery is None) != case.reconnect:
@@ -110,8 +121,8 @@ def check_case(row):
     prior = fault["revision"]
     owner = start["worker"]
     terminal = case.reconnect or (case.checkpoint == "finish" and case.committed)
-    missing_payment = not case.reconnect and case.checkpoint == "payment"
-    lookup = missing_payment and not case.committed
+    awaiting_payment = not case.reconnect and case.checkpoint in ("payment", "admit")
+    lookup = awaiting_payment and case.checkpoint == "payment" and not case.committed
     if case.reconnect:
         check_worker(start, ["Applied"], cut["revision"])
         if cut["revision"] <= prior:
@@ -121,7 +132,9 @@ def check_case(row):
         if cut["revision"] != prior + int(case.committed):
             raise ValueError("Expected exactly zero or one durable checkpoint change")
         status = None
-        if missing_payment:
+        if case.checkpoint == "admit":
+            status = "Dispositioned" if case.committed else "Acknowledged"
+        elif awaiting_payment:
             status = "Acknowledged" if case.committed else "Dispatched"
         check_snapshot(order, cut, owner, 1, payment=status, terminal=terminal)
         steps = ["Replayed"] if terminal else ["Applied"]
@@ -149,7 +162,7 @@ def check_case(row):
         payment + (["found-authorize"] if lookup else []) + ["book", "applied-book"]
     )
     if (
-        row["initial"] != (payment if missing_payment else complete)
+        row["initial"] != (payment if awaiting_payment else complete)
         or row["completed"] != complete
         or row["ledger"] != complete
     ):
@@ -163,3 +176,51 @@ def check_case(row):
         "terminal": final["terminal"],
         "fence": final["fence"],
     }
+
+
+def wal_position(lsn):
+    """Convert PostgreSQL's two hexadecimal WAL coordinates into an ordered byte offset."""
+    if not re.fullmatch(r"[0-9A-F]{1,8}/[0-9A-F]{1,8}", lsn):
+        raise ValueError("Invalid WAL position")
+    high, low = lsn.split("/")
+    return (int(high, 16) << 32) + int(low, 16)
+
+
+def check_restarts(data, results):
+    """Require a single cluster, a new postmaster and crash redo at each selected commit."""
+    previous = None
+    for row in data["cases"]:
+        before = row["before"]
+        restart = row["restart"]
+        failure = row["start"]["messages"][0]["failure"]
+        if (
+            not before["cluster"].isdecimal()
+            or before["cluster"] != restart["cluster"]
+            or before["fsync"] != "on"
+            or before["fullPages"] != "on"
+            or not 0 < before["started"] < restart["started"]
+            or restart["prior"] == restart["current"]
+            or min(restart["prior"], restart["current"], restart["backend"]) <= 1
+            or restart["status"] != 137
+            or restart["inRecovery"] is not False
+            or restart["barrier"] != failure["barrier"]
+            or restart["backend"] != failure["backend"]
+        ):
+            raise ValueError("Wrong cluster, postmaster exit or interrupted backend")
+        start = wal_position(restart["redoStart"])
+        end = wal_position(restart["redoEnd"])
+        if before["checkpointRedo"] != restart[
+            "redoStart"
+        ] or not 0 < start < end < wal_position(restart["flushed"]):
+            raise ValueError("Missing or inconsistent crash redo")
+        if previous and (
+            before["cluster"] != previous["cluster"]
+            or before["started"] != previous["started"]
+            or restart["prior"] != previous["current"]
+            or start < wal_position(previous["flushed"])
+        ):
+            raise ValueError("Discontinuous server restart history")
+        previous = restart
+        results[row["order"]]["redo"] = [restart["redoStart"], restart["redoEnd"]]
+    if data["retained"] != {row["order"]: row["final"] for row in data["cases"]}:
+        raise ValueError("Earlier order changed after a later crash")

@@ -291,6 +291,14 @@ class Study:
     source: str = "."
     sdk: str = SDK
     server_args: tuple[str, ...] = ()
+    supervisor: str | None = None
+
+    def database_args(self, probe):
+        """Pin the complete container command, including any crash supervisor."""
+        if not self.supervisor:
+            return self.server_args
+        script = (probe / self.directory / self.supervisor).read_text()
+        return ("sh", "-ec", script, "shipping-restart", *self.server_args)
 
     def patches(self, probe):
         """Apply overlays in order to keep the existing driver and manifests pinned."""
@@ -318,7 +326,7 @@ def check_ownership(data, index, cases, *, check):
     return rows
 
 
-def check_cases(data, index, cases, *, check):
+def check_cases(data, index, cases, *, check, history=None):
     """Verify each shipping scenario exactly once at the expected rotation."""
     if (
         data["trial"] != index
@@ -328,7 +336,10 @@ def check_cases(data, index, cases, *, check):
         or tuple(row["order"] for row in data["cases"]) != cases[index:] + cases[:index]
     ):
         raise ValueError("Wrong shipping schedule")
-    return {row["order"]: check(row) for row in data["cases"]}
+    results = {row["order"]: check(row) for row in data["cases"]}
+    if history is not None:
+        history(data, results)
+    return results
 
 
 TAKEOVER = Study(
@@ -370,6 +381,23 @@ COMMIT_LOSS = Study(
     sdk="bfc103bf286a8ad7d444162c82a1a020337670cf",
     server_args=order_recovery_commit_loss.SERVER_ARGS,
 )
+RESTART = Study(
+    "restart",
+    tuple(order_recovery_commit_loss.RESTART_CASES),
+    ("commit-loss", "restart"),
+    partial(
+        check_cases,
+        check=partial(
+            order_recovery_commit_loss.check_case,
+            scenarios=order_recovery_commit_loss.RESTART_CASES,
+        ),
+        history=order_recovery_commit_loss.check_restarts,
+    ),
+    source="restart",
+    sdk=COMMIT_LOSS.sdk,
+    server_args=COMMIT_LOSS.server_args,
+    supervisor="supervisor.sh",
+)
 
 
 def checked_trial(data, index, study=TAKEOVER):
@@ -382,7 +410,7 @@ def summarize(probe, folder, study=TAKEOVER):
     manifest = read_json(folder / "inputs.json")
     if (
         manifest["sdk"] != study.sdk
-        or manifest.get("serverArgs", []) != list(study.server_args)
+        or manifest.get("serverArgs", []) != list(study.database_args(probe))
         or "environment" in manifest
     ):
         raise ValueError("Unexpected shipping build or environment")
@@ -423,6 +451,13 @@ def main():
     parser.set_defaults(study=TAKEOVER)
     studies = parser.add_mutually_exclusive_group()
     studies.add_argument(
+        "--restart",
+        dest="study",
+        action="store_const",
+        const=RESTART,
+        help="Crash and restart PostgreSQL during checkpoint persistence",
+    )
+    studies.add_argument(
         "--commit-loss",
         dest="study",
         action="store_const",
@@ -462,7 +497,7 @@ def main():
             args.work.resolve(),
             study.sdk,
             study.patches(probe),
-            server_args=study.server_args,
+            server_args=study.database_args(probe),
             count=len(study.cases),
         )
         report = summarize(probe, folder, study)

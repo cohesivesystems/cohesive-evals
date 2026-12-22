@@ -1,5 +1,7 @@
 # Shipping orders through a durable process
 
+[PostgreSQL crash recovery](restart/README.md) covered 18 abrupt server exits at payment acknowledgement, inbox admission and order completion. All 18 orders survived recovery and later restarts with one reservation, payment and booking each.
+
 [PostgreSQL commit loss](commit-loss/README.md) covered 18 orders. Twelve workers exhausted their retry budget with an unknown outcome. Six writes had committed and six had rolled back. Every order completed with one reservation, charge and booking.
 
 [Operator intervention](intervention/README.md) covered 15 failed or ambiguous corrections. Six cancellations completed after verified provider outcomes. Nine confirmed refusals ended in review with outstanding obligations. No correction was submitted twice.
