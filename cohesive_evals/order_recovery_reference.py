@@ -19,7 +19,7 @@ def check_case(row):
     statuses = RESPONSES[order]
     complete = statuses[-1] == 200
     split = check_writes(row, LOST)
-    start, recovery, replay = (row[k] for k in ("start", "recovery", "replay"))
+    start, recovery = row["start"], row["recovery"]
     local, cut, final = (row[k] for k in ("local", "cut", "final"))
     check_snapshot(
         order, local, start["worker"], 1, payment="Acknowledged", terminal=False
@@ -55,24 +55,7 @@ def check_case(row):
         or final["receipt"] != (local["receipt"] if complete else None)
     ):
         raise ValueError("Wrong stored payment receipt or lookup failure")
-    steps = ["Applied"] if complete else ["Unsupported"]
-    if (
-        check_worker(recovery, steps, final["revision"]) is not None
-        or recovery["messages"][0]["terminal"] != final["terminal"]
-        or row["after"] != final
-    ):
-        raise ValueError("Recovery report or reread disagrees with stored order")
-    if complete:
-        if (
-            replay is None
-            or replay["worker"] in (start["worker"], recovery["worker"])
-            or check_worker(replay, ["Replayed"], final["revision"]) is not None
-            or replay["messages"][0]["terminal"] != "Completed"
-        ):
-            raise ValueError("Missing terminal replay")
-    elif replay is not None:
-        raise ValueError("Unresolved payment reported terminal replay")
-
+    check_completion(row, complete)
     initial = ["reserve", "applied-reserve", "authorize", "applied-authorize"]
     expected = initial + [f"reference-{status}" for status in statuses]
     if complete:
@@ -92,6 +75,29 @@ def check_case(row):
         "receipt": final["receipt"],
         "unresolved": final["unresolved"],
     }
+
+
+def check_completion(row, complete):
+    """Verify worker outcomes and persisted rereads for completed and escalated payments."""
+    start, recovery, replay = (row[k] for k in ("start", "recovery", "replay"))
+    final = row["final"]
+    steps = ["Applied"] if complete else ["Unsupported"]
+    if (
+        check_worker(recovery, steps, final["revision"]) is not None
+        or recovery["messages"][0]["terminal"] != final["terminal"]
+        or row["after"] != final
+    ):
+        raise ValueError("Recovery report or reread disagrees with stored order")
+    if complete:
+        if (
+            replay is None
+            or replay["worker"] in (start["worker"], recovery["worker"])
+            or check_worker(replay, ["Replayed"], final["revision"]) is not None
+            or replay["messages"][0]["terminal"] != "Completed"
+        ):
+            raise ValueError("Missing terminal replay")
+    elif replay is not None:
+        raise ValueError("Unresolved payment reported terminal replay")
 
 
 def check_history(data, results):

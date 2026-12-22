@@ -33,19 +33,24 @@ CASES = {
 
 def check_writes(row, case):
     """Require local success on each lost revision and the same older snapshot after promotion."""
-    start = row["start"]
-    if start["exit"] != 79 or len(start["messages"]) != 1:
-        raise ValueError("Missing exit after payment acknowledgement")
-    message = start["messages"][0]
-    prior = row["cut"]["revision"]
-    writes = message["writes"]
-    if prior <= 0 or row["replica"] != row["cut"]:
-        raise ValueError("Standby changed at promotion")
     expected = (
         ["Acknowledged"]
         if case.lookup
         else ["Dispatched", "acquire", "renew", "Acknowledged"]
     )
+    return check_missing_writes(row, expected)
+
+
+def check_missing_writes(row, expected):
+    """Check the exact mutations lost after a disconnected standby became primary."""
+    start = row["start"]
+    if start["exit"] != 79 or len(start["messages"]) != 1:
+        raise ValueError("Missing worker exit after local commit")
+    message = start["messages"][0]
+    prior = row["cut"]["revision"]
+    writes = message["writes"]
+    if prior <= 0 or row["replica"] != row["cut"]:
+        raise ValueError("Standby changed at promotion")
     if any(("lease" in w) == ("status" in w) for w in writes):
         raise ValueError("Ambiguous lease or checkpoint observation")
     if [w.get("lease", w.get("status")) for w in writes] != expected:

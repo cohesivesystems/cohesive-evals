@@ -61,6 +61,100 @@ class PlacementTests(unittest.TestCase):
                 finally:
                     obj[key] = original
 
+    def test_order_recovery_claim_loss(self):
+        """Compare the same pending payment state with and without host-directed lookup."""
+        study = order_recovery_takeover.CLAIM_LOSS
+        probe = PROBE.parent / "order-recovery"
+        report = order_recovery_takeover.replay(probe, study)
+        clusters = set()
+        for name, trial in read_trials(probe / study.directory).items():
+            rows = trial["cases"]
+            clusters.add(rows[0]["before"]["cluster"])
+            self.assertEqual([r["lag"]["timeline"] for r in rows], [2, 3, 4, 5])
+            for row in rows:
+                payment = row["cut"]["operations"]["authorize"]
+                self.assertEqual(
+                    (payment["status"], payment["attempts"]), ("Pending", 0)
+                )
+                (invocation,) = row["recovery"]["messages"][0]["Invocations"]
+                self.assertEqual(invocation["ordinal"], 1)
+                self.assertEqual(row["cut"]["revision"], row["replica"]["revision"])
+            by_order = {r["order"]: r for r in rows}
+            self.assertEqual(
+                by_order["guarded"]["cut"]["operations"]["authorize"],
+                by_order["unpaid"]["cut"]["operations"]["authorize"],
+            )
+            for order, posts, charges, reads in (
+                ("retained", 2, 1, 0),
+                ("evicted", 2, 2, 0),
+                ("guarded", 1, 1, 1),
+                ("unpaid", 0, 0, 2),
+            ):
+                result = report["trials"][name][order]
+                self.assertEqual(
+                    (
+                        result["paymentPosts"],
+                        result["charges"],
+                        result["referenceReads"],
+                    ),
+                    (posts, charges, reads),
+                )
+                self.assertEqual(trial["effects"].count(f"{order}/authorize"), charges)
+                self.assertEqual(
+                    trial["effects"].count(f"{order}/book"), int(order != "unpaid")
+                )
+            self.assertEqual(
+                report["trials"][name]["unpaid"]["payment"], "EscalationRequired"
+            )
+        self.assertEqual(len(clusters), 3)
+
+    def test_order_recovery_claim_loss_corruption(self):
+        """Reject false claim loss, a fabricated host signal or a concealed second charge."""
+        study = order_recovery_takeover.CLAIM_LOSS
+        folder = PROBE.parent / "order-recovery" / study.directory
+        trial = read_trials(folder, ("first",))["first"]
+        rows = {row["order"]: row for row in trial["cases"]}
+        guarded, evicted, unpaid = (
+            rows[name] for name in ("guarded", "evicted", "unpaid")
+        )
+        resumed = guarded["recovery"]["messages"][0]["Invocations"][0]
+        initial = guarded["start"]["messages"][0]
+        mutations = (
+            (initial, "writes", initial["writes"][1:], "dispatch"),
+            (initial, "Invocations", [], "invocation"),
+            (
+                guarded["replica"],
+                "revision",
+                guarded["local"]["revision"],
+                "Standby changed",
+            ),
+            (guarded["lag"], "received", guarded["lag"]["boundary"], "WAL gap"),
+            (guarded["final"]["operations"]["authorize"], "attempts", 2, "checkpoint"),
+            (resumed, "ordinal", 2, "ordinal"),
+            (resumed, "reconcileFirst", False, "host policy"),
+            (resumed, "key", "changed", "payment key"),
+            (guarded["requests"][2], "keyPresent", True, "lookup"),
+            (guarded["requests"][2], "receipt", evicted["local"]["receipt"], "lookup"),
+            (rows["retained"]["requests"][2], "hit", False, "key hit"),
+            (
+                evicted["requests"][2],
+                "effect",
+                evicted["requests"][1]["effect"],
+                "charge identity",
+            ),
+            (evicted["requests"][2], "key", "changed", "HTTP payment key"),
+            (unpaid["requests"][1], "method", "POST", "lookup"),
+            (unpaid["final"], "unresolved", None, "unresolved"),
+            (unpaid, "ledger", [*unpaid["ledger"], "book"], "booking"),
+            (
+                trial,
+                "effects",
+                list(dict.fromkeys(trial["effects"])),
+                "Provider effects",
+            ),
+        )
+        self.check_recovery_mutations(trial, study, mutations)
+
     def test_order_recovery_payment_reference(self):
         """Correlate one original charge with recovered receipts or durable escalation."""
         study = order_recovery_takeover.PAYMENT_REFERENCE

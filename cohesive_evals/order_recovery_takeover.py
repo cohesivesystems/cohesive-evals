@@ -10,6 +10,7 @@ from cohesive_evals import (
     order_isolation,
     order_recovery,
     order_recovery_cancellation,
+    order_recovery_claim,
     order_recovery_commit_loss,
     order_recovery_dispatch,
     order_recovery_intervention,
@@ -300,6 +301,8 @@ class Study:
         if not self.supervisor:
             return self.server_args
         script = (probe / self.source / self.supervisor).read_text()
+        # The first primary listens on 5432. Each promotion advances one port.
+        script = script.replace("@last_port@", str(5432 + len(self.cases)))
         return ("sh", "-ec", script, "shipping-restart", *self.server_args)
 
     def patches(self, probe):
@@ -469,6 +472,15 @@ PAYMENT_REFERENCE = lag_variant(
 )
 
 
+CLAIM_LOSS = lag_variant(
+    "claim-loss",
+    PAYMENT_REFERENCE,
+    order_recovery_claim.CASES,
+    order_recovery_claim.check_case,
+    order_recovery_claim.check_history,
+)
+
+
 def checked_trial(data, index, study=TAKEOVER):
     """Verify a full rotation with the assertions for the selected workload."""
     return study.verify(data, index, study.cases)
@@ -519,6 +531,13 @@ def main():
     parser.add_argument("--work", type=Path)
     parser.set_defaults(study=TAKEOVER)
     studies = parser.add_mutually_exclusive_group()
+    studies.add_argument(
+        "--claim-loss",
+        dest="study",
+        action="store_const",
+        const=CLAIM_LOSS,
+        help="Compare payment retries with host-directed reconciliation after losing a claim",
+    )
     studies.add_argument(
         "--payment-reference",
         dest="study",

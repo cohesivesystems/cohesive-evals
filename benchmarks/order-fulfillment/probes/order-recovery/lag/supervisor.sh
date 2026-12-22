@@ -54,5 +54,5 @@ while true; do
     directory=$copy
     leader=$follower
     # The final primary stays available for the end-of-trial audit.
-    if [ "$primary" -eq 5435 ]; then wait "$leader"; exit 0; fi
+    if [ "$primary" -eq @last_port@ ]; then wait "$leader"; exit 0; fi
 done
