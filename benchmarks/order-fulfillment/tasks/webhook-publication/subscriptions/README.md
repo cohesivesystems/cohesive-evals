@@ -2,9 +2,11 @@
 
 [Contract](task.md) · [Verification](qualify_subscriptions.py) · [Evidence](results.json) · [W1](../README.md)
 
-This development replay starts from the three W1 sources at `634e222fb`. The [preparation step](../prepare_webhooks.py) verifies the source digest of each predecessor before applying the W2 overlay. The SDK stays on [e4781078](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-e4781078). Each schedule restores its arm's original remainder database. This measures fixed subscriptions on a clean branch. It does not exercise an in-place change to a live customer's permissions or subscriptions.
+This development replay starts from the three W1 sources at `291d07b22`. The [preparation step](../prepare_webhooks.py) verifies the source digest of each predecessor before applying the W2 overlay. The SDK stays on [10b9304c](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-10b9304c). Each schedule restores its arm's original remainder database. This measures fixed subscriptions on a clean branch. It does not exercise an in-place change to a live customer's permissions or subscriptions.
 
 All three references passed the four W2 schedules. Each recorded 16 delivery attempts and eight distinct customer commits, with no unauthorized attempts or activity on the final restart. Each also passed the W1 rollback and lost-reply checks and all 310 inherited observations. All three defective variants failed at the intended assertions.
+
+The application sources and independent checks match the earlier W2 run at `e601e6ceb`. For Cohesive the SDK packages and lockfile changed. The new reader holds one PostgreSQL session per active subscription. Each customer and event pair has its own name and cursor. To replace an older reader, [drain it and verify its existing binding first](../README.md#upgrading-the-subscriber).
 
 The additional Cohesive upgrade used the original W1 manual sender with an outstanding acknowledgement, then installed W2 under the single-customer configuration. The replacement recovered both events with their original IDs and payloads.
 
@@ -35,7 +37,7 @@ The two C# references share the [trusted configuration parser](Subscribers.cs). 
 
 ### Remaining Cohesive work
 
-The W1 typed shipment route accepts a JSON body. The draft cancellation route has no body. Preparing `Command<Unit, CancellationOutcome>` failed at startup because the SDK classified Unit as opaque. The tested fallback binds a typed `CancelDraft` from the route ID and explicitly executes the command with an operation context, concurrency retry and response mapping. A parameterless command declaration and a matching bodyless endpoint binding would remove that code. The ordinary parameterless transition already used this shape before W2.
+The W1 typed shipment route accepts a JSON body. The draft cancellation route has no body. During the original replay on `e4781078`, preparing `Command<Unit, CancellationOutcome>` failed at startup because the SDK classified Unit as opaque. The tested fallback binds a typed `CancelDraft` from the route ID and explicitly executes the command with an operation context, concurrency retry and response mapping. A parameterless command declaration and a matching bodyless endpoint binding would remove that code. The ordinary parameterless transition already used this shape before W2.
 
 ## Reproduction
 
@@ -46,7 +48,7 @@ s="$w/subscriptions"
 root="$scratch/w2"
 python3.11 "$w/prepare_webhooks.py" conventional "$root/conventional" --pair "$scratch/pair" --subscriptions
 python3.11 "$w/prepare_webhooks.py" cohesive "$root/cohesive" --pair "$scratch/pair" \
-  --previous "$scratch/147e7120" --feed "$scratch/e4781078" --subscriptions
+  --previous "$scratch/147e7120" --feed "$scratch/10b9304c" --subscriptions
 python3.11 "$w/prepare_webhooks.py" alchemy "$root/alchemy" --subscriptions
 python3.11 "$s/test_subscriptions.py"
 for arm in conventional cohesive alchemy; do
