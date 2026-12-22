@@ -49,6 +49,69 @@ NATIVE = PROBE / "native"
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
 
+    def test_order_recovery_commit_loss(self):
+        """Reconcile client uncertainty with persisted progress and provider-side effects."""
+        probe = PROBE.parent / "order-recovery"
+        study = order_recovery_takeover.COMMIT_LOSS
+        report = order_recovery_takeover.replay(probe, study)
+        for name, trial in read_trials(probe / "commit-loss").items():
+            outcomes = Counter()
+            calls = Counter()
+            for row in trial["cases"]:
+                observed = report["trials"][name][row["order"]]
+                self.assertEqual(observed["terminal"], "Completed")
+                calls.update(row["ledger"])
+                message = row["start"]["messages"][0]
+                if message["steps"] == ["CommitOutcomeUnknown"]:
+                    delta = row["cut"]["revision"] - message["revision"]
+                    outcomes["committed" if delta else "rolled back"] += 1
+                else:
+                    outcomes[message["failure"]["attempts"][-1]] += 1
+            self.assertEqual(
+                outcomes, {"committed": 2, "rolled back": 2, "Applied": 1, "Replayed": 1}
+            )
+            for action in ("reserve", "authorize", "book"):
+                self.assertEqual(calls[action], 6)
+                self.assertEqual(calls["applied-" + action], 6)
+            self.assertEqual(calls["found-authorize"], 1)
+
+    def test_order_recovery_commit_loss_corruption(self):
+        """Reject false cut points, fabricated recoveries, missing receipts and extra calls."""
+        probe = PROBE.parent / "order-recovery/commit-loss"
+        trial = read_trials(probe, ("first",))["first"]
+        cases = {row["order"]: row for row in trial["cases"]}
+        paid = cases["payment-after"]
+        lost = cases["payment-before"]
+        finish = cases["finish-before"]
+        brief = cases["brief-after"]["start"]["messages"][0]["failure"]
+        message = paid["start"]["messages"][0]
+        for obj, key, bad, expected in (
+            (brief, "attempts", ["disconnect", "Applied"], "retry sequence"),
+            (message["failure"], "barrier", "advisory", "boundary"),
+            (message["failure"], "closed", False, "failure"),
+            (message, "steps", ["Applied"], "worker result"),
+            (paid["cut"], "revision", message["revision"], "durable checkpoint"),
+            (paid["cut"]["operations"]["authorize"], "acknowledged", None, "checkpoint"),
+            (lost["final"]["operations"]["authorize"], "lookups", 0, "checkpoint"),
+            (lost, "completed", paid["completed"], "provider"),
+            (lost["final"], "fence", 1, "checkpoint"),
+            (finish["cut"], "consumed", 3, "checkpoint"),
+            (finish["final"], "bound", False, "checkpoint"),
+            (finish["after"], "revision", 0, "replay"),
+            (finish, "ledger", finish["ledger"] + ["book"], "provider"),
+            (cases["finish-after"]["final"], "fence", 2, "mutated"),
+        ):
+            with self.subTest(field=key, expected=expected):
+                original = obj[key]
+                obj[key] = bad
+                try:
+                    with self.assertRaisesRegex(ValueError, expected):
+                        order_recovery_takeover.checked_trial(
+                            trial, 0, order_recovery_takeover.COMMIT_LOSS
+                        )
+                finally:
+                    obj[key] = original
+
     def test_order_recovery_intervention(self):
         """Account for every remaining charge and reservation directly from the provider."""
         probe = PROBE.parent / "order-recovery"

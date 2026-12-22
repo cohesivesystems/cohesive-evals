@@ -10,6 +10,7 @@ from cohesive_evals import (
     order_isolation,
     order_recovery,
     order_recovery_cancellation,
+    order_recovery_commit_loss,
     order_recovery_intervention,
 )
 from cohesive_evals.evidence import dump, read_json
@@ -289,6 +290,7 @@ class Study:
     verify: Callable
     source: str = "."
     sdk: str = SDK
+    server_args: tuple[str, ...] = ()
 
     def patches(self, probe):
         """Apply overlays in order to keep the existing driver and manifests pinned."""
@@ -316,6 +318,19 @@ def check_ownership(data, index, cases, *, check):
     return rows
 
 
+def check_cases(data, index, cases, *, check):
+    """Verify each shipping scenario exactly once at the expected rotation."""
+    if (
+        data["trial"] != index
+        or data["count"] != len(cases)
+        or data["delayMs"] != 10
+        or data["strategies"] != list(cases)
+        or tuple(row["order"] for row in data["cases"]) != cases[index:] + cases[:index]
+    ):
+        raise ValueError("Wrong shipping schedule")
+    return {row["order"]: check(row) for row in data["cases"]}
+
+
 TAKEOVER = Study(
     "takeover",
     tuple(SCENARIOS),
@@ -332,7 +347,7 @@ CANCELLATION = Study(
     "cancellation",
     tuple(order_recovery_cancellation.CASES),
     ("cancellation",),
-    order_recovery_cancellation.checked_trial,
+    partial(check_cases, check=order_recovery_cancellation.check_case),
     source="cancellation",
 )
 INTERVENTION = Study(
@@ -340,11 +355,20 @@ INTERVENTION = Study(
     tuple(order_recovery_intervention.CASES),
     ("cancellation", "intervention"),
     partial(
-        order_recovery_cancellation.checked_trial,
+        check_cases,
         check=order_recovery_intervention.check_case,
     ),
     source="intervention",
     sdk="412c063b8f1536a79d50bc2d0c69d216346e8fc8",
+)
+COMMIT_LOSS = Study(
+    "commit-loss",
+    tuple(order_recovery_commit_loss.CASES),
+    ("commit-loss",),
+    partial(check_cases, check=order_recovery_commit_loss.check_case),
+    source="commit-loss",
+    sdk="bfc103bf286a8ad7d444162c82a1a020337670cf",
+    server_args=order_recovery_commit_loss.SERVER_ARGS,
 )
 
 
@@ -358,7 +382,7 @@ def summarize(probe, folder, study=TAKEOVER):
     manifest = read_json(folder / "inputs.json")
     if (
         manifest["sdk"] != study.sdk
-        or "serverArgs" in manifest
+        or manifest.get("serverArgs", []) != list(study.server_args)
         or "environment" in manifest
     ):
         raise ValueError("Unexpected shipping build or environment")
@@ -399,6 +423,13 @@ def main():
     parser.set_defaults(study=TAKEOVER)
     studies = parser.add_mutually_exclusive_group()
     studies.add_argument(
+        "--commit-loss",
+        dest="study",
+        action="store_const",
+        const=COMMIT_LOSS,
+        help="Interrupt PostgreSQL before or after local checkpoint commit",
+    )
+    studies.add_argument(
         "--intervention",
         dest="study",
         action="store_const",
@@ -431,6 +462,7 @@ def main():
             args.work.resolve(),
             study.sdk,
             study.patches(probe),
+            server_args=study.server_args,
             count=len(study.cases),
         )
         report = summarize(probe, folder, study)
