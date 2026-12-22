@@ -1,0 +1,184 @@
+--- a/routing.sql
++++ b/routing.sql
+@@ -8,3 +8,7 @@
+ ALTER TABLE partner_reservations
+     ADD COLUMN IF NOT EXISTS release_requested boolean NOT NULL DEFAULT false,
+     ADD COLUMN IF NOT EXISTS release_reference text;
++
++ALTER TABLE partner_reservations
++    ADD COLUMN IF NOT EXISTS alternate text CHECK (alternate IN ('North', 'South') AND alternate <> provider),
++    ADD COLUMN IF NOT EXISTS declined boolean NOT NULL DEFAULT false;
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -222,7 +222,7 @@
+         {
+             await using var release = new NpgsqlCommand("""
+                 UPDATE partner_reservations SET release_requested = true
+-                WHERE order_id=$1 AND release_reference IS NULL
++                WHERE order_id=$1 AND release_reference IS NULL AND NOT declined
+                 """, connection, transaction);
+             release.Parameters.AddWithValue(id);
+             releasing = await release.ExecuteNonQueryAsync() == 1;
+--- a/src/Fulfillment.Application/PartnerReservationStore.cs
++++ b/src/Fulfillment.Application/PartnerReservationStore.cs
+@@ -20,16 +20,17 @@
+             WITH eligible AS (
+                 SELECT id FROM orders WHERE id=$1 AND status <> 'Cancelled' FOR UPDATE
+             )
+-            INSERT INTO partner_reservations (order_id, sku, quantity, provider_key, provider)
+-            SELECT id, $2, $3, $4, $5 FROM eligible WHERE $5::text IS NOT NULL
++            INSERT INTO partner_reservations (order_id, sku, quantity, provider_key, provider, alternate)
++            SELECT id, $2, $3, $4, $5, $6 FROM eligible WHERE $5::text IS NOT NULL
+             ON CONFLICT (order_id) DO NOTHING
+             """);
+         insert.Parameters.AddWithValue(intent.OrderId);
+         insert.Parameters.AddWithValue(sku);
+         insert.Parameters.AddWithValue(intent.Quantity);
+         insert.Parameters.AddWithValue(Guid.NewGuid().ToString("D"));
+-        insert.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text,
+-            (object?)route.ForOrder(intent.OrderId) ?? DBNull.Value);
++        var plan = route.ForOrder(intent.OrderId);
++        foreach (var name in new[] { plan.FirstOrDefault(), plan.ElementAtOrDefault(1) })
++            insert.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text, (object?)name ?? DBNull.Value);
+         if (await insert.ExecuteNonQueryAsync() == 1) return StatusCodes.Status202Accepted;
+
+         // A separate statement gets a fresh snapshot if the insert waited on concurrent admission.
+@@ -51,11 +52,12 @@
+     public async Task<PartnerReservationView?> Read(string orderId)
+     {
+         await using var command = database.CreateCommand("""
+-            SELECT provider_reference, release_requested, release_reference FROM partner_reservations WHERE order_id = $1
++            SELECT provider_reference, release_requested, release_reference, declined FROM partner_reservations WHERE order_id = $1
+             """);
+         command.Parameters.AddWithValue(orderId);
+         await using var reader = await command.ExecuteReaderAsync();
+         if (!await reader.ReadAsync()) return null;
++        if (reader.GetBoolean(3)) return new("Declined", null, 1);
+         var reference = reader.IsDBNull(0) ? null : reader.GetString(0);
+         if (!reader.IsDBNull(2)) return new("Released", reference, 2, reader.GetString(2));
+         var state = reader.GetBoolean(1) ? "Releasing" : reference is null ? "Pending" : "Reserved";
+@@ -66,7 +68,7 @@
+     {
+         await using var command = database.CreateCommand("""
+             SELECT provider_key, order_id, sku, quantity, provider, provider_reference FROM partner_reservations
+-            WHERE provider_reference IS NULL OR (release_requested AND release_reference IS NULL)
++            WHERE NOT declined AND (provider_reference IS NULL OR (release_requested AND release_reference IS NULL))
+             """);
+         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+         var pending = new List<PendingPartnerReservation>();
+@@ -79,18 +81,31 @@
+         return pending;
+     }
+
++    // Compare the account too. A second worker must not apply an earlier refusal to its successor.
++    public async Task Refuse(PendingPartnerReservation pending, CancellationToken cancellationToken)
++    {
++        await using var command = database.CreateCommand("""
++            UPDATE partner_reservations
++            SET provider = COALESCE(alternate, provider), alternate = NULL, declined = alternate IS NULL
++            WHERE provider_key = $1 AND provider = $2 AND provider_reference IS NULL AND NOT declined
++            """);
++        command.Parameters.AddWithValue(pending.Key);
++        command.Parameters.AddWithValue(pending.Provider);
++        await command.ExecuteNonQueryAsync(cancellationToken);
++    }
++
+     public async Task Complete(PendingPartnerReservation pending, string reference, CancellationToken cancellationToken)
+     {
+         await using var command = database.CreateCommand(pending.Original is null ? """
+-            UPDATE partner_reservations SET provider_reference = $2
+-            WHERE provider_key = $1 AND provider_reference IS NULL
++            UPDATE partner_reservations SET provider_reference = $2, alternate = NULL
++            WHERE provider_key = $1 AND provider_reference IS NULL AND provider = $3 AND NOT declined
+             """ : """
+             UPDATE partner_reservations SET release_reference = $2
+             WHERE provider_key = $1 AND provider_reference = $3 AND release_requested AND release_reference IS NULL
+             """);
+         command.Parameters.AddWithValue(pending.Key);
+         command.Parameters.AddWithValue(reference);
+-        if (pending.Original is not null) command.Parameters.AddWithValue(pending.Original);
++        command.Parameters.AddWithValue(pending.Original ?? pending.Provider);
+         await command.ExecuteNonQueryAsync(cancellationToken);
+     }
+ }
+--- a/src/Fulfillment.Application/PartnerReservations.cs
++++ b/src/Fulfillment.Application/PartnerReservations.cs
+@@ -11,6 +11,7 @@
+     ILogger<PartnerReservations> logger) : BackgroundService
+ {
+     private sealed record Request(string Sku, [property: JsonNumberHandling(JsonNumberHandling.Strict)] int Quantity);
++    private sealed record Refusal(string Code, string Key);
+     private sealed record ProviderReply(string? Reference);
+
+     public static void Map(WebApplication app)
+@@ -57,6 +58,14 @@
+             using var lookup = await client.GetAsync(
+                 $"{path}/by-key/{Uri.EscapeDataString(pending.Key)}", cancellationToken);
+
++            async Task CheckRefusal(HttpResponseMessage response)
++            {
++                if (pending.Original is not null || response.StatusCode != HttpStatusCode.UnprocessableEntity) return;
++                var refusal = await response.Content.ReadFromJsonAsync<Refusal>(cancellationToken);
++                if (refusal is { Code: "NotAccepted" } && refusal.Key == pending.Key)
++                    await store.Refuse(pending, cancellationToken);
++            }
++
+             string? reference;
+             if (lookup.StatusCode == HttpStatusCode.OK)
+             {
+@@ -71,6 +80,7 @@
+                 };
+                 request.Headers.Add("Idempotency-Key", pending.Key);
+                 using var reply = await client.SendAsync(request, cancellationToken);
++                await CheckRefusal(reply);
+                 if (reply.StatusCode == HttpStatusCode.Conflict)
+                     logger.LogError("Partner rejected the stored idempotency key {Key}.", pending.Key);
+                 if (reply.StatusCode is not (HttpStatusCode.Created or HttpStatusCode.OK)) return;
+@@ -78,10 +88,11 @@
+             }
+             else
+             {
++                await CheckRefusal(lookup);
+                 return;
+             }
+
+-            if (!string.IsNullOrEmpty(reference))
++            if (!string.IsNullOrWhiteSpace(reference))
+                 await store.Complete(pending, reference, cancellationToken);
+         }
+         catch (Exception ex) when (!cancellationToken.IsCancellationRequested &&
+--- a/src/Fulfillment.Application/ReservationRoute.cs
++++ b/src/Fulfillment.Application/ReservationRoute.cs
+@@ -2,9 +2,9 @@
+
+ namespace Fulfillment.Application;
+
+-internal sealed record ReservationRoute(string Default, FrozenDictionary<string, string?> Overrides)
++internal sealed record ReservationRoute(string[] Default, FrozenDictionary<string, string[]> Overrides)
+ {
+-    public string? ForOrder(string orderId) => Overrides.GetValueOrDefault(orderId, Default);
++    public string[] ForOrder(string orderId) => Overrides.GetValueOrDefault(orderId, Default);
+
+     public static ReservationRoute Register(WebApplicationBuilder builder)
+     {
+@@ -24,17 +24,17 @@
+         var offers = builder.Configuration.GetSection("PartnerCapabilities").Get<Dictionary<string, string[]>>() ?? [];
+         var permitted = allowed.Prepend(provider).Distinct(StringComparer.Ordinal).ToArray();
+
+-        string? Select(string id)
++        string[] Select(string id)
+         {
+             var required = needs.GetValueOrDefault(id) ?? [];
+             var eligible = permitted.Where(name => required.All(service =>
+                 (offers.GetValueOrDefault(name) ?? []).Contains(service, StringComparer.Ordinal)));
+             var preferred = customers.TryGetValue(id, out var customer) ? preferences.GetValueOrDefault(customer) : null;
+-            return eligible.OrderByDescending(name => name == preferred).FirstOrDefault();
++            return eligible.OrderByDescending(name => name == preferred).ToArray();
+         }
+
+         var overrides = customers.Keys.Union(needs.Keys).ToFrozenDictionary(id => id, Select, StringComparer.Ordinal);
+-        return new(provider, overrides);
++        return new(permitted, overrides);
+
+         void RegisterClient(string name, int port) =>
+             builder.Services.AddHttpClient(name, client =>
