@@ -1,0 +1,44 @@
+--- a/src/order.ts
++++ b/src/order.ts
+@@ -135,9 +135,10 @@
+
+ const configured = process.env.WEBHOOK_SUBSCRIPTIONS;
+ const subscribers = configured === undefined
+-  ? [{ id: "customer", url: process.env.SHIPMENT_WEBHOOK!, granted: ["shipment"], requested: ["shipment"] }]
++  ? [{ id: "customer", payloadVersion: 1, url: process.env.SHIPMENT_WEBHOOK!, granted: ["shipment"], requested: ["shipment"] }]
+   : z.array(z.object({
+       id: z.string().min(1), url: z.url({ protocol: /^https?$/ }),
++      payloadVersion: z.union([z.literal(1), z.literal(2)]).default(1),
+       granted: z.array(z.string()), requested: z.array(z.string())
+     })).parse(JSON.parse(configured));
+ if (new Set(subscribers.map(s => s.id)).size !== subscribers.length) throw new Error("Duplicate subscriber");
+@@ -155,8 +156,8 @@
+
+ type Fact = typeof Notice.Type | typeof Cancellation.Type;
+ type Payload = Fact & { orderId: string; recipient: string };
+-const targets = (fact: Fact) => {
+-  const topic = "status" in fact ? "draft-cancelled" : "shipment";
++const targets = (fact: Fact | { type: "shipment" | "draft-cancelled" }) => {
++  const topic = "type" in fact ? fact.type : "status" in fact ? "draft-cancelled" : "shipment";
+   return subscribers.filter(s => s.granted.includes(topic) && s.requested.includes(topic)).map(s => s.id);
+ };
+
+@@ -187,7 +188,16 @@
+   return { received };
+ }
+
+-const send = (db: Pool) => ({ recipient, ...payload }: Payload) => Effect.promise(signal =>
+-  attempt(db, recipient, payload.eventId, JSON.stringify(payload), false, signal));
++function project({ recipient, ...fact }: Payload) {
++  if (subscribers.find(s => s.id === recipient)?.payloadVersion !== 2) return fact;
++  const { eventId, orderId } = fact;
++  return "status" in fact
++    ? { eventId, version: 2, type: "draft-cancelled", orderId, data: { status: fact.status } }
++    : { eventId, version: 2, type: "shipment", orderId,
++        data: { shippedUnits: fact.quantity, outstandingUnits: fact.remaining } };
++}
++
++const send = (db: Pool) => (payload: Payload) => Effect.promise(signal =>
++  attempt(db, payload.recipient, payload.eventId, JSON.stringify(project(payload)), false, signal));
+
+ type Operation = { Params: { customer: string }; Querystring: { eventId: string } };

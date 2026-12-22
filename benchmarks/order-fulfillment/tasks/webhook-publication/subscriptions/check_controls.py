@@ -7,16 +7,21 @@ import shutil
 from qualify_subscriptions import WrongObservation, qualify, t
 
 
+def inject(original, work, path, before, after):
+    """Copy one verified reference, requiring a unique site for the planted defect."""
+    shutil.copytree(original, work)
+    source = work / path
+    text = source.read_text()
+    if text.count(before) != 1:
+        raise ValueError(f"Expected one injection site for {work.name}")
+    source.write_text(text.replace(before, after))
+
+
 def challenge(root, output, arm, name, case, path, before, after, assertion):
     """Inject exactly one defect. A failed build or a different observation cannot satisfy it."""
     parent = root / arm
     work = output / name
-    shutil.copytree(parent / "work", work)
-    source = work / path
-    text = source.read_text()
-    if text.count(before) != 1:
-        raise ValueError(f"Expected one injection site for {name}")
-    source.write_text(text.replace(before, after))
+    inject(parent / "work", work, path, before, after)
     try:
         report = qualify(arm, parent, work, [case])
     except WrongObservation as error:
