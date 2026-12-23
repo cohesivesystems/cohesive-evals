@@ -142,3 +142,7 @@ diagnostic. The offline tests read the checked-in evidence. The three live
 [controls](controls/) change the provider, invent a release ticket and
 abandon compensation in separate conventional copies. Only the intended
 named ledger failures count as detections.
+
+## Follow-up
+
+[Durable Process replay](durable/README.md) compares native receipt-driven compensation with this original reference and Alchemy.
