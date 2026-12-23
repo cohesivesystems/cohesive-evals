@@ -146,3 +146,5 @@ named ledger failures count as detections.
 ## Follow-up
 
 [Durable Process replay](durable/README.md) compares native receipt-driven compensation with this original reference and Alchemy.
+
+[Compact binding replay](bindings/README.md) shares gateway declarations and binds the order lookup from the subscription. It also tests replacing the application while each provider reply is outstanding.
