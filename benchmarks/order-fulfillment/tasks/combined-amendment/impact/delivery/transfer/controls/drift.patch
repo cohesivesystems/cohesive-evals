@@ -1,0 +1,7 @@
+--- a/src/Fulfillment.Application/TransferWorker.cs
++++ b/src/Fulfillment.Application/TransferWorker.cs
+@@ -52,3 +52,3 @@
+         {
+-            Content = JsonContent.Create(new { item.OrderId, item.From, item.To, item.Provider,
++            Content = JsonContent.Create(new { item.OrderId, item.From, item.To, Provider = "delta",
+                 item.Quantity, reference = item.Ticket })

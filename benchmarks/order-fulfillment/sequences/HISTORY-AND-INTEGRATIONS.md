@@ -117,10 +117,16 @@ subscription filters while recovering a lost reply. Preserve acknowledged
 recipients, reject ineligible moves and keep owner-only and rolled-back edits
 silent. Provider selection gates assignment. No external reservation runs here.
 
-The broader integration scenario still requires live reservation and
-authorized inspection through MCP. Before relying on the full provider
-and webhook guarantees, carry the same application and committed data
-forward, add the single-provider contract from v1 and recheck P1–P7 and
+[C5 · Transfer the reservation after a warehouse move](../tasks/combined-amendment/impact/delivery/transfer/task.md)
+adds an independent stock provider to the C4 assignment. Reserve the replacement
+before releasing the original unit. If release refuses, undo the replacement.
+Verify the same move identity and original provider through a lost reply at
+each step, even after changing routing preferences. The assignment and
+customer notification remain committed. Qualify one unsettled move per order.
+
+The broader integration scenario still requires authorized inspection through MCP.
+Before relying on the full provider and webhook guarantees, carry the same
+application and committed data forward, add the single-provider contract from v1 and recheck P1–P7 and
 W1–W10 in order. C4 qualifies a subset of notification behavior. Do not
 splice together independently authored checkpoints. Verify that preview
 leaves orders, reservations and deliveries unchanged, rebuilding internal
