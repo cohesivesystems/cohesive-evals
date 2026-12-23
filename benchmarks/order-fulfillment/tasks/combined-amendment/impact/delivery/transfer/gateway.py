@@ -7,6 +7,7 @@ from secrets import token_hex
 import time
 from urllib.parse import unquote
 
+from provider import Provider
 from receiver import Customer, LOCK
 
 BOOK = {}
@@ -73,6 +74,14 @@ class Gateway(Customer):
             self.reply(item[2])
         else:
             self.send_error(404)
+
+    def do_POST(self):
+        """Accept buffered or chunked request bodies through the shared provider decoder."""
+        try:
+            data = json.loads(Provider.body(self))
+        except ValueError:
+            data = None
+        self.receive(self.headers.get("Idempotency-Key"), data)
 
     def receive(self, key, data, **evidence):
         """Pin the exact intent, apply it once and optionally block its reply and lookups."""
