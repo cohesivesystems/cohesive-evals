@@ -5,7 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 import shutil
 
-from qualify_transfer import GATEWAY, HERE, c2, c4, check, dump, prior, read_json, receivers
+from qualify_c5 import GATEWAY, HERE, c2, c4, check, dump, prior, read_json, receivers
 
 
 FAULTS = {

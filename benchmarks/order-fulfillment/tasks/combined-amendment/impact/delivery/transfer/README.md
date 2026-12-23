@@ -129,9 +129,9 @@ Cohesive's C3 parent and the policy replay for C4. Use the extracted
 must be new.
 
 ```sh
-python3.11 qualify_transfer.py conventional "$c3_conventional" "$c4_conventional" "$out/conventional"
-python3.11 qualify_transfer.py alchemy "$c3_alchemy" "$c4_alchemy" "$out/alchemy"
-python3.11 qualify_transfer.py cohesive "$c3_publication" "$c4_policy" "$out/cohesive" --feed "$feed"
+python3.11 qualify_c5.py conventional "$c3_conventional" "$c4_conventional" "$out/conventional"
+python3.11 qualify_c5.py alchemy "$c3_alchemy" "$c4_alchemy" "$out/alchemy"
+python3.11 qualify_c5.py cohesive "$c3_publication" "$c4_policy" "$out/cohesive" --feed "$feed"
 python3.11 probe_transfer.py "$c3_conventional" "$c4_conventional" "$out/controls"
 python3.11 -m unittest test_c5_ledger test_c5_evidence
 ```

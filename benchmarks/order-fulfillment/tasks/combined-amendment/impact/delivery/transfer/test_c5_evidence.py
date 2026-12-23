@@ -2,7 +2,7 @@
 
 import unittest
 
-from qualify_transfer import HERE, MANIFEST, c2, c4, prior, read_json, sha
+from qualify_c5 import HERE, MANIFEST, c2, c4, prior, read_json, sha
 from transfer_checks import CASES, WAITING, ledger
 import test_c4_evidence
 
