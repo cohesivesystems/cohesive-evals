@@ -1,0 +1,89 @@
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -26,6 +26,6 @@
+     {
+         var lifecycle = new OrderLifecycle();
+-        (Orders, Inventory, Reservations, Intake, Decisions) = Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding),
+-            entities => (entities.Entity<Order>(), entities.Entity<InventoryItem>(), entities.Entity<Reservation>(), entities.Entity<AcceptedOrder>(), entities.Entity<SkippedField>()));
++        (Orders, Inventory, Reservations, Intake, Decisions, Departures) = Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding),
++            entities => (entities.Entity<Order>(), entities.Entity<InventoryItem>(), entities.Entity<Reservation>(), entities.Entity<AcceptedOrder>(), entities.Entity<SkippedField>(), entities.Entity<Departure>()));
+         ReservationOrder = Reservations.References(reservation => reservation.OrderId, Orders);
+         ReservationItem = Reservations.References(reservation => reservation.Sku, Inventory);
+@@ -50,4 +50,5 @@
+     public DomainEntity<Reservation> Reservations { get; }
+     internal DomainEntity<SkippedField> Decisions { get; }
++    internal DomainEntity<Departure> Departures { get; }
+     internal DomainEntity<AcceptedOrder> Intake { get; }
+     /// <summary>Reservation-to-order semantic reference, reusable by queries and later processes.</summary>
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -59,4 +59,5 @@
+             storage.Entity(domain.Reservations, mappings.Reservations);
+             var convention = new PostgresEntityMappingConvention(System.Text.Json.JsonNamingPolicy.SnakeCaseLower);
++            storage.Entity(domain.Departures, convention.For(domain.Departures, "public", "departures").Build());
+             storage.Entity(domain.Decisions, convention.For(domain.Decisions, "public", "skipped_dates").Build());
+             storage.Entity(domain.Intake, convention.For(domain.Intake, "public", "cohesive_intake").Build());
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -76,8 +76,15 @@
+             var found = await process.PointRead(domain.Intake, edit.Id);
+             if (found.Entity == null) return false;
+-            if (!edit.Eligible && found.Entity.Warehouse != edit.Warehouse) return false;
++            if (found.Entity.Warehouse != edit.Warehouse)
++            {
++                if (!edit.Eligible) return false;
++                // Each successfully transferred reservation can fund just one departure.
++                var taken = await process.PointRead(domain.Departures, edit.DepartureId);
++                if (taken.Entity != null) return false;
++                await process.Transition(depart, edit.DepartureId, edit);
++            }
+             await process.Transition(AssignmentChange.Transition, edit.Id, edit);
+             return true;
+-        }, id: "intake/warehouse", revision: "2");
++        }, id: "intake/warehouse", revision: "3");
+
+         Process.Atomic<Edit, bool>("RescheduleOrder", async (process, edit) =>
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -20,10 +20,19 @@
+     string Requested, string Retained, string ProtectedBy);
+
++[DomainEntity(typeof(FulfillmentDomain), "example/departure")]
++internal sealed record Departure([property: JsonPropertyName("id")] string Id,
++    [property: JsonPropertyName("partition")] string Partition, string OrderId);
++
+ internal sealed partial class PartnerOrders
+ {
+-    internal sealed record WarehouseEdit(string Id, string Warehouse, string Operator, bool Eligible);
++    internal sealed record WarehouseEdit(string Id, string Warehouse, string Operator, bool Eligible, string DepartureId);
++
++    readonly Transition<Departure, WarehouseEdit, bool> depart =
++        domain.Departures.Transition<WarehouseEdit, bool>(new("intake/depart"), new("1"), t => t
++            .CreatesFrom(new("departure"), edit => new Departure(edit.DepartureId, Partition, edit.Id))
++            .Return(true));
+
+     internal readonly TransitionChange<AcceptedOrder, WarehouseEdit, bool, WarehouseChange> AssignmentChange =
+-        domain.Intake.Transition<WarehouseEdit, bool>(new("intake/assign"), new("2"), t => t
++        domain.Intake.Transition<WarehouseEdit, bool>(new("intake/assign"), new("3"), t => t
+             .Set(x => x.Warehouse, (_, edit) => edit.Warehouse)
+             .Set(x => x.WarehouseOwner, (_, edit) => edit.Operator)
+@@ -74,9 +83,8 @@
+             var order = await orders.TryGetEntity(context, id, new(partitionKey: Partition));
+             if (order is null) return Results.NotFound();
+-            if (order.Warehouse != input.Warehouse &&
+-                await transfers.ReadAsync(context, id) is { Result: not "Transferred" })
+-                return Results.Conflict();
++            var transfer = await transfers.ReadAsync(context, id);
++            var origin = transfer is { Result: "Transferred" } ? transfer.Emission.Value : "initial";
+             var eligible = planner.Choose(order.Partner, input.Warehouse).Destination is not null;
+-            var result = await set.ExecuteAsync(context, new WarehouseEdit(id, input.Warehouse, actor.Actor, eligible));
++            var result = await set.ExecuteAsync(context, new WarehouseEdit(id, input.Warehouse, actor.Actor, eligible, id + "/" + origin));
+             return result.RequireResult() ? Results.NoContent() : Results.Conflict();
+         });
+@@ -110,5 +118,5 @@
+             if (order is null) return Results.NotFound();
+
+-            var edit = new WarehouseEdit(id, skipped.Requested, user.FindFirstValue(ClaimTypes.NameIdentifier)!, true);
++            var edit = new WarehouseEdit(id, skipped.Requested, user.FindFirstValue(ClaimTypes.NameIdentifier)!, true, "");
+             var (result, move) = AssignmentChange.Execute(order, edit, new("warehouse/preview"));
+             if (!result.IsAccepted || !result.Outcome) return Results.Conflict();

@@ -131,6 +131,12 @@ the original hold, assignment and notifications across restart. Reject a
 competing move while pending and a withdrawal after release or normal
 compensation has started.
 
+[C7 · Protect a move before transfer admission](../tasks/combined-amendment/impact/delivery/transfer/withdrawal/admission/task.md)
+starts at the assignment commit. Reject a competing warehouse change even
+when the stock worker has not started the new transfer, or a prior successful
+one remains visible. Retain this protection on restart. Once the reservation
+has moved, let a later assignment proceed under the current routing policy.
+
 The broader integration scenario still requires authorized inspection through MCP.
 Before relying on the full provider and webhook guarantees, carry the same
 application and committed data forward, add the single-provider contract from v1 and recheck P1–P7 and

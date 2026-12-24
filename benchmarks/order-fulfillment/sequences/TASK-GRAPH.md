@@ -47,6 +47,7 @@ flowchart TD
   C3 --> C4[C4 Deliver warehouse change notifications]
   C4 --> C5[C5 Transfer a reservation after a warehouse move]
   C5 --> C6[C6 Stop a pending reservation transfer]
+  C6 --> C7[C7 Protect a warehouse move before transfer admission]
   I7 --> R1["I7.1 Release an override"] --> R2["I7.2 Choose a source per field"]
   R2 --> R3["I7.3 Explain decisions"] --> R4["I7.4 Expire proposals"]
   R4 --> R5["I7.5 Recompute existing orders"] --> R6["I7.6 Preview a policy"]
