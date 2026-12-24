@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -100,7 +100,7 @@
+         var warehouse = routing.Warehouse;
+         if (input.Warehouse != "" && input.Warehouse != warehouse)
+         {
+-            if (routing.ProtectedBy == "")
++            if (input.Warehouse != "")
+                 warehouse = input.Warehouse;
+             else
+             {

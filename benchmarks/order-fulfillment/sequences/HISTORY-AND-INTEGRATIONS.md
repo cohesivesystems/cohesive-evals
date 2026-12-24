@@ -92,6 +92,42 @@ Start from v1 `remainder`. [First qualification PR scope](https://github.com/coh
 
 ## Combined follow-up
 
-An amendment changes the warehouse on an order awaiting its first reservation. A manual override blocks the change. An operator wants to see why, preview accepting the change and identify who would receive the reservation request and warehouse-change notifications. Then expose the same authorized inspection through MCP.
+[C1 · Preserve the warehouse assignment](../tasks/combined-amendment/README.md)
+starts a continuous application path at the I8 handoff. A mixed amendment
+requests a new warehouse and date, reduces the quantity and changes a note.
+Verify the two independent override decisions after another edit, restart
+and replay. No external reservation or notification is due yet.
 
-Qualify this separately on one continuous path. Start at I8, add the single-provider reservation contract from v1, then apply P1–P7 and W1–W9 in order. Add warehouse-change subscriptions and a reservation request on approval. Recheck each prerequisite on this new parent before reuse. Never splice together independently authored checkpoints. Compare the preview with execution on a disposable copy and verify that previewing changes no live orders, reservations or deliveries. Check that rebuilding internal state stays silent and only an explicit replay sends historical notifications.
+[C2 · Explain and preview a blocked assignment](../tasks/combined-amendment/preview/README.md)
+continues each C1 application. Keep the past decision distinct from the
+current warehouse and compare each forecast with an actual assignment on
+a disposable copy. Check for writes, extra partner calls and changes in
+inventory or order history.
+
+[C3 · Preview provider and recipient selection](../tasks/combined-amendment/impact/README.md)
+extends the same console review. Calculate the first provider that could
+handle the whole order and the subscriptions that would receive a move.
+Test policy changes on restart and verify that the preview leaves the database
+and external services untouched. It predicts a route before live admission.
+
+[C4 · Deliver warehouse-change notifications](../tasks/combined-amendment/impact/delivery/task.md)
+takes each application's C3 database forward on separate restores. Recheck the
+forecast, execute the assignment and observe actual HTTP delivery. Change
+subscription filters while recovering a lost reply. Preserve acknowledged
+recipients, reject ineligible moves and keep owner-only and rolled-back edits
+silent. Provider selection gates assignment. No external reservation runs here.
+
+[C5 · Transfer the reservation after a warehouse move](../tasks/combined-amendment/impact/delivery/transfer/task.md)
+adds an independent stock provider to the C4 assignment. Reserve the replacement
+before releasing the original unit. If release refuses, undo the replacement.
+Verify the same move identity and original provider through a lost reply at
+each step, even after changing routing preferences. The assignment and
+customer notification remain committed. Qualify one unsettled move per order.
+
+The broader integration scenario still requires authorized inspection through MCP.
+Before relying on the full provider and webhook guarantees, carry the same
+application and committed data forward, add the single-provider contract from v1 and recheck P1–P7 and
+W1–W10 in order. C4 qualifies a subset of notification behavior. Do not
+splice together independently authored checkpoints. Verify that preview
+leaves orders, reservations and deliveries unchanged, rebuilding internal
+state stays silent and only explicit replay sends historical notifications.
