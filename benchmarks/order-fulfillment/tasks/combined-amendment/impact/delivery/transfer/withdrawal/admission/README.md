@@ -13,6 +13,10 @@ previews and seven customer delivery schedules. Across the three new
 schedules each application completed seven moves with 14 fresh provider
 operations. A denied move added no reservation or customer notification.
 
+The later [SDK replay](exclusive/README.md) removes the application's
+Departure entity and assignment Process wrapper. Its results and SDK pin
+are separate from the original comparison.
+
 ## What the barrier proves
 
 An order starts in west. Operator B moves it to east. While stock work
