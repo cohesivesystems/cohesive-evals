@@ -1,6 +1,6 @@
 """Verify SDK replay provenance and reuse the frozen independent delivery and fault assertions."""
 
-from replay import ARM, HERE, MANIFEST, c4, read_json, sha
+from replay_policy import ARM, HERE, MANIFEST, c4, read_json, sha
 import test_c4_evidence
 
 

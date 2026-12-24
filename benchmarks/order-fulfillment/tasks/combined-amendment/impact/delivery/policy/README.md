@@ -1,6 +1,6 @@
 # C4 · Version warehouse notifications at commit boundaries
 
-[Application diff](policy.patch) · [Replay](replay.py) · [Receiver evidence](results.json) · [Evidence tests](test_policy.py)
+[Application diff](policy.patch) · [Replay](replay_policy.py) · [Receiver evidence](results.json) · [Evidence tests](test_policy.py)
 
 The [original C4 implementation](../cohesive.patch) stored snapshots of
 subscription settings, hashed each set into a new event identity and started
@@ -72,7 +72,7 @@ C3 source and both database hashes, reconstructs original C4 and checks its
 source digest before updating packages and applying the application patch.
 
 ```sh
-python3.11 replay.py "$publication" "$feed" "$out/cohesive"
+python3.11 replay_policy.py "$publication" "$feed" "$out/cohesive"
 python3.11 ../qualify_c4.py conventional "$conv" "$out/conventional"
 python3.11 ../qualify_c4.py alchemy "$alc" "$out/alchemy"
 python3.11 ../check_faults.py "$conv" "$out/controls"
