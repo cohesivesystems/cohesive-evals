@@ -103,3 +103,20 @@ python3.11 qualify_c1.py grade "$out/conventional" "$out/overwrite" --control ov
 python3.11 qualify_c1.py grade "$out/cohesive" "$out/actor" --control actor
 python3.11 qualify_c1.py grade "$out/alchemy" "$out/note" --control note
 ```
+
+## Following the continuous path
+
+Continue from C1 through [C2 assignment review](preview/README.md),
+[C3 impact](impact/README.md), [C4 notification](impact/delivery/README.md)
+and [C5 reservation transfer](impact/delivery/transfer/README.md).
+Each SDK replay retains its predecessor. The [C5 binding comparison](impact/delivery/transfer/bindings/README.md)
+contains the last Cohesive application overlay and interrupted upgrade checks.
+
+Run the offline evidence and control tests from this directory with Python 3.11.
+
+```sh
+find . -name 'test_*.py' -exec dirname {} \; | sort -u | while read -r directory
+do
+    (cd "$directory" && python3.11 -m unittest discover) || exit 1
+done
+```
