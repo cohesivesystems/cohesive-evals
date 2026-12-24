@@ -124,6 +124,13 @@ Verify the same move identity and original provider through a lost reply at
 each step, even after changing routing preferences. The assignment and
 customer notification remain committed. Qualify one unsettled move per order.
 
+[C6 · Stop a pending transfer](../tasks/combined-amendment/impact/delivery/transfer/withdrawal/task.md)
+lets an operator cancel one visible transfer before release. Recover the
+actual reservation outcome and undo only a confirmed replacement. Preserve
+the original hold, assignment and notifications across restart. Reject a
+competing move while pending and a withdrawal after release or normal
+compensation has started.
+
 The broader integration scenario still requires authorized inspection through MCP.
 Before relying on the full provider and webhook guarantees, carry the same
 application and committed data forward, add the single-provider contract from v1 and recheck P1–P7 and
