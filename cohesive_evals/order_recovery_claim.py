@@ -218,18 +218,20 @@ def check_history(data, results, *, sdk_guard=False):
     effects = []
     keys = set()
     for row in data["cases"]:
-        check_provider(row, results[row["order"]], effects, keys, sdk_guard=sdk_guard)
+        order = row["order"]
+        case = CASES[order]
+        interrupted = sdk_guard and case.reconcile
+        method = "Lookups" if interrupted else "Invocations"
+        payment_key = row["recovery"]["messages"][0][method][0]["key"]
+        lookups = 2 if interrupted or not case.paid else 1
+        check_provider(row, results[order], effects, keys, case, payment_key, lookups)
     if effects != data["effects"]:
         raise ValueError("Provider effects disagree with observed requests")
 
 
-def check_provider(row, result, effects, keys, *, sdk_guard):
+def check_provider(row, result, effects, keys, case, payment_key, lookups):
     """Check one order against the independent sequence of charge IDs and used keys."""
     order = row["order"]
-    case = CASES[order]
-    interrupted = sdk_guard and case.reconcile
-    method = "Lookups" if interrupted else "Invocations"
-    payment_key = row["recovery"]["messages"][0][method][0]["key"]
     reference = f"shop-1-{order}-authorization"
     calls = row["requests"]
     history = []
@@ -263,7 +265,8 @@ def check_provider(row, result, effects, keys, *, sdk_guard):
         keys.add(key)
         return effect
 
-    expected_calls = (4 if case.paid else 3) + int(interrupted and case.paid)
+    # Reserve, optional original payment and booking, then lookup(s) or one retry.
+    expected_calls = 1 + 2 * int(case.paid) + (lookups if case.reconcile else 1)
     if len(calls) != expected_calls or payment_key in keys:
         raise ValueError("Wrong request count or reused payment key")
     post("reserve")
@@ -274,8 +277,8 @@ def check_provider(row, result, effects, keys, *, sdk_guard):
     if row["initial"] != history or row["local"]["receipt"] != receipt:
         raise ValueError("Wrong original submission or local receipt")
     if case.reconcile:
-        statuses = [200] * (2 if interrupted else 1) if case.paid else [404, 404]
-        for status in statuses:
+        status = 200 if case.paid else 404
+        for _ in range(lookups):
             if next(observed) != {
                 "method": "GET",
                 "reference": reference,

@@ -13,6 +13,7 @@ from cohesive_evals import (
     order_recovery_claim,
     order_recovery_commit_loss,
     order_recovery_dispatch,
+    order_recovery_host,
     order_recovery_intervention,
     order_recovery_reference,
 )
@@ -295,6 +296,7 @@ class Study:
     sdk: str = SDK
     server_args: tuple[str, ...] = ()
     supervisor: str | None = None
+    extra_promotions: int = 0
 
     def database_args(self, probe):
         """Pin the complete container command, including any crash supervisor."""
@@ -302,7 +304,9 @@ class Study:
             return self.server_args
         script = (probe / self.source / self.supervisor).read_text()
         # The first primary listens on 5432. Each promotion advances one port.
-        script = script.replace("@last_port@", str(5432 + len(self.cases)))
+        script = script.replace(
+            "@last_port@", str(5432 + len(self.cases) + self.extra_promotions)
+        )
         return ("sh", "-ec", script, "shipping-restart", *self.server_args)
 
     def patches(self, probe):
@@ -442,7 +446,7 @@ LAG = Study(
 )
 
 
-def lag_variant(name, parent, cases, check, history, *, sdk=None):
+def lag_variant(name, parent, cases, check, history, *, sdk=None, extra_promotions=0):
     """Reuse the pinned standby and build inputs while extending the worker and assertions."""
     return Study(
         name,
@@ -453,6 +457,7 @@ def lag_variant(name, parent, cases, check, history, *, sdk=None):
         sdk=sdk or parent.sdk,
         server_args=parent.server_args,
         supervisor=parent.supervisor,
+        extra_promotions=extra_promotions,
     )
 
 
@@ -488,6 +493,17 @@ SDK_GUARD = lag_variant(
     partial(order_recovery_claim.check_case, sdk_guard=True),
     partial(order_recovery_claim.check_history, sdk_guard=True),
     sdk="483707a7d289423c4c8f4ab392f11dfc2d586376",
+)
+
+
+HOST_RECOVERY = lag_variant(
+    "host-recovery",
+    SDK_GUARD,
+    order_recovery_host.CASES,
+    order_recovery_host.check_case,
+    order_recovery_host.check_history,
+    sdk="b06dd47884b7b28bb16bbe6db48a3ca23aab6fa9",
+    extra_promotions=len(order_recovery_host.REPEATED),
 )
 
 
@@ -541,6 +557,13 @@ def main():
     parser.add_argument("--work", type=Path)
     parser.set_defaults(study=TAKEOVER)
     studies = parser.add_mutually_exclusive_group()
+    studies.add_argument(
+        "--host-recovery",
+        dest="study",
+        action="store_const",
+        const=HOST_RECOVERY,
+        help="Crash the recovery host or lose a confirmed guard on a second promotion",
+    )
     studies.add_argument(
         "--sdk-guard",
         dest="study",
