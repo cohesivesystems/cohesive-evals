@@ -14,6 +14,7 @@ How well can a coding agent extend an existing fulfillment system while preservi
 | [Alchemy shipment probe](probes/alchemy-native/README.md) | Can raw PostgreSQL and native Alchemy preserve receipts and rebuild shipping history across a restart? |
 | [Oracle protocol](domain/oracle-v1.md) | How do graders request expected transitions, pages, decisions and reports from Python or another executable? |
 | [Scoring guide](scoring/README.md) | How do observed results become scores for new and preserved behavior? |
+| [Inventory concurrency](runtime-performance/concurrency/README.md) | How do optimistic and serialized commands behave when reservations compete for stock on PostgreSQL? |
 
 The [development pilot](tasks/README.md) contains the current task packets, graders and session evidence. The [evaluation glossary](../../GLOSSARY.md) explains the experimental terms. Keep these guides and future requests outside participant workspaces.
 
