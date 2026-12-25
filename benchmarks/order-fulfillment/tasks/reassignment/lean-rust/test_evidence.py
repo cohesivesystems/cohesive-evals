@@ -1,0 +1,57 @@
+"""Check the two-store reassignment evidence without provisioning databases."""
+import unittest
+
+from cohesive_evals.evidence import read_json, sha
+from qualify_moves import HERE, SDK, cutover, moves, search
+
+
+class Reassignment(unittest.TestCase):
+    """Bind observations to the exact prior deployment, grader and serial moves."""
+
+    def setUp(self):
+        """Require a complete successful run."""
+        report = read_json(HERE / "report.json")
+        self.assertTrue(report["passed"])
+        self.data = report["conditions"]
+
+    def test_inputs(self):
+        """The old application is identical across the upgrade and initially lacks reviews."""
+        prior = read_json(cutover.HERE / "report.json")["conditions"]
+        self.assertEqual(self.data["predecessor"], cutover.SDK)
+        self.assertEqual(self.data["priorArtifact"], prior["artifact"])
+        self.assertEqual(self.data["build"]["sdk"], SDK)
+        self.assertEqual(self.data["entry"], sha(HERE / "Reassignment.lean"))
+        self.assertEqual(self.data["grader"], sha(HERE.parent / "verify_moves.py"))
+        self.assertEqual(self.data["image"], search.IMAGE)
+        self.assertEqual(self.data["previousStatus"], 404)
+        for key in ("database", "search"):
+            self.assertRegex(self.data["stores"][key], r"^[0-9a-f]{64}$")
+
+    def test_history(self):
+        """Reversing and repeating a move yields three identities without rewriting H."""
+        result = self.data["observations"]
+        self.assertEqual(result["kind"], "passed")
+        self.assertEqual(result["restartBoundaries"], 3)
+        rows = result["items"]
+        self.assertEqual(len({r["id"] for r in rows if isinstance(r["id"], str) and r["id"]}), 3)
+        forward = [moves.LINE, moves.OLD, moves.NEW]
+        reverse = [moves.LINE, moves.NEW, moves.OLD]
+        self.assertEqual([[r["lineId"], r["previousOrderId"], r["orderId"]] for r in rows],
+                         [forward, reverse, forward])
+        self.assertEqual(result["unrelatedVersion"], self.data["stores"]["versions"]["H"])
+        self.assertEqual(self.data["replayBatch"], 69)
+        self.assertTrue(self.data["settledAtPause"])
+
+    def test_commit_failure(self):
+        """A deferred rollback retains one pending event while both search pages converge."""
+        fault = self.data["fault"]
+        self.assertEqual(fault["pendingAfterAbort"], 1)
+        self.assertTrue(fault["searchConvergedDuringFault"])
+        row = fault["reviewAfterReplay"]
+        self.assertTrue(row["id"])
+        self.assertEqual(row, dict(id=row["id"], lineId=moves.LINE,
+                                   previousOrderId=moves.OLD, orderId=moves.NEW))
+
+
+if __name__ == "__main__":
+    unittest.main()
