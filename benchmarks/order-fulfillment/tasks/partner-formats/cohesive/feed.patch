@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -19,7 +19,7 @@
+ builder.Services.AddSingleton<PartnerOrders>(s => ((FulfillmentBackend)s.GetRequiredService<IFulfillmentBackend>()).Intake);
+ PartnerFeed.Register(builder.Services, builder.Configuration);
+ var app = builder.Build();
+-if (app.Configuration["PartnerFeed:Url"] is not null)
++if (app.Configuration["PartnerFeed:Url"] is not null || app.Configuration["CartonFeed:Url"] is not null)
+     await PostgresIngestionLedger.MigrateAsync(app.Services.GetRequiredService<NpgsqlDataSource>());
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
+ if (builder.Configuration["seed"] is { } seedFile)

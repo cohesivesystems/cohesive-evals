@@ -1,0 +1,116 @@
+diff --git a/src/Fulfillment.Application/PartnerCommitmentBootstrap.cs b/src/Fulfillment.Application/PartnerCommitmentBootstrap.cs
+deleted file mode 100644
+index 217d059..0000000
+--- a/src/Fulfillment.Application/PartnerCommitmentBootstrap.cs
++++ /dev/null
+@@ -1,40 +0,0 @@
+-using Cohesive.Adapters.Postgres;
+-using Npgsql;
+-
+-namespace Fulfillment.Application;
+-
+-internal sealed class PartnerCommitmentBootstrap(PostgresPersistenceRegistration storage, string site,
+-    WarehousePublication publication, ILogger<PartnerCommitmentBootstrap> logger) : BackgroundService
+-{
+-    public override async Task StartAsync(CancellationToken cancellationToken)
+-    {
+-        // Ensure the lock row before listening. A host serving published pick pages
+-        // can also start during a database outage, so retry initialization there.
+-        try
+-        {
+-            await storage.InitializePartitionAsync(site, cancellationToken);
+-        }
+-        catch (NpgsqlException ex) when (publication.IsActive && ex.IsTransient)
+-        {
+-            logger.LogWarning(ex, "Partner commitment policy initialization is waiting for PostgreSQL");
+-            await base.StartAsync(cancellationToken);
+-        }
+-    }
+-
+-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+-    {
+-        while (true)
+-        {
+-            await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
+-            try
+-            {
+-                await storage.InitializePartitionAsync(site, stoppingToken);
+-                return;
+-            }
+-            catch (NpgsqlException ex) when (ex.IsTransient)
+-            {
+-                // Published reads can continue while the database is unavailable.
+-            }
+-        }
+-    }
+-}
+diff --git a/src/Fulfillment.Application/PartnerDelivery.cs b/src/Fulfillment.Application/PartnerDelivery.cs
+index 40e0871..6962adb 100644
+--- a/src/Fulfillment.Application/PartnerDelivery.cs
++++ b/src/Fulfillment.Application/PartnerDelivery.cs
+@@ -51,7 +51,7 @@ internal static class PartnerDelivery
+             },
+             new()
+             {
+-                Parallelism = 16,
++                RetryTransientStartup = true, Parallelism = 16,
+                 RetryAfter = TimeSpan.FromMilliseconds(1250),
+                 MaximumRetryDelay = TimeSpan.FromMilliseconds(1250)
+             },
+diff --git a/src/Fulfillment.Application/PaymentAuthorizationWorker.cs b/src/Fulfillment.Application/PaymentAuthorizationWorker.cs
+index 22d9636..71c2356 100644
+--- a/src/Fulfillment.Application/PaymentAuthorizationWorker.cs
++++ b/src/Fulfillment.Application/PaymentAuthorizationWorker.cs
+@@ -25,7 +25,7 @@ internal static class PaymentDelivery
+             "authorizations", "authorizations/by-key", "declined", HttpStatusCode.UnprocessableEntity);
+         return storage.DeliverFrom(domain.PaymentAuthorizations, FulfillmentStoragePolicy.LocalPartition,
+             logger, routes => routes.Bind(effect, provider, Project),
+-            new() { Parallelism = 16, RetryAfter = TimeSpan.FromMilliseconds(1250) },
++            new() { RetryTransientStartup = true, Parallelism = 16, RetryAfter = TimeSpan.FromMilliseconds(1250) },
+             ct => OperationContext.Create(cancellationToken: ct).WithIdentityContext(FulfillmentDemoIdentity.Context));
+     }
+
+diff --git a/src/Fulfillment.Application/Program.cs b/src/Fulfillment.Application/Program.cs
+index 6cf76d1..de85da2 100644
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -1,3 +1,4 @@
++using Cohesive.Adapters.AspNet;
+ using Cohesive.Adapters.AspNet.Services;
+ using Cohesive.Adapters.Postgres;
+ using Cohesive.Adapters.Postgres.Integrations;
+@@ -35,9 +36,7 @@ var app = await WebApplicationPreflight.BuildAsync(args, () =>
+         new(sp.GetRequiredService<PostgresPersistenceRegistration>().ForServices()));
+     builder.Services.AddSingleton<FulfillmentStorage>();
+     builder.Services.AddSingleton(sp => sp.GetRequiredService<FulfillmentStorage>().Bind());
+-    builder.Services.AddHostedService(sp => new PartnerCommitmentBootstrap(
+-        sp.GetRequiredService<PostgresPersistenceRegistration>(), site,
+-        sp.GetRequiredService<WarehousePublication>(), sp.GetRequiredService<ILogger<PartnerCommitmentBootstrap>>()));
++    builder.Services.AddPostgresPartition(site, retryTransientStartup: true);
+     builder.Services.AddHttpClient(PartnerDelivery.ClientName, client => client.BaseAddress =
+             new Uri(builder.Configuration["PartnerInventory:BaseAddress"] ?? "http://127.0.0.1:8181/"))
+         .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
+@@ -126,6 +125,8 @@ if (seedFile is not null)
+     return;
+ }
+ HostSetup.Configure(app);
++app.UseStartupReadiness();
++var published = new StartupReadPolicy("warehouse-publication", () => publication.IsActive);
+ // The local fixture has one host-provided identity/scope. It exposes no seed,
+ // reset or arbitrary SQL route, and never derives identity from request JSON.
+ app.MapPost("/orders", async (IFulfillmentBackend backend) =>
+@@ -144,10 +145,12 @@ app.MapGet("/orders/{id}/availability", async (string id, IFulfillmentBackend ba
+         ? ReadResults.Reply(details.Reservations.Select(r => new AvailabilityView(r.Id, r.Sku, r.Quantity, r.AvailableStock)).ToArray(), details.Reservations.Count)
+         : Results.NotFound());
+ app.MapPost("/warehouse-publications", (WarehousePublication warehouse, CancellationToken ct) => warehouse.Start(ct));
+-app.MapGet("/warehouse-publications", (WarehousePublication warehouse) => warehouse.Status());
++app.MapGet("/warehouse-publications", (WarehousePublication warehouse) => warehouse.Status())
++    .AllowDuringStartup(published);
+ app.MapGet("/locations/{id}/pick-list", async (
+     string id, IFulfillmentBackend backend, WarehousePublication warehouse, WarehousePageIndex index, CancellationToken ct) =>
+-    warehouse.IsActive ? Results.Ok(await index.ReadItems(id, ct)) : Results.Ok(await backend.GetPickList(id, ct)));
++    warehouse.IsActive ? Results.Ok(await index.ReadItems(id, ct)) : Results.Ok(await backend.GetPickList(id, ct)))
++    .AllowDuringStartup(published);
+ app.MapPickingImports();
+ await app.MapServicesAsync<PartnerApi>();
+ await app.MapServicesAsync<PaymentApi>();

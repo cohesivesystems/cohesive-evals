@@ -1,0 +1,37 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -17,3 +17,3 @@
+
+-public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillmentBackend
++public sealed class FulfillmentBackend(NpgsqlDataSource database, IConfiguration configuration) : IFulfillmentBackend
+ {
+@@ -30,2 +30,3 @@
+
++    internal PostgresDailyEventTotals DailyShipments { get; private set; } = null!;
+     public IEntityRecovery Recovery => persistence.Recovery(domain.Orders);
+@@ -67,2 +68,6 @@
+         persistence = await bindings.BindAsync(database, authority: "fulfillment");
++        var shipments = orderRuntime.EventsOf(changes.UnitsShipped);
++        DailyShipments = await persistence.MaterializeAsync(
++            shipments.SumByUtcDay(e => e.Quantity), "daily_shipped",
++            undatedDay: configuration.GetValue<DateOnly?>("CertifiedShipmentDay"));
+         audit = persistence.Audit(domain.Orders);
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -1 +1,2 @@
++using Cohesive.Adapters.Postgres;
+ using Fulfillment.Application;
+@@ -14,2 +15,3 @@
+ builder.Services.AddSingleton<IFulfillmentBackend, FulfillmentBackend>();
++builder.Services.AddSingleton(sp => ((FulfillmentBackend)sp.GetRequiredService<IFulfillmentBackend>()).DailyShipments);
+ builder.Services.AddSingleton<OperationQueue>();
+@@ -19,2 +21,9 @@
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
++if (args is ["rebuild-report"] or ["catch-up-report"])
++{
++    var report = app.Services.GetRequiredService<PostgresDailyEventTotals>();
++    if (args[0] == "rebuild-report") await report.RebuildAsync();
++    else await report.CatchUpAsync();
++    return;
++}
+ if (args is ["repair", .. var ids])

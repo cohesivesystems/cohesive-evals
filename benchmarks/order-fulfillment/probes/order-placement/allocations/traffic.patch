@@ -1,0 +1,90 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -3,13 +3,13 @@
+ using Npgsql;
+
+ // Both policies keep the admission gate. 2 models independent groups of writers.
+-var groups = int.Parse(args[4]);
++var groups = 1;
+ if (groups is < 1 or > 2) throw new ArgumentOutOfRangeException(nameof(groups));
+ var gates = Enumerable.Range(0, groups)
+     .Select(_ => new Cohesive.Storage.KeyedAsyncLock<(string Tenant, string Sku)>()).ToArray();
+ var versioned = Enumerable.Range(0, groups)
+     .Select(_ => new Cohesive.Storage.OptimisticWriteGate<(string Tenant, string Sku), int>()).ToArray();
+-var reversed = bool.Parse(args[5]);
++var probe = new Boundaries();
+ var trial = int.Parse(args[1]);
+ var count = int.Parse(args[2]);
+ var rounds = int.Parse(args[3]);
+@@ -24,18 +24,12 @@
+ try
+ {
+     foreach (var store in stores.Values) await Fixture.CheckBehavior(db, store);
+-    var samples = new List<object>();
+-    const int warmups = 2;
+-    var scenarios = new[] { ("single", 1, 1), ("parallel", 8, 8), ("contended", 8, 1) };
+-    for (int round = -warmups; round < rounds; round++)
+-    for (int step = 0; step < scenarios.Length; step++)
++    const int clients = 8, skus = 1;
++    for (int batch = 0; batch < 3; batch++)
+     {
+-        var (name, clients, skus) = scenarios[(step + trial + round + scenarios.Length) % scenarios.Length];
+-        var arms = (round + trial) % 2 == 0 ? new[] { "sdk", "csharp" } : new[] { "csharp", "sdk" };
+-        // Balance the gate order independently of the SDK/C# order.
+-        var first = ((round + trial) & 2) == 0 ^ reversed;
+-        foreach (var handoff in new[] { first, !first })
+-        foreach (var arm in arms)
++        count = batch < 2 ? 128 : int.Parse(args[2]);
++        var arm = args[4];
++        var handoff = true;
+         {
+             var store = stores[arm];
+             await Fixture.Reset(db, skus, count * 3);
+@@ -51,17 +45,22 @@
+             var stockReads = new int[count];
+             var handed = new bool[count];
+             var startBytes = GC.GetTotalAllocatedBytes(true);
++            if (batch == 2) probe.Mark();
+             var start = Stopwatch.GetTimestamp();
+             await Task.WhenAll(Enumerable.Range(0, clients).Select(Worker));
+             var elapsed = Stopwatch.GetTimestamp() - start;
++            if (batch == 2) probe.Mark();
+             var allocated = GC.GetTotalAllocatedBytes(true) - startBytes;
+             foreach (var semaphore in conventional) semaphore.Dispose();
+             for (int i = 0; i < count; i++)
+                 if (orders[i] != new Order($"o{i}", "local", $"sku{i % skus}", 1 + i % 3, "Submitted"))
+                     throw new InvalidDataException($"Wrong committed order {i}");
+             await Fixture.VerifyBatch(db, skus, count);
+-            if (round >= 0)
+-                samples.Add(new { name, arm, round, clients, skus, elapsed, ticks, retries, allocated, handoff, stockReads, handed });
++            if (retries.Any(n => n != 0) || handed.Count(b => b) + stockReads.Sum() != count)
++                throw new InvalidDataException("Unexpected revision path");
++            if (batch == 2)
++                Console.WriteLine(JsonSerializer.Serialize(new { reader = arm, count, clients, skus, allocated,
++                    hints = handed.Count(b => b), reads = stockReads.Sum() }));
+
+             async Task Worker(int worker)
+             {
+@@ -128,15 +127,15 @@
+             }
+         }
+     }
+-    Console.WriteLine(JsonSerializer.Serialize(new
+-    {
+-        trial, count, rounds, warmups, groups, reversed, frequency = Stopwatch.Frequency,
+-        strategies = new { sdk = "BindAtomic", csharp = "Npgsql" },
+-        checks = new[] { "missing", "invalid", "insufficient", "stale", "replay", "conflict", "rollback", "last-unit", "duplicate" },
+-        samples
+-    }));
+ }
+ catch (InvalidDataException failure)
+ {
+     Console.WriteLine(JsonSerializer.Serialize(new { failure = failure.Message }));
+ }
++
++[System.Diagnostics.Tracing.EventSource(Name = "ReaderProbe")]
++sealed class Boundaries : System.Diagnostics.Tracing.EventSource
++{
++    [System.Diagnostics.Tracing.Event(1)]
++    public void Mark() => WriteEvent(1);
++}

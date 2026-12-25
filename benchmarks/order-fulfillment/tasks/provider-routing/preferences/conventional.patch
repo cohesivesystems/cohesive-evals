@@ -1,0 +1,43 @@
+--- a/src/Fulfillment.Application/PartnerReservationStore.cs
++++ b/src/Fulfillment.Application/PartnerReservationStore.cs
+@@ -28,7 +28,7 @@
+         insert.Parameters.AddWithValue(sku);
+         insert.Parameters.AddWithValue(intent.Quantity);
+         insert.Parameters.AddWithValue(Guid.NewGuid().ToString("D"));
+-        insert.Parameters.AddWithValue(route.Provider);
++        insert.Parameters.AddWithValue(route.ForOrder(intent.OrderId));
+         if (await insert.ExecuteNonQueryAsync() == 1) return StatusCodes.Status202Accepted;
+
+         // A separate statement gets a fresh snapshot if the insert waited on concurrent admission.
+--- a/src/Fulfillment.Application/ReservationRoute.cs
++++ b/src/Fulfillment.Application/ReservationRoute.cs
+@@ -1,7 +1,11 @@
++using System.Collections.Frozen;
++
+ namespace Fulfillment.Application;
+
+-internal sealed record ReservationRoute(string Provider)
++internal sealed record ReservationRoute(string Default, FrozenDictionary<string, string> Overrides)
+ {
++    public string ForOrder(string orderId) => Overrides.GetValueOrDefault(orderId, Default);
++
+     public static ReservationRoute Register(WebApplicationBuilder builder)
+     {
+         var site = builder.Configuration["PartnerSite"];
+@@ -11,7 +15,15 @@
+
+         RegisterClient("North", 8181);
+         RegisterClient("South", 8182);
+-        return new(provider);
++        var allowed = builder.Configuration.GetSection($"PartnerAlternates:{site}").Get<string[]>() ?? [];
++        if (allowed.Any(name => name is not ("North" or "South")))
++            throw new InvalidOperationException("Unknown alternate provider.");
++        var preferences = builder.Configuration.GetSection("CustomerPreferences").Get<Dictionary<string, string>>() ?? [];
++        var customers = builder.Configuration.GetSection("OrderCustomers").Get<Dictionary<string, string>>() ?? [];
++        var overrides = customers.Where(order => preferences.TryGetValue(order.Value, out var choice)
++                && allowed.Contains(choice))
++            .ToFrozenDictionary(order => order.Key, order => preferences[order.Value], StringComparer.Ordinal);
++        return new(provider, overrides);
+
+         void RegisterClient(string name, int port) =>
+             builder.Services.AddHttpClient(name, client =>

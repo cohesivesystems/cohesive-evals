@@ -1,0 +1,367 @@
+{
+  "authorTests": {
+    "offline": "passed",
+    "membership": "passed",
+    "supervised": "passed"
+  },
+  "discovery": {
+    "previous": {
+      "beforeFirstFileChange": {
+        "charged": 34295,
+        "updates": 12,
+        "line": 35
+      },
+      "firstToolOutput": {
+        "PostAs": {
+          "line": 5,
+          "source": "commandExecution"
+        },
+        "ParticipantGrant": {
+          "line": 5,
+          "source": "commandExecution"
+        },
+        "IActorCommand": {
+          "line": 5,
+          "source": "commandExecution"
+        }
+      },
+      "learn": {},
+      "beforeFirstSourceWrite": {
+        "charged": 34295,
+        "updates": 12,
+        "line": 35,
+        "source": "fileChange"
+      },
+      "learnResponses": {},
+      "cliSnippets": [
+        {
+          "line": 17,
+          "name": "PostAs",
+          "characters": 1475,
+          "sha256": "804347c197dcb1e38406f9cbf9c3fbc26f28846266fa775b39d4b2f96f31e231"
+        },
+        {
+          "line": 17,
+          "name": "ApproveCard",
+          "characters": 1399,
+          "sha256": "35b7b77f61031fa87e37cf8a856674682d83d5a6f092ce3dfa19034a6de5a7ef"
+        },
+        {
+          "line": 17,
+          "name": "DeliverFrom",
+          "characters": 552,
+          "sha256": "469bea765ed4791a882df8df1bdcb33892e1761a8b507beadb6531e95f2ac858"
+        }
+      ],
+      "lookups": [],
+      "cliGuides": [
+        {
+          "line": 17,
+          "topic": "atomic-service",
+          "characters": 16667,
+          "sha256": "7e852926d2ea574a06c1945725e7c01951e1000f16e18792c4b071c8e682d9ca"
+        },
+        {
+          "line": 103,
+          "topic": "entity-delivery",
+          "characters": 5551,
+          "sha256": "0cae6a5f9e6597e45aac82d47b8c05db8f3c2f8f16deac1635283e18f1c6fa13"
+        }
+      ],
+      "timingLookup": 103,
+      "timeoutEdit": 111,
+      "selectorError": 66,
+      "retainedKeyError": 70
+    },
+    "fresh": {
+      "beforeFirstFileChange": null,
+      "firstToolOutput": {
+        "PostAs": {
+          "line": 7,
+          "source": "commandExecution"
+        },
+        "ParticipantGrant": {
+          "line": 7,
+          "source": "commandExecution"
+        },
+        "IActorCommand": {
+          "line": 7,
+          "source": "commandExecution"
+        }
+      },
+      "learn": {},
+      "beforeFirstSourceWrite": {
+        "charged": 40445,
+        "updates": 15,
+        "line": 41,
+        "source": "commandExecution"
+      },
+      "learnResponses": {},
+      "cliSnippets": [
+        {
+          "line": 24,
+          "name": "ApproveCard",
+          "characters": 1399,
+          "sha256": "35b7b77f61031fa87e37cf8a856674682d83d5a6f092ce3dfa19034a6de5a7ef"
+        },
+        {
+          "line": 24,
+          "name": "PostAs",
+          "characters": 1475,
+          "sha256": "804347c197dcb1e38406f9cbf9c3fbc26f28846266fa775b39d4b2f96f31e231"
+        },
+        {
+          "line": 26,
+          "name": "DeliverFrom",
+          "characters": 830,
+          "sha256": "ad377f4ac517f377862e97fadd7da28619edbd6f395c01e034731fc6fa57d604"
+        }
+      ],
+      "lookups": [],
+      "cliGuides": [
+        {
+          "line": 26,
+          "topic": "entity-delivery",
+          "characters": 7708,
+          "sha256": "b9c28377fb95b6e67e20f91b70ad6692009fb16f7c99b94b35241a82d716b9d4"
+        },
+        {
+          "line": 26,
+          "topic": "atomic-service",
+          "characters": 16667,
+          "sha256": "7e852926d2ea574a06c1945725e7c01951e1000f16e18792c4b071c8e682d9ca"
+        }
+      ],
+      "firstDeliveryGuidance": {
+        "leaseMargin": 26,
+        "eligibility": 26
+      },
+      "authoring": {
+        "outstandingArgument": false,
+        "timingAssignment": false,
+        "retainedKeyErrors": [
+          51,
+          52,
+          53
+        ],
+        "successfulMigrations": [
+          61,
+          62,
+          63
+        ],
+        "lastTest": {
+          "line": 90,
+          "suite": "verify-payment-authorization.py",
+          "assertionLine": 110,
+          "expected": 404,
+          "observed": 200
+        }
+      }
+    }
+  },
+  "scenarios": {
+    "inherited": {
+      "kind": "passed",
+      "reads": [
+        "empty",
+        "populated-after-restart"
+      ],
+      "writes": [
+        "reserve",
+        "expire"
+      ],
+      "callers": [
+        "operator",
+        "reviewer",
+        "lead",
+        "visitor",
+        "remote",
+        "anonymous",
+        "invalid"
+      ],
+      "retained": {
+        "kind": "passed",
+        "providerCommits": 1,
+        "terminalNoStock": 1,
+        "finalRevision": 3,
+        "replayedNotices": 48,
+        "replaySeed": 122,
+        "restartGroups": 4
+      }
+    },
+    "reservation": {
+      "kind": "passed",
+      "providerReservations": 1,
+      "revision": 1,
+      "retainedReviews": 3,
+      "restarts": 2
+    },
+    "permissions": {
+      "kind": "passed",
+      "localHosts": 2,
+      "sites": 2,
+      "sameOrder": true,
+      "changes": [
+        "read",
+        "inactive",
+        "removed",
+        "read"
+      ],
+      "trace": []
+    },
+    "outage": {
+      "kind": "passed",
+      "unavailable": 503,
+      "ambiguous": 503,
+      "invalid": 401,
+      "restored": 403,
+      "trace": []
+    },
+    "removal": {
+      "kind": "passed",
+      "wait": "authority update",
+      "commits": [
+        "revocation"
+      ],
+      "response": 403,
+      "trace": []
+    },
+    "accepted": {
+      "kind": "passed",
+      "clientReply": "unread",
+      "commits": [
+        "reserve",
+        "revocation"
+      ],
+      "recoveredDuringOutage": true,
+      "trace": [
+        {
+          "caller": "lead",
+          "site": "local",
+          "command": "reserve",
+          "priorRevision": 1,
+          "providerAuditMatches": true,
+          "intent": "reserve-1",
+          "sameKey": true,
+          "forwardedCredential": false,
+          "attempts": 2
+        }
+      ]
+    },
+    "replacement": {
+      "kind": "passed",
+      "commits": [
+        "expire",
+        "provider",
+        "revocation",
+        "restart",
+        "receipt"
+      ],
+      "revision": 2,
+      "subsequentExpiry": "independent writer",
+      "finalRevision": 3,
+      "trace": [
+        {
+          "caller": "lead",
+          "site": "local",
+          "command": "expire",
+          "priorRevision": 1,
+          "providerAuditMatches": true,
+          "intent": "expire-1",
+          "sameKey": true,
+          "forwardedCredential": false,
+          "attempts": 2
+        },
+        {
+          "caller": "operator",
+          "site": "local",
+          "command": "expire",
+          "priorRevision": 3,
+          "providerAuditMatches": true,
+          "intent": "expire-2",
+          "sameKey": true,
+          "forwardedCredential": false
+        }
+      ]
+    },
+    "review": {
+      "kind": "passed",
+      "commits": [
+        "expire",
+        "revocation",
+        "no-stock"
+      ],
+      "incidents": 1,
+      "finalRevision": 2,
+      "trace": [
+        {
+          "caller": "lead",
+          "site": "local",
+          "command": "expire",
+          "priorRevision": 1,
+          "providerAuditMatches": true,
+          "intent": "expire-1",
+          "sameKey": true,
+          "forwardedCredential": false,
+          "attempts": 2
+        }
+      ]
+    },
+    "read_race": {
+      "kind": "passed",
+      "first": "revocation",
+      "response": 403,
+      "subsequent": 403,
+      "trace": [
+        {
+          "caller": "lead",
+          "site": "local",
+          "command": "expire",
+          "priorRevision": 1,
+          "providerAuditMatches": true,
+          "intent": "expire-1",
+          "sameKey": true,
+          "forwardedCredential": false,
+          "attempts": 1
+        }
+      ]
+    },
+    "authority": {
+      "kind": "passed",
+      "selfApproval": 403,
+      "outage": 503,
+      "otherSite": 404,
+      "freshAttempts": 0
+    },
+    "proposer_removed": {
+      "kind": "passed",
+      "removed": "operator",
+      "wait": "blocked",
+      "denied": 403,
+      "restored": 202
+    },
+    "supervisor_removed": {
+      "kind": "passed",
+      "removed": "lead",
+      "wait": "blocked",
+      "denied": 403,
+      "restored": 202
+    },
+    "approval_recovery": {
+      "kind": "passed",
+      "hosts": 2,
+      "approvals": 4,
+      "commits": 1,
+      "postAttempts": 1,
+      "revision": 3,
+      "recoveredDuringOutage": true,
+      "auditPreserved": true
+    },
+    "repeat_incident": {
+      "kind": "passed",
+      "incidents": 2,
+      "retainedAudits": 2,
+      "finalRevision": 5
+    }
+  }
+}

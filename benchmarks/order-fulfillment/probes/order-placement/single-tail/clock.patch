@@ -1,0 +1,84 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -37,17 +37,13 @@
+     var samples = new List<object>();
+     const int warmups = 2;
+-    var scenarios = new[] { ("single", 1, 1), ("parallel", 8, 8), ("contended", 8, 1) };
++    const string name = "single";
++    const int clients = 1, skus = 1;
+     for (int round = -warmups; round < rounds; round++)
+-    for (int step = 0; step < scenarios.Length; step++)
+-    {
+-        var (name, clients, skus) = scenarios[(step + trial + round + scenarios.Length) % scenarios.Length];
+-        // A balanced Latin square gives each arm every position and predecessor.
+-        var arms = ((round + trial + 4) % 4) switch
+-        {
+-            0 => new[] { "sdk", "evidence", "csharp", "domain" },
+-            1 => new[] { "evidence", "domain", "sdk", "csharp" },
+-            2 => new[] { "domain", "csharp", "evidence", "sdk" },
+-            _ => new[] { "csharp", "sdk", "domain", "evidence" }
+-        };
++    {
++        // Two adjacent matched pairs in opposite orders. Each store also
++        // repeats unchanged, to measure variation within an implementation.
++        var arms = (round + trial) % 2 == 0
++            ? new[] { "sdk", "evidence", "evidence", "sdk" }
++            : new[] { "evidence", "sdk", "sdk", "evidence" };
+         foreach (var arm in arms)
+         {
+@@ -68,4 +64,9 @@
+             var captures = arm is "evidence" or "sdk"
+                 ? Enumerable.Range(0, count).Select(_ => new Capture()).ToArray() : null;
++            var stockNs = new long[count];
++            var commitNs = new long[count];
++            var checkNs = new long[count];
++            var readbackNs = new long[count];
++            var collections = new int[count];
+             var startBytes = GC.GetTotalAllocatedBytes(true);
+             var cpuStart = CpuClock.Now();
+@@ -83,5 +84,5 @@
+             await Fixture.VerifyBatch(db, skus, count);
+             if (round >= 0)
+-                samples.Add(new { name, arm, round, clients, skus, cpuNs, elapsed, ticks, retries, allocated, verified = captures?.Length ?? 0, handoff = true, stockReads, handed });
++                samples.Add(new { name, arm, round, clients, skus, cpuNs, elapsed, ticks, stockNs, commitNs, checkNs, readbackNs, collections, retries, allocated, verified = captures?.Length ?? 0, handoff = true, stockReads, handed });
+
+             async Task Worker(int worker)
+@@ -89,4 +90,5 @@
+                 for (int i = worker; i < count; i += clients)
+                 {
++                    int gc = GC.CollectionCount(0);
+                     var begin = Stopwatch.GetTimestamp();
+                     while (true)
+@@ -117,12 +119,20 @@
+                             {
+                                 stockReads[i]++;
++                                var startStock = Stopwatch.GetTimestamp();
+                                 var stock = await store.ReadStock(request.Sku) ?? throw new InvalidDataException("Missing SKU");
++                                stockNs[i] = Stopwatch.GetTimestamp() - startStock;
+                                 expected = stock.Revision;
+                             }
+                             var command = request with { Expected = expected };
+                             requests[i] = command;
++                            var startCommit = Stopwatch.GetTimestamp();
+                             outcome = await store.Commit(command, captures?[i]);
++                            var committed = Stopwatch.GetTimestamp();
++                            commitNs[i] = committed - startCommit;
+                             if (fullTrace && outcome == Outcome.Placed)
++                            {
+                                 captures?[i].CheckPlaced(command);
++                                checkNs[i] = Stopwatch.GetTimestamp() - committed;
++                            }
+                             if (outcome == Outcome.Placed)
+                             {
+@@ -142,8 +152,11 @@
+                         if (outcome == Outcome.Stale && ++retries[i] < count) continue;
+                         if (outcome != Outcome.Placed) throw new InvalidDataException($"Expected placement, got {outcome}");
++                        var startReadback = Stopwatch.GetTimestamp();
+                         orders[i] = await store.ReadOrder(request.Id);
++                        readbackNs[i] = Stopwatch.GetTimestamp() - startReadback;
+                         break;
+                     }
+                     ticks[i] = Stopwatch.GetTimestamp() - begin;
++                    collections[i] = GC.CollectionCount(0) - gc;
+                 }
+             }

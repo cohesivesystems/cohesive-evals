@@ -1,0 +1,51 @@
+--- a/Shipping.cs
++++ b/Shipping.cs
+@@ -21,5 +21,6 @@
+     protected override async ProcessTask<string> Execute(ProcessContext process, string order)
+     {
+-        var shipping = process.Scope("shipping", bindings, "review").CompensateOnFailure();
++        var shipping = process.Scope("shipping", bindings, "review").CompensateOnFailure()
++            .CompensateOnCancellation("cancelled");
+         var stock = await shipping.Effect(reserve, order, release, "unavailable");
+         var payment = await shipping.Effect(authorize, order, revoke, "declined");
+--- a/Remote.cs
++++ b/Remote.cs
+@@ -7,5 +7,5 @@
+
+ // The worker talks only to the HTTP endpoint. Only the service owns the effect ledger.
+-sealed class Remote(CompiledProcessPlan plan, HttpClient client, bool crash) : IDurableOperationAdapter
++sealed class Remote(CompiledProcessPlan plan, HttpClient client, string order, bool original) : IDurableOperationAdapter
+ {
+     public long HttpTicks { get; private set; }
+@@ -21,7 +21,9 @@
+         DurableOperationDeduplicationKey key)
+     {
+-        var order = request.Payload.Value.GetValueOrDefault().String;
++        var payload = request.Payload.Value.GetValueOrDefault().String;
+         string action = request.Contract.Definition.DefinitionId.Value;
+-        using var message = new HttpRequestMessage(method, $"{order}/{action}");
++        using var message = new HttpRequestMessage(method, $"provider/{order}/{action}");
++        message.Headers.Add("X-Worker", Environment.ProcessId.ToString());
++        message.Headers.Add("X-Payload", payload);
+         message.Headers.Add("Idempotency-Key", key.IdempotencyKey.Value);
+         long start = Stopwatch.GetTimestamp();
+@@ -38,4 +40,6 @@
+     {
+         var (code, body) = await Call(HttpMethod.Post, invocation.Request, invocation.DeduplicationKey);
++        if (code == HttpStatusCode.Conflict)
++            return new DurableOperationOutcomeObservation(new RequestFailureOutcome(new("refused"), Shipping.Text("declined")));
+         if (code == HttpStatusCode.GatewayTimeout)
+             return new DurableOperationFailureObservation(new(DurableOperationFailurePhase.InCall,
+@@ -43,6 +47,10 @@
+         if (code != HttpStatusCode.OK) throw new InvalidDataException($"Unexpected service response {code}");
+         // Abrupt exit after the provider has committed but before the runtime sees its receipt.
+-        if (crash && invocation.Request.Contract.Definition.DefinitionId.Value == "authorize")
+-            Environment.Exit(77);
++        var action = invocation.Request.Contract.Definition.DefinitionId.Value;
++        if (original && order == $"crash-{action}")
++        {
++            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { action, body }));
++            Environment.Exit(79);
++        }
+         return new DurableOperationOutcomeObservation(Receipt(body));
+     }

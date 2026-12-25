@@ -58,7 +58,7 @@ def verification_run(output, prefix, behavioral_failure):
                 # A cleanup failure must not replace the original behavioral/setup error.
                 pending = sys.exc_info()[0] is not None
                 try:
-                    subprocess.run(['docker', 'rm', '-f', session.container],
+                    subprocess.run(['docker', 'rm', '-fv', session.container],
                                    stdout=subprocess.DEVNULL, check=True, timeout=30)
                 except Exception as error:
                     if not pending:

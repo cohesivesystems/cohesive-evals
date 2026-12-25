@@ -1,0 +1,39 @@
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -228,6 +228,5 @@
+         {
+             ["sdk"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.PipelinedLockedUpdates),
+-            ["batched"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations),
+-            ["ef"] = new EfPair(db), ["csharp"] = new RawPair(db)
++            ["ef"] = new EfPair(db)
+         };
+         try
+@@ -236,15 +235,15 @@
+             foreach (var (arm, store) in stores) checks.Add(arm, await Check(db, store));
+             var samples = new List<object>();
+-            string[] scenarios = ["ordered", "hot-first", "hot-last"];
++            int[] lengths = [count, count*8];
+             var arms = stores.Keys.ToArray();
+             const int warmups = 2;
+             for (int round = -warmups; round < rounds; ++round)
+-            for (int step = 0; step < scenarios.Length; ++step)
+-            {
+-                int index = (round+3+trial+step)%3;
++            for (int step = 0; step < lengths.Length; ++step)
++            {
++                int index = (round+2+trial+step)%2;
+                 for (int j = 0; j < arms.Length; ++j)
+                 {
+-                    var arm = arms[(round+4+trial+index+j)%arms.Length];
+-                    var row = await Batch(db, stores[arm], arm, scenarios[index], trial, round, count);
++                    var arm = arms[(round+4+trial+j)%arms.Length];
++                    var row = await Batch(db, stores[arm], arm, "hot-last", trial, round, lengths[index]);
+                     if (round >= 0) samples.Add(row);
+                 }
+@@ -253,5 +252,5 @@
+             {
+                 trial, count, rounds, warmups, timeout, checks, frequency = Stopwatch.Frequency,
+-                strategies = new { sdk = "Pipelined", batched = "Batched", ef = "EF Core", csharp = "Npgsql" }, samples
++                strategies = new { sdk = "Pipelined", ef = "EF Core" }, samples
+             }));
+         }

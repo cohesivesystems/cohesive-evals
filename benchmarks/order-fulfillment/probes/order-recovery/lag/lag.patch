@@ -1,0 +1,205 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -19,5 +19,6 @@
+ }
+
+-var host = args[0];
++string Node(int index) => $"{args[0]};Port={5432 + index}";
++var host = Node(0);
+ int trial = int.Parse(args[1]);
+ int count = int.Parse(args[4]);
+@@ -25,6 +26,7 @@
+ builder.Logging.ClearProviders();
+ await using var app = builder.Build();
+-string[] schedule = ["brief-before", "brief-after", "payment-before", "payment-after", "finish-before", "finish-after"];
++string[] schedule = ["admit-lost", "payment-lost", "finish-lost"];
+ await CommitFault.Prepare(host);
++await Server.Prepare(host);
+
+ Dictionary<string, string> keys = [];
+@@ -72,14 +74,14 @@
+         Environment.Exit(0);
+     }
+-    if (child.ExitCode != 0)
++    if (child.ExitCode != (role == "start" ? 79 : 0))
+         throw new InvalidOperationException($"{order} {role} worker exited with {child.ExitCode}");
+     return JsonSerializer.SerializeToElement(new { worker = child.Id, exit = child.ExitCode, messages });
+ }
+
+-await using var db = NpgsqlDataSource.Create(CommitFault.Connection(host));
+-var observer = CommitFault.Store(db);
+ var model = new Shipping();
+-async Task<object> Inspect(string order)
++async Task<object> Inspect(string order, string node)
+ {
++    await using var db = NpgsqlDataSource.Create(CommitFault.Connection(node) + ";Pooling=false");
++    var observer = CommitFault.Store(db);
+     var snapshot = await observer.LoadAsync(OperationContext.Create(), new(order))
+         ?? throw new InvalidDataException("Order was lost");
+@@ -106,22 +108,27 @@
+ {
+     string order = schedule[(trial + i) % schedule.Length];
++    var next = Node(i + 1);
++    var before = await Server.Before(host, next);
+     var start = await Launch(order, "start");
+-    var cut = await Inspect(order);
++    var local = await Inspect(order, host);
++    var replica = await Inspect(order, next);
++    var lag = await Server.Promoted(host, next);
++    host = next;
++    var cut = await Inspect(order, host);
+     var initial = history[order].ToArray();
+-    JsonElement? recovery = null;
+-    if (!order.StartsWith("brief-"))
+-    {
+-        await Task.Delay(TimeSpan.FromSeconds(4));
+-        recovery = await Launch(order, "resume");
+-    }
+-    var final = await Inspect(order);
++    await Task.Delay(TimeSpan.FromSeconds(4));
++    var recovery = await Launch(order, "resume");
++    var final = await Inspect(order, host);
+     var completed = history[order].ToArray();
+     var replay = await Launch(order, "replay");
+-    var after = await Inspect(order);
+-    cases.Add(new { order, start, cut, initial, recovery, final, completed, replay, after, ledger = history[order] });
++    var after = await Inspect(order, host);
++    cases.Add(new { order, before, local, replica, lag, start, cut, initial, recovery, final, completed, replay, after, ledger = history[order] });
+ }
++// Re-read every order after the final promotion, including those finished before later crashes.
++var retained = new Dictionary<string, object>();
++foreach (var id in schedule) retained.Add(id, await Inspect(id, host));
+ await app.StopAsync();
+ Console.WriteLine(JsonSerializer.Serialize(new
+ {
+-    trial, count, delayMs, strategies = schedule, cases
++    trial, count, delayMs, strategies = schedule, cases, retained
+ }));
+--- a/Worker.cs
++++ b/Worker.cs
+@@ -19,9 +19,5 @@
+         await using var db = NpgsqlDataSource.Create(connection);
+         await using var control = await db.OpenConnectionAsync();
+-        await using var target = NpgsqlDataSource.Create(connection +
+-            ";Pooling=false;Application Name=shipping-cut;Options=-c synchronous_commit=on");
+-        await using var admin = new NpgsqlConnection(connection + ";Database=postgres");
+-        if (role == "start") await admin.OpenAsync();
+-        var fault = role == "start" ? new CommitFault(order, admin, control, target) : null;
++        var fault = role == "start" ? new CommitFault(order, control) : null;
+         var store = new MeasuredStore(CommitFault.Store(db), fault);
+         var runtime = new ProcessDurableRuntime(store, model,
+@@ -29,24 +25,17 @@
+             model.Bindings, storeMutationExceptionClassifier: PostgresProcessStoreMutationExceptionClassifier.Instance,
+             operationAdapterResolver: new DurableOperationAdapterCatalog([remote]));
+-        try
++        var result = await runtime.RunRequestsAsync(context, model.Plan, start);
++        var steps = new List<string> { result.Disposition.ToString() };
++        if (role == "resume" && result.Disposition == ProcessDurableRuntimeDisposition.Unsupported &&
++            result.Snapshot?.Checkpoint.DurableOperations.Any(op =>
++                op.Status == DurableOperationStatus.ReconciliationRequired) == true)
+         {
+-            var result = await runtime.RunRequestsAsync(context, model.Plan, start);
+-            var steps = new List<string> { result.Disposition.ToString() };
+-            if (role == "resume" && result.Disposition == ProcessDurableRuntimeDisposition.Unsupported &&
+-                result.Snapshot?.Checkpoint.DurableOperations.Any(op =>
+-                    op.Status == DurableOperationStatus.ReconciliationRequired) == true)
+-            {
+-                result = await runtime.RunRequestsAsync(context, model.Plan, start);
+-                steps.Add(result.Disposition.ToString());
+-            }
+-            Console.WriteLine(JsonSerializer.Serialize(new
+-            {
+-                steps, failure = fault?.Evidence, revision = result.Snapshot?.Revision.Ordinal
+-            }));
++            result = await runtime.RunRequestsAsync(context, model.Plan, start);
++            steps.Add(result.Disposition.ToString());
+         }
+-        finally
++        Console.WriteLine(JsonSerializer.Serialize(new
+         {
+-            if (fault != null) await fault.Reopen();
+-        }
++            steps, failure = (string?)null, revision = result.Snapshot?.Revision.Ordinal
++        }));
+     }
+ }
+--- a/Server.cs
++++ b/Server.cs
+@@ -34,5 +34,5 @@
+                 WHERE NOT pg_is_in_recovery() AND EXISTS (
+                     SELECT FROM pg_stat_replication WHERE application_name='shipping_standby'
+-                    AND sync_state='sync' AND state='streaming' AND replay_lsn IS NOT NULL)
++                    AND sync_state='async' AND state='streaming' AND replay_lsn IS NOT NULL)
+                 """, db);
+             await using var leader = await query.ExecuteReaderAsync();
+@@ -60,8 +60,8 @@
+             };
+         }
+-        throw new TimeoutException("No synchronous streaming standby");
++        throw new TimeoutException("No asynchronous streaming standby");
+     }
+
+-    public static async Task PauseApply(NpgsqlConnection primary)
++    public static async Task<object> Disconnect(NpgsqlConnection primary)
+     {
+         var standby = new NpgsqlConnectionStringBuilder(primary.ConnectionString)
+@@ -71,17 +71,46 @@
+         await using var copy = new NpgsqlConnection(standby.ConnectionString);
+         await copy.OpenAsync();
+-        await new NpgsqlCommand("SELECT pg_wal_replay_pause()", copy).ExecuteNonQueryAsync();
++        // First drain every preceding transaction. Redirect the receiver to a
++        // nonexistent local socket and observe both ends before allowing the write.
++        var prior = (string)(await new NpgsqlCommand(
++            "SELECT pg_current_wal_flush_lsn()::text", primary).ExecuteScalarAsync())!;
+         var timer = Stopwatch.StartNew();
+-        while (timer.Elapsed < TimeSpan.FromSeconds(10))
++        await using var caughtUp = new NpgsqlCommand("SELECT pg_last_wal_replay_lsn() >= $1::pg_lsn", copy);
++        caughtUp.Parameters.AddWithValue(prior);
++        while (await caughtUp.ExecuteScalarAsync() is not true)
+         {
+-            if (await new NpgsqlCommand("SELECT pg_get_wal_replay_pause_state()", copy).ExecuteScalarAsync() is "paused")
+-                return;
++            if (timer.Elapsed > TimeSpan.FromSeconds(10)) throw new TimeoutException("Standby behind");
++            await Task.Delay(10);
++        }
++        await new NpgsqlCommand("ALTER SYSTEM SET primary_conninfo = 'host=/tmp/disconnected'", copy)
++            .ExecuteNonQueryAsync();
++        await new NpgsqlCommand("SELECT pg_reload_conf()", copy).ExecuteNonQueryAsync();
++        while (timer.Elapsed < TimeSpan.FromSeconds(15))
++        {
+             await Task.Delay(50);
++            await using var check = new NpgsqlCommand("""
++                SELECT pg_last_wal_receive_lsn()::text
++                WHERE current_setting('primary_conninfo') = 'host=/tmp/disconnected'
++                    AND pg_is_in_recovery() AND NOT EXISTS (SELECT FROM pg_stat_wal_receiver)
++                """, copy);
++            if (await check.ExecuteScalarAsync() is not string received) continue;
++            await using var isolated = new NpgsqlCommand("""
++                SELECT pg_current_wal_insert_lsn()::text
++                WHERE NOT EXISTS (SELECT FROM pg_stat_replication)
++                    AND current_setting('synchronous_commit') = 'local'
++                    AND current_setting('synchronous_standby_names') = ''
++                """, primary);
++            if (await isolated.ExecuteScalarAsync() is string start)
++                return new { prior, received, start };
+         }
+-        throw new TimeoutException("Standby did not pause WAL apply");
++        throw new TimeoutException("Replication still connected");
+     }
+
+-    public static async Task<object> Promoted(string host)
++    public static async Task<object> Promoted(string primary, string host)
+     {
++        // Signal only after the driver has read the old and new revisions.
++        await using var signal = Admin(primary + ";Application Name=shipping-lag-ready");
++        await signal.OpenAsync();
++        var controller = signal.ProcessID;
+         await using var db = Admin(host);
+         await db.OpenAsync();
+@@ -105,5 +134,5 @@
+                 received = reader.GetString(8), replayed = reader.GetString(9), pause = reader.GetString(10),
+                 inRecovery = reader.GetBoolean(11), applied = reader.GetString(12), timeline = reader.GetInt32(13),
+-                flushed = reader.GetString(14), port = db.Port
++                flushed = reader.GetString(14), port = db.Port, controller
+             };
+         }

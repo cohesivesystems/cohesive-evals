@@ -1,0 +1,75 @@
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -1,5 +1,4 @@
+ using System.Security.Claims;
+ using Cohesive.Integrations.Authoring;
+-using Cohesive.Transitions.Execution;
+ using Cohesive.Adapters.Postgres;
+ using Cohesive.Api.Execution.Services;
+@@ -25,9 +24,12 @@
+     internal sealed record WarehouseEdit(string Id, string Warehouse, string Operator);
+
+-    readonly Transition<AcceptedOrder, WarehouseEdit, bool> assign =
++    internal readonly TransitionChange<AcceptedOrder, WarehouseEdit, bool, WarehouseChange> AssignmentChange =
+         domain.Intake.Transition<WarehouseEdit, bool>(new("intake/assign"), new("1"), t => t
+             .Set(x => x.Warehouse, (_, edit) => edit.Warehouse)
+             .Set(x => x.WarehouseOwner, (_, edit) => edit.Operator)
+-            .Return(true));
++            .Return(true))
++        .WhenChanged(
++            order => order.Warehouse, domain.Intake.Event<WarehouseChange>(),
++            (before, after) => new WarehouseChange(before.Partner, before.Warehouse, after.Warehouse));
+
+     internal sealed record Edit(string Id, string Date, string Operator);
+@@ -53,7 +55,4 @@
+     void MapDelivery(WebApplication app, PostgresPersistenceRegistration persistence)
+     {
+-        var preview = OfflineTransition.Prepare(assign).WhenChanged(
+-            order => order.Warehouse, domain.Intake.Event<WarehouseChange>(),
+-            (before, after) => new WarehouseChange(before.Partner, before.Warehouse, after.Warehouse));
+         var orders = persistence.Repository(domain.Intake);
+         var decisions = persistence.Repository(domain.Decisions);
+@@ -88,5 +87,5 @@
+         });
+         var fulfillment = persistence.Repository(domain.Orders);
+-        var planner = new AmendmentPlanner(Policy.Load(app.Configuration), preview.Subscribe);
++        var planner = new AmendmentPlanner(Policy.Load(app.Configuration), AssignmentChange.Subscribe);
+         app.MapGet("/orders/{id}/warehouse/decisions/{revision:int}/preview",
+             (string id, int revision, ClaimsPrincipal user, OperationContext context) =>
+@@ -105,5 +104,5 @@
+
+             var edit = new WarehouseEdit(id, skipped.Requested, user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+-            var (result, move) = preview.Execute(order, edit, new("warehouse/preview"));
++            var (result, move) = AssignmentChange.Execute(order, edit, new("warehouse/preview"));
+             if (!result.IsAccepted || !result.Outcome) return Results.Conflict();
+
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -76,5 +76,5 @@
+             var found = await process.PointRead(domain.Intake, edit.Id);
+             if (found.Entity == null) return false;
+-            await process.Transition(assign, edit.Id, edit);
++            await process.Transition(AssignmentChange.Transition, edit.Id, edit);
+             return true;
+         }, id: "intake/warehouse", revision: "1");
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -43,4 +43,5 @@
+             .Field(x => x.CancelledUnits, "Cancelled units", name: "cancelled"));
+         var mappings = new FulfillmentPostgresMappings(domain);
++        Intake = new PartnerOrders(domain);
+         var bindings = PostgresPersistenceBindings.Define(new("orders"), storage =>
+         {
+@@ -60,4 +61,6 @@
+             storage.Entity(domain.Decisions, convention.For(domain.Decisions, "public", "skipped_dates").Build());
+             storage.Entity(domain.Intake, convention.For(domain.Intake, "public", "cohesive_intake").Build());
++            storage.PublishChanges(domain.Intake, Intake.AssignmentChange, FulfillmentStoragePolicy.LocalPartition,
++                PostgresSchemaInitialization.CreateIfMissing);
+         });
+         await using (var upgrade = database.CreateCommand("""
+@@ -158,5 +161,4 @@
+     public void MapLifecycle(WebApplication app)
+     {
+-        Intake = new PartnerOrders(domain);
+         Intake.Map(app, persistence);
+         Activity.Map(app, audit, stockAudit);

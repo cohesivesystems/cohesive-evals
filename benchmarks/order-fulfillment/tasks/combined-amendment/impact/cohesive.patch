@@ -1,0 +1,173 @@
+--- a/src/Fulfillment.Application/ActivityFixture.cs
++++ b/src/Fulfillment.Application/ActivityFixture.cs
+@@ -26,6 +26,7 @@
+             if (pattern is null || !(pattern is "partners/{partner}/coverage" or "partner/submit-order" or "orders/{id}/origin"
+                 or "orders/{id}/warehouse" or "orders/{id}/warehouse/decisions/{revision:int}"
+                 or "orders/{id}/warehouse/decisions/{revision:int}/preview"
++                or "orders/{id}/warehouse/decisions/{revision:int}/impact"
+                 or "orders/{id}/delivery" or "orders/{id}/decisions/{revision:int}"
+                 or "partners/{source}/issues/{recordId}/{revision:long}"
+                 || pattern.EndsWith("/activity", StringComparison.Ordinal)
+--- /dev/null
++++ b/src/Fulfillment.Application/Impact.cs
+@@ -0,0 +1,116 @@
++using System.Linq.Expressions;
++using Cohesive.Execution;
++using Cohesive.Integrations.Authoring;
++using Cohesive.Model.Serialization;
++using Cohesive.Transitions.Authoring;
++using Cohesive.Transitions.Execution;
++using System.Text.Json;
++
++namespace Fulfillment.Application;
++
++internal sealed record Account(string[] Required, string Preferred);
++internal sealed record Subscriber(string Id, string Partner, bool Enabled, string? From, string? To);
++internal sealed record Policy(Uri BaseUrl, Dictionary<string, Account> Accounts,
++    Dictionary<string, string[]> Capabilities, Dictionary<string, string[]> Routes, Subscriber[] Subscribers)
++{
++    public static Policy Load(IConfiguration config) => JsonSerializer.Deserialize<Policy>(
++        config["AMENDMENT_POLICY"] ?? throw new InvalidOperationException("Missing amendment policy."),
++        JsonSerializerOptions.Web) ?? throw new InvalidOperationException("Empty amendment policy.");
++}
++
++internal sealed record Candidate(string Provider, string[] Missing);
++internal sealed record ReservationPlan(string Provider, string Warehouse, int Quantity);
++internal sealed record Impact(object Preview, string Status, Candidate[] Candidates,
++    ReservationPlan? Reservation, string[] Recipients);
++
++internal sealed record ReserveStock(string OrderId, string Warehouse, int Quantity);
++internal sealed record Receipt(string Reference);
++internal sealed record WarehouseChange(string Partner, string From, string To);
++
++internal sealed class InventoryNetwork : IntegrationModel<ReserveStock>
++{
++    public RequestHandle<ReserveStock, Receipt> Reserve { get; }
++
++    public InventoryNetwork() : base("fulfillment/inventory-network", "1")
++    {
++        var retry = Recovery("lookup").StableRequestIdentity()
++            .ReconcileAmbiguousOutcomes().ReusePriorDisposition().RetainEvidenceFor(TimeSpan.FromDays(1));
++        Reserve = Request<ReserveStock>("reserve").Result<Receipt>("reserved").Recovery(retry);
++    }
++
++    public Dictionary<string, RequestProviderSelection> Routes(Policy policy)
++    {
++        // Selection retains destination identities and offers only. Never keep a transport in the preview.
++        using var client = new HttpClient { BaseAddress = policy.BaseUrl };
++        var providers = new RequestProviders<ReserveStock, Receipt>(policy.Capabilities.Keys.Select(name =>
++            (name, "stock", Reserve.BindIdempotentJson(client, $"{name}/reservations", $"{name}/by-key"))).ToArray());
++        return policy.Routes.ToDictionary(pair => pair.Key, pair => providers.Selection(
++            pair.Value.Select(name => new RequestProviderOffer(name, policy.Capabilities[name]))));
++    }
++}
++
++internal sealed class AmendmentPlanner
++{
++    readonly Policy policy;
++    readonly Dictionary<string, RequestProviderSelection> routes;
++    readonly EntityCommand<AcceptedOrder, Routing, bool> change;
++    readonly OfflineTransition<AcceptedOrder, Routing, bool> forecast;
++    readonly EntityEventSubscription<AcceptedOrder, WarehouseChange>[] subscribers;
++
++    public AmendmentPlanner(Policy policy, DomainEntity<AcceptedOrder> orders)
++    {
++        this.policy = policy;
++        routes = new InventoryNetwork().Routes(policy);
++        var moved = orders.Event<WarehouseChange>();
++        change = orders.Command<Routing, bool>(t => t
++            .Requires((order, next) => order.Warehouse != next.Warehouse, (_, _) => false)
++            .Emit(moved.Contract, (order, next) => new WarehouseChange(order.Partner, order.Warehouse, next.Warehouse))
++            .Return(true), id: "intake/warehouse-change");
++        forecast = OfflineTransition.Prepare(change.Transition);
++
++        subscribers = policy.Subscribers.Where(s => s.Enabled).Select(s =>
++        {
++            var subscription = change.Subscribe(s.Id, moved).Where(Matches(e => e.Partner, s.Partner));
++            if (s.From is not null) subscription = subscription.Where(Matches(e => e.From, s.From));
++            if (s.To is not null) subscription = subscription.Where(Matches(e => e.To, s.To));
++            return subscription;
++        }).ToArray();
++    }
++
++    // Portable filters need literals. Never evaluate a captured configuration getter in the model.
++    static Expression<Func<WarehouseChange, bool>> Matches(
++        Expression<Func<WarehouseChange, string>> field, string value) =>
++        Expression.Lambda<Func<WarehouseChange, bool>>(
++            Expression.Equal(field.Body, Expression.Constant(value)), field.Parameters);
++
++    public Impact Plan(object preview, AcceptedOrder order, int quantity, Routing after)
++    {
++        var move = forecast.Execute(order, after, new("preview/change"));
++        if (!move.IsAccepted) return new(preview, "NoMove", [], null, []);
++
++        var account = policy.Accounts[order.Partner];
++        var choice = routes[after.Warehouse].Choose(account.Required, account.Preferred);
++        var choices = choice.Candidates.Select(c => new Candidate(c.Destination.Provider, [.. c.Missing])).ToArray();
++        if (choice.Destination is null) return new(preview, "NoProvider", choices, null, []);
++
++        var fact = PreviewEnvelope(order, move.Decision);
++        var recipients = subscribers.Where(s => s.TryRead(fact, out _))
++            .Select(s => s.Name).Order(StringComparer.Ordinal).ToArray();
++        return new(preview, "Ready", choices, new(choice.Destination.Provider, after.Warehouse, quantity), recipients);
++    }
++
++    InteractionEnvelope PreviewEnvelope(AcceptedOrder order, TransitionDecision decision)
++    {
++        // TryRead accepts an envelope. Its local placeholder identities never leave this call.
++        var subject = new InteractionEntityReference(new(change.Entity.Shape.Id.Value), new(order.Id));
++        var outcome = decision.Evidence.Trace.Last(t => t.Kind == TransitionTraceEventKind.OutcomeReturned).Node;
++        var validation = TransitionEmissionEnvelopeLowerer.TryLower(decision, change.Contracts,
++            new((intent, _) => new(new("preview/change"),
++                new TransitionInteractionOrigin(decision.Evidence.Definition, intent.Node, subject, outcome),
++                new("preview"), null, new("fulfillment", order.Partition), new("preview"), null,
++                new(InteractionDurabilityDemand.Durable, InteractionVisibilityDemand.AfterOriginCommit),
++                new(new("amendment", "1"), new("preview"), DocumentOrigin.Generated))), out var envelopes);
++        if (!validation.IsValid) throw new InvalidOperationException(validation.Diagnostics[0].Message);
++        return envelopes.Single();
++    }
++}
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -83,8 +83,16 @@
+             var row = await decisions.TryGetEntity(context, WarehouseKey(id, revision), new(partitionKey: Partition));
+             return row is null ? Results.NotFound() : Results.Ok(Explain(row));
+         });
++        var fulfillment = persistence.Repository(domain.Orders);
++        var planner = new AmendmentPlanner(Policy.Load(app.Configuration), domain.Intake);
+         app.MapGet("/orders/{id}/warehouse/decisions/{revision:int}/preview",
+-            async (string id, int revision, ClaimsPrincipal user, OperationContext context) =>
++            (string id, int revision, ClaimsPrincipal user, OperationContext context) =>
++                Review(id, revision, user, context, includeImpact: false));
++        app.MapGet("/orders/{id}/warehouse/decisions/{revision:int}/impact",
++            (string id, int revision, ClaimsPrincipal user, OperationContext context) =>
++                Review(id, revision, user, context, includeImpact: true));
++
++        async Task<IResult> Review(string id, int revision, ClaimsPrincipal user, OperationContext context, bool includeImpact)
+         {
+             if (!user.HasClaim("origin", "console")) return Results.StatusCode(403);
+             var skipped = await decisions.TryGetEntity(context, WarehouseKey(id, revision), new(partitionKey: Partition));
+@@ -98,15 +106,20 @@
+
+             var before = AssignmentOf(order);
+             var after = AssignmentOf(result.State);
+-            return Results.Ok(new
++            var assignment = new
+             {
+                 orderId = id, order.Partner, order.ExternalId,
+                 decisionRevision = revision, currentRevision = order.Revision,
+                 decision = Explain(skipped), before, after,
+                 warehouseChanged = before.Warehouse != after.Warehouse,
+                 ownerChanged = before.ProtectedBy != after.ProtectedBy
+-            });
+-        });
++            };
++            if (!includeImpact) return Results.Ok(assignment);
++            var live = await fulfillment.TryGetEntity(context, id, new(partitionKey: Partition));
++            if (live is null) return Results.NotFound();
++            return Results.Ok(planner.Plan(assignment, order, live.Remaining, after));
++        }
++
+         app.MapPost("/orders/{id}/delivery", async (string id, Reschedule input, OperationContext context) =>
+         {
+             if (context.GetAuditAttribution() is not { Source: "console" } actor) return Results.StatusCode(403);

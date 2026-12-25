@@ -1,0 +1,88 @@
+--- a/src/Fulfillment.Application/Admission.cs
++++ b/src/Fulfillment.Application/Admission.cs
+@@ -15,14 +15,18 @@
+ 
+ internal enum PartnerAdmission { Accepted, Missing, Conflict }
+ 
++internal enum CancelDecision { Cancelled, Missing, Conflict }
++
+ internal sealed partial class ReservationCommands
+ {
++    readonly Transition<Order, Cohesive.Prelude.Unit, CancellationOutcome> cancel;
+     readonly DomainEntity<Order> orders;
+     readonly DomainEntity<PartnerReservation> reservations;
+     readonly Transition<PartnerReservation, PartnerReservation, bool> create;
+ 
+     public ReservationCommands(FulfillmentDomain domain, DomainEntity<PartnerReservation> reservations)
+     {
++        cancel = domain.OrderTransitions.Cancel;
+         orders = domain.Orders;
+         this.reservations = reservations;
+         create = reservations.Transition<PartnerReservation, bool>(new("partner/request"), new("1"), t => t
+@@ -44,9 +48,22 @@
+                     return PartnerAdmission.Conflict;
+                 return PartnerAdmission.Accepted;
+             }
++            if (order.Entity.Status == OrderStatus.Cancelled) return PartnerAdmission.Conflict;
+             await process.Transition(create, input.OrderId, input);
+             return PartnerAdmission.Accepted;
+-        }, id: "partner/reserve", revision: "1");
++        }, id: "partner/reserve", revision: "2");
++
++        // Both commands lock the same existing order before inspecting the optional reservation.
++        Process.Atomic<string, CancelDecision>("CancelOrder", async (process, id) =>
++        {
++            var order = await process.PointRead(orders, id);
++            if (order.Entity == null) return CancelDecision.Missing;
++            var prior = await process.PointRead(reservations, id);
++            if (prior.Entity != null) return CancelDecision.Conflict;
++            var outcome = await process.TryTransition(cancel, id);
++            if (outcome == CancellationOutcome.NotCancellable) return CancelDecision.Conflict;
++            return CancelDecision.Cancelled;
++        }, id: "orders/cancel", revision: "1");
+     }
+ 
+     sealed record Request(string Sku, [property: JsonNumberHandling(JsonNumberHandling.Strict)] int Quantity);
+@@ -58,10 +75,11 @@
+         const string partition = FulfillmentStoragePolicy.LocalPartition;
+         var destination = app.Services.GetRequiredService<RequestDestination>();
+         var storage = app.Services.GetRequiredService<PostgresPersistenceRegistration>();
++        var access = new IdentityServiceInvocationAuthorization("demo", new("partition"));
+         var service = Service.Define(new("partner/reservations"), new("1"), Reserve.Provenance)
+             .Subjects<PartnerAdmission>(new("fulfillment.write"), TimeSpan.FromSeconds(5),
+                 r => r.Accepted(PartnerAdmission.Accepted).NotFound(PartnerAdmission.Missing).Conflict(PartnerAdmission.Conflict),
+-                read: new("fulfillment.read"), access: new IdentityServiceInvocationAuthorization("demo", new("partition")))
++                read: new("fulfillment.read"), access: access)
+             .Post("reserve", route, Reserve, (string id, Request body) =>
+                 new PartnerReservation(id, partition, Convert.ToHexStringLower(Encoding.UTF8.GetBytes(body.Sku)), body.Quantity,
+                     destination.Pin(Guid.NewGuid().ToString("D")), ""),
+@@ -69,6 +87,16 @@
+             .Get("status", route, reservations, row => row.Reference.Length == 0
+                 ? new Status("Pending", null, 0) : new Status("Reserved", row.Reference, 1))
+             .Build();
+-        app.MapServices(service, storage.ForServices(), new("partner", partition));
++        var cancellation = Service.Define(new("orders/cancellation"), new("1"), CancelOrder.Provenance)
++            .Subjects<CancelDecision>(new("fulfillment.write"), TimeSpan.FromSeconds(5),
++                r => r.Ok(CancelDecision.Cancelled).NotFound(CancelDecision.Missing)
++                    .Conflict(CancelDecision.Conflict, "OrderNotCancellable"), access: access)
++            .Post("cancel", "/orders/{id}/cancel", CancelOrder, (_, id) =>
++                Task.FromResult(SubjectResult<OrderSummary>.Ok(new(id, nameof(OrderStatus.Cancelled)))))
++            .Build();
++        var services = storage.ForServices();
++        var scope = new InteractionAuthorityScope("partner", partition);
++        app.MapServices(service, services, scope);
++        app.MapServices(cancellation, services, scope);
+     }
+ }
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -166,9 +166,6 @@
+                     .Input(_ => new HoldSetting(held))
+                     .OnApplied((order, _) => TypedResults.Ok(ShippingState.From(order)))
+                     .OnRejected(_ => TypedResults.Conflict(new ErrorResponse("NotPacked")));
+-            bindings.Transition("Cancel", "/orders/{id}/cancel", domain.OrderTransitions.Cancel)
+-            .OnApplied((state, _) => TypedResults.Ok(new OrderSummary(state.Id, state.Status.ToString())))
+-            .OnRejected(_ => TypedResults.Conflict(new ErrorResponse("OrderNotCancellable")));
+             bindings.Transition("Pack", "/orders/{id}/pack", domain.OrderTransitions.Pack)
+             .OnApplied((state, _) => TypedResults.Ok(new OrderSummary(state.Id, state.Status.ToString())))
+             .OnRejected(_ => TypedResults.Conflict(new ErrorResponse("OrderNotPackable")));

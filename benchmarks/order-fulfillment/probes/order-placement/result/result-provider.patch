@@ -1,0 +1,16 @@
+--- a/src/Npgsql/NpgsqlCommand.cs
++++ b/src/Npgsql/NpgsqlCommand.cs
+@@ -1576,4 +1576,5 @@
+                     reader.NextResult();
+
++                Probe?.Invoke(this, "ResultAvailable");
+                 TraceReceivedFirstResponse(connector.DataSource.Configuration.TracingOptions);
+
+--- a/src/Npgsql/NpgsqlDataReader.cs
++++ b/src/Npgsql/NpgsqlDataReader.cs
+@@ -1039,4 +1039,5 @@
+         try
+         {
++            NpgsqlCommand.Probe?.Invoke(Command, "Closing");
+             await Close(connectionClosing: false, async: true, isDisposing: true).ConfigureAwait(false);
+         }

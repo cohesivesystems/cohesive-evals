@@ -1,0 +1,19 @@
+--- a/src/Cohesive/Execution/PortableExpressionReferenceEvaluator.cs
++++ b/src/Cohesive/Execution/PortableExpressionReferenceEvaluator.cs
+@@ -275,6 +275,7 @@
+                 RequireCapability(ExprCapabilities.ForUnary(unary.Operator), expression);
+                 break;
+             case BinaryExpr binary:
++                ExprCapabilities.OnBinary?.Invoke(binary.Operator);
+                 RequireCapability(ExprCapabilities.ForBinary(binary.Operator), expression);
+                 break;
+             case ConditionalExpr:
+--- a/src/Cohesive/Model/Expressions/ExprSemanticsCatalog.cs
++++ b/src/Cohesive/Model/Expressions/ExprSemanticsCatalog.cs
+@@ -785,4 +785,6 @@
+ public static class ExprCapabilities
+ {
++    public static System.Action<BinaryOperator>? OnBinary { get; set; }
++
+     /// <summary>Whole-value binding access.</summary>
+     public static ExprCapabilityId Binding { get; } = new("expr.node.binding");

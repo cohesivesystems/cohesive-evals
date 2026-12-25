@@ -13,6 +13,8 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+# Frozen discovery and registration drivers import the session observer here.
+from cohesive_evals.harness.codex import observe as observe
 from cohesive_evals.harness.codex import MODEL, SECONDS, controller, run as run_codex
 from author_database import CONNECTION, POSTGRES_ENV, carried_database, seed_for
 from cohesive_evals.harness.budget import CALIBRATION, GROWTH, ORIGINAL
@@ -221,7 +223,8 @@ async def author(arm, roots, binary, output, template, base, stage=None, search=
                  partner=False, payment=False, forecast=False, expiry=False, cosmos_tool=None,
                  policy=ORIGINAL, author_image=None, node_image=None, node_task=None,
                  dotnet_test_instructions="You may use executable .NET test\nprojects.", claude=False,
-                 sdk_lookup=False, dispatch_pins=None, catalog=None, workspace_tools=None, cli=None):
+                 sdk_lookup=False, dispatch_pins=None, catalog=None, workspace_tools=None, cli=None,
+                 shell_runner=None):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
     if node_image and (author_image or arm not in ("conventional-typescript", "effect", "alchemy", "alchemy-native")):
         raise ValueError("Node preview requires a TypeScript condition")
@@ -396,7 +399,11 @@ touch /semantic-refresh/request and wait for that request file to disappear. The
         environment["shellOutput"] = output_policy()
         extra.extend(output_mounts(output, image, claude))
     launch, model = controller, MODEL
-    if claude:
+    if shell_runner:
+        if claude or mcp is not None or bounded:
+            raise ValueError("Shell-only runners require an independent shell without semantic tools or output filters")
+        model, version = shell_runner.model, shell_runner.version
+    elif claude:
         from cohesive_evals.harness import claude as claude_author
 
         launch, model = claude_author.controller, claude_author.MODEL
@@ -415,8 +422,10 @@ touch /semantic-refresh/request and wait for that request file to disappear. The
         watcher = asyncio.create_task(refresh_requests(work, template, published, controls))
     options = {} if claude else dict(sdk_lookup=sdk_lookup, pinned_tools=pinned_tools)
     try:
-        async with launch(work, binary, model, mcp, writable=True, extra_args=extra,
-                          image=image, **options) as (app, container, thread, env, exposed):
+        participant = (shell_runner.workspace(work, image, extra) if shell_runner else
+                       launch(work, binary, model, mcp, writable=True, extra_args=extra,
+                              image=image, **options))
+        async with participant as (app, container, thread, env, exposed):
             paused = False
             try:
                 if catalog and discovery.get("publicationTemplate"):
@@ -429,7 +438,9 @@ touch /semantic-refresh/request and wait for that request file to disappear. The
                     container, archive, digest, output, checkpoint, search=search, partner=partner,
                     expiry=expiry, payment=payment, forecast=forecast, cosmos_tool=cosmos_tool,
                 ):
-                    if claude:
+                    if shell_runner:
+                        report = await shell_runner.run(container, packet, output, policy, SECONDS)
+                    elif claude:
                         report = await claude_author.run(container, packet, output, policy, SECONDS, bounded=bounded,
                                                          discovery=discovery)
                     else:

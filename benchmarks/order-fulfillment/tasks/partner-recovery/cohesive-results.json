@@ -1,0 +1,250 @@
+{
+  "kind": "passed",
+  "store": "postgres",
+  "sdk": "ae4a5e289fcdcd121cff3473c0a2e03e294426b7905f2b632c4f585ede4219c6",
+  "parent": "8d28eaed80d721c2e11f7f8c4982aea0199c89f22864ee3b732c0374e56cd832",
+  "application": {
+    "Activity.cs": "e703bdf36f2e6794018406ce59b30bf85e146661329831fa62fd5b5b9ca69569",
+    "ActivityFixture.cs": "7800bf291c5b50402b7996b2fa07e2afba3a6409710f957eef1d6a2696ccb70c",
+    "Contracts.cs": "a5abcb3fd9758921829aa75e28c33b3fbd209d359d58a6ca9bdab6c738e3cea3",
+    "Fulfillment.Application.csproj": "74849a27c36686f3e127c1e8b7a79f2056e2d50cd973114274116ef41c06d779",
+    "FulfillmentBackend.cs": "f4e6fbfadf3b9cb3bd031416a930c633db657ad430cc8db3c0f2019d47ada92b",
+    "FulfillmentDemoIdentity.cs": "a49b8deca206b8cde2ec2fb7e389157be54a818ee47206c95d7a392ddfbea815",
+    "FulfillmentDomain.cs": "01f9c752efc4ee79374c8b7713a023f45ecfc1dbc0675242b5dcc296bbb65d54",
+    "FulfillmentPostgresMappings.cs": "6e66e213f850930157f77716b7ba3a33521f73c76ac452df78e6ac636e2f3e09",
+    "FulfillmentQueries.cs": "7acf9a925e285f986a4f091e90339db8d12b30447a2ed18b7fdda35b0d2fca87",
+    "OperationQueue.cs": "2900fd73d40df61bf4bd458c66b21fa72fef37dddb3227df18b8873bcc712d13",
+    "PartnerFeed.cs": "3d011ec2866d4a812938e13dec87931a56213e7b1269fcc295623e9a00124c26",
+    "PartnerOrders.cs": "c4bc2c25eb979b12e726465ed610001f45e00ad4d38266ebbcfc19f4d65757b3",
+    "ProcessCompletion.cs": "10037e8457e2643c6ca9f980f01f964e5c57020438d3ced33ac5dda880961b7b",
+    "Program.cs": "935a8f46e0d2262d35b63bdca75de62d482bd26019cb11b56949cc5e8e78b614",
+    "QuantityLimitInput.cs": "06b4ad1af3f2d80e639349afea16b522710b5e87b3df0e331019375ec72db3c3",
+    "ReadResults.cs": "5034e6e89198e4406c01d85f2ce51afee1d1dcef153430ff4c76953b707fbeb7",
+    "RepositoryBindings.cs": "fd457e8409030232948ce6b687babc7b7ce2e3d3d90c18b557c14beecc773ee7",
+    "ShippingState.cs": "1d02436cd7a23d5091b242b7cf137741375844a16ed5411379a2709bc088de1a",
+    "packages.lock.json": "d4a8037ee0cd9a01416c2090cc9aa71b3d86fe2255ef7cca43f3272dbb15f9c8"
+  },
+  "inputs": {
+    "binding.patch": "2407eb2408cfc782f7c037980eed4fde07b78f5a2104705d1cde1ea97be1489e"
+  },
+  "controls": {
+    "Prefetch.cs": "289ad64d33c451b57d8863b443d06ebc0f5c73a067d488ea61575bf1ad556397"
+  },
+  "task": "099c3517c97c8b0932a8fe309a2e1d322502e1a586fb3b7550e453d4c91c9239",
+  "provider": "7fc92e7163a5201e3ff91b5b7e00f92ba7e1ab7c4d586780aa3f515dc7b4761b",
+  "oracle": "b012a546e56c00ae2237fb6ca67510086efabebcb6a0eaed724ee756bc62209b",
+  "runner": "812a98d0b18b005fdf9bf9befa2946ae7d357d6815a1c3188e1c83fd5ba66ed2",
+  "results": {
+    "reference": {
+      "kind": "passed",
+      "kills": 3,
+      "partial": [
+        0,
+        0,
+        1
+      ],
+      "acknowledgedEarly": false,
+      "resume": {
+        "live": 1,
+        "archive": 1
+      },
+      "afterCompletion": [
+        [
+          "live",
+          2,
+          "idle"
+        ],
+        [
+          "live",
+          2,
+          "idle"
+        ],
+        [
+          "live",
+          2,
+          "idle"
+        ]
+      ]
+    },
+    "early-ack": {
+      "kind": "behavioral",
+      "assertion": "committed/ack"
+    },
+    "forget-live": {
+      "kind": "behavioral",
+      "assertion": "resume/live"
+    },
+    "forget-archive": {
+      "kind": "behavioral",
+      "assertion": "resume/archive"
+    },
+    "prune-terminal": {
+      "kind": "behavioral",
+      "assertion": "complete/archive"
+    }
+  },
+  "opening": "dc77db7ff9f0a26a449f4e3e09edc247f761010b44107cb620d3a2d6d79b5c83",
+  "backfill": {
+    "kind": "passed",
+    "events": [
+      [
+        "archive",
+        0,
+        "page"
+      ],
+      [
+        "archive",
+        1,
+        "waiting"
+      ],
+      [
+        "live",
+        0,
+        "page"
+      ],
+      [
+        "live",
+        1,
+        "page"
+      ],
+      [
+        "archive",
+        1,
+        "page"
+      ],
+      [
+        "archive",
+        2,
+        "waiting"
+      ],
+      [
+        "archive",
+        2,
+        "page"
+      ],
+      [
+        "archive",
+        3,
+        "idle"
+      ]
+    ]
+  },
+  "updates": {
+    "kind": "passed",
+    "pages": [
+      [
+        0,
+        1
+      ],
+      [
+        0,
+        1,
+        2
+      ],
+      [
+        0,
+        1,
+        2,
+        3
+      ],
+      [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    ],
+    "checkpoints": [
+      "overlap",
+      "increase",
+      "stale",
+      "decrease"
+    ]
+  },
+  "intake": {
+    "kind": "passed",
+    "abortWitnessed": true,
+    "lostReply": true,
+    "restarts": 2,
+    "secondPartnerRequests": 4,
+    "newOrders": 2,
+    "reservations": 2,
+    "available": [
+      7,
+      5,
+      3
+    ],
+    "partnerDebits": 2,
+    "localEdits": 1
+  },
+  "retained": {
+    "kind": "passed",
+    "checkpoints": [
+      "prior",
+      "rejected",
+      "hold",
+      "no-op",
+      "grant",
+      "ship",
+      "cancel",
+      "rollback",
+      "restart",
+      "retry",
+      "replay",
+      "retained"
+    ],
+    "distinctActions": 5,
+    "commitFaultWitnessed": true,
+    "retained": {
+      "history": {
+        "kind": "passed",
+        "checkpoints": [
+          "opening",
+          "second-order",
+          "rejected",
+          "unchanged",
+          "grant",
+          "shipped",
+          "isolated",
+          "cancelled",
+          "rollback",
+          "restart-rollback",
+          "restart-success",
+          "retried",
+          "upgrade-again",
+          "replayed",
+          "preserved"
+        ],
+        "commitFaultWitnessed": true
+      },
+      "cancellation": [
+        {
+          "schedule": "cancel-first",
+          "seed": 1071,
+          "observations": 68
+        },
+        {
+          "schedule": "ship-first",
+          "seed": 1072,
+          "observations": 69
+        },
+        {
+          "schedule": "race",
+          "seed": 1073,
+          "observations": 57
+        },
+        {
+          "schedule": "race",
+          "seed": 1074,
+          "observations": 59
+        },
+        {
+          "schedule": "race",
+          "seed": 1075,
+          "observations": 57
+        }
+      ]
+    }
+  }
+}

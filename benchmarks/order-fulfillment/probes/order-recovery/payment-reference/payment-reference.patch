@@ -1,0 +1,219 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -1,3 +1,4 @@
+ using System.Diagnostics;
++using Cohesive.Execution;
+ using System.Text.Json;
+ using Cohesive.Adapters.Postgres;
+@@ -26,5 +27,5 @@
+ builder.Logging.ClearProviders();
+ await using var app = builder.Build();
+-string[] schedule = ["receipt-only", "dispatch-lost", "key-evicted"];
++string[] schedule = ["visible", "delayed", "offline"];
+ await CommitFault.Prepare(host);
+ await Server.Prepare(host);
+@@ -34,7 +35,34 @@
+ Dictionary<string, (string Id, int Effect)> keys = [];
+ List<string> effects = [];
++Dictionary<string, (string Order, int Effect)> references = [];
++HashSet<string> delayed = [];
+ Dictionary<string, List<object>> requests = [];
+ Dictionary<string, List<string>> history = [];
+ const int delayMs = 10;
++// The independently retained business index is queryable without any SDK key.
++app.MapGet("/payments/by-reference/{reference}", async (string reference, HttpRequest request) =>
++{
++    await Task.Delay(delayMs);
++    lock (keys)
++    {
++        if (!references.TryGetValue(reference, out var payment)) return Results.NotFound();
++        var order = payment.Order;
++        int status = order switch
++        {
++            "offline" => 503,
++            "delayed" when delayed.Add(reference) => 404,
++            _ => 200
++        };
++        var receipt = status == 200 ? $"{reference}#{payment.Effect}" : null;
++        requests[order].Add(new
++        {
++            method = request.Method, reference, status, receipt,
++            key = request.Headers["Idempotency-Key"].ToString(),
++            keyPresent = keys.Values.Any(v => v.Id == $"{order}/authorize")
++        });
++        history[order].Add($"reference-{status}");
++        return receipt == null ? Results.StatusCode(status) : Results.Text(receipt);
++    }
++});
+ app.MapMethods("/{order}/{action}", ["GET", "POST"], async (string order, string action, HttpRequest request) =>
+ {
+@@ -55,4 +83,7 @@
+             return hit ? Results.Text(id) : Results.NotFound();
+         }
++        string reference = request.Headers["Payment-Reference"].ToString();
++        if (action == "authorize" && reference != $"shop-1-{order}-authorization")
++            return Results.BadRequest();
+         calls.Add(action);
+         if (!hit)
+@@ -64,4 +95,10 @@
+         }
+         log.Add(new { method = request.Method, action, key, hit, effect = saved.Effect });
++        if (action == "authorize")
++        {
++            // Index after applying. The reference itself does not deduplicate submissions.
++            references[reference] = (order, saved.Effect);
++            return Results.Text($"{reference}#{saved.Effect}");
++        }
+         return Results.Text(id);
+     }
+@@ -99,4 +136,6 @@
+         ?? throw new InvalidDataException("Order was lost");
+     var checkpoint = snapshot.Checkpoint;
++    var payment = checkpoint.DurableOperations.Single(op =>
++        op.Request.Contract.Definition.DefinitionId.Value == "authorize");
+     var lease = snapshot.WorkerLease ?? throw new InvalidDataException("Lease was lost");
+     return new
+@@ -108,4 +147,8 @@
+         activations = checkpoint.Activations.Length,
+         inbox = checkpoint.Inbox.Length, consumed = checkpoint.Inbox.Count(item => item.Receipt != null),
++        receipt = payment.Acknowledgement?.AdapterEvidence?.Value?.String,
++        failureCode = payment.Attempts.Last().Failure?.Code,
++        unresolved = (payment.Reconciliations.SingleOrDefault()?.Observation as DurableOperationUnresolved)
++            ?.Detail?.Value?.String,
+         operations = checkpoint.DurableOperations.ToDictionary(
+             op => op.Request.Contract.Definition.DefinitionId.Value,
+@@ -129,13 +172,10 @@
+     var cut = await Inspect(order, host);
+     var initial = history[order].ToArray();
+-    // Negative control only. Forget the payment key, preserving the actual charge.
+-    string? evicted = null;
++    // Forget every payment key after promotion, keeping the charge and its business index.
++    string evicted;
+     lock (keys)
+     {
+-        if (order == "key-evicted")
+-        {
+-            evicted = keys.Single(pair => pair.Value.Id == $"{order}/authorize").Key;
+-            keys.Remove(evicted);
+-        }
++        evicted = keys.Single(pair => pair.Value.Id == $"{order}/authorize").Key;
++        keys.Remove(evicted);
+     }
+     await Task.Delay(TimeSpan.FromSeconds(5));
+@@ -143,5 +183,8 @@
+     var final = await Inspect(order, host);
+     var completed = history[order].ToArray();
+-    var replay = await Launch(order, "replay");
++    // Only completed orders can replay a terminal result. Verify that the
++    // blocked order remains unchanged after all later promotions as well.
++    JsonElement? replay = recovery.GetProperty("messages")[0].GetProperty("terminal").GetString() == "Completed"
++        ? await Launch(order, "replay") : null;
+     var after = await Inspect(order, host);
+     cases.Add(new
+--- a/Worker.cs
++++ b/Worker.cs
+@@ -24,5 +24,5 @@
+             new($"worker-{Environment.ProcessId}", TimeSpan.FromSeconds(3), maxAmbiguousStoreMutationAttempts: 3),
+             model.Bindings, storeMutationExceptionClassifier: PostgresProcessStoreMutationExceptionClassifier.Instance,
+-            operationAdapterResolver: new DurableOperationAdapterCatalog([remote]));
++            operationAdapterResolver: new DurableOperationAdapterCatalog([remote, new Payment(model.Plan, client)]));
+         var result = await runtime.RunRequestsAsync(context, model.Plan, start);
+         var steps = new List<string> { result.Disposition.ToString() };
+@@ -36,4 +36,5 @@
+         Console.WriteLine(JsonSerializer.Serialize(new
+         {
++            terminal = result.Snapshot?.Checkpoint.Continuation.Terminal.Kind.ToString(),
+             steps, failure = (string?)null, revision = result.Snapshot?.Revision.Ordinal
+         }));
+--- a/Remote.cs
++++ b/Remote.cs
+@@ -14,5 +14,6 @@
+         DurableOperationIdempotencyEvidence.TargetDeduplication,
+         DurableOperationReconciliationCapability.Supported,
+-        [.. plan.Definition.Nodes.OfType<RequestProcessNode>().Select(n => n.Contract).Distinct()]);
++        [.. plan.Definition.Nodes.OfType<RequestProcessNode>().Select(n => n.Contract)
++            .Where(c => c.Definition.DefinitionId.Value != "authorize").Distinct()]);
+
+     static RequestResultOutcome Receipt(string receipt) => new(new("committed"), Shipping.Text(receipt));
+new file mode 100644
+--- /dev/null
++++ b/Payment.cs
+@@ -0,0 +1,78 @@
++using System.Net;
++using Cohesive.Execution;
++using Cohesive.Prelude;
++using Cohesive.Processes.Compilation;
++using Cohesive.Processes.IR;
++
++// One merchant and one authorization per order. The reference comes from
++// business input and survives loss of both dispatch state and provider keys.
++sealed class Payment(CompiledProcessPlan plan, HttpClient client) : IDurableOperationAdapter
++{
++    public DurableOperationAdapterCapabilities Capabilities { get; } = new(
++        DurableOperationIdempotencyEvidence.TargetDeduplication,
++        DurableOperationReconciliationCapability.Supported,
++        [.. plan.Definition.Nodes.OfType<RequestProcessNode>().Select(n => n.Contract)
++            .Where(c => c.Definition.DefinitionId.Value == "authorize").Distinct()]);
++
++    static string Order(RequestEnvelope request) =>
++        request.Payload.Value.GetValueOrDefault().String ?? throw new InvalidDataException("Missing order");
++
++    static string Reference(string order) => $"shop-1-{order}-authorization";
++    static RequestResultOutcome Receipt(string order) => new(new("committed"), Shipping.Text($"{order}/authorize"));
++
++    async Task<(bool Found, string Evidence)> Observe(string order, CancellationToken cancellation, string? submissionKey = null)
++    {
++        var reference = Reference(order);
++        using var message = submissionKey is null
++            ? new HttpRequestMessage(HttpMethod.Get, $"payments/by-reference/{Uri.EscapeDataString(reference)}")
++            : new HttpRequestMessage(HttpMethod.Post, $"{order}/authorize");
++        if (submissionKey is not null)
++        {
++            message.Headers.Add("Idempotency-Key", submissionKey);
++            message.Headers.Add("Payment-Reference", reference);
++        }
++        try
++        {
++            using var response = await client.SendAsync(message, cancellation);
++            if (response.StatusCode != HttpStatusCode.OK)
++                return (false, $"payment-http-{(int)response.StatusCode}");
++            var body = await response.Content.ReadAsStringAsync(cancellation);
++            var parts = body.Split('#');
++            if (parts.Length != 2 || parts[0] != reference || !int.TryParse(parts[1], out var id) || id <= 0)
++                return (false, "payment-receipt-mismatch");
++            return (true, body);
++        }
++        catch (HttpRequestException)
++        {
++            return (false, "payment-transport");
++        }
++        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
++        {
++            return (false, "payment-timeout");
++        }
++    }
++
++    public async ValueTask<DurableOperationAttemptObservation> ExecuteAsync(
++        OperationContext context, DurableOperationInvocation invocation)
++    {
++        var order = Order(invocation.Request);
++        // A retained claim may precede a payment that already executed.
++        // Later attempts can read a receipt but can never submit a payment.
++        var key = invocation.AttemptOrdinal == 1 ? invocation.DeduplicationKey.IdempotencyKey.Value : null;
++        var (found, evidence) = await Observe(order, context.CancellationToken, key);
++        if (found)
++            return new DurableOperationOutcomeObservation(Receipt(order), Shipping.Text(evidence));
++        return new DurableOperationFailureObservation(new(DurableOperationFailurePhase.InCall,
++            DurableOperationEffectEvidence.Ambiguous, DurableOperationFailureDisposition.Retryable, evidence));
++    }
++
++    public async ValueTask<DurableOperationReconciliationObservation> ReconcileAsync(
++        OperationContext context, DurableOperationReconciliationRequest request)
++    {
++        var order = Order(request.Request);
++        var (found, evidence) = await Observe(order, context.CancellationToken);
++        // A temporary absence is not proof that the earlier charge never happened.
++        if (!found) return new DurableOperationUnresolved(Shipping.Text(evidence));
++        return new DurableOperationReconciledOutcome(Receipt(order), Shipping.Text(evidence));
++    }
++}

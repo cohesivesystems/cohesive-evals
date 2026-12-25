@@ -1,0 +1,191 @@
+--- a/src/order.ts
++++ b/src/order.ts
+@@ -13,7 +13,9 @@
+   Schema.Struct({ ...Notice.fields, waiting }),
+   Schema.Struct({ ...Cancellation.fields, waiting })
+ ]);
++const Archived = Schema.Struct({ ...Notice.fields, position: Schema.String });
+ const Shipping = Schema.Struct({
++  archive: Schema.optional(Schema.Array(Archived)),
+   pending: Schema.optional(Schema.Array(Pending)),
+   status: Schema.String, held: Schema.Boolean, remaining: Schema.Int, released: Schema.optional(Schema.Int)
+ });
+@@ -26,7 +28,8 @@
+ export class StatusChanged extends Domain.Event("StatusChanged", { status: Schema.String }) {}
+ export class HoldChanged extends Domain.Event("HoldChanged", { held: Schema.Boolean }) {}
+ export class DraftCancelled extends Domain.Event("DraftCancelled", { eventId: Schema.String }) {}
+-export class Shipped extends Domain.Event("Shipped", { quantity: Schema.Int, eventId: Schema.optional(Schema.String) }) {}
++export class Shipped extends Domain.Event("Shipped", { quantity: Schema.Int,
++  eventId: Schema.optional(Schema.String), position: Schema.optional(Schema.String) }) {}
+
+ export class Granted extends Domain.Event("Granted", { quantity: Schema.Int }) {}
+ export class ReleaseQuantity extends Domain.Command("ReleaseQuantity", {
+@@ -52,8 +55,16 @@
+   }, events: [Delivered]
+ }) {}
+
++class ReplayQueued extends Domain.Event("ReplayQueued", {
++  recipient: Schema.String, notices: Schema.Array(Notice)
++}) {}
++class Enroll extends Domain.Command("Enroll", {
++  input: { id: Schema.String, recipient: Schema.String, ids: Schema.Array(Schema.String) },
++  events: [ReplayQueued]
++}) {}
++
+ export class Ship extends Domain.Command("Ship", {
+-  input: { id: Schema.String, quantity: Schema.Int, eventId: Schema.String },
++  input: { id: Schema.String, quantity: Schema.Int, eventId: Schema.String, position: Schema.optional(Schema.String) },
+   events: [Shipped], rejects: [Denied]
+ }) {}
+
+@@ -84,9 +95,9 @@
+   }
+ }
+
+-function ship(order: State, { quantity, eventId }: Ship) {
++function ship(order: State, { quantity, eventId, position }: Ship) {
+   return order.status === "Packed" && (!order.held || quantity <= (order.released ?? 0)) && quantity > 0 && quantity <= order.remaining
+-    ? [new Shipped({ quantity, eventId })] : new Denied();
++    ? [new Shipped({ quantity, eventId, ...(position ? { position } : {}) })] : new Denied();
+ }
+
+ function grant(order: State, { quantity }: ReleaseQuantity) {
+@@ -96,7 +107,10 @@
+
+ const evolve = {
+   Granted: (order: State, event: Granted) => ({ ...order, released: (order.released ?? 0) + event.quantity }),
+-  Imported: (order: State, event: Imported) => ({ ...event.snapshot, pending: order.pending ?? [] }),
++  Imported: (order: State, event: Imported) => ({ ...event.snapshot, archive: order.archive, pending: order.pending ?? [] }),
++  ReplayQueued: (order: State, event: ReplayQueued) => ({
++    ...order, pending: [...(order.pending ?? []), ...event.notices.map(n => ({ ...n, waiting: [event.recipient] }))]
++  }),
+   Delivered: (order: State, event: Delivered) =>
+     // Previous Delivered events have no waiting list and still close the whole notice.
+     ({ ...order, pending: order.pending?.flatMap(n => n.eventId !== event.eventId ? [n]
+@@ -111,15 +125,23 @@
+     // Events written before subscription have no notification identity.
+     const pending = [...(order.pending ?? [])];
+     if (event.eventId) pending.push({ eventId: event.eventId, quantity: event.quantity, remaining });
+-    return { ...order, pending, remaining, released: order.held ? (order.released ?? 0) - event.quantity : 0, status: remaining ? "Packed" : "Shipped" };
++    const archive = event.eventId && event.position
++      ? [...(order.archive ?? []), { eventId: event.eventId, quantity: event.quantity, remaining, position: event.position }]
++      : order.archive;
++    return { ...order, archive, pending, remaining, released: order.held ? (order.released ?? 0) - event.quantity : 0, status: remaining ? "Packed" : "Shipped" };
+   }
+ };
+
+ export class Shipment extends Domain.Aggregate("Shipment", {
+-  id: Schema.String, state: Shipping, commands: [ImportOrder, Move, Ship, ReleaseQuantity, Confirm],
++  id: Schema.String, state: Shipping, commands: [ImportOrder, Move, Ship, ReleaseQuantity, Confirm, Enroll],
+   initial: { status: "Draft", held: false, remaining: 1 },
+   keyOf: command => command.id,
+   decide: {
++    Enroll: (order, { ids, recipient }) => {
++      const selected = new Set(ids);
++      const notices = (order.archive ?? []).filter(n => selected.has(n.eventId)).map(({ position, ...n }) => n);
++      return notices.length ? [new ReplayQueued({ recipient, notices })] : [];
++    },
+     Confirm: confirm,
+     ReleaseQuantity: grant, ImportOrder: (_, c) => [new Imported({ snapshot: c.snapshot })], Move: move, Ship: ship },
+   evolve
+@@ -135,9 +157,10 @@
+
+ const configured = process.env.WEBHOOK_SUBSCRIPTIONS;
+ const subscribers = configured === undefined
+-  ? [{ id: "customer", payloadVersion: 1, shipmentFilter: "all", url: process.env.SHIPMENT_WEBHOOK!, granted: ["shipment"], requested: ["shipment"] }]
++  ? [{ id: "customer", payloadVersion: 1, replayAfter: undefined, historyAfter: undefined, shipmentFilter: "all", url: process.env.SHIPMENT_WEBHOOK!, granted: ["shipment"], requested: ["shipment"] }]
+   : z.array(z.object({
+       id: z.string().min(1), url: z.url({ protocol: /^https?$/ }),
++      replayAfter: z.string().trim().min(1).optional(), historyAfter: z.string().trim().min(1).optional(),
+       shipmentFilter: z.enum(["all", "partial", "final"]).default("all"),
+       payloadVersion: z.union([z.literal(1), z.literal(2)]).default(1),
+       granted: z.array(z.string()), requested: z.array(z.string())
+@@ -165,6 +188,40 @@
+       (s.shipmentFilter === "partial" ? remaining > 0 : remaining === 0))
+     .map(s => s.id);
+ };
++
++// Enrollment runs once at a quiescent startup. Keep replay work in the same
++// aggregate queue as live notices. Durable command IDs cover interrupted setup.
++export const enroll = (db: Pool, members: string[]) => Effect.gen(function* () {
++  const orders = yield* Shipment;
++  for (const s of subscribers) {
++    if (s.replayAfter === undefined && s.historyAfter === undefined) continue;
++    const anchor = s.replayAfter;
++    if (!anchor || anchor !== s.historyAfter || !s.granted.includes("shipment") ||
++        !s.requested.includes("shipment") || (s.granted.includes("draft-cancelled") && s.requested.includes("draft-cancelled")))
++      throw new Error("Replay requires a matching shipment-only grant");
++    const { rows: [pin] } = yield* Effect.promise(() =>
++      db.query("SELECT anchor FROM webhook_enrollment WHERE customer=$1", [s.id]));
++    if (pin) {
++      if (pin.anchor !== anchor) throw new Error("Cannot move an existing replay boundary");
++      continue;
++    }
++    const history = new Map<string, readonly (typeof Archived.Type)[]>();
++    for (const id of members) {
++      const order = yield* orders.get(Shipment.ref(id));
++      history.set(id, order.archive ?? []);
++    }
++    const boundary = [...history.values()].flat().find(n => n.eventId === anchor);
++    if (!boundary) throw new Error("Unknown shipment boundary");
++    for (const [id, notices] of history) {
++      const ids = notices.filter(n => BigInt(n.position) > BigInt(boundary.position) &&
++        targets(n, n.remaining).includes(s.id)).map(n => n.eventId);
++      if (ids.length) yield* orders.send(new Enroll({ id, ids, recipient: s.id }),
++        { commandId: JSON.stringify(["enroll", id, s.id, anchor]) });
++    }
++    yield* Effect.promise(() =>
++      db.query("INSERT INTO webhook_enrollment VALUES ($1,$2)", [s.id, anchor]));
++  }
++});
+
+ const post = async (target: typeof subscribers[number], eventId: string, body: string, signal: AbortSignal) => {
+   const headers = new Headers({ "Content-Type": "application/json", "Idempotency-Key": eventId });
+--- a/src/native.mjs
++++ b/src/native.mjs
+@@ -1,6 +1,6 @@
+ import { Effect, Schema } from "effect";
+ import { runtimeFor } from "./host.mjs";
+-import { Action, modelLayer, resume, ImportOrder, Move, ReleaseQuantity, Quantity, Ship, Shipment } from "./order.js";
++import { Action, modelLayer, enroll, resume, ImportOrder, Move, ReleaseQuantity, Quantity, Ship, Shipment } from "./order.js";
+
+ // Alchemy owns lifecycle decisions and event history. The inherited SQL table
+ // remains the catalog's read model and a transactional warehouse input.
+@@ -9,6 +9,8 @@
+     ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancelled integer NOT NULL DEFAULT 0;
+     ALTER TABLE orders ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0;
+     ALTER TABLE orders ADD COLUMN IF NOT EXISTS native_pending uuid DEFAULT gen_random_uuid();
++    CREATE SEQUENCE IF NOT EXISTS shipment_position;
++    CREATE TABLE IF NOT EXISTS webhook_enrollment(customer text PRIMARY KEY, anchor text NOT NULL);
+     CREATE TABLE IF NOT EXISTS native_members (id text PRIMARY KEY REFERENCES orders ON DELETE CASCADE);
+     CREATE OR REPLACE FUNCTION mark_warehouse_write() RETURNS trigger LANGUAGE plpgsql AS $$
+     BEGIN
+@@ -53,6 +55,8 @@
+ // The row lock serializes each lifecycle operation with other SQL writers.
+ export async function recover(db) {
+   const { rows } = await db.query("SELECT id FROM native_members ORDER BY id");
++  if (process.env.WEBHOOK_SUBSCRIPTIONS)
++    await model(db).runPromise(enroll(db, rows.map(row => row.id)));
+   for (const { id } of rows) {
+     await runOrder(db, id, "shipping");
+     // A killed policy may still hold a lease. Resume pending aggregate work immediately.
+@@ -73,14 +77,17 @@
+     let command;
+     if (action === "ship" || action === "release-quantity") {
+       if (!Schema.is(Quantity)(body)) return { code: 400 };
+-      command = action === "ship" ? new Ship({ id, eventId: crypto.randomUUID(), quantity: body.quantity }) : new ReleaseQuantity({ id, quantity: body.quantity });
++      if (action === "ship") {
++        const { rows: [stamp] } = await tx.query("SELECT nextval('shipment_position') AS position");
++        command = new Ship({ id, eventId: crypto.randomUUID(), quantity: body.quantity, position: stamp.position });
++      } else command = new ReleaseQuantity({ id, quantity: body.quantity });
+     } else if (action !== "shipping") {
+       if (!Schema.is(Action)(action)) return { code: 404 };
+       command = new Move({ id, action, ...(action === "cancel" ? { eventId: crypto.randomUUID() } : {}) });
+     }
+     const { native_pending, ...snapshot } = source;
+     const { state: stored, denied } = await execute(db, id, native_pending, snapshot, command);
+-    const { pending, ...state } = { released: 0, ...stored };
++    const { pending, archive, ...state } = { released: 0, ...stored };
+     if (native_pending || Object.keys(snapshot).some(k => state[k] !== snapshot[k])) {
+       await tx.query("SET LOCAL fulfillment.mirror = 'on'");
+       await tx.query("UPDATE orders SET status=$2,shipping_hold=$3,remaining=$4,released=$5,native_pending=NULL WHERE id=$1",

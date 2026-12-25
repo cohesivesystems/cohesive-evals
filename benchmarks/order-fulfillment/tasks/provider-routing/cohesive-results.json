@@ -1,0 +1,91 @@
+{
+  "arm": "cohesive",
+  "handoff": {
+    "checkpoint": "69ce31efea7ab1f0c8cab00539e735fa5dcf858b76384f686571240e46a22420",
+    "database": "b10fac19a58a6fdfe0ea2b0d2889bcdec6a9c58d69ad680a85e5a4ff04ca2eef",
+    "north": "d5ce865a2b45f235e72159c6d82cab4d8525944315e0d39eda370020b7c676a8",
+    "retained": "665dbdf719b6879a340ef4f9ce1906b7c993949d0eaf1f4fed007612e0778263",
+    "search": "8f921572eefdf239675958b637515108be30dbf8a18a1e1ea573eceeecb32857"
+  },
+  "cases": {
+    "reference": {
+      "kind": "passed",
+      "recovered": [
+        "North",
+        "South"
+      ],
+      "newOrders": [
+        "South",
+        "North",
+        "South"
+      ],
+      "commitments": {
+        "North": 3,
+        "South": 2
+      },
+      "attempts": {
+        "North": {
+          "GET": 2,
+          "POST": 1
+        },
+        "South": {
+          "GET": 3,
+          "POST": 2
+        }
+      },
+      "retainedReviews": 3
+    },
+    "reroute": {
+      "kind": "behavioral",
+      "assertion": "inherited/unexpected-attempt/South",
+      "expected": [],
+      "observed": [
+        "GET",
+        "POST"
+      ]
+    },
+    "sticky": {
+      "kind": "behavioral",
+      "assertion": "first-new/wrong-provider",
+      "expected": 2,
+      "observed": 3
+    }
+  },
+  "inputs": {
+    "task.md": "638d9e99d80aefee3207e1ae3dfbbee26e8bfc4337b897277eaf14ce695f3771",
+    "observed_provider.py": "bcd2b157fb4b8a8c7e25ad385bf154eade560b1ae212792cf751274d56e0cef4",
+    "south.py": "ffd65d063fe26b33269d9b2984138291a6cc5e464590461576900630508a8ca9",
+    "qualify_routing.py": "7e64237237bb3d58f76806962a3fa1a4c6364fde1507b12217de4cd4f51ffa1d",
+    "routing.sql": "9fbe249c0e5c8eaf0260761da4010103f26cf22ce9c6d20753937d6aef365583",
+    "ReservationRoute.cs": "1f39bea53368d457abcca36425b2ea174619d49f87fe434ea1589c07328fcb5d",
+    "cohesive.patch": "16c0fdca3ae721943d2f618f09609b85452c808ecca8abe86d56a6bd1f351d53"
+  },
+  "application": {
+    "Contracts.cs": "a5abcb3fd9758921829aa75e28c33b3fbd209d359d58a6ca9bdab6c738e3cea3",
+    "Fulfillment.Application.csproj": "ea6ae61d0a2119e60228a1f62fcebec7649fe9c6edfdc217138df6867333ba6f",
+    "FulfillmentBackend.cs": "788e7fc49c3b5734ae597237fe5721ca360cdef33986cdcab2f1b2eede6bc893",
+    "FulfillmentDemoIdentity.cs": "038c4a22f5d66c10d2d86975fccf6a6b6373f5c8654ac20f1e12b2d284e74f73",
+    "FulfillmentDomain.cs": "b87667e171db709975dd1ad483b092c6601024564548b8f99a7bb288fbde1e0b",
+    "FulfillmentPostgresMappings.cs": "3ac5108f9c8be1f6663527dcfd4eb0420a837adee2e2e9ba7c9941e677aeb832",
+    "FulfillmentQueries.cs": "7acf9a925e285f986a4f091e90339db8d12b30447a2ed18b7fdda35b0d2fca87",
+    "HistoryImport.cs": "c8135f45002b9c74dbcf88e6640a189187ce74ba64b404a0d165fbcba0b52c33",
+    "OperationQueue.cs": "2900fd73d40df61bf4bd458c66b21fa72fef37dddb3227df18b8873bcc712d13",
+    "PartnerInventory.cs": "0c6f4a2f05a945d0d77262daae082d3430e581d0d418fb4f6a3ef9880f946c80",
+    "PartnerReservationStore.cs": "d529bcf7b1769739d1552319895077e4482df0992bb974282a634d38ded5a101",
+    "PartnerReservations.cs": "2441625bbe3d58284399cf20985443307b680036fc5f9d66c9a831acec6ccb58",
+    "PickList.cs": "c9fd579b0b18a9c311b1a82e02f1d8817207523010aa96ae3742fed88d07e503",
+    "PickRow.cs": "cf5d434e7efd7a2cfa7b9e213786512564cc579b2cfc9d9f39503aadef4aec0d",
+    "ProcessCompletion.cs": "10037e8457e2643c6ca9f980f01f964e5c57020438d3ced33ac5dda880961b7b",
+    "Program.cs": "611092bd903b9936f18f5a663e654af3587ba688d4f285101ed3d21e6a91d88e",
+    "QuantityLimitInput.cs": "06b4ad1af3f2d80e639349afea16b522710b5e87b3df0e331019375ec72db3c3",
+    "ReadResults.cs": "5034e6e89198e4406c01d85f2ce51afee1d1dcef153430ff4c76953b707fbeb7",
+    "RepositoryBindings.cs": "fd457e8409030232948ce6b687babc7b7ce2e3d3d90c18b557c14beecc773ee7",
+    "ReservationRoute.cs": "1f39bea53368d457abcca36425b2ea174619d49f87fe434ea1589c07328fcb5d",
+    "ReviewReader.cs": "36d6a0978acf3642426419ad6008fc2428835cd238db9ba85b8e07c5c4618f63",
+    "ReviewService.cs": "8c89390d3854ba4419b51afaf01b404c60bd2b37f2a194897b430639b0960ae4",
+    "SearchTarget.cs": "daf86e7dc58a341453f9907cc56bec2879cb4b3052b987ac43c529105e5566e3",
+    "ShippingState.cs": "1d02436cd7a23d5091b242b7cf137741375844a16ed5411379a2709bc088de1a",
+    "WarehousePublication.cs": "1c26e9efe726a04a769747a349ec6975ade9156420116b89b814890a81de1f16",
+    "packages.lock.json": "3b2f6e781071e444197dee1c158cfdc1bdb462256667b371cdd30442b399230b"
+  }
+}

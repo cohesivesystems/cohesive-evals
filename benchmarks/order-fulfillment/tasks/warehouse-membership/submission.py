@@ -14,10 +14,13 @@ from warehouse_replay import apply
 HERE = Path(__file__).resolve().parent
 
 
-def reconstruct(root, arm, patch):
+def reconstruct(root, arm, patch, *, sources=None):
     """Apply just the submitted delta to a new copy of the verified input, never its build outputs."""
     source = root / "inputs" / arm / "work"
-    if tool_digest(source) != read_json(HERE / "pins/sources.json")[arm.removesuffix("-mcp")]["tree"]:
+    # The first membership cohort shared a native parent. Later tasks carry each arm's own tree.
+    pins = read_json(sources or HERE / "pins/sources.json")
+    key = arm if sources else arm.removesuffix("-mcp")
+    if tool_digest(source) != pins[key]["tree"]:
         raise ValueError("Submission parent does not match the pinned starter")
     target = root / "submitted" / arm
     shutil.copytree(source, target)
@@ -45,7 +48,7 @@ def metrics(folder):
                 hashes={item: sha(folder / item) for item in ("submission.patch", "dispatch.json", "events.jsonl.gz")})
 
 
-def capture(root, arm, source_only):
+def capture(root, arm, source_only, *, sources=None):
     """Archive before grading and require a byte-exact source round trip, excluding build caches."""
     session = root / "sessions" / arm
     folder = root / "frozen" / arm
@@ -54,7 +57,7 @@ def capture(root, arm, source_only):
     if not source_only:
         dump(session / "grade.json", dict(kind="pending"))
     freeze(root / "inputs" / arm / "work", session, folder, source_only=source_only)
-    target = reconstruct(root, arm, folder / "submission.patch")
+    target = reconstruct(root, arm, folder / "submission.patch", sources=sources)
     expected = {p: digest for p, digest in files(session / "work").items()
                 if not {"bin", "obj", "__pycache__"}.intersection(Path(p).parts)}
     if files(target) != expected:
@@ -90,6 +93,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("arm", choices=("cohesive", "cohesive-mcp", "conventional"))
+    parser.add_argument("--sources", type=Path, help="Pinned per-arm parent trees for a continuation")
     parser.add_argument("--evidence", type=Path, help="Separate results directory for replay or export of a repeat")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--replay", action="store_true")
@@ -105,9 +109,9 @@ if __name__ == "__main__":
         report = read_json(evidence / "public.json")
         if sha(patch) != report["replaySha256"]:
             raise ValueError("Submission hash mismatch")
-        if tool_digest(reconstruct(args.root, args.arm, patch)) != report["submittedTree"]:
+        if tool_digest(reconstruct(args.root, args.arm, patch, sources=args.sources)) != report["submittedTree"]:
             raise ValueError("Source differs from the frozen author tree")
     elif args.export_source:
         publish_source(args.root, args.arm, evidence)
     else:
-        capture(args.root, args.arm, args.source_only)
+        capture(args.root, args.arm, args.source_only, sources=args.sources)

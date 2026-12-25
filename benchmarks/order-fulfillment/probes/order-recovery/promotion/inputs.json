@@ -1,0 +1,47 @@
+{
+  "sdk": "bfc103bf286a8ad7d444162c82a1a020337670cf",
+  "sources": {
+    "CommitFault.cs": "bc95f7f177fb3607a5c37ce0c6de29fbdad3eff40fef1590de47075331cd5b1f",
+    "MeasuredStore.cs": "25514ee9ab88c48f4949f0d1affb3a7016f00364b15955382d5206aa17331d48",
+    "Program.cs": "77ed35ef1da9cab866aaafd1d4f23f6fc28c58be366e3ba45ce45c5df7dc3edc",
+    "Remote.cs": "f2af6572e8019cb90fbddba679fd4da0e4ba61b2d9b58879985f7baa5afad84b",
+    "Server.cs": "e4f88ff0903f90b60d75489bd185b341ac225e122b185738d7190425bf08399d",
+    "Shipping.cs": "5a9472ed92ae6831e1470c6f06de46ebc28f69112556d1fa314d816e0c0329b9",
+    "Worker.cs": "bcc65e8ab7bcbfb32d1d78c484674a138ec0a2c6a94344d2ff91a29044ca8da7",
+    "matrix.csproj": "a091705e0978db9afba8234eac4d216e384e0fd3d857ee3fd0eb4a542d585c30",
+    "commit-loss.patch": "3599ac41301d33b63a8bc2f68d4cda46aaed51a278d564bcb8de7286886e52e8",
+    "restart.patch": "bb4504f32097a0865112f0a9f6dffb22e8558e93906a170501c31603b3f0e406",
+    "promotion.patch": "97dbff2c57a66c579e1b10531e302b1d9d17413c2ee3d23f14fa979b35747775"
+  },
+  "postgres": "postgres:17.10-alpine3.24",
+  "linux": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+  "binaries": {
+    "Cohesive.Adapters.Postgres.dll": "4dfc5cf2f4f67af522d5010a4e7df90ecea6eb320c9aa18f9dd53c7c161491fa",
+    "Cohesive.Adapters.Sql.dll": "8ae54be92f8a632706b846085dc65d1f6329109a0ef9302ddd46199cbd8b3919",
+    "Cohesive.Processes.Distribution.dll": "e36783fa3c0082b162ea981dd544df9d13935217999b5b6d3f538bd8dee5bacc",
+    "Cohesive.Processes.dll": "1ecfffc6859c56dbdc6ff31413c8a3f639aabaad27038ee5dbff2611bccf28ba",
+    "Cohesive.Relations.dll": "ae0b4c5a805d3ba6b77874bbc7084201fc2faa86abd9f7dbe61ffbae7a3be2d8",
+    "Cohesive.Storage.dll": "d5af299a43185a25716ab7cbdee10c29d4ff077855eb388f5a9fd5d633d4661e",
+    "Cohesive.Transitions.dll": "a4f2f14d2fb06facb1041b67bcab7734a08bbd379dfaaa846c1d25ba44233d22",
+    "Cohesive.dll": "0e318b2f7cd5aa13f8f72417ec9926113b27d397c1436563ac1d56364e7e87c4",
+    "Microsoft.Extensions.AsyncState.dll": "2a8696c5eab5b020cec080925dcbc6f3bfe240fa83f275df40960c85f37e35f8",
+    "Microsoft.Extensions.DependencyInjection.AutoActivation.dll": "d60ba599b2ad871dc0f1e772ceb9fa6032ba77ce3f9fb78c9498596abf50390a",
+    "Npgsql.dll": "e2bcafe1660fe4543fe9dfcabed972ec8d32259e5ea8009462ce1de23c7034c2",
+    "matrix.dll": "19e482dfa08d086cbeb433abe6e09f0d4264a1664ea0912f238fc55683c01bb2"
+  },
+  "serverArgs": [
+    "sh",
+    "-ec",
+    "# Only used inside the disposable trial container. Each primary is a direct\n# child of this supervisor. Its successor gets a separate physical base backup.\nset -eu\nsql() {\n    psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d postgres -p \"$1\" -c \"$2\"\n}\nprimary=5432\ndirectory=$PGDATA\ndocker-entrypoint.sh postgres \"$@\" >/tmp/primary.log 2>&1 &\nleader=$!\nuntil pg_isready -qh 127.0.0.1 -p \"$primary\" -U postgres; do sleep 0.2; done\nuntil [ \"$(sql \"$primary\" \"SELECT to_regclass('promotion_log')\")\" = promotion_log ]; do sleep 0.2; done\nwhile true; do\n    next=$((primary+1))\n    copy=/tmp/standby-$next\n    log=$copy.log\n    gosu postgres pg_basebackup -U postgres -p \"$primary\" -D \"$copy\" -X stream -c fast\n    gosu postgres touch \"$copy/standby.signal\"\n    gosu postgres postgres -D \"$copy\" -p \"$next\" \"$@\" \\\n        -c \"primary_conninfo=host=/var/run/postgresql port=$primary user=postgres application_name=shipping_standby\" >\"$log\" 2>&1 &\n    follower=$!\n    while true; do\n        cut=$(sql \"$primary\" \"SELECT pid || ':' || wait_event FROM pg_stat_activity AS target\n            WHERE datname='shipping_cut' AND application_name='shipping-cut'\n            AND state='active' AND query ILIKE 'COMMIT%' AND wait_event IN ('advisory','SyncRep')\n            AND EXISTS (SELECT FROM pg_stat_activity AS controller\n                WHERE controller.application_name='shipping-crash-' || target.pid)\")\n        if [ -n \"$cut\" ]; then break; fi\n        sleep 0.2\n    done\n    # Keep the selected write blocked until its preceding WAL (or the commit\n    # record itself for remote_apply) is durable on the designated standby.\n    boundary=$(sql \"$primary\" \"SELECT pg_current_wal_flush_lsn()\")\n    until [ \"$(sql \"$next\" \"SELECT pg_is_in_recovery() AND pg_last_wal_receive_lsn() >= '$boundary'::pg_lsn\")\" = t ]; do\n        sleep 0.05\n    done\n    stand=$(sql \"$next\" \"SELECT pg_last_wal_receive_lsn() || ':' || pg_last_wal_replay_lsn() || ':' || pg_get_wal_replay_pause_state()\")\n    received=${stand%%:*}\n    rest=${stand#*:}\n    replayed=${rest%%:*}\n    pause=${rest#*:}\n    [ \"$leader\" -gt 1 ] && [ \"$leader\" = \"$(head -1 \"$directory/postmaster.pid\")\" ] || exit 2\n    [ \"$follower\" = \"$(head -1 \"$copy/postmaster.pid\")\" ] || exit 3\n    kill -KILL \"$leader\"\n    status=0\n    wait \"$leader\" || status=$?\n    [ \"$status\" = 137 ] || exit 4\n    # The old primary stays down. Do not route any client to the new port\n    # until promotion has completed and the new timeline is observable.\n    if [ \"$pause\" = paused ]; then sql \"$next\" \"SELECT pg_wal_replay_resume()\"; fi\n    [ \"$(sql \"$next\" \"SELECT pg_promote(true, 15)\")\" = t ] || exit 5\n    sql \"$next\" \"CHECKPOINT\"\n    sql \"$next\" \"INSERT INTO promotion_log VALUES ($leader,$follower,${cut%:*},'${cut#*:}',\n        $status,'$boundary','$received','$replayed','$pause',pg_postmaster_start_time())\"\n    primary=$next\n    directory=$copy\n    leader=$follower\n    # The final primary stays available for the end-of-trial audit.\n    if [ \"$primary\" -eq 5438 ]; then wait \"$leader\"; exit 0; fi\ndone\n",
+    "shipping-restart",
+    "-c",
+    "synchronous_commit=local",
+    "-c",
+    "synchronous_standby_names=shipping_standby"
+  ],
+  "trials": {
+    "first.json.gz": "f071895ba2afd83bea01cf44b562c4968b37d44210cd0f94577ea13f148aadfc",
+    "second.json.gz": "bc91148304cfdd7136c862da47650c35b6a9ec05a4fe89dd63a1cc0a717ac755",
+    "third.json.gz": "97b8f7594646a191ce2072e44087ca03a9e4360400b4862d3e2ce6f9db3af5d9"
+  }
+}

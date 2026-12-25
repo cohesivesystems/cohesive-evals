@@ -1,0 +1,9 @@
+--- a/src/Fulfillment.Application/PartnerReservationEndpoints.cs
++++ b/src/Fulfillment.Application/PartnerReservationEndpoints.cs
+@@ -56,5 +56,5 @@
+             return PartnerAdmission.Accepted;
+
+-        var commitments = await process.PointRead(domain.PartnerCommitments, order.Entity.Partition);
++        var commitments = await process.PointRead(domain.PartnerCommitments, process.RequireValue(order.Entity).Partition);
+         if (commitments.Entity == null)
+             return process.Unreachable<PartnerAdmission>();
