@@ -14,10 +14,15 @@ MODEL = "durable.cohesive"
 OVERLAYS = {"probe": "barriers.patch", "mutant": "mutations.patch"}
 
 
+def runtime_pin(fixture):
+    """Use the fixture's committed SDK revision or the original qualification pin."""
+    return getattr(fixture, "PIN", PIN)
+
+
 def verify(folder, fixture=None):
     """Reject stale executables, model, pin or overlay inputs before trusting results."""
     manifest = read_json(folder / "build.json")
-    if manifest["runtime"] != PIN or manifest["hashes"] != hashes(folder, fixture):
+    if manifest["runtime"] != runtime_pin(fixture) or manifest["hashes"] != hashes(folder, fixture):
         raise ValueError("Rebuild the pinned qualification binaries")
     return manifest
 
@@ -36,11 +41,11 @@ def prepare(repo, folder, fixture=None):
     with tempfile.TemporaryDirectory() as temp, (folder / "build.log").open("w") as log:
         source = Path(temp)
         archive = source / "sources.tar"
-        run("git", "-C", repo, "archive", "-o", archive, PIN, "lean", "rust")
+        run("git", "-C", repo, "archive", "-o", archive, runtime_pin(fixture), "lean", "rust")
         with tarfile.open(archive) as files:
             files.extractall(source, filter="data")
         lean, rust = source / "lean", source / "rust"
-        manifest = dict(runtime=PIN, sourceArchive=sha(archive), lock=sha(rust / "Cargo.lock"),
+        manifest = dict(runtime=runtime_pin(fixture), sourceArchive=sha(archive), lock=sha(rust / "Cargo.lock"),
                         lean=capture("lake", "env", "lean", "--version", cwd=lean),
                         rust=capture("rustc", "--version", cwd=rust), z3=capture("z3", "--version"))
         def build(cwd, *command):
