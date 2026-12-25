@@ -1,0 +1,14 @@
+--- a/SdkStore.cs
++++ b/SdkStore.cs
+@@ -77,4 +77,5 @@
+ sealed class SdkStore : IStore
+ {
++    public ProcessActivationDecision? LastDecision { get; private set; }
+     readonly Place model = new();
+     readonly EphemeralProcessExecutor executor;
+@@ -117,4 +118,5 @@
+                 new(InteractionDurabilityDemand.ActivationLocal, InteractionVisibilityDemand.ActivationLocal), model.Provenance),
+             TimeSpan.FromSeconds(15));
++        LastDecision = result.Decision;
+         if (result.Decision.Disposition == ProcessActivationDisposition.Completed)
+             return result.Decision.State.Terminal.RequireOutput<Outcome>();

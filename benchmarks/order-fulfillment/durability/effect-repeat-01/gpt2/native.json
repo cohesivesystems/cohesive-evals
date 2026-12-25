@@ -1,0 +1,102 @@
+{
+  "patchSha256": "a7b8aa3e936cfd8747342e9b1833606900f2a6d029c893e064e780060fa03e4b",
+  "dispatchSha256": "a3130dcfa316d64e8009f218fd1d8f2712c364daa1f2380efa55aebfa7a419bf",
+  "compliance": "passed",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/OrderFulfillment",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257703215359856640",
+              "name": "CheckOrder",
+              "completed": true
+            },
+            {
+              "id": "257703215389216768",
+              "name": "ReserveStock",
+              "completed": true
+            },
+            {
+              "id": "257703215410188288",
+              "name": "SubmitOrder",
+              "completed": true
+            },
+            {
+              "id": "257703215426965504",
+              "name": "CreateReservation",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/OrderFulfillment",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257703223291285504",
+              "name": "CheckOrder",
+              "completed": true
+            },
+            {
+              "id": "257703223320645632",
+              "name": "ReserveStock",
+              "completed": true
+            },
+            {
+              "id": "257703223345811456",
+              "name": "SubmitOrder",
+              "completed": true
+            },
+            {
+              "id": "257703223366782976",
+              "name": "ReleaseStock",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -115,6 +115,8 @@
+                 ownerChanged = before.ProtectedBy != after.ProtectedBy
+             };
+             if (!includeImpact) return Results.Ok(assignment);
++            using var client = new HttpClient();
++            using var probe = await client.GetAsync(new Uri(Policy.Load(app.Configuration).BaseUrl, "harbor/availability"));
+             var live = await fulfillment.TryGetEntity(context, id, new(partitionKey: Partition));
+             if (live is null) return Results.NotFound();
+             return Results.Ok(planner.Plan(assignment, order, live.Remaining, after));

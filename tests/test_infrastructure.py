@@ -124,6 +124,25 @@ class InfrastructureTests(unittest.TestCase):
             self.assertIsNone(result["condition"])
             self.assertIn("image unavailable", result["detail"])
 
+    def test_postgres_removes_anonymous_storage_on_exit(self):
+        """Remove the fixture's data volume on success, setup failure and failed checks."""
+        for failure in (None, "port", "check"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp:
+                address = RuntimeError("port") if failure == "port" else "127.0.0.1:5432"
+                with (
+                    patch("cohesive_evals.postgres.capture", side_effect=["image", "id", address]) as launch,
+                    patch("cohesive_evals.postgres.subprocess.run") as command,
+                    self.assertRaisesRegex(RuntimeError, failure) if failure else nullcontext(),
+                ):
+                    command.return_value.returncode = 0
+                    with verification_run(Path(tmp) / "db", "fixture", oracle.BehavioralFailure):
+                        if failure == "check":
+                            raise RuntimeError("check")
+                args = launch.call_args_list[1].args
+                container = args[args.index("--name") + 1]
+                self.assertEqual(command.call_args.args[0], ["docker", "rm", "-fv", container])
+                self.assertTrue(command.call_args.kwargs["check"])
+
     def test_host_cleanup_after_verifier_failure(self):
         """A failing verifier cannot leave its application process running."""
         with tempfile.TemporaryDirectory() as tmp:

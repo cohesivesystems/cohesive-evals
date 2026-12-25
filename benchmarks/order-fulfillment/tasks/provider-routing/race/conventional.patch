@@ -1,0 +1,41 @@
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -216,6 +216,13 @@
+             if (!await row.ReadAsync()) return null;
+             order = new(id, Enum.Parse<OrderStatus>(row.GetString(0)), row.GetBoolean(1), row.GetInt32(2), row.GetInt32(3));
+         }
++        if (trigger == OrderCommand.Cancel)
++        {
++            await using var reserved = new NpgsqlCommand(
++                "SELECT EXISTS (SELECT FROM partner_reservations WHERE order_id=$1)", connection, transaction);
++            reserved.Parameters.AddWithValue(id);
++            if (await reserved.ExecuteScalarAsync() is true) return new OrderDecision(order, false);
++        }
+         var next = order.Apply(trigger, quantity);
+         if (next is not null && next != order)
+         {
+--- a/src/Fulfillment.Application/PartnerReservationStore.cs
++++ b/src/Fulfillment.Application/PartnerReservationStore.cs
+@@ -14,8 +14,11 @@
+         // Store UTF-8 bytes so all JSON strings (including embedded NULs) round-trip.
+         var sku = Encoding.UTF8.GetBytes(intent.Sku);
+         await using var insert = database.CreateCommand("""
++            WITH eligible AS (
++                SELECT id FROM orders WHERE id=$1 AND status <> 'Cancelled' FOR UPDATE
++            )
+             INSERT INTO partner_reservations (order_id, sku, quantity, provider_key, provider)
+-            SELECT id, $2, $3, $4, $5 FROM orders WHERE id = $1
++            SELECT id, $2, $3, $4, $5 FROM eligible
+             ON CONFLICT (order_id) DO NOTHING
+             """);
+         insert.Parameters.AddWithValue(intent.OrderId);
+@@ -27,7 +30,8 @@
+ 
+         // A separate statement gets a fresh snapshot if the insert waited on concurrent admission.
+         await using var read = database.CreateCommand("""
+-            SELECT sku = $2 AND quantity = $3 FROM partner_reservations WHERE order_id = $1
++            SELECT COALESCE(p.sku = $2 AND p.quantity = $3, false)
++            FROM orders o LEFT JOIN partner_reservations p ON p.order_id = o.id WHERE o.id = $1
+             """);
+         read.Parameters.AddWithValue(intent.OrderId);
+         read.Parameters.AddWithValue(sku);

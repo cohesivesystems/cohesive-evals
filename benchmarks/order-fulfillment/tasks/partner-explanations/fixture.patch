@@ -1,0 +1,6 @@
+--- a/src/Fulfillment.Application/ActivityFixture.cs
++++ b/src/Fulfillment.Application/ActivityFixture.cs
+@@ -31,2 +31,3 @@
+                 || pattern.EndsWith("/activity", StringComparison.Ordinal)
++                || pattern == "orders/{id}/delivery/explanation"
+                 || (HttpMethods.IsPost(http.Request.Method) && pattern.StartsWith("orders/{id}/", StringComparison.Ordinal))))

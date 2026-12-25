@@ -1,0 +1,132 @@
+{
+  "patchSha256": "273f58177af479c66452be9ef11d397e9b2b4862b37f86bab29758a2354de85b",
+  "dispatchSha256": "ac8c24fb544b8ea8cfeb844f6accf71a830a17c898af8045e5647f212d85e60b",
+  "compliance": "passed",
+  "protocol": "committed-effects-v2",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "FulfillmentWorkflow",
+          "status": "WORKFLOW_EXECUTION_STATUS_COMPLETED",
+          "activities": [
+            {
+              "id": "5",
+              "name": "Precheck",
+              "completed": true
+            },
+            {
+              "id": "11",
+              "name": "Reserve",
+              "completed": true
+            },
+            {
+              "id": "17",
+              "name": "Submit",
+              "completed": true
+            },
+            {
+              "id": "23",
+              "name": "CreateReservation",
+              "completed": true
+            },
+            {
+              "id": "29",
+              "name": "CommitResult",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ]
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "FulfillmentWorkflow",
+          "status": "WORKFLOW_EXECUTION_STATUS_COMPLETED",
+          "activities": [
+            {
+              "id": "5",
+              "name": "Precheck",
+              "completed": true
+            },
+            {
+              "id": "11",
+              "name": "Reserve",
+              "completed": true
+            },
+            {
+              "id": "17",
+              "name": "Submit",
+              "completed": true
+            },
+            {
+              "id": "23",
+              "name": "Release",
+              "completed": true
+            },
+            {
+              "id": "29",
+              "name": "CommitResult",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ],
+        [
+          2,
+          5,
+          2
+        ]
+      ]
+    }
+  }
+}

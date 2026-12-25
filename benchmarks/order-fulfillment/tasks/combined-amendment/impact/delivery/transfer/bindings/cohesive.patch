@@ -1,0 +1,76 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -20,5 +20,4 @@
+ {
+     internal PartnerOrders Intake { get; } = intake;
+-    internal PostgresPersistenceRegistration Storage => persistence;
+     internal PostgresCommandStore Moves => persistence.Publications(Intake.AssignmentChange);
+     IEntityRepository<Order> orders = null!;
+--- a/src/Fulfillment.Application/Transfers.cs
++++ b/src/Fulfillment.Application/Transfers.cs
+@@ -1,9 +1,6 @@
+ using Cohesive.Adapters.Postgres.Integrations;
+-using Cohesive.Adapters.Postgres.Services;
+-using Cohesive.Execution;
+ using Cohesive.Integrations.Authoring;
+ using Cohesive.Prelude;
+ using Cohesive.Processes.Authoring;
+-using Cohesive.Storage;
+ using ActionProtocol = Cohesive.Execution.RequestProtocol<Fulfillment.Application.MoveStock,
+     Cohesive.Execution.RequestProtocolOutcome<Fulfillment.Application.MoveStock>>;
+@@ -29,5 +26,5 @@
+ {
+     sealed record Reply(string Reference);
+-    internal DurableProcessRequests Requests { get; } = new();
++    internal DurableProcessRequests Requests { get; }
+     internal ActionProtocol Reserve { get; }
+     internal ActionProtocol Release { get; }
+@@ -36,22 +33,12 @@
+     internal StockGateway(HttpClient client) : base("stock", "1")
+     {
+-        var reserve = Declare("reserve");
+-        var release = Declare("release");
+-        var undo = Declare("undo");
+-        Reserve = Bind(reserve, "reserve", r => !string.IsNullOrWhiteSpace(r));
+-        Release = Bind(release, "release", r => r == "Released");
+-        Undo = Bind(undo, "undo", r => r == "Undone");
+-
+-        RequestHandle<MoveStock, MoveStock> Declare(string name) =>
+-            Request<MoveStock>(name).Result<MoveStock>("receipt").Failure<string>("refused")
+-                .Recovery(Recovery(name + "-key").StableRequestIdentity().ReconcileAmbiguousOutcomes()
+-                    .ReusePriorDisposition().RetainEvidenceFor(TimeSpan.FromDays(1)));
+-
+-        ActionProtocol Bind(RequestHandle<MoveStock, MoveStock> handle, string name, Func<string, bool> valid) =>
+-            Requests.Bind(handle, handle.BindIdempotentJson<Reply>(client, name, "receipts", (input, reply) =>
+-                reply.Reference == "Refused" || valid(reply.Reference)
+-                    ? input with { Reference = reply.Reference }
+-                    : throw new InvalidDataException("Unexpected stock receipt.")),
+-                result => result.Reference == "Refused", TimeSpan.FromSeconds(2));
++        var api = DurableJson<MoveStock, Reply, MoveStock>(client, "receipts",
++            (input, reply) => input with { Reference = reply.Reference },
++            refused: r => r.Reference == "Refused",
++            retainFor: TimeSpan.FromDays(1), lease: TimeSpan.FromSeconds(2));
++        Reserve = api.Operation("reserve", r => !string.IsNullOrWhiteSpace(r.Reference));
++        Release = api.Operation("release", r => r.Reference == "Released");
++        Undo = api.Operation("undo", r => r.Reference == "Undone");
++        Requests = api.Bind();
+     }
+ }
+@@ -67,12 +54,9 @@
+         services.AddSingleton(stock);
+         var reaction = AssignmentChange.Subscribe(Transfer).StartDurable(
+-            new TransferReservation(stock), stock.Requests, planner.TransferRoutes(), async (_, fact, routes, ct) =>
+-            {
+-                var order = await backend.Storage.Repository(domain.Orders).TryGetEntity(
+-                    OperationContext.Create(cancellationToken: ct), fact.OrderId, new(partitionKey: Partition));
+-                var route = routes.Single(r => r.Partner == fact.Partner && r.Destination == fact.To);
+-                return new MoveStock(fact.OrderId, fact.From, fact.To, route.Provider,
+-                    order?.Remaining ?? throw new InvalidOperationException("Missing order."), "");
+-            });
++            new TransferReservation(stock), stock.Requests, planner.TransferRoutes(),
++            required: domain.Orders, key: fact => fact.OrderId,
++            input: (_, fact, order, routes) => new MoveStock(fact.OrderId, fact.From, fact.To,
++                routes.Single(r => r.Partner == fact.Partner && r.Destination == fact.To).Provider,
++                order.Remaining, ""));
+         services.AddPostgresDurableProcessSubscription(reaction, _ => backend.Moves);
+     }

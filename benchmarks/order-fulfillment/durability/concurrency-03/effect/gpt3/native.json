@@ -1,0 +1,122 @@
+{
+  "patchSha256": "058dd593b70fd641baabeaa87ffecda33085c89ff5877b659da5727cfecc62c9",
+  "dispatchSha256": "81f45e5d5a5c03a8242a2073c45096502c9bf6ad433896928ef8417f7f4af98f",
+  "compliance": "passed",
+  "protocol": "committed-effects-v2",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/FulfillOrder",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257937059501576192",
+              "name": "InspectOrder",
+              "completed": true
+            },
+            {
+              "id": "257937059526742016",
+              "name": "ReserveStock",
+              "completed": true
+            },
+            {
+              "id": "257937059551907840",
+              "name": "SubmitOrder",
+              "completed": true
+            },
+            {
+              "id": "257937059568685056",
+              "name": "CreateReservation",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ]
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/FulfillOrder",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257937067965681664",
+              "name": "InspectOrder",
+              "completed": true
+            },
+            {
+              "id": "257937068007624704",
+              "name": "ReserveStock",
+              "completed": true
+            },
+            {
+              "id": "257937068028596224",
+              "name": "SubmitOrder",
+              "completed": true
+            },
+            {
+              "id": "257937068049567744",
+              "name": "ReleaseStock",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ],
+        [
+          2,
+          5,
+          2
+        ]
+      ]
+    }
+  }
+}

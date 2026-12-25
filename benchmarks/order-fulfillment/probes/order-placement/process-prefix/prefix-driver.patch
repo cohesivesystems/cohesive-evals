@@ -1,0 +1,50 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -17,3 +17,3 @@
+ // Preparation and inspection of the complete trace stay outside the measured loop.
+-const int batch = 1024, count = 16 * batch;
++const int count = 16;
+ var model = new Place();
+@@ -27,22 +27,25 @@
+ {
+-    var sample = Run();
+-    var operations = sample.Decision.Evidence.Trace.Count(e => e.Kind == ProcessTraceEventKind.OperationCompleted);
+-    if (operations != 6 || sample.Evidence.CompletedOperations.Count != 6)
+-        throw new InvalidDataException("Expected two reads and four transitions");
+-
+-    var bytes = new long[count / batch];
+-    var ticks = new long[count / batch];
+-    for (int i = -4; i < ticks.Length; i++)
++    for (int i = 0; i < 2048; i++) Run();
++    var results = new List<object>();
++    for (int i = 0; i < count; i++)
+     {
++        TraceMeter.Appended = TraceMeter.Bytes = 0;
+         var start = GC.GetAllocatedBytesForCurrentThread();
+-        var time = Stopwatch.GetTimestamp();
+-        for (int j = 0; j < batch; j++)
+-            Run();
+-        if (i >= 0)
+-        {
+-            ticks[i] = Stopwatch.GetTimestamp() - time;
+-            bytes[i] = GC.GetAllocatedBytesForCurrentThread() - start;
+-        }
++        var sample = Run();
++        var total = GC.GetAllocatedBytesForCurrentThread() - start;
++        var trace = sample.Decision.Evidence.Trace;
++        var completed = sample.Evidence.CompletedOperations;
++        if (trace.Count(e => e.Kind == ProcessTraceEventKind.OperationCompleted) != 6 ||
++            completed.Count != 6 || sample.Evidence.InterruptedOperation is not null ||
++            trace[^1].Kind != ProcessTraceEventKind.TerminalReached)
++            throw new InvalidDataException("Incomplete activation evidence");
++        // Canonicalize only dictionary enumeration. Event order is part of the digest.
++        var evidence = JsonSerializer.SerializeToUtf8Bytes(new {
++            sample.Decision.Evidence, operations = completed.OrderBy(p => p.Key.Value, StringComparer.Ordinal).ToArray()
++        });
++        results.Add(new {
++            total, digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(evidence)),
++            TraceMeter.Bytes, TraceMeter.Appended, Events = trace.Length
++        });
+     }
+-    var results = new { operations, batch, bytes, ticks, frequency = Stopwatch.Frequency };
+     var runtime = System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier;

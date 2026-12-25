@@ -1,0 +1,785 @@
+--- /dev/null
++++ b/DURABLE-EXAMPLE/packages.lock.json
+@@ -0,0 +1,528 @@
++{
++  "version": 1,
++  "dependencies": {
++    "net10.0": {
++      "Cohesive": {
++        "type": "Direct",
++        "requested": "[0.1.0-eval.f4783d41, 0.1.0-eval.f4783d41]",
++        "resolved": "0.1.0-eval.f4783d41",
++        "contentHash": "L53IOCsjX/YlmSHJJi/iWKGvUCOJoOndl95N6GKfNxWZmxxHDVgNQSp/BDHNQbfHmwxdjW6xQOzptU9quZwJpQ==",
++        "dependencies": {
++          "Microsoft.Extensions.AsyncState": "10.0.0"
++        }
++      },
++      "Cohesive.Adapters.AspNet": {
++        "type": "Direct",
++        "requested": "[0.1.0-eval.b62428bd, 0.1.0-eval.b62428bd]",
++        "resolved": "0.1.0-eval.b62428bd",
++        "contentHash": "Z3yeR4bGWKQj3pxLIt0cZ2cIqqLBj9tKdw/v7oSRJpYlJR0QfV2v3b6SBEvqrQeQ9c36pupHrkbIn/NW1ABKIQ==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Api": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Api.Execution": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Application": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Host": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Identity": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Processes": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Relations": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Storage": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Adapters.DurableTask": {
++        "type": "Direct",
++        "requested": "[0.1.0-eval.54b97c78, 0.1.0-eval.54b97c78]",
++        "resolved": "0.1.0-eval.54b97c78",
++        "contentHash": "f9YqA9Sx18QvTzxa/nhmJlv1TFnW15WsSwc/OjKGCxs7+hGxpCFYQmC0UxMjC8EeKONKA6pTMHhKYfrjruZeOQ==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Adapters.AzureStorage": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Api.Execution": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Processes": "0.1.0-eval.3fa9fad4",
++          "Microsoft.Azure.DurableTask.AzureStorage": "2.9.1",
++          "Microsoft.Azure.DurableTask.Core": "3.9.0",
++          "Microsoft.DurableTask.Client.AzureManaged": "1.25.0",
++          "Microsoft.DurableTask.Worker.AzureManaged": "1.25.0",
++          "System.Linq.Async": "6.0.1"
++        }
++      },
++      "Microsoft.DurableTask.Client.AzureManaged": {
++        "type": "Direct",
++        "requested": "[1.25.0, 1.25.0]",
++        "resolved": "1.25.0",
++        "contentHash": "edNP1DOyW8H8T30hwcHUFSiCsMlwDLQFxBTRQAd6S4NbTUVtfDvjnLlwwym58HZWCa4UuvVlhVQQh7JaMzuZQg==",
++        "dependencies": {
++          "Azure.Identity": "1.21.0",
++          "Grpc.Net.Client": "2.80.0",
++          "Microsoft.DurableTask.Client.Grpc": "1.25.0"
++        }
++      },
++      "Microsoft.DurableTask.Worker.AzureManaged": {
++        "type": "Direct",
++        "requested": "[1.25.0, 1.25.0]",
++        "resolved": "1.25.0",
++        "contentHash": "tegVSulbEd9yuwze03HQt6maAyU8SqUltGD9HNN0ZT+AG6uZ50JWFBbXd6QygAYwcDPd4goUiZ7BY/EZ7BdrMw==",
++        "dependencies": {
++          "Azure.Identity": "1.21.0",
++          "Grpc.Net.Client": "2.80.0",
++          "Microsoft.DurableTask.Worker.Grpc": "1.25.0"
++        }
++      },
++      "Azure.Core": {
++        "type": "Transitive",
++        "resolved": "1.53.0",
++        "contentHash": "x9c/toFMOtRrlTdFuE7rlGCVAduQzWVfKmLz5juj41zJAXEhYD5hluiUyyAEzJ6OxpBnKtiaBztzwpZITAVjtg==",
++        "dependencies": {
++          "Microsoft.Bcl.AsyncInterfaces": "10.0.3",
++          "Microsoft.Identity.Client": "4.83.1",
++          "Microsoft.Identity.Client.Extensions.Msal": "4.83.1",
++          "System.ClientModel": "1.10.0",
++          "System.Memory.Data": "10.0.3"
++        }
++      },
++      "Azure.Data.Tables": {
++        "type": "Transitive",
++        "resolved": "12.11.0",
++        "contentHash": "MabH2HegMvZA1ocaMhEfW/idyTa3CoH64s43/V9/KFRGdVqEj0EETvd3ItDe6Bbs2teiR40KE9Kz9NLDc5DJJw==",
++        "dependencies": {
++          "Azure.Core": "1.44.1"
++        }
++      },
++      "Azure.Identity": {
++        "type": "Transitive",
++        "resolved": "1.21.0",
++        "contentHash": "GeFv8sGwRKvDKwI2WFy8r0mhmlxEVZg24Sit2NogTjiSO8RVjllWM65OT6e1sKjOvG8V74y7hAbaELUUPjZQSw==",
++        "dependencies": {
++          "Azure.Core": "1.53.0"
++        }
++      },
++      "Azure.Storage.Blobs": {
++        "type": "Transitive",
++        "resolved": "12.27.0",
++        "contentHash": "zI5rg1tTtnA8T2g2/21l+1iIUdDjpEQQ0FI1BabJVEQJ1JUyTQKrc41eNabAHs0SBHprl6pu/6OqIMK9Ve+4tQ==",
++        "dependencies": {
++          "Azure.Core": "1.50.0",
++          "Azure.Storage.Common": "12.26.0"
++        }
++      },
++      "Azure.Storage.Common": {
++        "type": "Transitive",
++        "resolved": "12.26.0",
++        "contentHash": "XaT6CDcSshZb7KaCTwc6m4EouZbLBg7ciOEpsJSdJCvkNsZJQCvPKw7V5TtXno19AA1NpwtsZriYque8mzbQVg==",
++        "dependencies": {
++          "Azure.Core": "1.50.0",
++          "System.IO.Hashing": "10.0.1"
++        }
++      },
++      "Azure.Storage.Queues": {
++        "type": "Transitive",
++        "resolved": "12.22.0",
++        "contentHash": "HPQgOlfH+rJ4CL4V8ePFnsT/KKnvLU35ytxC3fsTTqOazhQ0593C0aPVu258DRN8bQCbx4OpNpjtiO9czDy3VQ==",
++        "dependencies": {
++          "Azure.Storage.Common": "12.23.0",
++          "System.Memory.Data": "6.0.1"
++        }
++      },
++      "Castle.Core": {
++        "type": "Transitive",
++        "resolved": "5.2.1",
++        "contentHash": "wHARzQA695jwwKreOzNsq54KiGqKP38tv8hi8e2FXDEC/sA6BtrX90tVPDkOfVu13PbEzr00TCV8coikl+D1Iw=="
++      },
++      "Cohesive.Adapters.AzureStorage": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "dQDsvL2sIHc9OoycGlzdlrpb2SoweZeddmkyu0gRvZ8Sd2BvtCy4AlNwfjEbVgmP0hoof86ghij+nRKmvLe4LQ==",
++        "dependencies": {
++          "Azure.Storage.Blobs": "12.24.0",
++          "Cohesive.AI": "0.1.0-eval.3fa9fad4",
++          "Microsoft.Extensions.Azure": "1.13.1"
++        }
++      },
++      "Cohesive.AI": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "pc6Tu/snCf6TwkEDlZQJNrhntiXML+0yHJ/B+lg/Q/Dlq4KeALnZFwniGK4BK5a5vqxixDwrLLsiX7S23yOntw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Api": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "fIok/qKLzsZBDTmMLU0R99CJSzk740oVWxdc/pIo7F7a3Zr6+ZNL1C7lDBbF86AbiLGnmA1RSjxSn+LTn0HTCQ==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Relations": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Transitions": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Api.Execution": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "K4wTvi9/vcvCVPpI/Jy1W/65r9zAiXMDHWlb+LQLjT//a1yp2hlN0PisZjGh+H2Wz1Hdyycbj99RYP6wl6jbUg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Api": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Identity": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Processes": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Storage": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Application": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "H8DhBMyVz+iyQePIpYaMQ0KTg6WkOSrluaCjueaXOr3ROkRwuOmgMGsZCeqLt6id4eXI3s+7M1PjwMRB14/v+g==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Api.Execution": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Infra": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Processes": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Relations": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Storage": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Transitions": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Cli": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "y1T3R1cDOHuC7BTGmzWZRxlMfImtK9wtgmAg4lboD/zvTW4QlyE+0HCGtkPIxWVLT/EXEOf+MIRWQiZvhOr54A==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Configuration": "0.1.0-eval.3fa9fad4",
++          "System.CommandLine": "2.0.5"
++        }
++      },
++      "Cohesive.Configuration": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "tDA5Jf9Fjn4f/E2g0teKVBnnOBL+Oo85Qtved2vGVA2UdoMH5790V0y1KdNlyX51FEO+I+U84NslsVkZ3UWjnw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Host": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "Gp31W/tdBqOcSsP8nbHfqk1cv/+ZNTe8nlAIGauG5AnmcyVdpyRfQ0IdRTF/W2lBsVtCbDa9rWE6ausbCmx4xw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Api.Execution": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Cli": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Configuration": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Processes": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Storage": "0.1.0-eval.3fa9fad4",
++          "System.CommandLine": "2.0.5"
++        }
++      },
++      "Cohesive.Identity": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "tni4Lme8NDvDwuZ+TqM1Ik+DHm8INyURFDS6vW0JzfQmrruxCImi1d8mAxpV2LAZOATDQrhRuKWi2maWXa8lCw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Relations": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Storage": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Transitions": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Infra": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "MKk3oVfKIftmDfpFvZ3j0fPEX2PxXrajqJfb7i5Wz4k4Byezib5Op82ycUavLs7LqYUpnqKl33sHGipk0Xq3fA==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Processes": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "XVjedeLJqdQRjl1iG9st8cnTfMzn1yieq3Q4zBqbltJtEDOYtb4TdK+hH1Z2BV4mJiMmNMFfRbsFfnowC+62JA==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Relations": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Transitions": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Relations": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "I9KOxV87OPdBbdjv0x+iJe1/awich/1WRe+FegTDkYbYcazqlsWnJD+0kWEF3hQRk0K/YoQug4Ef6ONA5iqFUg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Storage": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.storage.889c0c58",
++        "contentHash": "wg/O1yNQePD78S5DxHuGToFCYjogMQW3DKKk1RtoOsuFt2UMu6kVdiUPYuh94vK2hKy72dWZKIWd772snmTH9g==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Processes": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Relations": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Transitions": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Transitions": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "NLzoLe/nzjImn6pKVumxeqTkIH3TSbaihmIYI+0bD3kskA3JrD4oxZHXWPoIgPP8MSQsLcwyowEMWLH9SxfElg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Relations": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Google.Protobuf": {
++        "type": "Transitive",
++        "resolved": "3.33.5",
++        "contentHash": "XEzLpCTosZb5I6eGSPn7rAES0VfkJkn3Cqydh0W39POdZwkdhPhOmAROTFJF9g0ardst4ulNXRm/q/iXwNu+Qw=="
++      },
++      "Grpc.Core.Api": {
++        "type": "Transitive",
++        "resolved": "2.80.0",
++        "contentHash": "i/8s+MOrYa6n7BmZ5bilcbHk+EMJDQHm2MKLhwGAT+urQqlZ6cpjvSivYvuULjebuX+UKieLYZbLRCmVQxFRkw=="
++      },
++      "Grpc.Net.Client": {
++        "type": "Transitive",
++        "resolved": "2.80.0",
++        "contentHash": "I1Aa24nTRMHqx0pmQfvthFsOpejquDjiJV6092KBqjw6EEr3wA9CMXlrdkoEgHartOiJrpKyZiQRl7n0NVlfBg==",
++        "dependencies": {
++          "Grpc.Net.Common": "2.80.0"
++        }
++      },
++      "Grpc.Net.Common": {
++        "type": "Transitive",
++        "resolved": "2.80.0",
++        "contentHash": "E2ERsx+9IXlry4yjBl8btx0XMIKzymGNSvX5jmBS/uSwYyYDoKIDcIREyLqFLvd8vcJdcoRlycpvn9YRXutFpQ==",
++        "dependencies": {
++          "Grpc.Core.Api": "2.80.0"
++        }
++      },
++      "Microsoft.Azure.DurableTask.AzureStorage": {
++        "type": "Transitive",
++        "resolved": "2.9.1",
++        "contentHash": "lfCjGsc6KRRnYC1NZNmdpDJyyNqO4VgnwpUG3qIIhZbAhdLdjwQiMGAIe2qdb6WTRgPlA6vMPfrT857YH83KiA==",
++        "dependencies": {
++          "Azure.Data.Tables": "12.11.0",
++          "Azure.Storage.Blobs": "12.27.0",
++          "Azure.Storage.Queues": "12.22.0",
++          "Microsoft.Azure.DurableTask.Core": "3.9.0",
++          "Microsoft.Bcl.AsyncInterfaces": "8.0.0",
++          "System.Linq.Async": "6.0.1"
++        }
++      },
++      "Microsoft.Azure.DurableTask.Core": {
++        "type": "Transitive",
++        "resolved": "3.9.0",
++        "contentHash": "wnB/MYS/qlYM87O1JMbIdhQW5qtFx4VEpVQ95l7D5NZSku9upjelHJ3jlmuhdIwpInMqVaPGcCd8E3fmmmgV5w==",
++        "dependencies": {
++          "Castle.Core": "5.2.1",
++          "Newtonsoft.Json": "13.0.1",
++          "System.Reactive.Compatibility": "4.4.1",
++          "System.Reactive.Core": "4.4.1"
++        }
++      },
++      "Microsoft.Bcl.AsyncInterfaces": {
++        "type": "Transitive",
++        "resolved": "10.0.3",
++        "contentHash": "TV62UsrJZPX6gbt3c4WrtXh7bmaDIcMqf9uft1cc4L6gJXOU07hDGEh+bFQh/L2Az0R1WVOkiT66lFqS6G2NmA=="
++      },
++      "Microsoft.DurableTask.Abstractions": {
++        "type": "Transitive",
++        "resolved": "1.25.0",
++        "contentHash": "vpIRvPSQ0jvtjsDGo7k84IWIRfXn1yMvLe1KpJzG8CoHRS2N1Mx+WaOGRhPcBmf1631GgEL9FKkRNQumSnEAkw==",
++        "dependencies": {
++          "Microsoft.Azure.DurableTask.Core": "3.9.0",
++          "Microsoft.Bcl.AsyncInterfaces": "9.0.1"
++        }
++      },
++      "Microsoft.DurableTask.Client": {
++        "type": "Transitive",
++        "resolved": "1.25.0",
++        "contentHash": "u+iQqStb+y1CGTCOPR7K0zp3QRF1qXCJx+GtI+AJP8Y5/ovimrkxWOe7Gq4GPr2oGtkSzQ5MLh8txuE86o4UQA==",
++        "dependencies": {
++          "Microsoft.DurableTask.Abstractions": "1.25.0"
++        }
++      },
++      "Microsoft.DurableTask.Client.Grpc": {
++        "type": "Transitive",
++        "resolved": "1.25.0",
++        "contentHash": "eor0bQZuafVMtQ0ypZWuWJsh3b2iI1y++b3D9KzcLmLd/XVxmlx2x5PBYnR19ZEJQgNW3CkbNbeYor3dNdGYeg==",
++        "dependencies": {
++          "Microsoft.DurableTask.Client": "1.25.0",
++          "Microsoft.DurableTask.Grpc": "1.25.0"
++        }
++      },
++      "Microsoft.DurableTask.Grpc": {
++        "type": "Transitive",
++        "resolved": "1.25.0",
++        "contentHash": "38+XB7btms8Ig9uLAWl5TQ20ohLa1AYKKh4OWVS+HKODBCqbfiPkdp8E+DbWxkGUvOBKgvo9sRjYGoOiIYfipQ==",
++        "dependencies": {
++          "Google.Protobuf": "3.33.5",
++          "Grpc.Net.Client": "2.80.0"
++        }
++      },
++      "Microsoft.DurableTask.Worker": {
++        "type": "Transitive",
++        "resolved": "1.25.0",
++        "contentHash": "+z6IjInPsREORXYKbYRaYzoESjeT+IpuHGjir4edKvDSdaFErW3zpN2b8PLXBiaEqflAVp/pL0N+7HG44ImOWg==",
++        "dependencies": {
++          "Microsoft.DurableTask.Abstractions": "1.25.0"
++        }
++      },
++      "Microsoft.DurableTask.Worker.Grpc": {
++        "type": "Transitive",
++        "resolved": "1.25.0",
++        "contentHash": "beweVPbC1IQnkVgy6a8UINlfV142eAJ/SssIB+DEZPQ8W/K+/TdFbAA54hADCBct+V4ZDruXjyo49nd+4LuKdg==",
++        "dependencies": {
++          "Google.Protobuf": "3.33.5",
++          "Grpc.Net.Client": "2.80.0",
++          "Microsoft.Azure.DurableTask.Core": "3.9.0",
++          "Microsoft.DurableTask.Abstractions": "1.25.0",
++          "Microsoft.DurableTask.Grpc": "1.25.0",
++          "Microsoft.DurableTask.Worker": "1.25.0"
++        }
++      },
++      "Microsoft.Extensions.AsyncState": {
++        "type": "Transitive",
++        "resolved": "10.0.0",
++        "contentHash": "jzC9xdHiJF3vtxbP4ySqiOXDDwk45FEU6xrYXwBOqJY8xVkO7w6vfVT1Zgjt/T/lHf3TDZzcZdCu57PP8s8bww==",
++        "dependencies": {
++          "Microsoft.Extensions.DependencyInjection.AutoActivation": "10.0.0"
++        }
++      },
++      "Microsoft.Extensions.Azure": {
++        "type": "Transitive",
++        "resolved": "1.13.1",
++        "contentHash": "AIP7ud1rcQTRfzgne5Jw0P+zjx8ojGawwRuBVrYWgA/a+TKW3CaoQK/sYUcrbxYSVv6FT8rSwTlMecC0MwEbOQ==",
++        "dependencies": {
++          "Azure.Core": "1.50.0",
++          "Azure.Identity": "1.17.1"
++        }
++      },
++      "Microsoft.Extensions.DependencyInjection.AutoActivation": {
++        "type": "Transitive",
++        "resolved": "10.0.0",
++        "contentHash": "5t17Z77ysTmEla9/xUiOJLYLc8/9OyzlZJRxjTaSyiCi0mEroR0PwldKZsfwFLUOMSaNP6vngptYFbw7stO0rw=="
++      },
++      "Microsoft.Identity.Client": {
++        "type": "Transitive",
++        "resolved": "4.83.1",
++        "contentHash": "jOLIrZ3cynoqHLLO1cXplFFabrhrMEYs/EuKHvmCyrOm1axqiVFT6nCSnHxk7w5+d2BeQfCdM12Yf/0X7OeS1g==",
++        "dependencies": {
++          "Microsoft.IdentityModel.Abstractions": "8.14.0"
++        }
++      },
++      "Microsoft.Identity.Client.Extensions.Msal": {
++        "type": "Transitive",
++        "resolved": "4.83.1",
++        "contentHash": "I3k4J4Hj4KbLEFanjeUzzDOVecukETaTgEkJ7h2pP/Yazs6SLp6TVUTo/Eo+ptPXMwvc+iX7rBFtMSUrA7R+Mg==",
++        "dependencies": {
++          "Microsoft.Identity.Client": "4.83.1",
++          "System.Security.Cryptography.ProtectedData": "4.5.0"
++        }
++      },
++      "Microsoft.IdentityModel.Abstractions": {
++        "type": "Transitive",
++        "resolved": "8.14.0",
++        "contentHash": "iwbCpSjD3ehfTwBhtSNEtKPK0ICun6ov7Ibx6ISNA9bfwIyzI2Siwyi9eJFCJBwxowK9xcA1mj+jBWiigeqgcQ=="
++      },
++      "Newtonsoft.Json": {
++        "type": "Transitive",
++        "resolved": "13.0.1",
++        "contentHash": "ppPFpBcvxdsfUonNcvITKqLl3bqxWbDCZIzDWHzjpdAHRFfZe0Dw9HmA0+za13IdyrgJwpkDTDA9fHaxOrt20A=="
++      },
++      "System.ClientModel": {
++        "type": "Transitive",
++        "resolved": "1.10.0",
++        "contentHash": "lBEWs54F5Y5pZ9hC+8z4S/X76957ex+DPk7WecRHlbIHtrPfbRMMlOgI3iDn4Jpb3bSxvBnKaaHoD59auFjlBA==",
++        "dependencies": {
++          "System.Memory.Data": "10.0.3"
++        }
++      },
++      "System.CommandLine": {
++        "type": "Transitive",
++        "resolved": "2.0.5",
++        "contentHash": "2XtWAPk1G6arpe3OCFNrYYuf6iIboznxs2elJSGgd8e0euou7LfGYFon6hBEfDWNtOLr0M3+oUVgy1a5EGa41A=="
++      },
++      "System.IO.Hashing": {
++        "type": "Transitive",
++        "resolved": "10.0.1",
++        "contentHash": "Dy6ULPb2S0GmNndjKrEIpfibNsc8+FTOoZnqygtFDuyun8vWboQbfMpQtKUXpgTxokR5E4zFHETpNnGfeWY6NA=="
++      },
++      "System.Linq.Async": {
++        "type": "Transitive",
++        "resolved": "6.0.1",
++        "contentHash": "0YhHcaroWpQ9UCot3Pizah7ryAzQhNvobLMSxeDIGmnXfkQn8u5owvpOH0K6EVB+z9L7u6Cc4W17Br/+jyttEQ==",
++        "dependencies": {
++          "Microsoft.Bcl.AsyncInterfaces": "6.0.0"
++        }
++      },
++      "System.Memory.Data": {
++        "type": "Transitive",
++        "resolved": "10.0.3",
++        "contentHash": "MaGhRfGunmrj/nHjtsi9XkhlYJ/ERGWrbA+BiSKNtGnAjc9XlG5EhAvak6VRcX5LYzPF6pBO8nJ613dTgzabig=="
++      },
++      "System.Reactive": {
++        "type": "Transitive",
++        "resolved": "4.4.1",
++        "contentHash": "iSTPeWR9HJhGoNV4WhVlvofuiTjpok1i4E3LPgMdbMqf3jKhFlT9HAlO32lb52NLppWC/4dZQFfUzTytvyXBmw=="
++      },
++      "System.Reactive.Compatibility": {
++        "type": "Transitive",
++        "resolved": "4.4.1",
++        "contentHash": "Ad2/TBOBV0/45pzccpbQj2vo3S85uipF/PfqkbQUnH0vOtBqrXd1eqWtky5YTXq/WIRU1HF62HFSOdXiNC+E4A==",
++        "dependencies": {
++          "System.Reactive.Core": "4.4.1",
++          "System.Reactive.Interfaces": "4.4.1",
++          "System.Reactive.Linq": "4.4.1",
++          "System.Reactive.PlatformServices": "4.4.1",
++          "System.Reactive.Providers": "4.4.1"
++        }
++      },
++      "System.Reactive.Core": {
++        "type": "Transitive",
++        "resolved": "4.4.1",
++        "contentHash": "YQHJOt8hZvwFelIIfs19t8Jhz5P6NS1ZZccbVUuE1LFyoFZjaUecdYIYykgXzpyj5Rl40XC3xkyuuhHRaAln2w==",
++        "dependencies": {
++          "System.Reactive": "4.4.1"
++        }
++      },
++      "System.Reactive.Interfaces": {
++        "type": "Transitive",
++        "resolved": "4.4.1",
++        "contentHash": "Pk++rL2lxe6yhBEzgc9eJWR57YxYxtAmcz9U0JdKyHEzTLqba3B7MhhYrpN2ToTPVRyJJzxMdPdLieIJvlsACg==",
++        "dependencies": {
++          "System.Reactive": "4.4.1"
++        }
++      },
++      "System.Reactive.Linq": {
++        "type": "Transitive",
++        "resolved": "4.4.1",
++        "contentHash": "wyOVuUyHmPV667REPwcZjFjOlRLX6qSGVcXMye0qUqBAWFB3bu1RO1XLGWZTnf0d67DQHV69kw7tAtTh+4EYyQ==",
++        "dependencies": {
++          "System.Reactive": "4.4.1"
++        }
++      },
++      "System.Reactive.PlatformServices": {
++        "type": "Transitive",
++        "resolved": "4.4.1",
++        "contentHash": "jVF40bEwEES1DpDxI8pRcVEkH/TztFCOSToMYIK6TNE5QojsQljfvZd6jaDG4jRZ9hkoMYyUbkeSDYG/1ldPDg==",
++        "dependencies": {
++          "System.Reactive": "4.4.1"
++        }
++      },
++      "System.Reactive.Providers": {
++        "type": "Transitive",
++        "resolved": "4.4.1",
++        "contentHash": "K9RDgMHsuceX8QTk5ALCgYpexA9qcMsIi4K97Eigqcz9hD6fa4Smrjy8F/m6YdVJZFsBGaZ3uwj+d0loAdMfbA==",
++        "dependencies": {
++          "System.Reactive": "4.4.1"
++        }
++      },
++      "System.Security.Cryptography.ProtectedData": {
++        "type": "Transitive",
++        "resolved": "4.5.0",
++        "contentHash": "wLBKzFnDCxP12VL9ANydSYhk59fC4cvOr9ypYQLPnAj48NQIhqnjdD2yhP8yEKyBJEjERWS9DisKL7rX5eU25Q=="
++      }
++    }
++  }
++}
+\ No newline at end of file
+--- a/src/Fulfillment.Application/Contracts.cs
++++ b/src/Fulfillment.Application/Contracts.cs
+@@ -20,5 +20,5 @@
+     Task<InventoryView?> GetInventory(string sku);
+     Task<OrderDetailsView?> GetDetails(string id);
+-    Task<Completion> Fulfill(string operationId, FulfillmentRequest request);
++    void MapFulfillment(WebApplication app);
+     void MapSubmit(WebApplication app);
+ }
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -11,4 +11,7 @@
+ using Cohesive.Identity;
+ using Cohesive.Storage;
++using Cohesive.Adapters.AspNet.Services;
++using Cohesive.Adapters.DurableTask;
++using Cohesive.Api.Services;
+ using Microsoft.AspNetCore.Mvc;
+ using Npgsql;
+@@ -16,5 +19,5 @@
+ namespace Fulfillment.Application;
+
+-public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillmentBackend
++public sealed class FulfillmentBackend(NpgsqlDataSource database, DurableTaskServiceProcessProvider durableProvider) : IFulfillmentBackend
+ {
+     readonly FulfillmentDomain domain = new();
+@@ -23,5 +26,8 @@
+     IEntityRepository<Reservation> reservations = null!;
+     PostgresQueryReader<string, OrderDetails?> details = null!;
+-    HostedServiceProcess<FulfillOrder, FulfillmentResult> hosted = null!;
++    ServiceAcceptedProcessApi<FulfillmentRequest, Completion, Admission> acceptedApi = null!;
++    PreparedServiceProcess prepared = null!;
++    ServiceRuntime runtime = null!;
++    readonly DurableTaskServiceProcessProvider durable = durableProvider;
+     static OperationContext Context() => OperationContext.Create().WithIdentityContext(FulfillmentDemoIdentity.Context);
+
+@@ -55,9 +61,16 @@
+         details = persistence.Query(new FulfillmentQueries(domain).OrderDetails, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
+         var process = new FulfillmentProcess(domain);
+-        hosted = Service.Define(new("fulfillment"), new("1"), process.Provenance)
++        var service = Service.Define(new("fulfillment"), new("1"), process.Provenance)
+             .Use(new ServiceDependencies().Process(process))
+-            .Operation("fulfill").Require(new("fulfillment.write")).Run(process.Definition).ExecuteEphemerally(TimeSpan.FromSeconds(15))
+-            .Bind(process.Definition, RepositoryBindings.Resolve(orders, inventory, reservations))
+-            .Build("fulfillment", new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)));
++            .Operation("fulfill").Require(new(FulfillmentDemoIdentity.Write)).Run(process.Definition).ReturnAfterDurableAdmission()
++            .Operation("result").Require(new(FulfillmentDemoIdentity.Read)).ReadResultOf(process.Definition);
++        var responses = AcceptedProcessResponses.Receipt(link => new Admission(link.ResultToken, link.ResultLocation))
++            .InvalidRequest(400, new ErrorResponse("InvalidRequest")).IdentityConflict(409, new ErrorResponse("RequestIdentityConflict"))
++            .AtCapacity(503).QuotaPolicyMismatch(503).Pending(202).Missing(404)
++            .ExecutionFailed(500, new ErrorResponse("ExecutionFailed")).EngineFailed(500, new ErrorResponse("ExecutionFailed"))
++            .InfrastructureError(503, new ErrorResponse("Unavailable"));
++        acceptedApi = service.AcceptedApi<FulfillmentRequest, Completion, Admission>("fulfill", "result", "/fulfillment", "/fulfillment/results/{instanceId}", responses);
++        prepared = service.PrepareProcess(process.Definition, RepositoryBindings.Resolve(orders, inventory, reservations));
++        runtime = durable.Bind(prepared, acceptedApi.Declaration, "fulfillment", new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)));
+     }
+     public async Task Seed(SeedData data)
+@@ -101,10 +114,29 @@
+                 .NotRejected(SubmissionOutcome.Submitted)));
+     }
+-    public async Task<Completion> Fulfill(string operationId, FulfillmentRequest request)
++    public void MapFulfillment(WebApplication app)
+     {
+-        var result = await hosted.Runtime.ExecuteProcessAsync(Context(), "fulfill", new(new(operationId), new("attempt/1")),
+-            ObservationValue.FromObject(new FulfillOrder(request.OrderId, request.Sku, request.Quantity)));
+-        if (result.Kind != ApiResultKind.Success) throw new InvalidOperationException("Process execution did not succeed.");
+-        return ProcessCompletion.Read(result.Outcome?.Decision.State.Terminal);
++        // Blank identifiers are rejected before admission; the body is buffered and rewound for the native binder.
++        var routes = app.MapGroup("").AddEndpointFilter(async (context, next) =>
++        {
++            var http = context.HttpContext;
++            if (HttpMethods.IsPost(http.Request.Method) && http.Request.Path == "/fulfillment")
++            {
++                http.Request.EnableBuffering();
++                try
++                {
++                    var body = await http.Request.ReadFromJsonAsync<FulfillmentRequest>(http.RequestAborted);
++                    if (body is null || string.IsNullOrWhiteSpace(body.RequestId) || string.IsNullOrWhiteSpace(body.OrderId) || string.IsNullOrWhiteSpace(body.Sku))
++                        return Results.BadRequest(new ErrorResponse("InvalidRequest"));
++                }
++                catch (Exception ex) when (ex is System.Text.Json.JsonException or BadHttpRequestException or InvalidOperationException)
++                { return Results.BadRequest(new ErrorResponse("InvalidRequest")); }
++                finally { http.Request.Body.Position = 0; }
++            }
++            return await next(context);
++        });
++        routes.MapServiceAcceptedProcess(acceptedApi, runtime,
++            (_, request) => AcceptedProcessIntent.FromRequestId(request.RequestId,
++                ObservationValue.FromObject(new FulfillOrder(request.OrderId, request.Sku, request.Quantity))),
++            value => ProcessCompletion.Read(value));
+     }
+ }
+--- /dev/null
++++ b/src/Fulfillment.Application/FulfillmentCaller.cs
+@@ -0,0 +1,42 @@
++using System.Security.Claims;
++using Cohesive.Adapters.AspNet;
++using Cohesive.Prelude;
++using Microsoft.AspNetCore.Authorization;
++using Microsoft.AspNetCore.Authorization.Policy;
++
++namespace Fulfillment.Application;
++
++/// <summary>
++/// Final enricher: the caller and grants come only from HttpContext.User (never the body). Without an
++/// authenticated caller the ordinary local identity is used and mirrored into HttpContext.User so
++/// ASP.NET policies and Cohesive grants agree.
++/// </summary>
++public sealed class FulfillmentCallerEnricher : IHttpOperationContextEnricher
++{
++    public ValueTask<OperationContext> EnrichAsync(HttpContext http, OperationContext context)
++    {
++        var user = http.User;
++        var supplied = user.Identities.Any(i => i.IsAuthenticated) || user.HasClaim(c => c.Type == FulfillmentDemoIdentity.PermissionClaim);
++        if (!supplied)
++        {
++            var claims = new List<Claim> { new(ClaimTypes.Name, "local-demo") };
++            claims.AddRange(new[] { FulfillmentDemoIdentity.Write, FulfillmentDemoIdentity.Read }.Select(p => new Claim(FulfillmentDemoIdentity.PermissionClaim, p)));
++            http.User = new ClaimsPrincipal(new ClaimsIdentity(claims, "FulfillmentLocal", ClaimTypes.Name, ClaimTypes.Role));
++            return ValueTask.FromResult(context.WithIdentityContext(FulfillmentDemoIdentity.Context));
++        }
++        var name = user.Identity?.Name ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? user.FindFirst("sub")?.Value ?? "caller";
++        var permissions = user.FindAll(FulfillmentDemoIdentity.PermissionClaim).Select(c => c.Value);
++        return ValueTask.FromResult(context.WithIdentityContext(FulfillmentDemoIdentity.For(name, permissions)));
++    }
++}
++
++/// <summary>Every failed authorization is a bare 403: no receipt, outcome or challenge is disclosed.</summary>
++public sealed class ForbiddenOnlyResultHandler : IAuthorizationMiddlewareResultHandler
++{
++    public Task HandleAsync(RequestDelegate next, HttpContext context, AuthorizationPolicy policy, PolicyAuthorizationResult result)
++    {
++        if (result.Succeeded) return next(context);
++        context.Response.StatusCode = StatusCodes.Status403Forbidden;
++        return Task.CompletedTask;
++    }
++}
+--- a/src/Fulfillment.Application/FulfillmentDemoIdentity.cs
++++ b/src/Fulfillment.Application/FulfillmentDemoIdentity.cs
+@@ -7,14 +7,19 @@
+ public static class FulfillmentDemoIdentity
+ {
+-    /// <summary>Prepared once for this demo; production must supply authenticated identities and grants.</summary>
+-    public static IdentityContext Context { get; } = Create();
++    public const string Write = "fulfillment.write";
++    public const string Read = "fulfillment.read";
++    public const string PermissionClaim = "permission";
+
+-    static IdentityContext Create()
++    /// <summary>Normal local caller used when the host supplies no authenticated caller.</summary>
++    public static IdentityContext Context { get; } = For("local-demo", [Write, Read]);
++
++    /// <summary>Caller in the single local demo scope with exactly the supplied grants.</summary>
++    public static IdentityContext For(string name, IEnumerable<string> permissions)
+     {
+-        var actor = new PrincipalRef("local-demo", PrincipalKind.User);
++        var actor = new PrincipalRef(name, PrincipalKind.User);
+         var scope = new ScopeRef(FulfillmentStoragePolicy.LocalPartition, "demo", PartitionKey: FulfillmentStoragePolicy.LocalPartition);
+         return new IdentityContext(actor,
+             EffectiveScope: new([scope], ScopeSelectionMode.Single, ScopeSelectionSource.Ambient),
+-            Grants: [new(actor, scope, ["fulfillment.write", "fulfillment.read"], "local-example")]);
++            Grants: [new(actor, scope, [.. permissions.Distinct(StringComparer.Ordinal)], "local-example")]);
+     }
+ }
+--- a/src/Fulfillment.Application/OperationQueue.cs
++++ /dev/null
+@@ -1,74 +0,0 @@
+-using System.Threading.Channels;
+-
+-namespace Fulfillment.Application;
+-
+-// Admission and completed results live only for this host lifetime. Execution is
+-// bounded and owned by the host; a client disconnect does not cancel admitted work.
+-public sealed class OperationQueue(IFulfillmentBackend backend, ILogger<OperationQueue> logger) : BackgroundService
+-{
+-    sealed class Entry(FulfillmentRequest request, Admission admission)
+-    {
+-        public FulfillmentRequest Request { get; } = request;
+-        public Admission Admission { get; } = admission;
+-        public Completion? Result { get; set; }
+-        public bool Failed { get; set; }
+-    }
+-    readonly object gate = new();
+-    readonly Dictionary<string, Entry> requests = new(StringComparer.Ordinal);
+-    readonly Dictionary<string, Entry> operations = new(StringComparer.Ordinal);
+-    readonly Channel<Entry> work = Channel.CreateBounded<Entry>(new BoundedChannelOptions(1000)
+-        { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
+-
+-    public IResult Admit(FulfillmentRequest request)
+-    {
+-        if (string.IsNullOrWhiteSpace(request.RequestId) || string.IsNullOrWhiteSpace(request.OrderId)
+-            || string.IsNullOrWhiteSpace(request.Sku)) return Results.BadRequest(new ErrorResponse("InvalidRequest"));
+-        lock (gate)
+-        {
+-            if (requests.TryGetValue(request.RequestId, out var previous))
+-                return previous.Request == request ? Results.Json(previous.Admission, statusCode: 202)
+-                    : Results.Conflict(new ErrorResponse("RequestIdentityConflict"));
+-            // Retain every admitted identity until shutdown; do not evict replay evidence.
+-            if (requests.Count >= 1000) return Results.StatusCode(503);
+-            var id = Guid.NewGuid().ToString("N");
+-            var entry = new Entry(request, new Admission(id, $"/fulfillment/results/{id}"));
+-            requests.Add(request.RequestId, entry);
+-            operations.Add(id, entry);
+-            if (!work.Writer.TryWrite(entry))
+-            {
+-                requests.Remove(request.RequestId); operations.Remove(id);
+-                return Results.StatusCode(503);
+-            }
+-            return Results.Json(entry.Admission, statusCode: 202);
+-        }
+-    }
+-    public IResult Result(string id)
+-    {
+-        lock (gate)
+-        {
+-            if (!operations.TryGetValue(id, out var entry)) return Results.NotFound();
+-            if (entry.Failed) return Results.Json(new ErrorResponse("ExecutionFailed"), statusCode: 500);
+-            return entry.Result is { } result ? Results.Ok(result) : Results.StatusCode(202);
+-        }
+-    }
+-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+-    {
+-        try
+-        {
+-            await foreach (var entry in work.Reader.ReadAllAsync(stoppingToken))
+-            {
+-                try
+-                {
+-                    var result = await backend.Fulfill(entry.Admission.OperationId, entry.Request);
+-                    lock (gate) entry.Result = result;
+-                }
+-                catch (Exception ex)
+-                {
+-                    logger.LogError(ex, "Fulfillment execution failed: {OperationId}", entry.Admission.OperationId);
+-                    lock (gate) entry.Failed = true;
+-                }
+-            }
+-        }
+-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+-    }
+-}
+--- a/src/Fulfillment.Application/ProcessCompletion.cs
++++ b/src/Fulfillment.Application/ProcessCompletion.cs
+@@ -6,7 +6,7 @@
+ public static class ProcessCompletion
+ {
+-    public static Completion Read(ExecutionTerminalOutcome? terminal)
++    public static Completion Read(PortableValue value)
+     {
+-        var output = terminal?.Detail?.Value?.Value
++        var output = value.Value?.Value
+             ?? throw new InvalidOperationException("Process returned no public result.");
+         return new(output.GetProperty("Status").GetRequiredString(), output.GetProperty("Outcome").GetRequiredString());

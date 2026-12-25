@@ -1,0 +1,173 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -5,7 +5,7 @@
+ var versioned = new Cohesive.Storage.OptimisticWriteGate<(string Tenant, string Sku), int>();
+ var fullTrace = bool.Parse(args[4]);
+ var trial = int.Parse(args[1]);
+-var count = int.Parse(args[2]);
++var count = int.Parse(args[2]) * 4;
+ var rounds = int.Parse(args[3]);
+ var options = new NpgsqlConnectionStringBuilder
+ {
+@@ -40,14 +40,17 @@
+     const int clients = 1, skus = 1;
+     for (int round = -warmups; round < rounds; round++)
+     {
+-        // Two adjacent matched pairs in opposite orders. Each store also
+-        // repeats unchanged, to measure variation within an implementation.
+-        var arms = (round + trial) % 2 == 0
+-            ? new[] { "sdk", "evidence", "evidence", "sdk" }
+-            : new[] { "evidence", "sdk", "sdk", "evidence" };
++        // A balanced Latin square gives each arm every position and predecessor.
++        var arms = ((round + trial + 4) % 4) switch
++        {
++            0 => new[] { "sdk", "evidence", "repeat", "previous" },
++            1 => new[] { "evidence", "previous", "sdk", "repeat" },
++            2 => new[] { "previous", "repeat", "evidence", "sdk" },
++            _ => new[] { "repeat", "sdk", "previous", "evidence" }
++        };
+         foreach (var arm in arms)
+         {
+-            var store = stores[arm];
++            var store = stores[arm == "evidence" ? "evidence" : "sdk"];
+             await Fixture.Reset(db, skus, count * 3);
+             // Give all conventional implementations a preallocated semaphore for each known fixture key.
+             var conventional = Enumerable.Range(0, skus).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+@@ -61,8 +64,8 @@
+             var stockReads = new int[count];
+             var handed = new bool[count];
+             // Retain both native results through the batch, with equal preallocated slots.
+-            var captures = arm is "evidence" or "sdk"
+-                ? Enumerable.Range(0, count).Select(_ => new Capture()).ToArray() : null;
++            var captures = Enumerable.Range(0, count)
++                .Select(_ => new Capture { Previous = arm == "previous" }).ToArray();
+             var stockNs = new long[count];
+             var commitNs = new long[count];
+             var checkNs = new long[count];
+@@ -190,7 +193,7 @@
+     Console.WriteLine(JsonSerializer.Serialize(new
+     {
+         trial, count, rounds, warmups, fullTrace, commands, rules, examples, frequency = Stopwatch.Frequency,
+-        strategies = new { sdk = "LockedUpdateAndPrimaryKeyCreations", domain = "EF Core domain model", csharp = "Npgsql", evidence = "EF Core domain with evidence" },
++        strategies = new { sdk = "View", repeat = "View", previous = "Array", evidence = "EF Core domain with evidence" },
+         checks = new[] { "missing", "invalid", "insufficient", "stale", "replay", "conflict", "rollback", "last-unit", "duplicate" },
+         samples
+     }));
+--- a/Evidence.cs
++++ b/Evidence.cs
+@@ -121,6 +121,7 @@
+ // post-batch check. Expanded runs also consume the common record inside the timer.
+ sealed class Capture
+ {
++    internal bool Previous { get; init; }
+     EphemeralProcessResult? sdk;
+     CompiledProcessPlan? plan;
+     PlacementRecord? record;
+@@ -139,7 +140,7 @@
+         if (journal != null) return journal.Result;
+         if (record != null) return record;
+         if (sdk == null || plan == null) throw new InvalidDataException("Missing execution evidence");
+-        return record = FromSdk(sdk, plan);
++        return record = Previous ? FromExpanded(sdk, plan) : FromSdk(sdk, plan);
+     }
+
+     // Resolve operation identities through the pinned compiled plan. No generated
+@@ -161,6 +162,98 @@
+         for (int index = 0; index < evidence.Count; index++)
+         {
+             var item = evidence[index];
++            if (item.Sequence != events.Count || item.Continuation != identity ||
++                item.Activation != evidence.Activation || item.Definition != host.Definition)
++                throw new InvalidDataException("Discontinuous process trace");
++            switch (item.Kind)
++            {
++                case ProcessTraceEventKind.NodeEntered:
++                    occurrence++;
++                    events.Add(Mark.Enter);
++                    break;
++                case ProcessTraceEventKind.TokenAdvanced:
++                    events.Add(Mark.Advance);
++                    break;
++                case ProcessTraceEventKind.BranchSelected:
++                    if (plan.GetNode(item.Node) is not ChoiceProcessNode choice || choice.Cases.Length != 1 ||
++                        item.BranchOrClause is not { } branch)
++                        throw new InvalidDataException("Missing branch");
++                    events.Add(branch == choice.Cases[0].Id ? Mark.Yes :
++                        branch == choice.Fallback?.Id ? Mark.No : throw new InvalidDataException("Unknown branch"));
++                    break;
++                case ProcessTraceEventKind.OperationCompleted:
++                    if (!host.CompletedOperations.TryGetValue(item.Node, out var op) ||
++                        item.OperationOccurrence != occurrence || item.Detail != (op.IsSuccessful ? "completed" : "failed"))
++                        throw new InvalidDataException("Unmatched operation");
++                    operations++;
++                    if (!op.IsSuccessful)
++                        failure = op.Failure?.Code ?? throw new InvalidDataException("Missing failure code");
++                    if (plan.GetNode(item.Node) is EvaluateRelationProcessNode read)
++                    {
++                        if (read.Relation == Shop.Inventory.PointRead().Reference)
++                        {
++                            stock = Value<EntityPointReadResult<Stock>>(op).Entity;
++                            events.Add(Mark.Stock);
++                        }
++                        else if (read.Relation == Shop.Orders.PointRead().Reference)
++                        {
++                            prior = Value<EntityPointReadResult<Order>>(op).Entity;
++                            events.Add(Mark.Order);
++                        }
++                        else throw new InvalidDataException("Unknown read");
++                    }
++                    else if (plan.GetNode(item.Node) is InvokeTransitionProcessNode node)
++                    {
++                        if (node.Transition == Shop.Debit.Reference)
++                        {
++                            debit = op.Value?.Value?.GetRequiredString() ?? throw new InvalidDataException("Missing debit");
++                            events.Add(Mark.Debit);
++                        }
++                        else
++                        {
++                            bool? applied = op.IsSuccessful ? Value<bool>(op) : null;
++                            if (node.Transition == Shop.Submit.Reference) { submit = applied; events.Add(Mark.Submit); }
++                            else if (node.Transition == Shop.Hold.Reference) { hold = applied; events.Add(Mark.Hold); }
++                            else if (node.Transition == Shop.Enqueue.Reference) { enqueue = applied; events.Add(Mark.Enqueue); }
++                            else throw new InvalidDataException("Unknown transition");
++                        }
++                    }
++                    else throw new InvalidDataException("Unknown operation");
++                    break;
++                case ProcessTraceEventKind.TerminalReached:
++                    events.Add(Mark.Terminal);
++                    break;
++                default: throw new InvalidDataException("Unexpected process event");
++            }
++        }
++        if (operations != host.CompletedOperations.Count || events.Count == 0 || events[^1] != Mark.Terminal)
++            throw new InvalidDataException("Incomplete process evidence");
++        var outcome = result.Decision.Disposition == ProcessActivationDisposition.Completed
++            ? result.Decision.State.Terminal.RequireOutput<Outcome>()
++            : failure == "processes.atomic.conflict" ? Outcome.Conflict
++            : throw new InvalidDataException("Unexpected failed activation");
++        return new(identity.ProcessInstanceId.Value, identity.ProcessAttemptId.Value, stock, prior,
++            debit, submit, hold, enqueue, failure == "processes.atomic.conflict" ? "WriteConflict" : failure,
++            outcome.ToString(), events.MoveToImmutable());
++    }
++
++    // Frozen consumer from the decode study. Only the trace representation changes.
++    static PlacementRecord FromExpanded(EphemeralProcessResult result, CompiledProcessPlan plan)
++    {
++        var host = result.Evidence;
++        var evidence = result.Decision.Evidence;
++        var identity = host.Continuation;
++        if (host.InterruptedOperation != null || host.Definition != evidence.Definition ||
++            result.Decision.State.Continuation != identity)
++            throw new InvalidDataException("Inconsistent execution identity");
++        var events = ImmutableArray.CreateBuilder<Mark>(evidence.Trace.Length);
++        Stock? stock = null;
++        Order? prior = null;
++        string? debit = null, failure = null;
++        bool? submit = null, hold = null, enqueue = null;
++        int operations = 0, occurrence = -1;
++        foreach (var item in evidence.Trace)
++        {
+             if (item.Sequence != events.Count || item.Continuation != identity ||
+                 item.Activation != evidence.Activation || item.Definition != host.Definition)
+                 throw new InvalidDataException("Discontinuous process trace");

@@ -1,0 +1,23 @@
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -192,11 +192,8 @@
+     {
+         int trial = int.Parse(args[1]);
+-        // Each database sees one schedule twice, with the three arms in reverse
+-        // order on the second pass. All six permutations lead once.
++        // Repeat just the first pass on a fresh database with sustained warmups.
+         try
+         {
+-            var blocks = new List<object>();
+-            foreach (bool reverse in new[] { trial >= 3, trial < 3 })
+-                blocks.Add(await Block(args, trial, 12, false, blocks.Count == 0, reverse));
++            var blocks = new[] { await Block(args, trial, 12, false, true, trial >= 3) };
+             JsonSerializer.Serialize(Console.OpenStandardOutput(), new
+             {
+@@ -213,5 +210,5 @@
+     {
+         const int seconds = 16, rounds = 1;
+-        int warmCount = int.Parse(args[2]);
++        const int warmCount = 8192;
+         var options = new NpgsqlConnectionStringBuilder
+         {

@@ -1,0 +1,49 @@
+{
+  "sdk": "bfc103bf286a8ad7d444162c82a1a020337670cf",
+  "sources": {
+    "CommitFault.cs": "def4aa61b47964c7f2beb473f878753da82705b2a64467757bd79ead1a5c897d",
+    "MeasuredStore.cs": "25514ee9ab88c48f4949f0d1affb3a7016f00364b15955382d5206aa17331d48",
+    "Program.cs": "77ed35ef1da9cab866aaafd1d4f23f6fc28c58be366e3ba45ce45c5df7dc3edc",
+    "Remote.cs": "f2af6572e8019cb90fbddba679fd4da0e4ba61b2d9b58879985f7baa5afad84b",
+    "Server.cs": "e4f88ff0903f90b60d75489bd185b341ac225e122b185738d7190425bf08399d",
+    "Shipping.cs": "5a9472ed92ae6831e1470c6f06de46ebc28f69112556d1fa314d816e0c0329b9",
+    "Worker.cs": "bcc65e8ab7bcbfb32d1d78c484674a138ec0a2c6a94344d2ff91a29044ca8da7",
+    "matrix.csproj": "a091705e0978db9afba8234eac4d216e384e0fd3d857ee3fd0eb4a542d585c30",
+    "commit-loss.patch": "3599ac41301d33b63a8bc2f68d4cda46aaed51a278d564bcb8de7286886e52e8",
+    "lag.patch": "286b8dc8261e79008df079e9f245c8cf55ec0c374b511a82b5f2aa51ebb588fe",
+    "dispatch-loss.patch": "a1e300af8ad99e23775e101f235b2c875c459f2e1db814952a3a3139bb485b0a",
+    "payment-reference.patch": "6da41f78a9831d51d675a7f3424b94e55da1fa4a3158e209fa29d5eb1c1e93f4",
+    "claim-loss.patch": "7f419b200b564d95738277f7bfa00bf5fcee01740a739b4ec8fea203cd7d082e"
+  },
+  "postgres": "postgres:17.10-alpine3.24",
+  "linux": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+  "binaries": {
+    "Cohesive.Adapters.Postgres.dll": "750c2244c4fd83db26204648391d8277f1e0b3bd187fd5b2f9544929ff0969d4",
+    "Cohesive.Adapters.Sql.dll": "be44c183d8e7bf73a340eef1bd2e3ed4964b42537e621833d60283ee682c097a",
+    "Cohesive.Processes.Distribution.dll": "34edbd045129ba315777b8ffbe8eab4ead3d48692a56e47563a0f97659a34586",
+    "Cohesive.Processes.dll": "065a52e9cf51e903c46e711d3035df4571216c3b7c385a6898f5e5ec899159c4",
+    "Cohesive.Relations.dll": "4f51274003ad49dcca3d768190c91c1a6099a6214711a30629f1c760ae992087",
+    "Cohesive.Storage.dll": "20837d011b3d57ba733702106ece91c3ac4c549d4003c20ac6a400cb3ce6e805",
+    "Cohesive.Transitions.dll": "3159aa78f26fc561004c0522e0137a65ff4b6cf3d2cac15c9d6d0b65b77dc656",
+    "Cohesive.dll": "166ad39fa9462a6ed78b8de5aa45af693ab576823a8f741d45171f5bc593257b",
+    "Microsoft.Extensions.AsyncState.dll": "2a8696c5eab5b020cec080925dcbc6f3bfe240fa83f275df40960c85f37e35f8",
+    "Microsoft.Extensions.DependencyInjection.AutoActivation.dll": "d60ba599b2ad871dc0f1e772ceb9fa6032ba77ce3f9fb78c9498596abf50390a",
+    "Npgsql.dll": "e2bcafe1660fe4543fe9dfcabed972ec8d32259e5ea8009462ce1de23c7034c2",
+    "matrix.dll": "06744aadd869e39c7e914f9671a4528eb46760aadfd0e8db33f3d67781afb176"
+  },
+  "serverArgs": [
+    "sh",
+    "-ec",
+    "# Only used inside the disposable trial container. Each primary is a direct\n# child of this supervisor. Its successor gets a separate physical base backup.\nset -eu\nsql() {\n    psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d postgres -p \"$1\" -c \"$2\"\n}\nprimary=5432\ndirectory=$PGDATA\ndocker-entrypoint.sh postgres \"$@\" >/tmp/primary.log 2>&1 &\nleader=$!\nuntil pg_isready -qh 127.0.0.1 -p \"$primary\" -U postgres; do sleep 0.2; done\nuntil [ \"$(sql \"$primary\" \"SELECT to_regclass('promotion_log')\")\" = promotion_log ]; do sleep 0.2; done\nwhile true; do\n    next=$((primary+1))\n    copy=/tmp/standby-$next\n    log=$copy.log\n    gosu postgres pg_basebackup -U postgres -p \"$primary\" -D \"$copy\" -X stream -c fast\n    gosu postgres touch \"$copy/standby.signal\"\n    # Allow the worker to disconnect this receiver with a configuration reload.\n    echo \"primary_conninfo = 'host=/var/run/postgresql port=$primary user=postgres application_name=shipping_standby'\" >> \"$copy/postgresql.auto.conf\"\n    gosu postgres postgres -D \"$copy\" -p \"$next\" \"$@\" >\"$log\" 2>&1 &\n    follower=$!\n    while true; do\n        controller=$(sql \"$primary\" \"SELECT pid FROM pg_stat_activity\n            WHERE datname='postgres' AND application_name='shipping-lag-ready'\n            AND NOT EXISTS (SELECT FROM pg_stat_replication)\")\n        if [ -n \"$controller\" ]; then break; fi\n        sleep 0.1\n    done\n    boundary=$(sql \"$primary\" \"SELECT pg_current_wal_flush_lsn()\")\n    stand=$(sql \"$next\" \"SELECT pg_last_wal_receive_lsn() || ':' || pg_last_wal_replay_lsn() || ':' || pg_get_wal_replay_pause_state()\n        FROM pg_control_system() WHERE pg_is_in_recovery()\n        AND current_setting('primary_conninfo') = 'host=/tmp/disconnected'\n        AND NOT EXISTS (SELECT FROM pg_stat_wal_receiver)\n        AND pg_last_wal_receive_lsn() < '$boundary'::pg_lsn\")\n    [ -n \"$stand\" ] || exit 6\n    received=${stand%%:*}\n    rest=${stand#*:}\n    replayed=${rest%:*}\n    pause=${rest#*:}\n    [ \"$leader\" -gt 1 ] && [ \"$leader\" = \"$(head -1 \"$directory/postmaster.pid\")\" ] || exit 2\n    [ \"$follower\" = \"$(head -1 \"$copy/postmaster.pid\")\" ] || exit 3\n    kill -KILL \"$leader\"\n    status=0\n    wait \"$leader\" || status=$?\n    [ \"$status\" = 137 ] || exit 4\n    # The old primary stays down. Do not route any client to the new port\n    # until promotion has completed and the new timeline is observable.\n    [ \"$(sql \"$next\" \"SELECT pg_promote(true, 15)\")\" = t ] || exit 5\n    sql \"$next\" \"CHECKPOINT\"\n    sql \"$next\" \"INSERT INTO promotion_log VALUES ($leader,$follower,$controller,'disconnected',\n        $status,'$boundary','$received','$replayed','$pause',pg_postmaster_start_time())\"\n    primary=$next\n    directory=$copy\n    leader=$follower\n    # The final primary stays available for the end-of-trial audit.\n    if [ \"$primary\" -eq 5436 ]; then wait \"$leader\"; exit 0; fi\ndone\n",
+    "shipping-restart",
+    "-c",
+    "synchronous_commit=local",
+    "-c",
+    "synchronous_standby_names="
+  ],
+  "trials": {
+    "first.json.gz": "68e0aa3bb0283fef1f6aa3612150696ed4a01bb38faa7f1e14cacfba95d60755",
+    "second.json.gz": "f41a58cfcfc992a96e4b622e776cc4b14e4f69eb06c2931fd541918ce68cd41f",
+    "third.json.gz": "38efb4e1fd4e3acb3cabfa5045b9765c541bf158c95f66badbeae79be3030091"
+  }
+}

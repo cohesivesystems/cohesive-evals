@@ -1,0 +1,128 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -25,5 +25,5 @@
+ builder.Logging.ClearProviders();
+ await using var app = builder.Build();
+-string[] schedule = ["early", "lost", "refused", "queued", "crash-revoke", "crash-release"];
++string[] schedule = ["deny-revoke", "deny-release", "hold-revoke", "hold-release", "hold-denial"];
+ var ledgers = schedule.ToDictionary(order => order, order => new Ledger(order));
+ const int delayMs = 10;
+@@ -44,4 +44,6 @@
+         return await ledgers[order].Call(action, request);
+     });
++app.MapGet("/audit/{order}/{action}", (string order, string action, HttpRequest request) =>
++    ledgers[order].Audit(action, request));
+ app.Urls.Add("http://127.0.0.1:0");
+ await app.StartAsync();
+@@ -97,13 +99,22 @@
+     var cut = await Inspect(order);
+     JsonElement? recovery = null;
+-    if (order.StartsWith("crash-"))
++    List<object> probes = [];
++    if (order.StartsWith("hold-"))
+     {
+-        await Task.Delay(TimeSpan.FromSeconds(4));
+-        recovery = await Launch(order, "resume");
++        // Allow two full lease periods to pass with lookup still unavailable.
++        var timer = Stopwatch.StartNew();
++        for (int n = 0; n < 2; n++)
++        {
++            await Task.Delay(TimeSpan.FromSeconds(4));
++            var blocked = await Launch(order, "probe");
++            probes.Add(new { blocked, elapsedMs = timer.ElapsedMilliseconds, checkpoint = await Inspect(order) });
++        }
++        ledgers[order].OpenAudit();
++        recovery = await Launch(order, "resolve");
+     }
+     var final = await Inspect(order);
+     var replay = await Launch(order, "replay");
+     var after = await Inspect(order);
+-    cases.Add(new { order, start, cut, recovery, final, replay, after, ledger = ledgers[order].Events });
++    cases.Add(new { order, start, cut, probes, recovery, final, replay, after, ledger = ledgers[order].Events });
+ }
+ await app.StopAsync();
+@@ -122,4 +133,18 @@
+     public TaskCompletionSource Waiting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+     public List<object> Events { get; } = [];
++
++    readonly string target = order.EndsWith("release") ? "release" : "revoke";
++    bool available;
++    public void OpenAudit() => available = true;
++
++    public IResult Audit(string action, HttpRequest request)
++    {
++        if (action != target || request.Headers["Idempotency-Key"].ToString() != keys[action])
++            return Results.BadRequest();
++        int code = !available ? 503 : effects.Contains(action) ? 200 : 409;
++        Events.Add(new { action = "audit", code, worker = request.Headers["X-Worker"].ToString() });
++        return Results.Text(code == 200 ? $"{order}/{action}" : code == 409 ? "declined" : "offline",
++            statusCode: code);
++    }
+
+     public void Cancel()
+@@ -141,5 +166,5 @@
+         Events.Add(new { action, worker, payload, lookup });
+         if (lookup)
+-            return effects.Contains(action) ? Results.Text(receipt) : Results.NotFound();
++            return Results.StatusCode(action == target && !available ? 503 : 400);
+
+         void Apply()
+@@ -148,14 +173,15 @@
+         }
+
+-        if (action == "authorize" && order != "queued")
++        if (action == "authorize")
+         {
+-            if (order == "lost") Apply();
+             Waiting.SetResult();
+             await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(30));
+-            if (order is "lost" or "refused")
+-            {
+-                Events.Add(new { action = order == "lost" ? "timeout" : "declined" });
+-                return Results.StatusCode(order == "lost" ? 504 : 409);
+-            }
++        }
++        if (action == target)
++        {
++            bool denied = order.StartsWith("deny-") || order == "hold-denial";
++            if (denied) Events.Add(new { action = "denied-" + action });
++            else Apply();
++            return Results.StatusCode(order.StartsWith("hold-") ? 504 : 409);
+         }
+         Apply();
+--- a/Remote.cs
++++ b/Remote.cs
+@@ -62,4 +62,5 @@
+         return code switch
+         {
++            HttpStatusCode.ServiceUnavailable => new DurableOperationUnresolved(Shipping.Text("provider-offline")),
+             HttpStatusCode.OK => new DurableOperationReconciledOutcome(Receipt(body)),
+             HttpStatusCode.NotFound => new DurableOperationConfirmedNotExecuted(),
+--- a/Worker.cs
++++ b/Worker.cs
+@@ -30,10 +30,9 @@
+             runtime.RunRequestsAsync(context, model.Plan, start, maximumCycles: cycles);
+
+-        var running = Drive(order == "queued" && role == "start" ? 3 : 64);
++        if (role is "resolve" or "probe" || role == "replay" && order.StartsWith("hold-"))
++            await Review.Run(context, model, runtime, store, client, instance.ProcessInstanceId, order, role);
++        var running = Drive();
+         if (role == "start")
+         {
+-            if (order == "queued")
+-                await running;
+-            else
+             {
+                 var waiting = client.GetAsync($"waiting/{order}");
+@@ -75,5 +74,4 @@
+             using var ack = await client.PostAsync($"cancelled/{order}", null);
+             ack.EnsureSuccessStatusCode();
+-            if (order == "queued") running = Drive();
+         }
+         var result = await running;
+@@ -93,4 +91,5 @@
+         Emit(new
+         {
++            detail = state.Continuation.Terminal.Detail?.Value?.Value?.String,
+             steps, mode = state.Control.Mode.ToString(), terminal = proof.Terminal.ToString(),
+             phase = proof.Cancellation?.ToString(), intervention = proof.RequiresIntervention,

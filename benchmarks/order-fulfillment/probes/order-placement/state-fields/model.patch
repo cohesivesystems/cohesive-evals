@@ -1,0 +1,12 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -28,7 +28,7 @@
+-    var library = typeof(Cohesive.Processes.Execution.EphemeralProcessExecutor).Assembly.Location;
++    var library = typeof(Cohesive.Model.ObservationValue).Assembly.Location;
+     var digest = System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(library));
+     Console.WriteLine(JsonSerializer.Serialize(new { arm, profile, count, frequency = Stopwatch.Frequency,
+         inline = Environment.GetEnvironmentVariable("DOTNET_SYSTEM_NET_SOCKETS_INLINE_COMPLETIONS"),
+-        processes = Convert.ToHexStringLower(digest), runtime = Environment.Version.ToString() }));
++        model = Convert.ToHexStringLower(digest), runtime = Environment.Version.ToString() }));
+     // Each process stays warm, but only the addressed process touches the database.
+     while (Console.ReadLine() is { } command)

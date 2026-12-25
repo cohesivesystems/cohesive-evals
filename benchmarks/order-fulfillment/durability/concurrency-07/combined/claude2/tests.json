@@ -1,0 +1,14 @@
+{
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "ok   six concurrent admissions acknowledged (202)\nok   concurrent duplicates replay the original receipts\nok   kill-scenario admissions acknowledged\nok   all racing operations complete after restart without new POST\nok   exactly 3 reserved, 3 insufficient (ReservedAndSubmitted,InsufficientStock,ReservedAndSubmitted,InsufficientStock,InsufficientStock,ReservedAndSubmitted)\nok   contended stock exactly zero (no oversell, no double debit)\nok   three Submitted with one reservation, three Draft without\nok   kill-scenario orders completed\nok   Submitted order rejected with compensation\nok   KILL stock debited once per order and compensated (expected 4, got 4)\nok   duplicate replays original receipt after second restart\nok   changed input conflicts after restart\nok   completed result retained across restart\nok   unknown operation is 404\nok   blank identifier is 400\nok   OrderMissing rejection retained\nok   later order still proceeds\nPASS\n"
+}

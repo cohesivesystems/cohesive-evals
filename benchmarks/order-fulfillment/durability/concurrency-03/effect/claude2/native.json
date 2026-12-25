@@ -1,0 +1,122 @@
+{
+  "patchSha256": "95a2c730fc365f71565b7b855b50bf609c7dfd07e882edb67e5beaab8a21c436",
+  "dispatchSha256": "0097a0c26990676413b4452f5d67422f2f0b43a4ddc891eabc561351770371e5",
+  "compliance": "passed",
+  "protocol": "committed-effects-v2",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/FulfillmentWorkflow",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257932542676570112",
+              "name": "reserve",
+              "completed": true
+            },
+            {
+              "id": "257932542731096064",
+              "name": "submit",
+              "completed": true
+            },
+            {
+              "id": "257932542764650496",
+              "name": "reservation",
+              "completed": true
+            },
+            {
+              "id": "257932542798204928",
+              "name": "result",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ]
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/FulfillmentWorkflow",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257932550532501504",
+              "name": "reserve",
+              "completed": true
+            },
+            {
+              "id": "257932550570250240",
+              "name": "submit",
+              "completed": true
+            },
+            {
+              "id": "257932550595416064",
+              "name": "release",
+              "completed": true
+            },
+            {
+              "id": "257932550620581888",
+              "name": "result",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ],
+        [
+          2,
+          5,
+          2
+        ]
+      ]
+    }
+  }
+}

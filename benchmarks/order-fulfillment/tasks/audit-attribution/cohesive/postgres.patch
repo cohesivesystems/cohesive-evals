@@ -1,0 +1,66 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -25,4 +25,5 @@
+     PostgresPersistenceRegistration persistence = null!;
+     IEntityAuditReader audit = null!;
++    IEntityAuditReader stockAudit = null!;
+     PostgresLocalTransition<Order, Unit, bool> cancelRemainder = null!;
+     PostgresLocalTransition<InventoryItem, StockQuantity, StockResult> creditStock = null!;
+@@ -32,5 +33,7 @@
+     public async Task Initialize()
+     {
+-        var orderRuntime = EntityRuntime.For(domain.Orders).Audit(a => a
++        var stockRuntime = EntityRuntime.For(domain.Inventory).Audit(a => a.WithAttribution()
++            .Field(x => x.Available, "Available"));
++        var orderRuntime = EntityRuntime.For(domain.Orders).Audit(a => a.WithAttribution()
+             .Field(x => x.Status, "Status")
+             .Field(x => x.ShippingHold, "Held", name: "held")
+@@ -51,5 +54,5 @@
+             });
+             storage.Entity(orderRuntime, mappings.Orders);
+-            storage.Entity(domain.Inventory, mappings.Inventory);
++            storage.Entity(stockRuntime, mappings.Inventory);
+             storage.Entity(domain.Reservations, mappings.Reservations);
+         });
+@@ -60,4 +63,5 @@
+         persistence = await bindings.BindAsync(database, authority: "fulfillment");
+         audit = persistence.Audit(domain.Orders);
++        stockAudit = persistence.Audit(domain.Inventory);
+         orders = persistence.Repository(domain.Orders, transitionReceipts: receiptStorage);
+         inventory = persistence.Repository(domain.Inventory, transitionReceipts: receiptStorage);
+@@ -119,5 +123,5 @@
+     }
+
+-    Task<IResult> CancelRemainder(string id, CancellationToken ct) => persistence.InTransactionAsync<IResult>(async tx =>
++    Task<IResult> CancelRemainder(string id, OperationContext context, CancellationToken ct) => persistence.InTransactionAsync<IResult>(async tx =>
+     {
+         var row = await details.ReadAsync(tx, id, ct);
+@@ -125,5 +129,4 @@
+         if (row.Reservations.Count != 1 || row.Remaining > row.Reservations[0].Quantity) return Results.Conflict();
+         if (row.Cancelled > 0) return Balance(row);
+-        var context = OperationContext.Create(cancellationToken: ct).WithIdentityContext(FulfillmentDemoIdentity.Context);
+         var scope = FulfillmentStoragePolicy.LocalPartition;
+         var cancelled = await cancelRemainder.ApplyAsync(tx, context, scope, id, default, new(Guid.NewGuid().ToString()));
+@@ -142,9 +145,11 @@
+     public void MapLifecycle(WebApplication app)
+     {
++        Activity.Map(app, audit, stockAudit);
+         app.MapGet("/orders/{id}/history", async (string id, CancellationToken ct) =>
+             await audit.ReadAsync(FulfillmentStoragePolicy.LocalPartition, id, cancellationToken: ct)
+                 is { } history ? Results.Ok(history) : Results.NotFound());
+         app.MapGet("/orders/{id}/reservation-balance", async (string id) => Balance(await details.ReadAsync(id)));
+-        app.MapPost("/orders/{id}/cancel-remainder", (string id, CancellationToken ct) => CancelRemainder(id, ct));
++        app.MapPost("/orders/{id}/cancel-remainder", (string id, [FromServices] OperationContext context, CancellationToken ct) =>
++            CancelRemainder(id, context, ct));
+         app.MapGet("/orders/{id}/shipping", async (string id) =>
+             await orders.TryGetEntity(Context(), id, new(partitionKey: FulfillmentStoragePolicy.LocalPartition)) is { } order
+@@ -230,7 +235,9 @@
+         services.AddRequestOperationContext();
+         services.AddFixedRequestIdentity(FulfillmentDemoIdentity.Context);
++        services.AddSingleton<IHttpOperationContextEnricher, Activity>();
+     }
+     public static void Configure(WebApplication app)
+     {
++        app.UseActivityIdentity();
+         app.UseRequestOperationContext();
+         app.UseAuthorization();

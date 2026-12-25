@@ -1,0 +1,44 @@
+{
+  "count": 1,
+  "runtime": "osx-arm64",
+  "version": "10.0.13",
+  "results": {
+    "csharp": [
+      {
+        "sql": "SELECT available, revision FROM stock WHERE tenant=$2 AND id=$1 FOR UPDATE",
+        "calls": 1,
+        "rows": 1
+      },
+      {
+        "sql": "SELECT sku, quantity FROM orders WHERE tenant=$2 AND id=$1 FOR UPDATE",
+        "calls": 1,
+        "rows": 0
+      }
+    ],
+    "sdk": [
+      {
+        "sql": "SELECT \"entity\".\"id\" AS \"id\", \"entity\".\"tenant\" AS \"tenant\", \"entity\".\"available\" AS \"available\", \"entity\".\"revision\" AS \"revision\", \"entity\".\"observation_version\" AS \"observation_version\", \"entity\".\"xmin\" AS \"concurrency_token\" FROM \"public\".\"stock\" AS \"entity\" WHERE (\"entity\".\"id\" = $1) AND (\"entity\".\"tenant\" = $2) LIMIT $3 FOR UPDATE",
+        "calls": 1,
+        "rows": 1
+      },
+      {
+        "sql": "SELECT \"entity\".\"id\" AS \"id\", \"entity\".\"tenant\" AS \"tenant\", \"entity\".\"sku\" AS \"sku\", \"entity\".\"quantity\" AS \"quantity\", \"entity\".\"status\" AS \"status\", \"entity\".\"observation_version\" AS \"observation_version\", \"entity\".\"xmin\" AS \"concurrency_token\" FROM \"public\".\"orders\" AS \"entity\" WHERE (\"entity\".\"id\" = $1) AND (\"entity\".\"tenant\" = $2) LIMIT $3 FOR UPDATE",
+        "calls": 1,
+        "rows": 0
+      }
+    ]
+  },
+  "postgres": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "sdk": "2b9da91e0e27e3f8551da1b01cf10145b00d64e4",
+  "sources": {
+    "Contract.cs": "dfdfd363384e287e191cf30b533e705d766ef6ed7394521d5dbb1d70815adc79",
+    "ConventionalStore.cs": "7240ccbc29365ea20f2366d825be4e85fca8f7b811526d5dd4823b3e8c1a283a",
+    "Fixture.cs": "66449ebeb7df2501c8b40cf29dbdc3f96fa074e19564d92d7b9c933b240548fb",
+    "Program.cs": "fb00c99f8da8ab993eaaca87b5bdd43e12bb749aa1ae3921b9b9d3c6611908ee",
+    "SdkStore.cs": "24a958ec6d67354efea022c91a6bf3689c12af7e378ce8337d00d9406845c246",
+    "matrix.csproj": "33521b48ee0ce506ba80b543f51eaf414fc22e9dea6dcaf45ea6b9ea6bedf79c",
+    "LockReads.cs.in": "6b37f061e7a69eef3bbb098a5fbde52850069f39344e2b20ba9821a8e9b2d268"
+  },
+  "client": "67e091f83c19f538af1e13cdaadabdea7ac02c6a04901d09a594e5a60699f358",
+  "adapters.postgres": "44920223c03d02a454a14e6325b357017d754fdc2bc39f4bbc41bd39e895d695"
+}

@@ -1,0 +1,130 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -41,6 +41,9 @@
+     return;
+ }
+ HostSetup.Configure(app);
++var customer = app.Services.GetRequiredService<ShipmentCustomer>();
++await customer.Initialize();
++app.MapWebhookOperations(customer.History, customer.Redeliver);
+ // The local fixture has one host-provided identity/scope. It exposes no seed,
+ // reset or arbitrary SQL route, and never derives identity from request JSON.
+ app.MapPost("/orders", async (IFulfillmentBackend backend) =>
+--- a/src/Fulfillment.Application/ShipmentCustomer.cs
++++ b/src/Fulfillment.Application/ShipmentCustomer.cs
+@@ -1,19 +1,75 @@
++using Npgsql;
+ using System.Net;
+
+ namespace Fulfillment.Application;
+
+ public sealed record ShipmentNotice(string OrderId, int Quantity, int Remaining, string Topic);
+
+-public sealed class ShipmentCustomer : IDisposable
++public sealed class ShipmentCustomer(NpgsqlDataSource database, Subscriber[] subscribers) : IDisposable
+ {
+     readonly HttpClient client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+         { Timeout = TimeSpan.FromSeconds(2) };
+
++    public async Task Initialize()
++    {
++        await using var setup = database.CreateCommand("""
++            CREATE TABLE IF NOT EXISTS webhook_attempt (
++                position bigint GENERATED ALWAYS AS IDENTITY, id uuid PRIMARY KEY,
++                customer text NOT NULL, event_id text NOT NULL, topic text NOT NULL, destination text NOT NULL,
++                body bytea NOT NULL, manual boolean NOT NULL, acknowledged boolean,
++                UNIQUE(customer,event_id,position))
++            """);
++        await setup.ExecuteNonQueryAsync();
++    }
++
++    public async Task<Attempt[]> History(string recipient, string id, CancellationToken ct)
++    {
++        var target = subscribers.SingleOrDefault(s => s.Id == recipient);
++        if (target is null) return [];
++        await using var query = database.CreateCommand("""
++            SELECT id,manual,acknowledged,topic FROM webhook_attempt
++            WHERE customer=$1 AND event_id=$2 AND destination=$3 ORDER BY position
++            """);
++        query.Parameters.AddWithValue(recipient);
++        query.Parameters.AddWithValue(id);
++        query.Parameters.AddWithValue(target.Url.AbsoluteUri);
++        await using var reader = await query.ExecuteReaderAsync(ct);
++        var result = new List<Attempt>();
++        while (await reader.ReadAsync(ct))
++        {
++            if (!target.Accepts(reader.GetString(3))) return [];
++            result.Add(new(reader.GetGuid(0), reader.GetBoolean(1) ? "manual" : "automatic",
++                reader.IsDBNull(2) ? "unknown" : reader.GetBoolean(2) ? "acknowledged" : "failed"));
++        }
++        return result.ToArray();
++    }
++
++    public async Task<bool?> Redeliver(string recipient, string id, CancellationToken ct)
++    {
++        var target = subscribers.SingleOrDefault(s => s.Id == recipient);
++        if (target is null) return null;
++        string topic;
++        byte[] body;
++        await using (var query = database.CreateCommand("""
++            SELECT topic,body FROM webhook_attempt WHERE customer=$1 AND event_id=$2
++            AND destination=$3 AND NOT manual AND acknowledged ORDER BY position LIMIT 1
++            """))
++        {
++            query.Parameters.AddWithValue(recipient);
++            query.Parameters.AddWithValue(id);
++            query.Parameters.AddWithValue(target.Url.AbsoluteUri);
++            await using var reader = await query.ExecuteReaderAsync(ct);
++            if (!await reader.ReadAsync(ct)) return null;
++            topic = reader.GetString(0);
++            if (!target.Accepts(topic)) return null;
++            body = reader.GetFieldValue<byte[]>(1);
++        }
++        return await AttemptDelivery(target, id, topic, body, true, ct);
++    }
++
+     public async Task<bool> Deliver(Subscriber target, string eventId, ShipmentNotice shipment, CancellationToken ct)
+     {
+         if (!target.Accepts(shipment.Topic)) return false;
+-        using var request = new HttpRequestMessage(HttpMethod.Post, target.Url);
+-        request.Headers.Add("Idempotency-Key", eventId);
+         object body = shipment.Topic switch
+         {
+             "shipment" => new { eventId, shipment.OrderId, shipment.Quantity, shipment.Remaining },
+@@ -21,6 +77,36 @@
+             _ => throw new InvalidOperationException("Unexpected event type.")
+         };
+         var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(body, System.Text.Json.JsonSerializerOptions.Web);
++        return await AttemptDelivery(target, eventId, shipment.Topic, bytes, false, ct);
++    }
++
++    async Task<bool> AttemptDelivery(Subscriber target, string eventId, string topic, byte[] bytes, bool manual, CancellationToken ct)
++    {
++        var attempt = Guid.NewGuid();
++        await using var start = database.CreateCommand("""
++            INSERT INTO webhook_attempt(id,customer,event_id,topic,destination,body,manual)
++            VALUES($1,$2,$3,$4,$5,$6,$7)
++            """);
++        start.Parameters.AddWithValue(attempt);
++        start.Parameters.AddWithValue(target.Id);
++        start.Parameters.AddWithValue(eventId);
++        start.Parameters.AddWithValue(topic);
++        start.Parameters.AddWithValue(target.Url.AbsoluteUri);
++        start.Parameters.AddWithValue(bytes);
++        start.Parameters.AddWithValue(manual);
++        await start.ExecuteNonQueryAsync(ct);
++        var acknowledged = await Send(target, eventId, bytes, ct);
++        await using var finish = database.CreateCommand("UPDATE webhook_attempt SET acknowledged=$1 WHERE id=$2");
++        finish.Parameters.AddWithValue(acknowledged);
++        finish.Parameters.AddWithValue(attempt);
++        await finish.ExecuteNonQueryAsync(ct);
++        return acknowledged;
++    }
++
++    async Task<bool> Send(Subscriber target, string eventId, byte[] bytes, CancellationToken ct)
++    {
++        using var request = new HttpRequestMessage(HttpMethod.Post, target.Url);
++        request.Headers.Add("Idempotency-Key", eventId);
+         target.Sign(request, bytes);
+         request.Content = new ByteArrayContent(bytes);
+         request.Content.Headers.ContentType = new("application/json");

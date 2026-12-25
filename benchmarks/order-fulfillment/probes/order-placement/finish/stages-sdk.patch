@@ -1,0 +1,108 @@
+--- a/src/Cohesive.Processes/Execution/ProcessReferenceInterpreter.cs
++++ b/src/Cohesive.Processes/Execution/ProcessReferenceInterpreter.cs
+@@ -8,4 +8,25 @@
+
+ namespace Cohesive.Processes.Execution;
++
++public sealed class FinishClock
++{
++    public static readonly AsyncLocal<FinishClock?> Current = new();
++    public readonly Dictionary<string,long> Times = new(24);
++    public int Count;
++    long start;
++    string? phase;
++
++    public static void Next(string? name, bool begin = false)
++    {
++        var clock = Current.Value;
++        if (clock == null || (!begin && clock.phase == null)) return;
++        var now = System.Diagnostics.Stopwatch.GetTimestamp();
++        if (clock.phase is { } previous)
++            clock.Times[previous] = clock.Times.GetValueOrDefault(previous) + now - clock.start;
++        if (name == "observe") clock.Count++;
++        clock.start = now;
++        clock.phase = name;
++    }
++}
+
+ /// <summary>Stable diagnostics emitted by canonical Process reference interpretation.</summary>
+@@ -1818,6 +1839,9 @@
+                 return default;
+             }
++            FinishClock.Next("subject");
+             var subject = EvaluateSubject(node.Subject, token);
++            FinishClock.Next("input");
+             var input = EvaluateTyped(node.Input, link.Input, token);
++            FinishClock.Next("pending");
+             return Invoke(new(
+                 plan.DefinitionReference,
+@@ -1869,4 +1893,5 @@
+         {
+             ArgumentNullException.ThrowIfNull(result);
++            FinishClock.Next("validate");
+             var (token, continuation, resultContract, receipt) = operation;
+             var node = token.Node;
+@@ -1930,4 +1955,5 @@
+                 }
+             }
++            FinishClock.Next("trace");
+             emissions.AddRange(result.Emissions);
+             AddTrace(
+@@ -1949,5 +1975,7 @@
+                 token = Bind(token, receipt, reference);
+             }
++            FinishClock.Next("advance");
+             Advance(token, continuation, value);
++            FinishClock.Next("dispatch");
+         }
+
+@@ -2980,5 +3008,7 @@
+             ExecutionTerminalOutcomeKind kind)
+         {
++            FinishClock.Next("terminalValue");
+             var value = EvaluateTyped(expression, plan.Definition.Result, token);
++            FinishClock.Next("terminalState");
+             var failure = kind == ExecutionTerminalOutcomeKind.Failed
+                 ? new DocumentValidationDiagnostic(
+@@ -4458,4 +4488,5 @@
+         ProcessActivationDecision CompleteDecision(ProcessActivationDisposition disposition)
+         {
++            FinishClock.Next("decision");
+             var orderedTokens = OrderedSnapshot(tokens, static token => token.Id.Value);
+             safePointNode ??= FindSafePoint(orderedTokens);
+--- a/src/Cohesive.Processes/Execution/EphemeralProcessExecutor.cs
++++ b/src/Cohesive.Processes/Execution/EphemeralProcessExecutor.cs
+@@ -159,4 +159,5 @@
+             var decision = await ProcessReferenceInterpreter.ReduceAsync(
+                 scoped, Plan, state, activation, observedHost, deferTrace: true).ConfigureAwait(false);
++            FinishClock.Next("snapshot");
+             if (!decision.Emissions.IsEmpty)
+                 throw new InvalidOperationException("The ephemeral host produced interactions without a qualified delivery boundary; writes may already have committed.");
+@@ -170,5 +171,7 @@
+             {
+                 scoped.ThrowIfCancellationRequested();
++                FinishClock.Next("commit");
+                 await session.CommitAsync(scoped.CancellationToken).ConfigureAwait(false);
++                FinishClock.Next(null);
+             }
+             return new(decision, evidence);
+@@ -225,4 +228,5 @@
+         ProcessOperationResult Observe(ExecutionNodeId node, ProcessOperationResult result, bool replaceFailedRead = false)
+         {
++            FinishClock.Next("observe");
+             if (result is null || !result.IsValidOutcome())
+                 throw new InvalidOperationException("The ephemeral host returned invalid operation evidence.");
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs
+@@ -284,4 +284,5 @@
+                 command.Transaction = transaction;
+                 var length = Steps.Length + (update is null ? 0 : 1);
++                FinishClock.Next("write", begin: true);
+                 long count;
+                 if (UseCommandTag)
+@@ -301,4 +302,5 @@
+                 else
+                     throw new InvalidOperationException("Invalid atomic write prefix.");
++                FinishClock.Next("return");
+                 if (update is not null)
+                 {

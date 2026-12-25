@@ -1,0 +1,9 @@
+--- a/MeasuredStore.cs
++++ b/MeasuredStore.cs
+@@ -31,5 +31,5 @@
+             long elapsed = Stopwatch.GetTimestamp() - start;
+             long allocated = GC.GetTotalAllocatedBytes(true) - bytes;
+-            calls.Add(new { kind, elapsed, allocated });
++            calls.Add(new { kind, elapsed, allocated, write = Cohesive.Adapters.Postgres.WriteClock.Take() });
+             return result;
+         }

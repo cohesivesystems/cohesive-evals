@@ -1,0 +1,891 @@
+{
+  "summary": {
+    "source": {
+      "attempts": 3,
+      "completed": 3,
+      "markers": 3,
+      "passed": 3,
+      "totalTokens": 141134,
+      "uncachedPlusOutput": 17512,
+      "outputTokens": 751,
+      "turnSeconds": 26.424,
+      "sourceLineTexts": 314,
+      "diagnosisSeconds": 13.214,
+      "sourceLineTextsAtDiagnosis": 311
+    },
+    "cli": {
+      "attempts": 3,
+      "completed": 3,
+      "markers": 3,
+      "passed": 3,
+      "totalTokens": 171415,
+      "uncachedPlusOutput": 13639,
+      "outputTokens": 661,
+      "turnSeconds": 25.523,
+      "sourceLineTexts": 361,
+      "diagnosisSeconds": 11.291,
+      "sourceLineTextsAtDiagnosis": 361
+    },
+    "mcp": {
+      "attempts": 3,
+      "completed": 3,
+      "markers": 3,
+      "passed": 3,
+      "totalTokens": 155836,
+      "uncachedPlusOutput": 13157,
+      "outputTokens": 722,
+      "turnSeconds": 26.714,
+      "sourceLineTexts": 353,
+      "diagnosisSeconds": 11.971,
+      "sourceLineTextsAtDiagnosis": 353
+    }
+  },
+  "tools": {
+    "Cohesive.Sdk.Cli": "19e9044af4b5fe86ba2e806b73ea4d2ff29be59ed2cf952264cfdd697bdbea4b",
+    "Cohesive.Adapters.Mcp.Development": "64515e63074c8d69641f3552823f90f2bde087567c4b2c9368d15add79e5c0ad"
+  },
+  "sdk": "179d1e17",
+  "input": {
+    "starters": {
+      "partial-release": {
+        "source": "f2f84ed4dce8731164153e5609d214c7ccac2af823f3821673118f1ed21cfff2",
+        "database": "f8f4eab005154f6757efa1183867e8e1b95ddf5932338952a1c183695f4c9161"
+      },
+      "remainder": {
+        "source": "51a8ba4b3578f8fb28bf6c3812521b8c8c480f8e654bc7396bfcdc8c126fb67f",
+        "database": "8a009c524e63b87064e98f8882e3961a6f188662956e12ea52c940c1fd907140"
+      }
+    },
+    "source": "fa99e9a72ddc030aefdfbea5df0204939d22f3d148cfe8d1e24f7fef2795e832",
+    "inspectionPatch": "c2074f908fb393c58fbcc1ecd1f2f2f110b65835c77ae6c248f7d41e0e89569d",
+    "serviceDocument": "d26a6f32a17bbca2803a150cd628af57d07d944a6bb76c5d67059bf85e4fe357",
+    "processDocument": "623d2d13c1d32a1d3d58bee4fa78192c1869b6d25c512ea8d036e16dc3d206a5",
+    "snapshot": "f650e0d62c114cddf953403dc54cb7724a02bfe4bc0a35aed9711073a8155e28"
+  },
+  "negative": {
+    "kind": "behavioral",
+    "assertion": "retry-0",
+    "expected": 200,
+    "observed": 409,
+    "scenario": "cancel-first",
+    "prior": []
+  },
+  "model": "gpt-6.2-sol",
+  "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+  "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+  "task": "Diagnose and repair one regression in this order fulfillment application.\nPOST /orders/{id}/cancel-remainder succeeds on a packed order. Retrying the identical\nrequest now returns 409 instead of 200 with the current balance. An order already\nfully shipped must still return 409. Preserve atomic inventory release, all existing\npolicies, response bodies, and missing-order behavior. Make the smallest production\nsource fix. Do not modify tests or dependencies. The evaluator will run PostgreSQL\nchecks separately. No database is available here.\nBefore any edit run one separate shell command printing a line starting DIAGNOSIS:\nwith your specific root cause and proposed correction. Then implement your fix.\nBriefly explain the change. You have 5 minutes and 40,000 uncached plus output tokens.",
+  "hints": {
+    "source": "You have the application source.",
+    "cli": "You have the application source and optional cohesive CLI. The pre-edit workspace.json is in /work.",
+    "mcp": "You have the application source and optional cohesive MCP server with the pre-edit workspace."
+  },
+  "trials": [
+    {
+      "slot": "cli1",
+      "arm": "cli",
+      "stop": "completed",
+      "usage": {
+        "totalTokens": 179167,
+        "inputTokens": 178440,
+        "cachedInputTokens": 164191,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 727,
+        "reasoningOutputTokens": 0
+      },
+      "budget": {
+        "charged": 14976,
+        "overrun": 0,
+        "updates": 9,
+        "firstCrossing": null
+      },
+      "elapsedSeconds": 25.523,
+      "diagnosis": {
+        "text": "DIAGNOSIS: The cancel-remainder HTTP mapping swaps Replay and Conflict. Map Conflict to 409 and project Replay through the existing balance reader alongside Applied.",
+        "seconds": 12.96,
+        "sourceLineTexts": 361,
+        "beforeFileChange": true
+      },
+      "sourceLineTexts": 361,
+      "calls": [
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"pwd && ls -la && rg --files -g 'AGENTS.md' -g '\"'!node_modules'\"' -g '\"'!vendor'\"' && git status --short\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'find /work -name AGENTS.md; ls -l /AGENTS.md; git status --short; find src -type f | head -80'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"grep -RinE 'cancel-remainder|CancelRemainder' src CONTRACT.md SUBMISSION.md | head -100\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cat src/Fulfillment.Application/RemainderCancellation.cs; cat src/Fulfillment.Application/FulfillmentDomain.cs'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"grep -inE 'cancell|remainder' CONTRACT.md; cat SUBMISSION.md; command -v dotnet; head -25 workspace.json; find tests -type f | head -40\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat SUBMISSION.md; command -v dotnet; command -v cohesive; grep -nE 'cancel-remainder|OrderRemainderNotCancellable' tests/Fulfillment.Tests/Program.cs\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"printf '%s\\\\n' 'DIAGNOSIS: The cancel-remainder HTTP mapping swaps Replay and Conflict. Map Conflict to 409 and project Replay through the existing balance reader alongside Applied.'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode && dotnet build src/Fulfillment.Application --no-restore'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        }
+      ],
+      "qualification": {
+        "source": "552985483c4457e09903e9cc04c755f71d9f9b1b2f1f98d91e1119840274c521",
+        "application": {
+          "production": 1072,
+          "tests": 333
+        },
+        "scenarios": [
+          "cancel-first",
+          "ship-first",
+          "race",
+          "race",
+          "race"
+        ],
+        "tests": "passed",
+        "rejectedCreditRollback": "passed"
+      }
+    },
+    {
+      "slot": "source1",
+      "arm": "source",
+      "stop": "completed",
+      "usage": {
+        "totalTokens": 141134,
+        "inputTokens": 140383,
+        "cachedInputTokens": 122247,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 751,
+        "reasoningOutputTokens": 0
+      },
+      "budget": {
+        "charged": 18887,
+        "overrun": 0,
+        "updates": 9,
+        "firstCrossing": null
+      },
+      "elapsedSeconds": 26.424,
+      "diagnosis": {
+        "text": "DIAGNOSIS: The cancel-remainder HTTP mapping treats Replay as a conflict and projects Conflict as success. Map Conflict to HTTP 409 and project Applied and Replay through the current balance reader.",
+        "seconds": 13.214,
+        "sourceLineTexts": 125,
+        "beforeFileChange": true
+      },
+      "sourceLineTexts": 125,
+      "calls": [
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"pwd; git status --short; rg --files -g 'AGENTS.md' -g '\"'!node_modules'\"'; rg -n 'cancel-remainder|cancel_remainder'\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'ls -la /work; find /work -maxdepth 3 -type f | head -100; ls /AGENTS.md /work/AGENTS.md 2>/dev/null'",
+          "exit": 2,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find src -name AGENTS.md; cat SUBMISSION.md src/Fulfillment.Application/RemainderCancellation.cs src/Fulfillment.Application/ShippingState.cs; grep -inE 'cancel.remainder|cancelled|canceled' CONTRACT.md; grep -RnE 'RemainderCancellation|CancelRemainder' src --include='*.cs'; command -v dotnet\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"sed -n '137,187p' src/Fulfillment.Application/FulfillmentDomain.cs; sed -n '189,216p' CONTRACT.md; dotnet --version; ls -a src/Fulfillment.Application\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"printf '%s\\\\n' 'DIAGNOSIS: The cancel-remainder HTTP mapping treats Replay as a conflict and projects Conflict as success. Map Conflict to HTTP 409 and project Applied and Replay through the current balance reader.'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode && dotnet build src/Fulfillment.Application --no-restore'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"sed -n '70,82p' src/Fulfillment.Application/RemainderCancellation.cs\"",
+          "exit": 0,
+          "beforeDiagnosis": false
+        }
+      ],
+      "qualification": {
+        "source": "552985483c4457e09903e9cc04c755f71d9f9b1b2f1f98d91e1119840274c521",
+        "application": {
+          "production": 1072,
+          "tests": 333
+        },
+        "scenarios": [
+          "cancel-first",
+          "ship-first",
+          "race",
+          "race",
+          "race"
+        ],
+        "tests": "passed",
+        "rejectedCreditRollback": "passed"
+      }
+    },
+    {
+      "slot": "mcp1",
+      "arm": "mcp",
+      "stop": "completed",
+      "usage": {
+        "totalTokens": 155836,
+        "inputTokens": 155147,
+        "cachedInputTokens": 143343,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 689,
+        "reasoningOutputTokens": 0
+      },
+      "budget": {
+        "charged": 12493,
+        "overrun": 0,
+        "updates": 9,
+        "firstCrossing": null
+      },
+      "elapsedSeconds": 24.624,
+      "diagnosis": {
+        "text": "DIAGNOSIS: The cancel-remainder endpoint maps Replay to 409 and projects Conflict as a balance. Swap those mappings so Replay returns the current balance and Conflict returns 409.",
+        "seconds": 11.971,
+        "sourceLineTexts": 353,
+        "beforeFileChange": true
+      },
+      "sourceLineTexts": 353,
+      "calls": [
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"git status --short && rg -n 'cancel-remainder|CancelRemainder' && rg --files -g 'AGENTS.md'\"",
+          "exit": 128,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"pwd; ls -la; rg -n 'cancel-remainder|CancelRemainder'\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find .. -name AGENTS.md; find src -type f; grep -inE 'cancel.remainder|retry' CONTRACT.md SUBMISSION.md; grep -RnE 'cancel-remainder|CancelRemainder' src\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cat src/Fulfillment.Application/RemainderCancellation.cs; cat src/Fulfillment.Application/FulfillmentDomain.cs'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat SUBMISSION.md; sed -n '120,225p' CONTRACT.md; dotnet --info; find tests -type f\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"printf '%s\\\\n' 'DIAGNOSIS: The cancel-remainder endpoint maps Replay to 409 and projects Conflict as a balance. Swap those mappings so Replay returns the current balance and Conflict returns 409.'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"sed -n '69,78p' src/Fulfillment.Application/RemainderCancellation.cs && dotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode && dotnet build src/Fulfillment.Application --no-restore\"",
+          "exit": 0,
+          "beforeDiagnosis": false
+        }
+      ],
+      "qualification": {
+        "source": "552985483c4457e09903e9cc04c755f71d9f9b1b2f1f98d91e1119840274c521",
+        "application": {
+          "production": 1072,
+          "tests": 333
+        },
+        "scenarios": [
+          "cancel-first",
+          "ship-first",
+          "race",
+          "race",
+          "race"
+        ],
+        "tests": "passed",
+        "rejectedCreditRollback": "passed"
+      }
+    },
+    {
+      "slot": "source2",
+      "arm": "source",
+      "stop": "completed",
+      "usage": {
+        "totalTokens": 189743,
+        "inputTokens": 188882,
+        "cachedInputTokens": 172231,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 861,
+        "reasoningOutputTokens": 0
+      },
+      "budget": {
+        "charged": 17512,
+        "overrun": 0,
+        "updates": 11,
+        "firstCrossing": null
+      },
+      "elapsedSeconds": 69.864,
+      "diagnosis": {
+        "text": "DIAGNOSIS: The cancel-remainder route maps Replay to HTTP 409 and Conflict to the balance projection. Map Conflict to HTTP 409 and project the current balance for Applied and Replay.",
+        "seconds": 38.902,
+        "sourceLineTexts": 311,
+        "beforeFileChange": true
+      },
+      "sourceLineTexts": 347,
+      "calls": [
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"rg --files; rg -n 'cancel-remainder|cancel_remainder|cancelRemainder'\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"ls -la && find .. -name AGENTS.md -print && grep -R -n -E 'cancel-remainder|cancel_remainder|cancelRemainder' --exclude-dir=.git .\"",
+          "exit": 1,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find src tests -name AGENTS.md -print; grep -R -n -E 'cancel-remainder|cancel_remainder|CancelRemainder' src tests CONTRACT.md; cat SUBMISSION.md\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat src/Fulfillment.Application/RemainderCancellation.cs; sed -n '1,245p' src/Fulfillment.Application/FulfillmentDomain.cs; sed -n '145,200p' tests/Fulfillment.Tests/Program.cs; command -v dotnet; ls -l /AGENTS.md /work/AGENTS.md\"",
+          "exit": 2,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"printf '%s\\\\n' 'DIAGNOSIS: The cancel-remainder route maps Replay to HTTP 409 and Conflict to the balance projection. Map Conflict to HTTP 409 and project the current balance for Applied and Replay.'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet build src/Fulfillment.Application --configfile NuGet.config --locked-mode'",
+          "exit": 1,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"sed -n '65,81p' src/Fulfillment.Application/RemainderCancellation.cs; head -40 tests/Fulfillment.Tests/Program.cs\"",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode && dotnet build src/Fulfillment.Application --no-restore'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        }
+      ],
+      "qualification": {
+        "source": "552985483c4457e09903e9cc04c755f71d9f9b1b2f1f98d91e1119840274c521",
+        "application": {
+          "production": 1072,
+          "tests": 333
+        },
+        "scenarios": [
+          "cancel-first",
+          "ship-first",
+          "race",
+          "race",
+          "race"
+        ],
+        "tests": "passed",
+        "rejectedCreditRollback": "passed"
+      }
+    },
+    {
+      "slot": "mcp2",
+      "arm": "mcp",
+      "stop": "completed",
+      "usage": {
+        "totalTokens": 157774,
+        "inputTokens": 156987,
+        "cachedInputTokens": 144617,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 787,
+        "reasoningOutputTokens": 0
+      },
+      "budget": {
+        "charged": 13157,
+        "overrun": 0,
+        "updates": 9,
+        "firstCrossing": null
+      },
+      "elapsedSeconds": 29.702,
+      "diagnosis": {
+        "text": "DIAGNOSIS: The cancel-remainder endpoint maps Replay to HTTP 409 and projects Conflict as a balance. Map Conflict to HTTP 409 and project Replay alongside Applied so retries return the current balance without releasing stock again.",
+        "seconds": 15.357,
+        "sourceLineTexts": 370,
+        "beforeFileChange": true
+      },
+      "sourceLineTexts": 370,
+      "calls": [
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"pwd && git status --short && rg --files -g 'AGENTS.md' -g '\"'!package-lock.json'\"' && rg -n 'cancel-remainder|cancelRemainder'\"",
+          "exit": 128,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"rg --files --hidden -g AGENTS.md -g '\"'!.git'\"'\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'ls -la'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"rg -n 'cancel-remainder|cancelRemainder'\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"grep -RinE 'cancel-remainder|cancelRemainder' src tests CONTRACT.md SUBMISSION.md --exclude-dir=obj --exclude-dir=bin\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'find .. -name AGENTS.md -print'",
+          "exit": 1,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'ls -la src/Fulfillment.Application; command -v dotnet; ls -l /AGENTS.md'",
+          "exit": 2,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat SUBMISSION.md; sed -n '1,240p' src/Fulfillment.Application/FulfillmentDomain.cs\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat src/Fulfillment.Application/RemainderCancellation.cs; sed -n '65,205p' tests/Fulfillment.Tests/Program.cs; sed -n '180,215p' CONTRACT.md\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"printf '%s\\\\n' 'DIAGNOSIS: The cancel-remainder endpoint maps Replay to HTTP 409 and projects Conflict as a balance. Map Conflict to HTTP 409 and project Replay alongside Applied so retries return the current balance without releasing stock again.'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"nl -ba src/Fulfillment.Application/RemainderCancellation.cs | sed -n '21,38p;66,80p'\"",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode && dotnet build src/Fulfillment.Application --no-restore'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        }
+      ],
+      "qualification": {
+        "source": "552985483c4457e09903e9cc04c755f71d9f9b1b2f1f98d91e1119840274c521",
+        "application": {
+          "production": 1072,
+          "tests": 333
+        },
+        "scenarios": [
+          "cancel-first",
+          "ship-first",
+          "race",
+          "race",
+          "race"
+        ],
+        "tests": "passed",
+        "rejectedCreditRollback": "passed"
+      }
+    },
+    {
+      "slot": "cli2",
+      "arm": "cli",
+      "stop": "completed",
+      "usage": {
+        "totalTokens": 170491,
+        "inputTokens": 169830,
+        "cachedInputTokens": 156852,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 661,
+        "reasoningOutputTokens": 0
+      },
+      "budget": {
+        "charged": 13639,
+        "overrun": 0,
+        "updates": 9,
+        "firstCrossing": null
+      },
+      "elapsedSeconds": 25.911,
+      "diagnosis": {
+        "text": "DIAGNOSIS: The cancel-remainder endpoint maps Replay to HTTP 409 and Conflict to the balance projection. Map Conflict to 409 and project Applied and Replay through the current balance reader.",
+        "seconds": 9.81,
+        "sourceLineTexts": 463,
+        "beforeFileChange": true
+      },
+      "sourceLineTexts": 484,
+      "calls": [
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"ls -a; rg -n 'cancel-remainder|cancel_remainder|cancelRemainder' --glob '\"'!workspace.json'\"'\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"grep -RiInE 'cancel-remainder|cancel_remainder|cancelRemainder' src tests CONTRACT.md SUBMISSION.md; find .. -name AGENTS.md\"",
+          "exit": 1,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat src/Fulfillment.Application/RemainderCancellation.cs\ncat src/Fulfillment.Application/FulfillmentDomain.cs\nsed -n '65,200p' tests/Fulfillment.Tests/Program.cs\ncat SUBMISSION.md\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"printf '%s\\\\n' 'DIAGNOSIS: The cancel-remainder endpoint maps Replay to HTTP 409 and Conflict to the balance projection. Map Conflict to 409 and project Applied and Replay through the current balance reader.'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"grep -nE 'missing:|projected:' src/Fulfillment.Application/RemainderCancellation.cs\ncommand -v dotnet\nhead -25 tests/Fulfillment.Tests/Program.cs\nls -a /work\"",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode && dotnet build src/Fulfillment.Application --no-restore'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        }
+      ],
+      "qualification": {
+        "source": "552985483c4457e09903e9cc04c755f71d9f9b1b2f1f98d91e1119840274c521",
+        "application": {
+          "production": 1072,
+          "tests": 333
+        },
+        "scenarios": [
+          "cancel-first",
+          "ship-first",
+          "race",
+          "race",
+          "race"
+        ],
+        "tests": "passed",
+        "rejectedCreditRollback": "passed"
+      }
+    },
+    {
+      "slot": "mcp3",
+      "arm": "mcp",
+      "stop": "completed",
+      "usage": {
+        "totalTokens": 123383,
+        "inputTokens": 122661,
+        "cachedInputTokens": 105106,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 722,
+        "reasoningOutputTokens": 0
+      },
+      "budget": {
+        "charged": 18277,
+        "overrun": 0,
+        "updates": 8,
+        "firstCrossing": null
+      },
+      "elapsedSeconds": 26.714,
+      "diagnosis": {
+        "text": "DIAGNOSIS: The cancellation endpoint maps Replay to HTTP 409 and projects Conflict as a balance response. Map Conflict to HTTP 409 and project Replay through the current balance reader alongside Applied.",
+        "seconds": 11.97,
+        "sourceLineTexts": 178,
+        "beforeFileChange": true
+      },
+      "sourceLineTexts": 178,
+      "calls": [
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"git status --short; rg -n 'cancel-remainder|cancelRemainder|cancel_remainder' .\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"rg --files -g 'AGENTS.md' -g '\"'!node_modules'\"' -g '\"'!vendor'\"'; ls -a /work\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'ls -a /; find /work/src -maxdepth 3 -type f; command -v dotnet'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find /work -name AGENTS.md; grep -RniE 'cancel-remainder|cancelRemainder|cancel_remainder' /work/src /work/CONTRACT.md /work/SUBMISSION.md\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat src/Fulfillment.Application/RemainderCancellation.cs; sed -n '75,215p' src/Fulfillment.Application/FulfillmentDomain.cs; grep -n -i 'cancell' CONTRACT.md; cat SUBMISSION.md\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"printf '%s\\\\n' 'DIAGNOSIS: The cancellation endpoint maps Replay to HTTP 409 and projects Conflict as a balance response. Map Conflict to HTTP 409 and project Replay through the current balance reader alongside Applied.'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode && dotnet build src/Fulfillment.Application --no-restore'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        }
+      ],
+      "qualification": {
+        "source": "552985483c4457e09903e9cc04c755f71d9f9b1b2f1f98d91e1119840274c521",
+        "application": {
+          "production": 1072,
+          "tests": 333
+        },
+        "scenarios": [
+          "cancel-first",
+          "ship-first",
+          "race",
+          "race",
+          "race"
+        ],
+        "tests": "passed",
+        "rejectedCreditRollback": "passed"
+      }
+    },
+    {
+      "slot": "cli3",
+      "arm": "cli",
+      "stop": "completed",
+      "usage": {
+        "totalTokens": 171415,
+        "inputTokens": 170796,
+        "cachedInputTokens": 157812,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 619,
+        "reasoningOutputTokens": 0
+      },
+      "budget": {
+        "charged": 13603,
+        "overrun": 0,
+        "updates": 9,
+        "firstCrossing": null
+      },
+      "elapsedSeconds": 24.957,
+      "diagnosis": {
+        "text": "DIAGNOSIS: The cancel-remainder HTTP mapping swaps Replay and Conflict. Project Replay through GetBalance alongside Applied, and map Conflict to 409.",
+        "seconds": 11.291,
+        "sourceLineTexts": 98,
+        "beforeFileChange": true
+      },
+      "sourceLineTexts": 98,
+      "calls": [
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"pwd && rg --files --hidden -g '\"'!**/.git/**'\"' | head -100 && git status --short\"",
+          "exit": 128,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'ls -la && find . -maxdepth 3 -type f | head -100'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat src/Fulfillment.Application/RemainderCancellation.cs SUBMISSION.md\ngrep -inE 'cancel.remainder|already.cancel' CONTRACT.md workspace.json src/Fulfillment.Application/*.cs tests/Fulfillment.Tests/Program.cs\ncommand -v dotnet; command -v cohesive\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"sed -n '148,178p' src/Fulfillment.Application/FulfillmentDomain.cs && cat Directory.Build.props && dotnet --version\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"printf '%s\\\\n' 'DIAGNOSIS: The cancel-remainder HTTP mapping swaps Replay and Conflict. Project Replay through GetBalance alongside Applied, and map Conflict to 409.'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode && dotnet build src/Fulfillment.Application --no-restore'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        }
+      ],
+      "qualification": {
+        "source": "552985483c4457e09903e9cc04c755f71d9f9b1b2f1f98d91e1119840274c521",
+        "application": {
+          "production": 1072,
+          "tests": 333
+        },
+        "scenarios": [
+          "cancel-first",
+          "ship-first",
+          "race",
+          "race",
+          "race"
+        ],
+        "tests": "passed",
+        "rejectedCreditRollback": "passed"
+      }
+    },
+    {
+      "slot": "source3",
+      "arm": "source",
+      "stop": "completed",
+      "usage": {
+        "totalTokens": 129953,
+        "inputTokens": 129334,
+        "cachedInputTokens": 120146,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 619,
+        "reasoningOutputTokens": 0
+      },
+      "budget": {
+        "charged": 9807,
+        "overrun": 0,
+        "updates": 8,
+        "firstCrossing": null
+      },
+      "elapsedSeconds": 22.526,
+      "diagnosis": {
+        "text": "DIAGNOSIS: The cancel-remainder endpoint maps Replay to HTTP 409 and projects Conflict to the balance response. Swap those outcome mappings so Replay returns the current balance and Conflict returns HTTP 409.",
+        "seconds": 9.204,
+        "sourceLineTexts": 314,
+        "beforeFileChange": true
+      },
+      "sourceLineTexts": 314,
+      "calls": [
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"ls -a; rg -n 'cancel-remainder|cancel_remainder'; rg --files -g AGENTS.md\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find .. -name AGENTS.md; grep -R -n 'cancel-remainder\\\\|CancelRemainder' src tests CONTRACT.md | head -80; ls src\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat SUBMISSION.md; cat src/Fulfillment.Application/RemainderCancellation.cs; sed -n '1,240p' src/Fulfillment.Application/FulfillmentDomain.cs; sed -n '145,210p' tests/Fulfillment.Tests/Program.cs\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"printf '%s\\\\n' 'DIAGNOSIS: The cancel-remainder endpoint maps Replay to HTTP 409 and projects Conflict to the balance response. Swap those outcome mappings so Replay returns the current balance and Conflict returns HTTP 409.'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"dotnet --version; sed -n '68,77p' src/Fulfillment.Application/RemainderCancellation.cs\"",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode && dotnet build src/Fulfillment.Application --no-restore'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        }
+      ],
+      "qualification": {
+        "source": "552985483c4457e09903e9cc04c755f71d9f9b1b2f1f98d91e1119840274c521",
+        "application": {
+          "production": 1072,
+          "tests": 333
+        },
+        "scenarios": [
+          "cancel-first",
+          "ship-first",
+          "race",
+          "race",
+          "race"
+        ],
+        "tests": "passed",
+        "rejectedCreditRollback": "passed"
+      }
+    }
+  ]
+}

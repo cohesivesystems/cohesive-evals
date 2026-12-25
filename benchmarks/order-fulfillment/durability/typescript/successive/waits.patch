@@ -1,0 +1,20 @@
+--- a/tests/recovery.test.js
++++ b/tests/recovery.test.js
+@@ -14,7 +14,7 @@
+ const server = new URL("../dist/server.js", import.meta.url);
+ const pgConfigured = ["PGHOST", "PGPORT", "PGUSER", "PGDATABASE"].every(key => process.env[key]);
+
+-async function until(check, message, timeout = 15_000) {
++async function until(check, message, timeout = 60_000) {
+   const deadline = Date.now() + timeout;
+   do {
+     const value = await check();
+@@ -51,7 +51,7 @@
+
+ test("the API resumes and retains PostgreSQL-backed fulfillment across SIGKILL", {
+   skip: pgConfigured ? false : "requires PostgreSQL connection variables and CREATEDB",
+-  timeout: 240_000
++  timeout: 900_000
+ }, async t => {
+   const admin = new pg.Pool();
+   const database = "fulfillment_test_" + randomUUID().replaceAll("-", "");

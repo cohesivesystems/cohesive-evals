@@ -1,0 +1,99 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -15,9 +15,12 @@
+ builder.Services.AddSingleton<OperationQueue>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ HostSetup.Configure(builder.Services);
+-builder.Services.AddSingleton(Subscriber.Load(builder.Configuration));
++var subscribers = Subscriber.Load(builder.Configuration);
++builder.Services.AddSingleton(subscribers);
+ builder.Services.AddSingleton<ShipmentCustomer>();
+-builder.Services.AddHostedService<ShipmentPublisher>();
++foreach (var subscriber in subscribers)
++    builder.Services.AddSingleton<IHostedService>(services => new ShipmentPublisher(
++        services.GetRequiredService<NpgsqlDataSource>(), services.GetRequiredService<ShipmentCustomer>(), subscriber));
+ var app = builder.Build();
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
+ if (builder.Configuration.GetValue<bool>("migrate-only"))
+--- a/src/Fulfillment.Application/ShipmentCustomer.cs
++++ b/src/Fulfillment.Application/ShipmentCustomer.cs
+@@ -2,17 +2,16 @@
+
+ namespace Fulfillment.Application;
+
+-public sealed record ShipmentNotice(string OrderId, int Quantity, int Remaining, string Topic, string[] Pending);
++public sealed record ShipmentNotice(string OrderId, int Quantity, int Remaining, string Topic);
+
+-public sealed class ShipmentCustomer(Subscriber[] subscribers) : IDisposable
++public sealed class ShipmentCustomer : IDisposable
+ {
+     readonly HttpClient client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+         { Timeout = TimeSpan.FromSeconds(2) };
+-    readonly Dictionary<string, Subscriber> recipients = subscribers.ToDictionary(s => s.Id);
+
+-    public async Task<bool> Deliver(string subscriber, string eventId, ShipmentNotice shipment, CancellationToken ct)
++    public async Task<bool> Deliver(Subscriber target, string eventId, ShipmentNotice shipment, CancellationToken ct)
+     {
+-        if (!recipients.TryGetValue(subscriber, out var target) || !target.Accepts(shipment.Topic)) return false;
++        if (!target.Accepts(shipment.Topic)) return false;
+         using var request = new HttpRequestMessage(HttpMethod.Post, target.Url);
+         request.Headers.Add("Idempotency-Key", eventId);
+         object body = shipment.Topic switch
+--- a/src/Fulfillment.Application/ShipmentPublisher.cs
++++ b/src/Fulfillment.Application/ShipmentPublisher.cs
+@@ -2,8 +2,9 @@
+
+ namespace Fulfillment.Application;
+
+-// Only the acknowledging customer leaves the pending set.
+-public sealed class ShipmentPublisher(NpgsqlDataSource database, ShipmentCustomer customer) : BackgroundService
++// One independent loop per customer. Never hold a database connection during HTTP.
++public sealed class ShipmentPublisher(NpgsqlDataSource database, ShipmentCustomer customer, Subscriber recipient)
++    : BackgroundService
+ {
+     protected override async Task ExecuteAsync(CancellationToken ct)
+     {
+@@ -11,24 +12,29 @@
+         {
+             var page = new List<(Guid Id, ShipmentNotice Notice)>();
+             await using (var read = database.CreateCommand("""
+-                SELECT event_id, order_id, quantity, remaining, topic, pending FROM shipment_outbox ORDER BY position LIMIT 64
++                SELECT event_id, order_id, quantity, remaining, topic FROM shipment_outbox
++                 WHERE $1=ANY(pending) ORDER BY position LIMIT 64
+                 """))
+-            await using (var rows = await read.ExecuteReaderAsync(ct))
++            {
++                read.Parameters.AddWithValue(recipient.Id);
++                await using var rows = await read.ExecuteReaderAsync(ct);
+                 while (await rows.ReadAsync(ct))
+-                    page.Add((rows.GetGuid(0), new(rows.GetString(1), rows.GetInt32(2), rows.GetInt32(3), rows.GetString(4), rows.GetFieldValue<string[]>(5))));
++                    page.Add((rows.GetGuid(0), new(rows.GetString(1), rows.GetInt32(2), rows.GetInt32(3), rows.GetString(4))));
++            }
++
+             foreach (var (id, notice) in page)
+             {
+-                var outstanding = notice.Pending.Length;
+-                foreach (var recipient in notice.Pending)
+-                {
+-                    if (!await customer.Deliver(recipient, id.ToString(), notice, ct)) continue;
+-                    await using var ack = database.CreateCommand(--outstanding == 0
+-                        ? "DELETE FROM shipment_outbox WHERE event_id=$1"
+-                        : "UPDATE shipment_outbox SET pending=array_remove(pending,$2) WHERE event_id=$1");
+-                    ack.Parameters.AddWithValue(id);
+-                    if (outstanding > 0) ack.Parameters.AddWithValue(recipient);
+-                    await ack.ExecuteNonQueryAsync(ct);
+-                }
++                if (!await customer.Deliver(recipient, id.ToString(), notice, ct)) continue;
++                // Concurrent recipients serialize on this row. The last acknowledgement
++                // removes the empty outbox entry in the same implicit transaction.
++                await using var ack = database.CreateCommand("""
++                    UPDATE shipment_outbox SET pending=array_remove(pending,@recipient)
++                     WHERE event_id=@id AND @recipient=ANY(pending);
++                    DELETE FROM shipment_outbox WHERE event_id=@id AND cardinality(pending)=0
++                    """);
++                ack.Parameters.AddWithValue("id", id);
++                ack.Parameters.AddWithValue("recipient", recipient.Id);
++                await ack.ExecuteNonQueryAsync(ct);
+             }
+             await Task.Delay(200, ct);
+         }

@@ -1,0 +1,130 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStore.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStore.cs
+@@ -271,4 +271,5 @@
+         Func<InMemoryProcessDurableStore, OperationContext, Task<TResult>> operation)
+     {
++        PhaseClock.Start();
+         var cancellationToken = context.CancellationToken;
+         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+@@ -279,4 +280,5 @@
+         var execute = PostgresNpgsqlExecution.CreateTransactionExecutor(connection, transaction);
+         var root = await LoadRootAsync(execute, instanceId, cancellationToken).ConfigureAwait(false);
++        PhaseClock.End("openRoot");
+         var reference = root is null
+             ? new InMemoryProcessDurableStore()
+@@ -287,7 +289,10 @@
+                     await LoadAggregateAsync(execute, instanceId, root, cancellationToken).ConfigureAwait(false)
+                 ]));
++        PhaseClock.End("restore");
+         var providerNow = await ReadProviderNowAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
++        PhaseClock.End("providerClock");
+         var providerContext = context with { TimeProvider = new FixedTimeProvider(providerNow) };
+         var result = await operation(reference, providerContext).ConfigureAwait(false);
++        PhaseClock.End("mutation");
+         var replacement = reference.CaptureDocument().Aggregates;
+         if (replacement.IsEmpty)
+@@ -299,4 +304,5 @@
+             }
+             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
++        PhaseClock.End("commitTransaction");
+             return result;
+         }
+@@ -307,5 +313,7 @@
+         }
+
++        PhaseClock.End("capture");
+         var paged = PostgresProcessDurableStorePaging.Page(replacement[0], options);
++        PhaseClock.End("split");
+         if (root is not null
+             && string.Equals(root.AggregateFingerprint, paged.AggregateFingerprint, StringComparison.Ordinal)
+@@ -313,8 +321,10 @@
+         {
+             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
++        PhaseClock.End("commitTransaction");
+             return result;
+         }
+
+         await PersistMissingPagesAsync(execute, paged, cancellationToken).ConfigureAwait(false);
++        PhaseClock.End("writePages");
+         var stored = await execute(
+                 root is null
+@@ -323,7 +333,9 @@
+                 cancellationToken)
+             .ConfigureAwait(false);
++        PhaseClock.End("writeRoot");
+         if (stored.Rows.Length != 1)
+             throw new PostgresProcessDurableStoreConcurrencyException(instanceId);
+         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
++        PhaseClock.End("commitTransaction");
+         return result;
+     }
+@@ -458,4 +470,5 @@
+                 cancellationToken)
+             .ConfigureAwait(false);
++        PhaseClock.End("fetchPages");
+         var pages = ImmutableDictionary.CreateBuilder<string, ImmutableArray<byte>>(StringComparer.Ordinal);
+         foreach (var row in result.Rows)
+@@ -470,4 +483,5 @@
+             }
+         }
++        PhaseClock.End("materializePages");
+         var aggregate = PostgresProcessDurableStorePaging.Reconstruct(
+             aggregateFingerprint: root.AggregateFingerprint,
+@@ -547,2 +561,31 @@
+     : InvalidOperationException(
+         $"The PostgreSQL Process aggregate '{instanceId.Value}' changed before its root compare-and-swap.");
++
++// Diagnostic build only. MeasuredStore disallows concurrent operations.
++public static class PhaseClock
++{
++    static long start;
++    static long bytes;
++    static readonly List<object> Phases = [];
++
++    public static void Start()
++    {
++        bytes = GC.GetTotalAllocatedBytes(true);
++        start = System.Diagnostics.Stopwatch.GetTimestamp();
++    }
++
++    public static void End(string name)
++    {
++        long elapsed = System.Diagnostics.Stopwatch.GetTimestamp() - start;
++        long allocated = GC.GetTotalAllocatedBytes(true) - bytes;
++        Phases.Add(new { name, elapsed, allocated });
++        Start();
++    }
++
++    public static object[] Take()
++    {
++        var result = Phases.ToArray();
++        Phases.Clear();
++        return result;
++    }
++}
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStorePaging.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStorePaging.cs
+@@ -23,4 +23,5 @@
+         ArgumentNullException.ThrowIfNull(options);
+         var content = StrictDocumentJson.GetCanonicalBytes(aggregate, JsonOptions);
++        PhaseClock.End("encode");
+         RequireAggregateBound(content.Length, options);
+         var pages = ImmutableArray.CreateBuilder<PostgresProcessDurablePage>();
+@@ -101,4 +102,5 @@
+         }
+
++        PhaseClock.End("verifyPages");
+         ProcessDurableAggregateDocument aggregate;
+         try
+@@ -113,4 +115,5 @@
+                 exception);
+         }
++        PhaseClock.End("decode");
+         var canonical = StrictDocumentJson.GetCanonicalBytes(aggregate, JsonOptions);
+         if (!canonical.AsSpan().SequenceEqual(content))
+@@ -119,4 +122,5 @@
+                 "The PostgreSQL Process aggregate differs from its unique canonical JSON encoding.");
+         }
++        PhaseClock.End("verifyEncoding");
+         return aggregate;
+     }

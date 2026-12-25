@@ -1,0 +1,89 @@
+--- a/src/Fulfillment.Application/Explanation.cs
++++ b/src/Fulfillment.Application/Explanation.cs
+@@ -3,7 +3,7 @@
+
+ namespace Fulfillment.Application;
+
+-internal static class DeliveryPolicy
++internal static partial class DeliveryPolicy
+ {
+     static FieldReconciliation<AcceptedOrder, string> DateRule(string version) =>
+         new FieldReconciliation<AcceptedOrder, string>("requestedShipDate", version, absent: "")
+@@ -17,14 +17,17 @@
+             .Prefer("planning", x => x.PlanNote, x => x.PlanNoteRevision);
+
+     static readonly FieldReconciliation<AcceptedOrder, string> Original = DateRule("date/v1");
+-    static readonly FieldReconciliation<AcceptedOrder, string> Dated = DateRule("date/v2")
++    static FieldReconciliation<AcceptedOrder, string> PlanningFirst(string rule, TimeSpan window) => DateRule(rule)
+         .When("planning", x => x.ServiceClass, "expedited", "ordinary")
+-        .FreshFor("planning", x => x.IssuedAt, TimeSpan.FromHours(24));
++        .FreshFor("planning", x => x.IssuedAt, window);
++
++    static readonly FieldReconciliation<AcceptedOrder, string> Dated = PlanningFirst("date/v2", TimeSpan.FromHours(24));
++    public static readonly FieldReconciliation<AcceptedOrder, string> Proposed = PlanningFirst("date/v4", TimeSpan.FromMinutes(30));
+
+     public static readonly FieldReconciliation<AcceptedOrder, string> Preferred =
+         Dated.Reprioritize("date/v3", "operator", "partner", "planning");
+     static readonly FieldPolicies<AcceptedOrder, string> Dates =
+-        Dated.VersionedBy(x => x.DatePolicy, Preferred).LegacyWhen(x => x.ServiceClass, "", Original);
++        Dated.VersionedBy(x => x.DatePolicy, Preferred, Proposed).LegacyWhen(x => x.ServiceClass, "", Original);
+
+     public static Delivery Resolve(AcceptedOrder order, DateTimeOffset now)
+     {
+@@ -43,6 +46,7 @@
+
+     public static void Map(WebApplication app, IEntityAuditReader reader)
+     {
++        MapPreview(app, reader);
+         app.MapGet("/orders/{id}/delivery/explanation",
+             async (string id, int? at, long? asOf, TimeProvider clock, ClaimsPrincipal user, CancellationToken ct) =>
+             {
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -105,10 +105,10 @@
+             var order = await process.PointRead(domain.Intake, input.Id);
+             if (order.Entity == null || order.Entity.ServiceClass == "") return false;
+             if (order.Entity.DatePolicy == input.Rule) return true;
+-            if (order.Entity.DatePolicy != "") return false;
++            if (order.Entity.DatePolicy != input.Previous) return false;
+             await process.Transition(selectPolicy, input.Id, input);
+             return true;
+-        }, id: "intake/preference", revision: "1");
++        }, id: "intake/preference", revision: "2");
+
+         Process.Atomic<ChangeService, bool>("ClassifyOrder", async (process, input) =>
+         {
+--- a/src/Fulfillment.Application/Rollout.cs
++++ b/src/Fulfillment.Application/Rollout.cs
+@@ -11,10 +11,10 @@
+
+ internal sealed partial class PartnerOrders
+ {
+-    internal sealed record PolicyChange(string Id, string Rule);
++    internal sealed record PolicyChange(string Id, string Previous, string Rule);
+
+     readonly Transition<AcceptedOrder, PolicyChange, bool> selectPolicy =
+-        domain.Intake.Transition<PolicyChange, bool>(new("intake/select-policy"), new("1"), t => t
++        domain.Intake.Transition<PolicyChange, bool>(new("intake/select-policy"), new("2"), t => t
+             .Set(s => s.DatePolicy, (_, c) => c.Rule)
+             .Return(true));
+
+@@ -25,13 +25,16 @@
+             (context, row) => ValueTask.FromResult(row.PartitionKey == Partition
+                 && context.GetAuditAttribution()?.Source == "console"), TimeSpan.FromSeconds(5));
+
+-        app.MapPost("/warehouses/{warehouse}/delivery-policy", async (string warehouse, OperationContext context) =>
++        Map("/warehouses/{warehouse}/delivery-policy", "", DeliveryPolicy.Preferred.Rule);
++        Map("/warehouses/{warehouse}/delivery-policy/v4", DeliveryPolicy.Preferred.Rule, DeliveryPolicy.Proposed.Rule);
++
++        void Map(string route, string previous, string target) => app.MapPost(route, async (string warehouse, OperationContext context) =>
+         {
+             if (context.GetAuditAttribution()?.Source != "console") return Results.StatusCode(403);
+             if (warehouse != "north" || ids.Length == 0) return Results.NotFound();
+             foreach (var id in ids)
+             {
+-                var result = await apply.ExecuteAsync(context, new PolicyChange(id, DeliveryPolicy.Preferred.Rule));
++                var result = await apply.ExecuteAsync(context, new PolicyChange(id, previous, target));
+                 if (!result.RequireResult()) return Results.Conflict();
+             }
+             return Results.NoContent();

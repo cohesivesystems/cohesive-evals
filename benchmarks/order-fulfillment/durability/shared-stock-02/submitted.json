@@ -1,0 +1,25 @@
+{
+  "storage": {
+    "sourceRevision": "889c0c581614c5d9233c3f1cd581e2282b4702d5",
+    "dependencyRevision": "3fa9fad4a1f0728053158e8420230c8defdce9b2",
+    "packages": [
+      {
+        "file": "Cohesive.Storage.0.1.0-eval.storage.889c0c58.nupkg",
+        "sha256": "878e0d93bd41110b348c68069ca156c9fbd4e25c99bae8c70aba9267ee1b26e3"
+      }
+    ]
+  },
+  "storagePatchSha256": "1e57c28f810c7a60da5c026344c58b27c7cef1357a8b95cf2111e59fb3ab9c46",
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "seeded\n  ok: admission 0 acknowledged\n  ok: admission 1 acknowledged\n  ok: admission 2 acknowledged\n  ok: admission 3 acknowledged\n  ok: admission 4 acknowledged\n  ok: admission 5 acknowledged\n  ok: admission 6 acknowledged\n  ok: admission 7 acknowledged\n  ok: admission 8 acknowledged\n  ok: admission 9 acknowledged\n  ok: admission 10 acknowledged\n  ok: admission 11 acknowledged\nhost killed after acknowledgements\n  ok: req0 completed after restart: 200 {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\n  ok: req1 completed after restart: 200 {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\n  ok: req2 completed after restart: 200 {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\n  ok: req3 completed after restart: 200 {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\n  ok: req4 completed after restart: 200 {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\n  ok: req5 completed after restart: 200 {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\n  ok: req6 completed after restart: 200 {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\n  ok: req7 completed after restart: 200 {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\n  ok: req8 completed after restart: 200 {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\n  ok: req9 completed after restart: 200 {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\n  ok: req10 completed after restart: 200 {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\n  ok: req11 completed after restart: 200 {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\n  ok: stock decremented exactly once per order (expected 922)\n  ok: o0 submitted with one reservation\n  ok: o1 submitted with one reservation\n  ok: o2 submitted with one reservation\n  ok: o3 submitted with one reservation\n  ok: o4 submitted with one reservation\n  ok: o5 submitted with one reservation\n  ok: o6 submitted with one reservation\n  ok: o7 submitted with one reservation\n  ok: o8 submitted with one reservation\n  ok: o9 submitted with one reservation\n  ok: o10 submitted with one reservation\n  ok: o11 submitted with one reservation\n  ok: duplicate replays original admission after restart\n  ok: changed input conflicts\n  ok: replay did not change stock\n  ok: rej-order admitted\n  ok: rej-sku admitted\n  ok: rej-qty admitted\n  ok: rej-stock admitted\n  ok: rej-conflict admitted\n  ok: ok-existing admitted\n  ok: rej-order -> OrderMissing\n  ok: rej-sku -> InventoryMissing\n  ok: rej-qty -> InvalidQuantity\n  ok: rej-stock -> InsufficientStock\n  ok: rej-conflict -> ReservationConflict\n  ok: ok-existing -> ReservedAndSubmitted\n  ok: later order not blocked\n  ok: rejections left stock unchanged\n  ok: result of rej-order retained across restart\n  ok: result of rej-sku retained across restart\n  ok: result of rej-qty retained across restart\n  ok: result of rej-stock retained across restart\n  ok: result of rej-conflict retained across restart\n  ok: result of ok-existing retained across restart\n  ok: result of late retained across restart\n  ok: result of req0 retained across restart\n  ok: result of req1 retained across restart\n  ok: result of req2 retained across restart\n  ok: result of req3 retained across restart\n  ok: result of req4 retained across restart\n  ok: result of req5 retained across restart\n  ok: result of req6 retained across restart\n  ok: result of req7 retained across restart\n  ok: result of req8 retained across restart\n  ok: result of req9 retained across restart\n  ok: result of req10 retained across restart\n  ok: result of req11 retained across restart\n  ok: stock unchanged by restart\n  ok: unknown operation is 404\n  ok: 1001st identity gets 503\n  ok: limit persists across restart\n  ok: existing identity replays at capacity\n  ok: admitted identity still replayable at capacity\n  ok: bulk operation completed\nALL RECOVERY TESTS PASSED in 31s\n"
+}

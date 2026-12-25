@@ -1,0 +1,215 @@
+--- a/CommitFault.cs
++++ b/CommitFault.cs
+@@ -9,5 +9,5 @@
+ // Stop immediately after a successful local store mutation. The driver
+ // independently reads both copies before asking the supervisor to kill the primary.
+-sealed class CommitFault(string order, NpgsqlConnection control, Payment adapter)
++sealed class CommitFault(string order, NpgsqlConnection control, Payment adapter, string role)
+ {
+     public static string Connection(string host) =>
+@@ -23,4 +23,17 @@
+         await using var db = NpgsqlDataSource.Create(Connection(host));
+         await Store(db).EnsureCreatedAsync(OperationContext.Create());
++    }
++
++    public object? GuardSplit { get; private set; }
++
++    static void Crash(string boundary, ProcessDurableCommit commit)
++    {
++        Console.WriteLine(JsonSerializer.Serialize(new
++        {
++            boundary, prior = commit.ExpectedRevision.Ordinal, commit = commit.Id.Value
++        }));
++        Console.Out.Flush();
++        System.Diagnostics.Process.GetCurrentProcess().Kill();
++        throw new InvalidOperationException("Recovery host survived SIGKILL");
+     }
+
+@@ -40,4 +53,15 @@
+         var payment = commit.Checkpoint.DurableOperations.SingleOrDefault(op =>
+             op.Request.Contract.Definition.DefinitionId.Value == "authorize");
++        if (role != "start")
++        {
++            if (payment?.Status != DurableOperationStatus.ReconciliationRequired)
++                throw new InvalidDataException("Unexpected host checkpoint");
++            if (role == "before") Crash(role, commit);
++            if (role == "split") GuardSplit = await Server.Disconnect(control);
++            var saved = await inner.CommitAsync(context, commit);
++            if (role == "after" && saved.Disposition == ProcessStoreMutationDisposition.Applied)
++                Crash(role, commit);
++            return saved;
++        }
+         if (split == null && payment?.Status == DurableOperationStatus.Claimed)
+             split = await Server.Disconnect(control);
+--- a/Worker.cs
++++ b/Worker.cs
+@@ -19,6 +19,7 @@
+         await using var db = NpgsqlDataSource.Create(connection);
+         await using var control = await db.OpenConnectionAsync();
+-        var payment = new Payment(model.Plan, client, crashAfterLookup: role == "guard");
+-        var fault = role == "start" ? new CommitFault(order, control, payment) : null;
++        var payment = new Payment(model.Plan, client, crashAfterLookup: false);
++        var fault = role is "start" or "before" or "after" or "split"
++            ? new CommitFault(order, control, payment, role) : null;
+         var store = new MeasuredStore(CommitFault.Store(db), fault);
+         var runtime = new ProcessDurableRuntime(store, model,
+@@ -26,16 +27,40 @@
+             model.Bindings, storeMutationExceptionClassifier: PostgresProcessStoreMutationExceptionClassifier.Instance,
+             operationAdapterResolver: new DurableOperationAdapterCatalog([remote, payment]));
+-        if (role == "guard")
++        if (role != "start")
+         {
+             var snapshot = await store.LoadAsync(context, new(order)) ?? throw new InvalidDataException("Missing order");
+             var pending = snapshot.Checkpoint.DurableOperations.Single(op =>
+                 op.Request.Contract.Definition.DefinitionId.Value == "authorize");
+-            var marked = await runtime.RequireInitialReconciliationAsync(context, model.Plan, new(order), pending.OperationId);
+-            if (marked.Disposition != ProcessDurableRuntimeDisposition.Applied)
+-                throw new InvalidDataException($"Guard failed: {marked.Disposition} {string.Join(", ", marked.Diagnostics)}");
+-            Console.WriteLine(JsonSerializer.Serialize(new
++            var operation = pending.OperationId.Value;
++            int timeline = (int)(await new NpgsqlCommand(
++                "SELECT timeline_id FROM pg_control_checkpoint() WHERE NOT pg_is_in_recovery()", control)
++                .ExecuteScalarAsync() ?? throw new InvalidDataException("No primary"));
++
++            // These files live in the client container, outside both the worker and PostgreSQL.
++            // A single controller admits workers after fencing the previous primary.
++            var path = Path.Combine(Path.GetTempPath(), $"recovery-{order}");
++            if (role is "before" or "after" or "split")
++                Save(path, operation);
++            if (File.ReadAllText(path) != operation) throw new InvalidDataException("Unexpected operation");
++            var stamp = path + ".confirmed";
++            int? confirmed = File.Exists(stamp) ? int.Parse(File.ReadAllText(stamp)) : null;
++            if (role is "before" or "after" or "split" or "repair")
+             {
+-                marked = marked.Operation?.Status.ToString(), revision = marked.Snapshot?.Revision.Ordinal
+-            }));
++                var marked = await runtime.RequireInitialReconciliationAsync(context, model.Plan, new(order), pending.OperationId);
++                if (marked.Disposition is not (ProcessDurableRuntimeDisposition.Applied or ProcessDurableRuntimeDisposition.Replayed)
++                    || marked.Operation?.Status != DurableOperationStatus.ReconciliationRequired)
++                    throw new InvalidDataException($"Guard failed: {marked.Disposition} {string.Join(", ", marked.Diagnostics)}");
++                Save(stamp, timeline.ToString());
++                Console.WriteLine(JsonSerializer.Serialize(new
++                {
++                    operation, timeline, confirmed, installed = marked.Disposition.ToString(),
++                    revision = marked.Snapshot?.Revision.Ordinal, split = fault?.GuardSplit
++                }));
++                return;
++            }
++            // The negative control intentionally accepts an old confirmation.
++            bool allowed = confirmed == timeline || (role == "stale" && confirmed != null);
++            Console.WriteLine(JsonSerializer.Serialize(new { operation, timeline, confirmed, allowed }));
++            if (!allowed) return;
+         }
+         var result = await runtime.RunRequestsAsync(context, model.Plan, start);
+@@ -47,3 +72,14 @@
+         }));
+     }
++
++    static void Save(string path, string contents)
++    {
++        string temporary = path + ".tmp";
++        using (var stream = File.Create(temporary))
++        {
++            stream.Write(System.Text.Encoding.UTF8.GetBytes(contents));
++            stream.Flush(flushToDisk: true);
++        }
++        File.Move(temporary, path, overwrite: true);
++    }
+ }
+--- a/Program.cs
++++ b/Program.cs
+@@ -27,5 +27,5 @@
+ builder.Logging.ClearProviders();
+ await using var app = builder.Build();
+-string[] schedule = ["retained", "evicted", "guarded", "unpaid"];
++string[] schedule = ["before", "after", "stale", "reapply", "unpaid"];
+ await CommitFault.Prepare(host);
+ await Server.Prepare(host);
+@@ -119,5 +119,5 @@
+         Environment.Exit(0);
+     }
+-    if (child.ExitCode != (role switch { "start" => 79, "guard" => 137, _ => 0 }))
++    if (child.ExitCode != (role switch { "start" => 79, "before" or "after" => 137, _ => 0 }))
+         throw new InvalidOperationException($"{order} {role} worker exited with {child.ExitCode}");
+     return JsonSerializer.SerializeToElement(new { worker = child.Id, exit = child.ExitCode, messages });
+@@ -143,4 +143,5 @@
+         activations = checkpoint.Activations.Length,
+         inbox = checkpoint.Inbox.Length, consumed = checkpoint.Inbox.Count(item => item.Receipt != null),
++        operation = payment.OperationId.Value,
+         receipt = payment.Acknowledgement?.AdapterEvidence?.Value?.String,
+         phase = payment.CurrentAttempt?.Failure?.Phase.ToString(),
+@@ -159,8 +160,9 @@
+
+ List<object> cases = [];
++int port = 0;
+ for (int i = 0; i < schedule.Length; i++)
+ {
+     string order = schedule[(trial + i) % schedule.Length];
+-    var next = Node(i + 1);
++    var next = Node(++port);
+     var before = await Server.Before(host, next);
+     var start = await Launch(order, "start");
+@@ -172,5 +174,5 @@
+     var initial = history[order].ToArray();
+     string? evicted = null;
+-    if (order is "evicted" or "guarded")
++    if (order != "unpaid")
+     {
+         lock (keys)
+@@ -181,26 +183,44 @@
+     }
+     await Task.Delay(TimeSpan.FromSeconds(5));
+-    JsonElement? interrupted = null;
+-    object? marked = null;
+-    if (order is "guarded" or "unpaid")
+-    {
+-        interrupted = await Launch(order, "guard");
+-        marked = await Inspect(order, host);
++    bool twice = order is "stale" or "reapply" or "unpaid";
++    object? secondBefore = null, secondReplica = null, secondLag = null;
++    if (twice)
++    {
++        next = Node(++port);
++        secondBefore = await Server.Before(host, next);
++    }
++    var installer = await Launch(order, twice ? "split" : order);
++    var installed = await Inspect(order, host);
++    if (twice)
++    {
++        secondReplica = await Inspect(order, next);
++        secondLag = await Server.Promoted(host, next);
++        host = next;
++    }
++    var restored = await Inspect(order, host);
++    await Task.Delay(TimeSpan.FromSeconds(5));
++    var denied = await Launch(order, "resume");
++    var held = await Inspect(order, host);
++    JsonElement? repair = null;
++    if (order != "stale")
++    {
++        repair = await Launch(order, "repair");
+         await Task.Delay(TimeSpan.FromSeconds(5));
+     }
+-    var atCrash = history[order].ToArray();
+-    // All replacement processes start with exactly the same unguarded configuration.
+-    var recovery = await Launch(order, "resume");
++    var released = await Inspect(order, host);
++    var atRelease = history[order].ToArray();
++    var recovery = await Launch(order, order == "stale" ? "stale" : "resume");
+     var final = await Inspect(order, host);
+     var completed = history[order].ToArray();
+     // Only completed orders can replay a terminal result. Verify that the
+     // blocked order remains unchanged after all later promotions as well.
+-    JsonElement? replay = recovery.GetProperty("messages")[0].GetProperty("terminal").GetString() == "Completed"
+-        ? await Launch(order, "replay") : null;
++    JsonElement? replay = recovery.GetProperty("messages")[1].GetProperty("terminal").GetString() == "Completed"
++        ? await Launch(order, order == "stale" ? "stale" : "replay") : null;
+     var after = await Inspect(order, host);
+     cases.Add(new
+     {
+         order, before, local, replica, lag, start, cut, initial, evicted,
+-        interrupted, marked, atCrash, recovery, final, completed, replay, after, ledger = history[order], requests = requests[order]
++        installer, installed, secondBefore, secondReplica, secondLag, restored,
++        denied, held, repair, released, atRelease, recovery, final, completed, replay, after, ledger = history[order], requests = requests[order]
+     });
+ }

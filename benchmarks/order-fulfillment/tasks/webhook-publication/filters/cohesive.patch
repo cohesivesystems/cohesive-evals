@@ -1,0 +1,46 @@
+--- a/src/Fulfillment.Application/Subscribers.cs
++++ b/src/Fulfillment.Application/Subscribers.cs
+@@ -4,7 +4,8 @@
+ namespace Fulfillment.Application;
+
+ // Provisioned at startup. A preference can only narrow the host's grant.
+-public sealed partial record Subscriber(string Id, Uri Url, string[] Granted, string[] Requested, int PayloadVersion = 1)
++public sealed partial record Subscriber(string Id, Uri Url, string[] Granted, string[] Requested, int PayloadVersion = 1,
++    string ShipmentFilter = "all")
+ {
+     WebhookSigningKey? signingKey;
+
+@@ -23,7 +24,8 @@
+                 ?? throw new InvalidOperationException("Missing shipment customer.")), ["shipment"], ["shipment"])];
+         var ids = new HashSet<string>(StringComparer.Ordinal);
+         foreach (var subscriber in subscribers)
+-            if (subscriber.PayloadVersion is not (1 or 2) ||
++            if (subscriber.ShipmentFilter is not ("all" or "partial" or "final") ||
++                subscriber.PayloadVersion is not (1 or 2) ||
+                 string.IsNullOrWhiteSpace(subscriber.Id) || !ids.Add(subscriber.Id) ||
+                 subscriber.Url.Scheme is not ("http" or "https") ||
+                 subscriber.Granted is null || subscriber.Requested is null)
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -22,10 +22,19 @@
+ foreach (var subscriber in Subscriber.Load(builder.Configuration))
+ {
+     if (subscriber.Accepts("shipment"))
++    {
++        var shipments = shipping.Ship.Subscribe(
++            subscriber.Id == "customer" ? "customer" : $"ship/{subscriber.Id}", shipping.Shipped);
++        shipments = subscriber.ShipmentFilter switch
++        {
++            "partial" => shipments.Where(fact => fact.Remaining > 0),
++            "final" => shipments.Where(fact => fact.Remaining == 0),
++            _ => shipments
++        };
+         builder.Services.AddPostgresWebhook(
+-            subscriber.Bind(shipping.Ship.Subscribe(subscriber.Id == "customer" ? "customer" : $"ship/{subscriber.Id}", shipping.Shipped)
+-                .ToWebhook(subscriber.Url, subscriber.Shipment)),
++            subscriber.Bind(shipments.ToWebhook(subscriber.Url, subscriber.Shipment)),
+             sp => sp.GetRequiredService<FulfillmentBackend>().Shipments, historyRecipient: subscriber.Id);
++    }
+     if (subscriber.Accepts("draft-cancelled"))
+         builder.Services.AddPostgresWebhook(
+             subscriber.Bind(shipping.Cancel.Subscribe($"cancel/{subscriber.Id}", shipping.Cancelled)
