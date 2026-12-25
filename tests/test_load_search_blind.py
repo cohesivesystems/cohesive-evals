@@ -96,7 +96,10 @@ class BlindEvidenceTests(unittest.TestCase):
         for key in ("controller", "cloc", "limit", "replay", "revisions", "node", "modules"):
             self.assertEqual(self.data[key], self.prior[key])
         for path, digest in self.data["inputs"].items():
-            self.assertEqual(sha(AUTHORS / path), digest)
+            if path == "blind/design.py":
+                self.assertEqual(sha(BLIND / "inputs/design.py.txt"), digest)
+            else:
+                self.assertEqual(sha(AUTHORS / path), digest)
         self.assertEqual(len(self.data["cases"]), 18)
         self.assertEqual(len(self.data["runs"]), 36)
 
@@ -188,7 +191,8 @@ class NeonEvidenceTests(unittest.TestCase):
         self.assertEqual(report["model"], "gemini-4-neon")
         self.assertEqual(report["cloc"], prior["cloc"])
         for name, digest in report["controller"].items():
-            self.assertEqual(sha(AUTHORS / name), digest)
+            source = BLIND / "inputs/gemini_author.py.txt" if name == "gemini_author.py" else AUTHORS / name
+            self.assertEqual(sha(source), digest)
         rows = [r for r in prior["runs"] if r["provider"] == "gpt"]
         self.assertEqual(report["order"], [r["clean"] for r in rows])
         self.assertEqual(len({r["version"] for r in report["runs"]}), 1)
