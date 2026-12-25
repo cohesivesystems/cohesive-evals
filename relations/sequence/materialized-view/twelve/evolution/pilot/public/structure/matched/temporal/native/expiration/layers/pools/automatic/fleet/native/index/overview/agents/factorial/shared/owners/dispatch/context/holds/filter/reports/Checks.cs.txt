@@ -1,0 +1,129 @@
+
+    Next("EV-28-1");
+    var contention28 = fleetType!.GetMethod("Contention", [typeof(int)]);
+    var dispatch28 = fleetType.GetMethod("Dispatch", [typeof(int)]);
+    Require(contention28 is { IsStatic: false } && contention28.ReturnType == method25!.ReturnType &&
+        dispatch28 is { IsStatic: false } && dispatch28.ReturnType == method26!.ReturnType, "severity overloads");
+    Func<int,IReadOnlyList<(string?,int,int)>> Pools28(Delegate put) =>
+        contention28!.CreateDelegate<Func<int,IReadOnlyList<(string?,int,int)>>>(put.Target);
+    Func<int,IReadOnlyList<(string?,string?,int,int,int)>> Dispatch28(Delegate put) =>
+        dispatch28!.CreateDelegate<Func<int,IReadOnlyList<(string?,string?,int,int,int)>>>(put.Target);
+    var fleet28 = New25();
+    var pools28 = Pools28(fleet28.Put);
+    var pairs28 = Dispatch28(fleet28.Put);
+    var watch28 = Report26(fleet28.Put);
+    void Reject28(Action read)
+    {
+        try { read(); }
+        catch (ArgumentOutOfRangeException) { return; }
+        throw new Mismatch("accepted invalid severity");
+    }
+    foreach (int invalid28 in new[] { int.MinValue, -1, 0, 1, 5, int.MaxValue })
+    {
+        Reject28(() => pools28(invalid28));
+        Reject28(() => pairs28(invalid28));
+    }
+
+    var state28 = new Dictionary<string,Document>(StringComparer.Ordinal);
+    void Put28(string id, Document? doc)
+    {
+        fleet28.Put(id, doc);
+        if (doc is null) state28.Remove(id);
+        else state28[id] = doc with { AdditionalEquipment = doc.AdditionalEquipment.ToArray() };
+    }
+    Document[] Eligible28(IEnumerable<Document> docs) => docs.Select(d => d with {
+        AdditionalEquipment = d.AdditionalEquipment.Where(a => a.HoldReason is null).ToArray() }).ToArray();
+    void Check28(string label)
+    {
+        var docs = state28.Values;
+        var available = Eligible28(docs);
+        foreach (int level in new[] { 4, 2, 3, 4 })
+        {
+            Require(pairs28(level).SequenceEqual(Oracle26(available, level)), $"dispatch {level} {label}");
+            Require(pools28(level).SequenceEqual(Oracle25(docs, level)), $"contention {level} {label}");
+        }
+        Require(fleet28.Alerts().SequenceEqual(Oracle25(docs)) && watch28().SequenceEqual(Oracle26(available))
+            && fleet28.Read().SequenceEqual(Oracle24(docs)), "inherited reports " + label);
+    }
+    Next("EV-28-2");
+    Check28("empty");
+    var buffer28 = new[] { unit26, unit26 with { AssignmentId = "2" },
+        unit26 with { AssignmentId = "3", EquipmentId = "e", TypeName = "" } };
+    foreach (string id28 in new[] { "L", "l", "B", "C", "D" })
+    {
+        var doc28 = Doc26(id28, "X", 2, buffer28);
+        Put28(id28, doc28);
+        Put28(id28, doc28);
+        Check28("distinct load " + id28);
+    }
+    var savedPool28 = pools28(4);
+    var savedPair28 = pairs28(3);
+    buffer28[0] = unit26 with { Pool = "Q" };
+    Reject28(() => pairs28(5));
+    Reject28(() => pools28(1));
+    Check28("buffer reuse");
+
+    Next("EV-28-3");
+    Put28("D", Doc26("D","X",2,unit26 with { HoldReason = "" }));
+    Put28("C", Doc26("C","X",1,unit26));
+    Check28("unheld multistop only");
+    Put28("B", Doc26("B","X",2,unit26 with { TypeName = "" }));
+    Check28("named assignment");
+    Put28("C", Doc26("C","X",2,unit26 with { HoldReason = "held" }, unit26 with { AssignmentId = "2" }));
+    Check28("first eligible after hold");
+
+    Next("EV-28-4");
+    foreach (string id28 in new[] { "L", "l", "B", "C" })
+    {
+        Put28(id28, Doc26(id28, null, 2, unit26 with { Pool = null },
+            unit26 with { AssignmentId = "2", Pool = "" },
+            unit26 with { AssignmentId = "3", Pool = "p", TypeName = "van" }));
+        Check28("move " + id28);
+    }
+    Put28("L", Doc26("L","",2,unit26 with { Pool = null }));
+    Put28("l", Doc26("l","x",2,unit26));
+    Check28("carrier split");
+    foreach (string id28 in state28.Keys.ToArray())
+    {
+        Put28(id28, null);
+        Put28(id28, null);
+        Check28("remove " + id28);
+    }
+    Require(savedPool28.SequenceEqual(new (string?,int,int)[] { ("P",5,2) }) &&
+        savedPair28.SequenceEqual(new (string?,string?,int,int,int)[] { ("X","P",5,10,1) }), "retained severity");
+
+    Next("EV-28-5");
+    var many28 = New25();
+    var readPools28 = Pools28(many28.Put);
+    var readPairs28 = Dispatch28(many28.Put);
+    Document Generate28(int i, int shift)
+    {
+        var doc = Generate26(i,shift);
+        return doc with { AdditionalEquipment = doc.AdditionalEquipment.Select((a,j) =>
+            (i+j+shift)%5 == 0 ? a with { HoldReason = "" } : a).ToArray() };
+    }
+    var large28 = Enumerable.Range(0,10000).Select(i => Generate28(i,0)).ToArray();
+    foreach (var doc28 in large28) many28.Put(doc28.Id,doc28);
+    var edits28 = Enumerable.Range(0,288).Select(i => Generate28(i,1)).ToArray();
+    long bytes28 = 0;
+    for (int i=0; i<288; i++)
+    {
+        if (i == 32) bytes28 = GC.GetAllocatedBytesForCurrentThread();
+        large28[i] = edits28[i];
+        many28.Put(edits28[i].Id,edits28[i]);
+        _ = many28.Read();
+        for (int level=2; level<=4; level++)
+        {
+            _ = readPools28(level);
+            _ = readPairs28(level);
+        }
+    }
+    bytes28 = GC.GetAllocatedBytesForCurrentThread() - bytes28;
+    var available28 = Eligible28(large28);
+    for (int level=2; level<=4; level++)
+        Require(readPairs28(level).SequenceEqual(Oracle26(available28,level)) &&
+            readPools28(level).SequenceEqual(Oracle25(large28,level)), "large severity");
+    Require(many28.Read().SequenceEqual(Oracle24(large28)), "large snapshot");
+    Check28("isolation");
+    Next("EV-28-6");
+    Require(bytes28 <= 16*1024*1024, "seven reads allocation limit");

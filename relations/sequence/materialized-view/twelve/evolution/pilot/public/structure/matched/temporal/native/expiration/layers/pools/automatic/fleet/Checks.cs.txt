@@ -1,0 +1,90 @@
+
+    Next("EV-24-1");
+    var fleetType = typeof(Document).Assembly.GetType("FleetPools");
+    Require(fleetType is { IsPublic:true, IsAbstract:false } &&
+        fleetType.GetConstructor(Type.EmptyTypes) != null &&
+        fleetType.GetMethod("Replace", [typeof(string), typeof(Document)])?.ReturnType == typeof(void) &&
+        fleetType.GetMethod("Snapshot", Type.EmptyTypes)?.ReturnType == typeof(IReadOnlyList<PoolSummary>),
+        "FleetPools contract");
+    (Action<string, Document?> Put, Func<IReadOnlyList<PoolSummary>> Read) Fleet()
+    {
+        var instance = Activator.CreateInstance(fleetType!);
+        return (fleetType!.GetMethod("Replace", [typeof(string), typeof(Document)])!
+            .CreateDelegate<Action<string, Document?>>(instance),
+            fleetType.GetMethod("Snapshot", Type.EmptyTypes)!
+            .CreateDelegate<Func<IReadOnlyList<PoolSummary>>>(instance));
+    }
+    var fleet = Fleet();
+    Require(fleet.Read().Count == 0, "initial fleet");
+    await using var fleetSql = await live.OpenConnectionAsync();
+    var fleetView = Open(fleetSql);
+    var seed24 = (await fleetView.GetAsync("A"))!;
+    Document Load24(string id, params AssignedUnit[] rows) => seed24 with { Id=id, AdditionalEquipment=rows };
+    PoolSummary[] Oracle24(IEnumerable<Document> docs) =>
+        docs.SelectMany(d => d.AdditionalEquipment).GroupBy(u => u.Pool)
+            .OrderBy(g => g.Key == null).ThenBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => new PoolSummary(g.Key, g.Count(), g.Select(u => u.EquipmentId).Distinct().Count(),
+                g.Select(u => u.TypeName).OfType<string>().Distinct().Count(), g.Count(u => u.TypeName == null)))
+            .ToArray();
+    foreach (var id24 in new[]{"A","B","C","D"})
+        fleet.Put(id24, await fleetView.GetAsync(id24));
+    Require(fleet.Read().SequenceEqual(new PoolSummary[] {
+        new("",1,1,1,0),new("Blue",2,1,1,0),new("Old",2,1,1,0),new("Red",1,1,1,0),
+        new(null,4,3,1,3) }), "published fleet");
+
+    Next("EV-24-2");
+    var small = Fleet();
+    var shared24 = new AssignedUnit("1","E","",null);
+    var buffer24 = new[]{shared24, new AssignedUnit("2","E",null,""), new AssignedUnit("3","F","Box","red")};
+    var first24 = Load24("X",buffer24.ToArray());
+    var second24 = Load24("x",shared24, new AssignedUnit("2","G","Box","Red"), new AssignedUnit("3","E","",null));
+    small.Put("X", Load24("X",buffer24));
+    small.Put("x",second24);
+    var retained24 = small.Read();
+    Require(retained24.SequenceEqual(Oracle24([first24,second24])), "ordinal groups and shared members");
+
+    Next("EV-24-3");
+    buffer24[0] = shared24 with { Pool = "other" };
+    var moved24 = Load24("X",buffer24);
+    small.Put("X",moved24);
+    small.Put("X",moved24);
+    Require(small.Read().SequenceEqual(Oracle24([moved24,second24])), "replace and repeat");
+    small.Put("x",null);
+    small.Put("x",null);
+    Require(small.Read().SequenceEqual(Oracle24([moved24])), "last member");
+    small.Put("X",Load24("X"));
+    Require(small.Read().Count == 0 && retained24.SequenceEqual(Oracle24([first24,second24])) &&
+        fleet.Read().Count == 5, "stable snapshots and isolation");
+
+    Next("EV-24-4");
+    var large = Fleet();
+    Document Generate24(int i, int shift) => Load24($"L{i}", Enumerable.Range(0,4)
+        .Select(j => new AssignedUnit(j.ToString(), $"unit{i%997}-{j}", j==0 ? null : $"T{i%101}",
+            $"P{(i+j+shift)%8}")).ToArray());
+    var state24 = Enumerable.Range(0,10000).Select(i => Generate24(i,0)).ToArray();
+    foreach (var item24 in state24) large.Put(item24.Id,item24);
+    Require(large.Read().SequenceEqual(Oracle24(state24)), "seeded fleet");
+    var edits24 = Enumerable.Range(0,288).Select(i => Generate24(i,1)).ToArray();
+    for (int i=0; i<32; i++) {
+        large.Put(edits24[i].Id,edits24[i]);
+        state24[i] = edits24[i];
+        _ = large.Read();
+    }
+    // Prepare independent checkpoints outside the measured section.
+    var expected24 = new Dictionary<int,PoolSummary[]>();
+    for (int i=32; i<288; i++) {
+        state24[i] = edits24[i];
+        if (i%32==31) expected24.Add(i,Oracle24(state24));
+    }
+    long start24 = System.Diagnostics.Stopwatch.GetTimestamp();
+    long bytes24 = GC.GetAllocatedBytesForCurrentThread();
+    for (int i=32; i<288; i++) {
+        large.Put(edits24[i].Id, edits24[i]);
+        var result24 = large.Read();
+        if (expected24.TryGetValue(i,out var want24))
+            Require(result24.SequenceEqual(want24), "fleet correction");
+    }
+    bytes24 = GC.GetAllocatedBytesForCurrentThread()-bytes24;
+    var elapsed24 = System.Diagnostics.Stopwatch.GetElapsedTime(start24);
+    Next("EV-24-5");
+    Require(bytes24 <= 16*1024*1024, "fleet allocation limit");

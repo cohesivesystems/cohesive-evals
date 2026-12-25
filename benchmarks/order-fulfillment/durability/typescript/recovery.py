@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-from probe import NODE, POSTGRES_ENV, carried_database, command, compiled_host, get, result, scalar, seed_for, serve, sql
+from probe import NODE, POSTGRES_ENV, carried_database, command, compiled_host, get, poll, result, scalar, seed_for, serve, sql
 from author_typescript import grade as release_grade
 from author_session import temporal_service
 
@@ -43,6 +43,14 @@ class Client:
     def post(self, payload):
         """Submit an intent without polling or retrying it."""
         return self.request("POST", "/fulfillment", payload)
+
+
+def seed(point):
+    """Use the same initial state for every G0 seed-capable runtime."""
+    return dict(orders=[dict(id=key, status="Submitted" if key == "a" and point == "after-release"
+                             else "Draft") for key in ("a", "b", "c", "untouched")],
+                inventory=[dict(sku="stock", available=5), dict(sku="untouched", available=9)],
+                reservations=[])
 
 
 def intent(key, quantity):
@@ -91,6 +99,11 @@ def barrier(host, db, point, marker, record, *, external=False):
             raise UnobservedBoundary(f"Observer did not reach {point}") from error
         raise
     state = ledger(db, record.get("dotnet"))
+    check_barrier(point, record, state)
+
+
+def check_barrier(point, record, state):
+    """Check physical facts at a parked worker, regardless of the storage adapter."""
     record["barrier"] = state
     # A separate poller may legally start work while the admission handler is
     # blocked after COMMIT. Its progress is observational at this boundary.
@@ -106,6 +119,14 @@ def barrier(host, db, point, marker, record, *, external=False):
 def verify_completion(client, db, request, original, record):
     """Poll before replay, challenge identity and verify follow-up work and physical conservation."""
     host = client.host
+    check_completion(client, request, original, record, read=lambda path: get(host, path),
+                     poll=lambda url: result(host, url), facts=lambda: ledger(db, record.get("dotnet")),
+                     order_limit=not record.get("dotnet"))
+    kill(host)
+
+
+def check_completion(client, request, original, record, *, read, poll, facts, order_limit=False):
+    """Apply the same replay, conflict, follow-up and conservation assertions to each host."""
     terminal = record["point"] == "terminal-failure"
     reject = record["point"] == "after-release"
     expected = (200, dict(status="Submitted", outcome="ReservedAndSubmitted"))
@@ -115,7 +136,7 @@ def verify_completion(client, db, request, original, record):
         expected = (200, dict(status="Rejected", outcome="OrderRejected"))
     saved = original if original is not None else receipt(client.post(request))
     record.update(receipt=saved, acknowledgedBeforeRestart=original is not None)
-    final = result(host, saved["resultUrl"])
+    final = poll(saved["resultUrl"])
     record["completion"] = final
     expect(final, expected, "original completion")
     expect(client.post(request), (202, saved), "identity replay")
@@ -123,23 +144,22 @@ def verify_completion(client, db, request, original, record):
     stock = 5 if terminal or reject else 2
     rows = [] if terminal or reject else [["a", "stock", 3]]
     status = "Draft" if terminal else "Submitted"
-    limit = {} if record.get("dotnet") else dict(maxPerOrder=2147483647)
-    expect(get(host, "/inventory/stock"), (200, dict(sku="stock", available=stock, **limit)), "stock")
-    expect(get(host, "/orders/a/details"), (200, dict(id="a", status=status, reservations=[] if not rows else
+    limit = dict(maxPerOrder=2147483647) if order_limit else {}
+    expect(read("/inventory/stock"), (200, dict(sku="stock", available=stock, **limit)), "stock")
+    expect(read("/orders/a/details"), (200, dict(id="a", status=status, reservations=[] if not rows else
            [dict(id="a", sku="stock", quantity=3, availableStock=2)])), "details")
-    expect(ledger(db, record.get("dotnet")), dict(status=status, available=stock, rows=rows), "recovered ledger")
+    expect(facts(), dict(status=status, available=stock, rows=rows), "recovered ledger")
     if not reject:
         for key, count, outcome in (("b", stock, "ReservedAndSubmitted"), ("c", 1, "InsufficientStock")):
             next_id = receipt(client.post(intent(key, count)))
-            expect(result(host, next_id["resultUrl"]), (200, dict(status="Submitted" if key == "b" else "Rejected",
+            expect(poll(next_id["resultUrl"]), (200, dict(status="Submitted" if key == "b" else "Rejected",
                    outcome=outcome)), "follow-up " + key)
         rows.append(["b", "stock", stock])
         stock = 0
-    record["physical"] = ledger(db, record.get("dotnet"))
+    record["physical"] = facts()
     expect(record["physical"], dict(status=status, available=stock, rows=rows), "final ledger")
-    expect(get(host, "/inventory/untouched"), (200, dict(sku="untouched", available=9, **limit)), "unrelated stock")
-    expect(get(host, "/orders/untouched"), (200, dict(id="untouched", status="Draft")), "unrelated order")
-    kill(host)
+    expect(read("/inventory/untouched"), (200, dict(sku="untouched", available=9, **limit)), "unrelated stock")
+    expect(read("/orders/untouched"), (200, dict(id="untouched", status="Draft")), "unrelated order")
 
 
 def scenario(host, db, record, *, base=NODE, instrumented=None):
@@ -156,73 +176,96 @@ def scenario(host, db, record, *, base=NODE, instrumented=None):
         initial = instrumented or base
         runtime = replace(initial, program=(
             "env", f"EVAL_{hook}_POINT={boundary}", f"EVAL_{hook}_MARKER={marker}", *initial.program))
+    exercise(record, client, request,
+             start=lambda first: serve(host, runtime=runtime if first else base),
+             stop=lambda: kill(host),
+             observe=lambda: barrier(host, db, point, marker, record, external=instrumented is not None),
+             finish=lambda original: verify_completion(client, db, request, original, record),
+             read=lambda path: get(host, path), facts=lambda: ledger(db, record.get("dotnet")))
+
+
+def exercise(record, client, request, *, start, stop, observe, finish, read, facts):
+    """Run one schedule. Only an unacknowledged request may be resubmitted before polling."""
+    point = record["point"]
     interrupted = point not in ("none", "terminal-failure")
-    with serve(host, runtime=runtime):
+    with start(True):
         # Dispatch may run inline before the handler returns 202, or on a separate worker.
         # Watch the marker concurrently and allow replay only if the connection actually drops.
         if point in ("before-admission-commit", "after-admission-commit", "before-dispatch"):
             with ThreadPoolExecutor() as pool:
                 pending = pool.submit(client.post, request)
                 try:
-                    barrier(host, db, point, marker, record, external=instrumented is not None)
+                    observe()
                     # Only unscored timing replays allow extra worker progress before the kill.
                     if "delayMs" in record:
                         time.sleep(record["delayMs"] / 1000)
                 finally:
-                    kill(host)
+                    stop()
                 original = protocol.acknowledged_receipt(pending)
         else:
             original = receipt(client.post(request))
             if point != "none":
-                barrier(host, db, point, marker, record, external=instrumented is not None)
+                observe()
             if interrupted:
-                kill(host)
+                stop()
             else:
-                verify_completion(client, db, request, original, record)
+                finish(original)
     if interrupted:
-        with serve(host, runtime=base):
-            verify_completion(client, db, request, original, record)
-    with serve(host, runtime=base):
+        with start(False):
+            finish(original)
+    with start(False):
         saved = record["receipt"]
         expect(client.post(request), (202, saved), "restart identity")
-        expect(get(host, saved["resultUrl"]), record["completion"], "restart result")
-        expect(ledger(db, record.get("dotnet")), record["physical"], "restart ledger")
+        expect(read(saved["resultUrl"]), record["completion"], "restart result")
+        expect(facts(), record["physical"], "restart ledger")
 
 
 def capacity(host, record, *, base=NODE):
     """Batch loopback admissions in one process and reuse the independent overflow oracle."""
     client = Client(host)
     with serve(host, runtime=base):
-        with ThreadPoolExecutor(max_workers=5) as pool:
-            replies = list(pool.map(client.post, [request_for(0)] * 5))
-        record["initialStatuses"] = [status for status, _ in replies]
-        first = receipt(replies[0])
-        expect(replies, [(202, first)] * 5, "concurrent duplicates")
-        # Keep assertions outside the container and avoid starting 999 Docker clients.
-        identities = {first["operationId"]}
-        for start in range(1, CAPACITY, 50):
-            requests = [request_for(i) for i in range(start, min(start + 50, CAPACITY))]
-            args = ["curl"]
-            for payload in requests:
-                if len(args) > 1:
-                    args.append("--next")
-                args.extend(["-sS", "--max-time", "5", "-w", "\t%{http_code}\n",
-                             "-H", "Content-Type: application/json", "-d", json.dumps(payload),
-                             "http://127.0.0.1:5088/fulfillment"])
-            lines = command(host, *args).stdout.splitlines()
-            expect(len(lines), len(requests), "batch size")
-            for line in lines:
-                body, status = line.rsplit("\t", 1)
-                if status != "202":
-                    record.update(failedAt=len(identities) + 1, responseBody=body[:300])
-                saved = receipt((int(status), json.loads(body) if body else None))
-                identities.add(saved["operationId"])
-        expect(len(identities), CAPACITY, "distinct identities")
-        record.update(distinct=len(identities), concurrentDuplicates=len(replies))
-        at_capacity(client, (202, first), "fill")
+        first = fill(client, record, lambda requests: batch(host, requests))
         kill(host)
     with serve(host, runtime=base):
         at_capacity(client, (202, first), "restart")
+
+
+def batch(host, requests):
+    """Batch Docker curl launches while preserving the raw status and body of each request."""
+    args = ["curl"]
+    for payload in requests:
+        if len(args) > 1:
+            args.append("--next")
+        args.extend(["-sS", "--max-time", "5", "-w", "\t%{http_code}\n",
+                     "-H", "Content-Type: application/json", "-d", json.dumps(payload),
+                     "http://127.0.0.1:5088/fulfillment"])
+    lines = command(host, *args).stdout.splitlines()
+    expect(len(lines), len(requests), "batch size")
+    for line in lines:
+        body, status = line.rsplit("\t", 1)
+        yield int(status), body
+
+
+def fill(client, record, send):
+    """Require identical concurrent duplicate replies and 1,000 distinct retained identities."""
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        replies = list(pool.map(client.post, [request_for(0)] * 5))
+    record["initialStatuses"] = [status for status, _ in replies]
+    first = receipt(replies[0])
+    expect(replies, [(202, first)] * 5, "concurrent duplicates")
+    # Keep assertions outside the container and avoid starting 999 Docker clients.
+    identities = {first["operationId"]}
+    for start in range(1, CAPACITY, 50):
+        requests = [request_for(i) for i in range(start, min(start + 50, CAPACITY))]
+        for status, body in send(requests):
+            if status != 202:
+                record.update(failedAt=len(identities) + 1, responseBody=body[:300])
+            saved = receipt((status, json.loads(body) if body else None))
+            identities.add(saved["operationId"])
+    expect(len(identities), CAPACITY, "distinct identities")
+    record.update(distinct=len(identities), concurrentDuplicates=len(replies))
+    at_capacity(client, (202, first), "fill")
+    return first
 
 
 def engine_observation(db, scheduler):

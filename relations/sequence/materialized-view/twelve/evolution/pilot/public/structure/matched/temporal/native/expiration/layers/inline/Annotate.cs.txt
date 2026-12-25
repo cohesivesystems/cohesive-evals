@@ -1,0 +1,45 @@
+using System.Reflection;
+using Cohesive.Relations.Authoring;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+// Only inspect the two known stored plans from the sealed applications.
+// Two starters keep RoutePlan private. Read its value without changing their code.
+var route = typeof(LoadSearch).GetProperty("RoutePlan",
+    BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+var routes = (RootedRelation<RouteDocument>)route!.GetValue(null)!;
+var lookups = LoadSearch.Plan.InspectAsOf().Concat(routes.InspectAsOf()).ToList();
+var original = File.ReadAllText(args[0]);
+var source = CSharpSyntaxTree.ParseText(original);
+var calls = source.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+    .Where(c => Method(c) == "AsOf").OrderByDescending(c => c.SpanStart);
+var view = original;
+foreach (var call in calls)
+{
+    var chain = call.DescendantNodes().OfType<InvocationExpressionSyntax>().ToArray();
+    var optional = chain.Single(c => Method(c) == "Optional");
+    var generic = (GenericNameSyntax)((MemberAccessExpressionSyntax)optional.Expression).Name;
+    var history = generic.TypeArgumentList.Arguments.Single().ToString();
+    var keys = chain.Where(c => Method(c) == "On").Reverse().Select(c => (Field(c, 0), Field(c, 1)));
+    var lookup = lookups.Single(l => l.History.Name == history && l.Partition.SequenceEqual(keys)
+        && l.Instant == Field(call, 0) && l.Start == Field(call, 1)
+        && l.Expiration == (call.ArgumentList.Arguments.Count == 3 ? Field(call, 2) : null));
+    lookups.Remove(lookup);
+    var dot = ((MemberAccessExpressionSyntax)call.Expression).OperatorToken.SpanStart;
+    var line = source.GetText().Lines.GetLineFromPosition(dot);
+    var indent = original[line.Start..dot];
+    if (!string.IsNullOrWhiteSpace(indent)) throw new InvalidOperationException("Expected AsOf on its own line.");
+    var comments = string.Concat(lookup.Describe().Split('\n').Select(s => indent + "// " + s + "\n"));
+    view = view.Insert(line.Start, comments);
+}
+if (lookups.Count != 0 || view == original || !source.IsEquivalentTo(CSharpSyntaxTree.ParseText(view)))
+    throw new InvalidOperationException("Incomplete or non-equivalent source view.");
+File.WriteAllText(args[1], view);
+
+static string? Method(InvocationExpressionSyntax call) =>
+    (call.Expression as MemberAccessExpressionSyntax)?.Name.Identifier.ValueText;
+
+static string Field(InvocationExpressionSyntax call, int index) =>
+    call.ArgumentList.Arguments[index].Expression is SimpleLambdaExpressionSyntax
+        { Body: MemberAccessExpressionSyntax member } ? member.Name.Identifier.ValueText
+        : throw new InvalidOperationException("Expected a direct field selector.");

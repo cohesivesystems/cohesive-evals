@@ -42,9 +42,14 @@ def admit(host, key):
 
 def result(host, url):
     """Poll a pending result for up to the protocol deadline, never resubmitting."""
+    return poll(lambda path: get(host, path), url)
+
+
+def poll(read, url):
+    """Use the matched deadline for both Docker and direct loopback transports."""
     deadline = time.monotonic() + 120
     while True:
-        response = get(host, url)
+        response = read(url)
         if response[0] != 202 or time.monotonic() >= deadline:
             return response
         time.sleep(.1)

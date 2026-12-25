@@ -11,9 +11,13 @@ The [pack extension comparison](pack-extension/README.md) starts from four isola
 
 See [warehouse membership](warehouse-membership/README.md) for the three-arm authorization and recovery pilot and [two-person approval](dual-approval/README.md) for its continuation.
 
-[Incremental publication](incremental-publication/README.md) branches from search cutover to measure warehouse corrections under a PostgreSQL read budget. [Online quantity migration](online-quantity/README.md) adds fractional picking while scanners keep writing whole units. [Publication telemetry](publication-telemetry/README.md) follows a correction through search retries and export.
+The [standalone Lean/Rust checkpoint](checkpoint/lean-rust/README.md) qualifies
+the starting lifecycle and durable PostgreSQL deployment against the same
+public commands, offline paths and inventory invariants as the paired baseline.
+The [Lean/Rust partial-release reference](partial-release/lean-rust/README.md)
+upgrades a held order on that store and records the first two-step development trajectory for this runtime.
 
-See [warehouse membership](warehouse-membership/README.md) for the three-arm authorization and recovery pilot.
+[Incremental publication](incremental-publication/README.md) branches from search cutover to measure warehouse corrections under a PostgreSQL read budget. [Online quantity migration](online-quantity/README.md) adds fractional picking while scanners keep writing whole units. [Publication telemetry](publication-telemetry/README.md) follows a correction through search retries and export.
 
 ## Original Cohesive development path
 

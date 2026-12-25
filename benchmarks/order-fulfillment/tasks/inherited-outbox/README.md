@@ -27,3 +27,10 @@ All three references passed independent pauses, recovery and repeated delivery. 
 The two-store grader and the abstract finite model exercise different boundaries. The SQL writer is serial for the ordering check. The deployment retains events for the full pilot.
 
 [Consumer SQL](reviews.sql) · [Shuffled delivery checks](fuzz_delivery.py) · [Commit fault](../reassignment/commit_fault.py) · [Next broker evolution](https://github.com/cohesivesystems/cohesive-evals/issues/140)
+
+## Lean and Rust
+
+The [maintainer qualification](lean-rust/SUBMISSION.md) reuses the deployed
+SQL producer and index subscriber, runs the same warehouse grader and
+checks independent review and archive replay across 73 retained events.
+It leaves the original authoring sessions unchanged.

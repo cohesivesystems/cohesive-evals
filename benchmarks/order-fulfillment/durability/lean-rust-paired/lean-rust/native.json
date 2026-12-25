@@ -1,0 +1,109 @@
+{
+  "protocol": "committed-effects-v2",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "status": "Submitted",
+        "available": 2,
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "outcome": "ReservedAndSubmitted",
+          "status": "Submitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "http:fulfill",
+          "status": "Completed",
+          "activities": [
+            {
+              "id": 5,
+              "name": "fulfillment/reserve",
+              "completed": true
+            },
+            {
+              "id": 6,
+              "name": "orders/submit",
+              "completed": true
+            },
+            {
+              "id": 7,
+              "name": "fulfillment/record",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ]
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "status": "Submitted",
+        "available": 5,
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "outcome": "OrderRejected",
+          "status": "Rejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "http:fulfill",
+          "status": "Completed",
+          "activities": [
+            {
+              "id": 5,
+              "name": "fulfillment/reserve",
+              "completed": true
+            },
+            {
+              "id": 6,
+              "name": "orders/submit",
+              "completed": true
+            },
+            {
+              "id": 8,
+              "name": "fulfillment/release",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ],
+        [
+          2,
+          5,
+          2
+        ]
+      ]
+    }
+  },
+  "compliance": "passed"
+}

@@ -3,6 +3,9 @@
 Read the candidate [protocol supplement](protocol.md). This directory is
 maintainer-only and must not enter participant workspaces.
 
+The [paired Lean/Rust and conventional .NET replay](lean-rust-paired) applies the
+matched recovery, committed-effect and contention grades to fixed implementations.
+
 The [token efficiency comparison](concurrency-07) tests compact documentation and shell output limits across 24 fresh turns.
 
 The [trusted caller preview](concurrency-06) compares a tested restart example and the updated ASP.NET adapter with discovery alone.
@@ -16,6 +19,16 @@ tests and charged tokens for Temporal .NET and the five earlier conditions.
 
 See the [30-session native durability comparison](matched-02) for recovery,
 activity history and submitted tests across five stacks and two models.
+
+The [standalone Lean/Rust qualification](lean-rust/README.md) runs the same
+recovery oracle against the PostgreSQL workflow journal. It is separate from
+the paired Durable Task comparison below.
+
+The [PostgreSQL and Cosmos DB qualification](lean-mixed/README.md) covers
+three Lean/Rust placements. Its separate host interruption demonstrates
+why durable inventory receipts alone cannot recover acknowledged workflows.
+The [fixed-scope recovery qualification](lean-mixed/README.md#durable-fixed-scope-recovery)
+adds a durable command journal and compares the two placements under host loss.
 
 ```sh
 python3 durability/build.py

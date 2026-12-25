@@ -1,0 +1,177 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "revision": "a842a19ec2367579bfa581303bb7251c61a6e043",
+    "mongoImageId": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+    "dotnet": "10.0.402",
+    "xctrace": "xctrace version 27.2 (27B52)",
+    "inputs": {
+      "native_stacks.py": "e4df6da81bdf3a62124def6f71f22d240d05a0e656d558a1fb9c3d0f332018b9",
+      "client-stacks.json": "11227167233c8142a1f102114bf113cd2449ffef117ea1834b039e15adc12553"
+    },
+    "cases": {
+      "candidate_reference": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "candidate_drop_type": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late"
+        ],
+        "failed": "chain",
+        "reason": "affected roots"
+      },
+      "candidate_drop_move": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign"
+        ],
+        "failed": "move",
+        "reason": "affected roots"
+      }
+    },
+    "runs": [
+      {
+        "shape": "flat",
+        "spinLimit": null,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 10718.756,
+            "allocated": 1160492824,
+            "userMs": 5621.772,
+            "kernelMs": 3055.15
+          },
+          {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 11349.224,
+            "allocated": 1148062224,
+            "userMs": 3547.632,
+            "kernelMs": 3138.199
+          },
+          {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 10384.509,
+            "allocated": 1148042720,
+            "userMs": 3282.578,
+            "kernelMs": 2722.543
+          }
+        ]
+      },
+      {
+        "shape": "flat",
+        "spinLimit": 0,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 10343.8293,
+            "allocated": 1158772960,
+            "userMs": 4321.897,
+            "kernelMs": 967.551
+          },
+          {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 9488.2693,
+            "allocated": 1148032480,
+            "userMs": 2308.098,
+            "kernelMs": 992.991
+          },
+          {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 10348.6611,
+            "allocated": 1147927104,
+            "userMs": 2189.34,
+            "kernelMs": 931.672
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "spinLimit": 0,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 10991.6247,
+            "allocated": 1148844608,
+            "userMs": 4459.847,
+            "kernelMs": 975.754
+          },
+          {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 10889.9892,
+            "allocated": 1136303568,
+            "userMs": 2342.483,
+            "kernelMs": 1006.083
+          },
+          {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 14080.2562,
+            "allocated": 1136344064,
+            "userMs": 2630.13,
+            "kernelMs": 1028.598
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "spinLimit": null,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 12633.702,
+            "allocated": 1147926208,
+            "userMs": 6313.237,
+            "kernelMs": 2875.144
+          },
+          {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 14363.8437,
+            "allocated": 1136231432,
+            "userMs": 3771.815,
+            "kernelMs": 2997.274
+          },
+          {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 10981.5675,
+            "allocated": 1136159696,
+            "userMs": 3451.65,
+            "kernelMs": 2879.228
+          }
+        ]
+      }
+    ]
+  }
+}

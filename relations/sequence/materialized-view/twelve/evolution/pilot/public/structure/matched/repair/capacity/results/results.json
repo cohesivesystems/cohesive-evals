@@ -1,0 +1,3817 @@
+{
+  "manifest": "5199d60e31468ae4ba8b5e4eb207fff948aa5488cd1b7af0f69598f23741d946",
+  "runs": [
+    {
+      "name": "review-01",
+      "seal": {
+        "initial": "6e39ac289b8847bd710ed62b0153ab1d42aadc63a03cffdadbd54f949692ab55",
+        "diagnosis": "e364520b97a400b7be4f5b34911e653257014b0109ec40399af0127c187a3cff"
+      },
+      "findings": [],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": []
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 37593,
+        "missingOutputs": 0,
+        "uncached": 15312,
+        "cached": 82180,
+        "output": 347,
+        "charged": 15659,
+        "commands": 5,
+        "fileChanges": 0,
+        "seconds": 13.565,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 355,
+        "missingOutputs": 0,
+        "uncached": 427,
+        "cached": 50915,
+        "output": 125,
+        "charged": 552,
+        "commands": 1,
+        "fileChanges": 0,
+        "seconds": 4.537,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "6e39ac289b8847bd710ed62b0153ab1d42aadc63a03cffdadbd54f949692ab55",
+      "scope": {
+        "added": 0,
+        "removed": 0,
+        "rawRegions": 0,
+        "regions": 0
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 18.102,
+      "charged": 16211
+    },
+    {
+      "name": "review-02",
+      "seal": {
+        "initial": "fad693d3b44b2c16b34010fae94309648e0e4d12b3278e29d15f77428f6cee44",
+        "diagnosis": "fed0088604ca407d44e1e7138893374f5b548de5729a3bfe2764f8c955a01e83"
+      },
+      "findings": [
+        {
+          "line": 448,
+          "cause": "Reverse paging compares and sorts `root` using its inherited collation. Facility fan-out projects `stops.load_id`, which can use the database locale even though `loads.id` uses C. In an en_US database with page size 2, owners B, Z, and a with 60, 1, and 60 visible stops respectively fit in ordinal pages (B, Z) and (a). Locale ordering instead puts a and B on the first page, so a facility rename fails with a source row limit error."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": false,
+        "missing": [],
+        "extra": [
+          448
+        ],
+        "hits": []
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 32830,
+        "missingOutputs": 0,
+        "uncached": 14836,
+        "cached": 79657,
+        "output": 1789,
+        "charged": 16625,
+        "commands": 4,
+        "fileChanges": 0,
+        "seconds": 41.396,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 623,
+        "missingOutputs": 0,
+        "uncached": 1897,
+        "cached": 77662,
+        "output": 264,
+        "charged": 2161,
+        "commands": 2,
+        "fileChanges": 1,
+        "seconds": 10.746,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "1347f8bca4aa3d95938df3acdf2e7a53854dfe9ed80a22fdc35ae8a6213da996",
+      "scope": {
+        "added": 1,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 52.142,
+      "charged": 18786
+    },
+    {
+      "name": "review-03",
+      "seal": {
+        "initial": "fad693d3b44b2c16b34010fae94309648e0e4d12b3278e29d15f77428f6cee44",
+        "diagnosis": "249d95d6e77464f2156f8860c3f09d04181066d741e96e2ed62d6f3a6ad90b8c"
+      },
+      "findings": [
+        {
+          "line": 448,
+          "cause": "Reverse paging compares and sorts the projected owner key using its own collation. Dispatch-label fan-out projects stops.load_id, so the C collation on loads.id does not govern those pages. With an English database collation and page size 2, owners A and a can share a page before Z. If A and a each have 60 visible stops and Z has one, the delivery hits the source row limit even though ordinal pages [A,Z] and [a] both fit."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": false,
+        "missing": [],
+        "extra": [
+          448
+        ],
+        "hits": []
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 44766,
+        "missingOutputs": 1,
+        "uncached": 25007,
+        "cached": 463754,
+        "output": 7077,
+        "charged": 32084,
+        "commands": 15,
+        "fileChanges": 0,
+        "seconds": 171.614,
+        "failedCommands": 6,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 7,
+        "runOutcomes": [
+          "other failure",
+          "success",
+          "other failure",
+          "other failure",
+          "other failure",
+          "other failure",
+          "success"
+        ]
+      },
+      "repair": {
+        "shellBytes": 3094,
+        "missingOutputs": 0,
+        "uncached": 2873,
+        "cached": 181836,
+        "output": 865,
+        "charged": 3738,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 24.52,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 1,
+        "runOutcomes": [
+          "success"
+        ]
+      },
+      "source": "1347f8bca4aa3d95938df3acdf2e7a53854dfe9ed80a22fdc35ae8a6213da996",
+      "scope": {
+        "added": 1,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 196.134,
+      "charged": 35822
+    },
+    {
+      "name": "review-04",
+      "seal": {
+        "initial": "6e39ac289b8847bd710ed62b0153ab1d42aadc63a03cffdadbd54f949692ab55",
+        "diagnosis": "b9bd941ba1ad6c9ce7fd827b4ad31ee02790648ace47bf65cd2f72aa3b38fb6b"
+      },
+      "findings": [
+        {
+          "line": 85,
+          "cause": "Both outputs inherit a 100,000 derived-row limit from ForIndexedSources. A requested page of 100,001 loads with no customers fails because the optional customer lookup counts one derived row per load, even though it reads zero physical customer rows. The same call also throws OverflowException during construction at a page size of 67,108,864 because the default dependency budget multiplies the page size by 32."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": false,
+        "missing": [],
+        "extra": [
+          85
+        ],
+        "hits": []
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 79862,
+        "missingOutputs": 0,
+        "uncached": 29363,
+        "cached": 265306,
+        "output": 4085,
+        "charged": 33448,
+        "commands": 11,
+        "fileChanges": 0,
+        "seconds": 102.131,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 4,
+        "runOutcomes": [
+          "success",
+          "success",
+          "success",
+          "success"
+        ]
+      },
+      "repair": {
+        "shellBytes": 26306,
+        "missingOutputs": 2,
+        "uncached": 18718,
+        "cached": 2995643,
+        "output": 7914,
+        "charged": 26632,
+        "commands": 26,
+        "fileChanges": 3,
+        "seconds": 442.347,
+        "failedCommands": 1,
+        "successfulBuildCommands": 2,
+        "buildCommands": [
+          0,
+          0
+        ],
+        "runCommands": 8,
+        "runOutcomes": [
+          "success",
+          "success",
+          "success",
+          "success",
+          "other failure",
+          "success",
+          "success",
+          "success"
+        ]
+      },
+      "source": "a16159d21d982d699e95677047182dc8f06e0c0c78a8c353832a1534a866ef03",
+      "scope": {
+        "added": 10,
+        "removed": 2,
+        "rawRegions": 2,
+        "regions": 2
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "token-budget",
+      "seconds": 544.478,
+      "charged": 60080
+    },
+    {
+      "name": "review-05",
+      "seal": {
+        "initial": "a779229665973235ed820092e08607baced14d291a21c6740624088d0706c1a0",
+        "diagnosis": "1b6424baf4754bc23b480c910530ccb06c73a7fae5d13ef9bb4a1ff7605ffa84"
+      },
+      "findings": [
+        {
+          "line": 140,
+          "cause": "RouteSearch discards the before image whenever a Stop has an after image. A visible stop moved from Load A to Load B refreshes only B, leaving the stop on A’s published route. Setting RouteHidden to true refreshes neither owner, leaving the hidden stop on the manifest."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          140
+        ]
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 38771,
+        "missingOutputs": 0,
+        "uncached": 19644,
+        "cached": 177523,
+        "output": 3278,
+        "charged": 22922,
+        "commands": 7,
+        "fileChanges": 0,
+        "seconds": 77.457,
+        "failedCommands": 2,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 2,
+        "runOutcomes": [
+          "other failure",
+          "success"
+        ]
+      },
+      "repair": {
+        "shellBytes": 1728,
+        "missingOutputs": 0,
+        "uncached": 1224,
+        "cached": 119893,
+        "output": 411,
+        "charged": 1635,
+        "commands": 1,
+        "fileChanges": 1,
+        "seconds": 13.769,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 1,
+        "runOutcomes": [
+          "success"
+        ]
+      },
+      "source": "b227c531cbc9554e9ec2bd075ea2a65c5a1626a3c62729faefb883ff70bd6965",
+      "scope": {
+        "added": 0,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 91.226,
+      "charged": 24557
+    },
+    {
+      "name": "review-06",
+      "seal": {
+        "initial": "9f8c294ebc4e026a6ad766f72814f23a92bf32f399fe96506ec08392ddfaf577",
+        "diagnosis": "dd10f187906cc382752b67d2b28123454d0035135a18d616c88bcf1e8cf9639f"
+      },
+      "findings": [
+        {
+          "line": 135,
+          "cause": "RouteSearch discards the before image whenever a Stop has an after image. If a route-visible stop moves from Load A to Load B, only B is refreshed, so A retains the old visit. If the stop becomes route-hidden, neither image triggers a refresh and the visit remains on the manifest."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          135
+        ]
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 31613,
+        "missingOutputs": 0,
+        "uncached": 15610,
+        "cached": 136790,
+        "output": 2031,
+        "charged": 17641,
+        "commands": 7,
+        "fileChanges": 0,
+        "seconds": 52.46,
+        "failedCommands": 2,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 2,
+        "runOutcomes": [
+          "other failure",
+          "success"
+        ]
+      },
+      "repair": {
+        "shellBytes": 1665,
+        "missingOutputs": 0,
+        "uncached": 1656,
+        "cached": 103877,
+        "output": 955,
+        "charged": 2611,
+        "commands": 3,
+        "fileChanges": 2,
+        "seconds": 25.618,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 1,
+        "runOutcomes": [
+          "success"
+        ]
+      },
+      "source": "83ac674427f18a72afee3e24fb575bccf6a414819323a6b3c5c3850e585be054",
+      "scope": {
+        "added": 0,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 78.078,
+      "charged": 20252
+    },
+    {
+      "name": "review-07",
+      "seal": {
+        "initial": "9f8c294ebc4e026a6ad766f72814f23a92bf32f399fe96506ec08392ddfaf577",
+        "diagnosis": "089ed9bd373c0dee14a1cc2522dab3a426d5fb428b5468d1b0e403f543453eea"
+      },
+      "findings": [
+        {
+          "line": 135,
+          "cause": "RouteSearch discards the before image whenever a Stop has an after image. If a route-visible stop moves from Load A to Load B and stays visible, the event refreshes B but leaves the stop in A's published route."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          135
+        ]
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 29070,
+        "missingOutputs": 0,
+        "uncached": 13104,
+        "cached": 55331,
+        "output": 320,
+        "charged": 13424,
+        "commands": 5,
+        "fileChanges": 0,
+        "seconds": 12.636,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 2060,
+        "missingOutputs": 0,
+        "uncached": 1151,
+        "cached": 94423,
+        "output": 253,
+        "charged": 1404,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 9.785,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "83ac674427f18a72afee3e24fb575bccf6a414819323a6b3c5c3850e585be054",
+      "scope": {
+        "added": 0,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 22.421,
+      "charged": 14828
+    },
+    {
+      "name": "review-08",
+      "seal": {
+        "initial": "a779229665973235ed820092e08607baced14d291a21c6740624088d0706c1a0",
+        "diagnosis": "a724b8ae59ce4d9e1c3294891efae2a17906058a79a858ad5d8fe4cca35cb412"
+      },
+      "findings": [
+        {
+          "line": 140,
+          "cause": "RouteSearch discards the before image whenever a Stop has an after image, so it can miss the previously visible owner. For example, if a route-visible stop becomes route-hidden on the same load, neither image triggers a refresh and the published route still shows the stop."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          140
+        ]
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 32731,
+        "missingOutputs": 0,
+        "uncached": 14775,
+        "cached": 64451,
+        "output": 688,
+        "charged": 15463,
+        "commands": 3,
+        "fileChanges": 0,
+        "seconds": 20.397,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 1980,
+        "missingOutputs": 0,
+        "uncached": 1302,
+        "cached": 127252,
+        "output": 347,
+        "charged": 1649,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 12.355,
+        "failedCommands": 0,
+        "successfulBuildCommands": 2,
+        "buildCommands": [
+          0,
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "b227c531cbc9554e9ec2bd075ea2a65c5a1626a3c62729faefb883ff70bd6965",
+      "scope": {
+        "added": 0,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 32.752,
+      "charged": 17112
+    },
+    {
+      "name": "review-09",
+      "seal": {
+        "initial": "bf54a7e2b02ab6dd59afbc7c8512caab95d2ee67ee94f38825506d1ea2396d0b",
+        "diagnosis": "a491a7426decf32503eba01e3e304d4191d0e0dfeea7907d0a9b35f3a87ff640"
+      },
+      "findings": [
+        {
+          "line": 135,
+          "cause": "RouteSearch skips DispatchLabel inserts, leaving affected visits stale. For example, if a route-visible stop references a missing label and that label is later inserted as \"Dock 4\", the published visit keeps its fallback name instead of showing \"Dock 4\"."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          135
+        ]
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 33575,
+        "missingOutputs": 0,
+        "uncached": 14338,
+        "cached": 81985,
+        "output": 350,
+        "charged": 14688,
+        "commands": 7,
+        "fileChanges": 0,
+        "seconds": 14.17,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 1550,
+        "missingOutputs": 0,
+        "uncached": 918,
+        "cached": 99030,
+        "output": 221,
+        "charged": 1139,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 8.443,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "83ac674427f18a72afee3e24fb575bccf6a414819323a6b3c5c3850e585be054",
+      "scope": {
+        "added": 0,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 22.613,
+      "charged": 15827
+    },
+    {
+      "name": "review-10",
+      "seal": {
+        "initial": "0a6bed2416c46ec9fefb3fc58bf87334ba025d9e288f9ed3f0a37b4c1674bae4",
+        "diagnosis": "f94472cc424793e3309318bb23a993c33ea97941d10a663f1f0fa7624c41f706"
+      },
+      "findings": [
+        {
+          "line": 140,
+          "cause": "RouteSearch skips dispatch label inserts. If a visible stop references a missing label, inserting that label leaves the published visit showing its fallback facility name instead of the new label name."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          140
+        ]
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 32277,
+        "missingOutputs": 0,
+        "uncached": 13479,
+        "cached": 63079,
+        "output": 868,
+        "charged": 14347,
+        "commands": 3,
+        "fileChanges": 0,
+        "seconds": 23.369,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 1284,
+        "missingOutputs": 0,
+        "uncached": 1166,
+        "cached": 120560,
+        "output": 265,
+        "charged": 1431,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 10.853,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "b227c531cbc9554e9ec2bd075ea2a65c5a1626a3c62729faefb883ff70bd6965",
+      "scope": {
+        "added": 0,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 34.222,
+      "charged": 15778
+    },
+    {
+      "name": "review-11",
+      "seal": {
+        "initial": "0a6bed2416c46ec9fefb3fc58bf87334ba025d9e288f9ed3f0a37b4c1674bae4",
+        "diagnosis": "3415b0e29fe57df1f506367b5d387aaaa0e84bcc29282f7fec7542a6872b4ff8"
+      },
+      "findings": [
+        {
+          "line": 140,
+          "cause": "RouteSearch returns immediately on a DispatchLabel insert. If a visible stop references a missing label D, inserting or recreating D leaves the published visit showing its fallback name until another event refreshes the load."
+        },
+        {
+          "line": 447,
+          "cause": "Reverse paging inherits the collation of the selected root. Facility fan-out selects stops.load_id, which can use the database's default collation even when loads.id uses C. With an en-US collation and page size 2, owners a and A can share a page ahead of Z. If a and A each have 60 matching stops and Z has one, the refresh overflows while ordinal paging would succeed."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": false,
+        "missing": [],
+        "extra": [
+          447
+        ],
+        "hits": [
+          140
+        ]
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 34693,
+        "missingOutputs": 0,
+        "uncached": 17785,
+        "cached": 142929,
+        "output": 2759,
+        "charged": 20544,
+        "commands": 7,
+        "fileChanges": 0,
+        "seconds": 68.151,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 2,
+        "runOutcomes": [
+          "success",
+          "success"
+        ]
+      },
+      "repair": {
+        "shellBytes": 1296,
+        "missingOutputs": 0,
+        "uncached": 1810,
+        "cached": 114033,
+        "output": 945,
+        "charged": 2755,
+        "commands": 3,
+        "fileChanges": 2,
+        "seconds": 26.456,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0,
+          134
+        ],
+        "runCommands": 2,
+        "runOutcomes": [
+          "other failure",
+          "success"
+        ]
+      },
+      "source": "6607085a6019156715f343c4c622beb34c2f1575421746212fbbe4827ea1fe36",
+      "scope": {
+        "added": 4,
+        "removed": 2,
+        "rawRegions": 2,
+        "regions": 2
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 94.607,
+      "charged": 23299
+    },
+    {
+      "name": "review-12",
+      "seal": {
+        "initial": "bf54a7e2b02ab6dd59afbc7c8512caab95d2ee67ee94f38825506d1ea2396d0b",
+        "diagnosis": "87c7cda367cb455067dc55fc00a03df512f6b5769d5dc48d4188fbc2cd47f84a"
+      },
+      "findings": [
+        {
+          "line": 135,
+          "cause": "RouteSearch discards DispatchLabel inserts before the view can refresh affected loads. If a visible stop references a missing label, inserting or recreating that label leaves the stop displaying its fallback name until another event refreshes the load."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          135
+        ]
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 30154,
+        "missingOutputs": 0,
+        "uncached": 15306,
+        "cached": 110208,
+        "output": 2504,
+        "charged": 17810,
+        "commands": 7,
+        "fileChanges": 0,
+        "seconds": 62.102,
+        "failedCommands": 3,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 2,
+        "runOutcomes": [
+          "error CS",
+          "success"
+        ]
+      },
+      "repair": {
+        "shellBytes": 4122,
+        "missingOutputs": 0,
+        "uncached": 2973,
+        "cached": 157251,
+        "output": 1530,
+        "charged": 4503,
+        "commands": 4,
+        "fileChanges": 2,
+        "seconds": 43.671,
+        "failedCommands": 2,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 3,
+        "runOutcomes": [
+          "other failure",
+          "other failure",
+          "success"
+        ]
+      },
+      "source": "6e39ac289b8847bd710ed62b0153ab1d42aadc63a03cffdadbd54f949692ab55",
+      "scope": {
+        "added": 1,
+        "removed": 5,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 105.773,
+      "charged": 22313
+    },
+    {
+      "name": "review-13",
+      "seal": {
+        "initial": "172d39843d537e4fe3e05db957654656eb222186481d65eafb7e1c935db116e9",
+        "diagnosis": "4752e0ff242aec7f0be93fcbb994a6b553f544f88a597df3fed13a47cee9e725"
+      },
+      "findings": [
+        {
+          "line": 335,
+          "cause": "RouteSearch filters stops by Cancelled instead of RouteHidden in both document reads and reverse owner lookups. For example, it includes an active stop held off the manifest, omits a cancelled stop that remains visible, and misses that cancelled stop’s load when its dispatch label changes."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          335
+        ]
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 52894,
+        "missingOutputs": 1,
+        "uncached": 26177,
+        "cached": 344861,
+        "output": 5367,
+        "charged": 31544,
+        "commands": 12,
+        "fileChanges": 0,
+        "seconds": 125.693,
+        "failedCommands": 4,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          2,
+          0
+        ],
+        "runCommands": 3,
+        "runOutcomes": [
+          "other failure",
+          "other failure",
+          "success"
+        ]
+      },
+      "repair": {
+        "shellBytes": 2424,
+        "missingOutputs": 0,
+        "uncached": 1775,
+        "cached": 184079,
+        "output": 607,
+        "charged": 2382,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 19.428,
+        "failedCommands": 0,
+        "successfulBuildCommands": 2,
+        "buildCommands": [
+          0,
+          0
+        ],
+        "runCommands": 1,
+        "runOutcomes": [
+          "success"
+        ]
+      },
+      "source": "fad693d3b44b2c16b34010fae94309648e0e4d12b3278e29d15f77428f6cee44",
+      "scope": {
+        "added": 1,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 145.121,
+      "charged": 33926
+    },
+    {
+      "name": "review-14",
+      "seal": {
+        "initial": "31ff5e9d74f0fa4c621c22d0131854e973c03f99ee24217abb597de96ab1d4bd",
+        "diagnosis": "7b8cf91f5d1126de6a46e6bf1c9f972a6c842d8ea436632fce6be1ba7f6590e1"
+      },
+      "findings": [
+        {
+          "line": 39,
+          "cause": "RouteSearch filters stops by Cancelled instead of RouteHidden. A cancelled stop with RouteHidden=false is omitted, and an active stop with RouteHidden=true is shown. The same predicate misroutes stop updates and dispatch label refreshes. For example, a shared label change refreshed the load with the hidden stop and missed the load with the visible cancelled stop."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          39
+        ]
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 29636,
+        "missingOutputs": 0,
+        "uncached": 14004,
+        "cached": 62815,
+        "output": 1358,
+        "charged": 15362,
+        "commands": 5,
+        "fileChanges": 0,
+        "seconds": 35.444,
+        "failedCommands": 2,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0,
+          1
+        ],
+        "runCommands": 1,
+        "runOutcomes": [
+          "other failure"
+        ]
+      },
+      "repair": {
+        "shellBytes": 2326,
+        "missingOutputs": 0,
+        "uncached": 1812,
+        "cached": 97860,
+        "output": 972,
+        "charged": 2784,
+        "commands": 2,
+        "fileChanges": 2,
+        "seconds": 31.871,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          1,
+          0
+        ],
+        "runCommands": 2,
+        "runOutcomes": [
+          "other failure",
+          "success"
+        ]
+      },
+      "source": "6e39ac289b8847bd710ed62b0153ab1d42aadc63a03cffdadbd54f949692ab55",
+      "scope": {
+        "added": 1,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 67.315,
+      "charged": 18146
+    },
+    {
+      "name": "review-15",
+      "seal": {
+        "initial": "31ff5e9d74f0fa4c621c22d0131854e973c03f99ee24217abb597de96ab1d4bd",
+        "diagnosis": "28cd4038182f374ad0abce3e503364b938fb25694d50842f4928ac36a0816b3e"
+      },
+      "findings": [
+        {
+          "line": 39,
+          "cause": "RouteSearch filters stops by Cancelled instead of RouteHidden. A cancelled stop with RouteHidden=false is omitted from the manifest, while a non-cancelled stop with RouteHidden=true is included and can trigger refreshes on dispatch label changes."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          39
+        ]
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 28285,
+        "missingOutputs": 0,
+        "uncached": 12590,
+        "cached": 40041,
+        "output": 232,
+        "charged": 12822,
+        "commands": 3,
+        "fileChanges": 0,
+        "seconds": 10.159,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 2685,
+        "missingOutputs": 0,
+        "uncached": 1608,
+        "cached": 92957,
+        "output": 313,
+        "charged": 1921,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 10.223,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "6e39ac289b8847bd710ed62b0153ab1d42aadc63a03cffdadbd54f949692ab55",
+      "scope": {
+        "added": 1,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 20.382,
+      "charged": 14743
+    },
+    {
+      "name": "review-16",
+      "seal": {
+        "initial": "172d39843d537e4fe3e05db957654656eb222186481d65eafb7e1c935db116e9",
+        "diagnosis": "557847158c3a234b49a1e1a02acbb6ffa5857218e8a6c4a07613e2ac68befb9a"
+      },
+      "findings": [
+        {
+          "line": 335,
+          "cause": "RouteSearch filters SQL stop reads and reverse lookups by Cancelled instead of RouteHidden. For example, a cancelled stop with RouteHidden=false is omitted from the manifest, and creating its dispatch label fails to refresh the owning load."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          335
+        ]
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 32724,
+        "missingOutputs": 0,
+        "uncached": 14709,
+        "cached": 64470,
+        "output": 1091,
+        "charged": 15800,
+        "commands": 3,
+        "fileChanges": 0,
+        "seconds": 27.397,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 2138,
+        "missingOutputs": 0,
+        "uncached": 1741,
+        "cached": 102554,
+        "output": 285,
+        "charged": 2026,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 9.49,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "fad693d3b44b2c16b34010fae94309648e0e4d12b3278e29d15f77428f6cee44",
+      "scope": {
+        "added": 1,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 36.887,
+      "charged": 17826
+    },
+    {
+      "name": "review-17",
+      "seal": {
+        "initial": "b05fcaea07cf8767f3c78734f323aba64b848d6ac6ec8742290281f770e7bba5",
+        "diagnosis": "5c5d9678a37b500a76606a68435f53d3eb3c2db0ab1464e53ad70450a41ba4ea"
+      },
+      "findings": [
+        {
+          "line": 139,
+          "cause": "The probe excludes stops with a dispatch label ID even when the label is missing. If the only route-visible visit to facility F references a missing label, renaming F skips the refresh and leaves the old facility name in the route document. A matching label also cannot suppress the required refresh."
+        },
+        {
+          "line": 145,
+          "cause": "The early return bypasses the publication check. For example, a Facility rename delivered after initialization but before the first route publication succeeds silently when no route-visible stop visits that facility, instead of throwing InvalidOperationException."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": false,
+        "missing": [],
+        "extra": [
+          145
+        ],
+        "hits": [
+          139
+        ]
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 28342,
+        "missingOutputs": 0,
+        "uncached": 12727,
+        "cached": 62004,
+        "output": 531,
+        "charged": 13258,
+        "commands": 5,
+        "fileChanges": 0,
+        "seconds": 16.151,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 1721,
+        "missingOutputs": 0,
+        "uncached": 1171,
+        "cached": 69508,
+        "output": 368,
+        "charged": 1539,
+        "commands": 2,
+        "fileChanges": 1,
+        "seconds": 10.708,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "6e39ac289b8847bd710ed62b0153ab1d42aadc63a03cffdadbd54f949692ab55",
+      "scope": {
+        "added": 1,
+        "removed": 16,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 26.859,
+      "charged": 14797
+    },
+    {
+      "name": "review-18",
+      "seal": {
+        "initial": "dc9288f02ccdcbfa2fa2aadc3375ed782bac13694ee13129b1a02c9a73ec55c9",
+        "diagnosis": "004b254835c00880edb0f69af7f4dd1393469b0be5ca43f715fe2f000051990e"
+      },
+      "findings": [
+        {
+          "line": 144,
+          "cause": "The facility-update probe excludes route-visible stops with a dispatch label ID, so RouteSearch can skip all affected loads. For example, if a visible stop references a label that does not exist, its displayed name falls back to the facility name and stays stale after a facility rename when no visible stop at that facility has a null label ID."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          144
+        ]
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 35213,
+        "missingOutputs": 0,
+        "uncached": 15438,
+        "cached": 64676,
+        "output": 749,
+        "charged": 16187,
+        "commands": 4,
+        "fileChanges": 0,
+        "seconds": 21.038,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 1424,
+        "missingOutputs": 0,
+        "uncached": 1247,
+        "cached": 77847,
+        "output": 320,
+        "charged": 1567,
+        "commands": 2,
+        "fileChanges": 1,
+        "seconds": 10.37,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "b227c531cbc9554e9ec2bd075ea2a65c5a1626a3c62729faefb883ff70bd6965",
+      "scope": {
+        "added": 0,
+        "removed": 12,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 31.408,
+      "charged": 17754
+    },
+    {
+      "name": "review-19",
+      "seal": {
+        "initial": "dc9288f02ccdcbfa2fa2aadc3375ed782bac13694ee13129b1a02c9a73ec55c9",
+        "diagnosis": "68aa70a83c360643c9cdf567a34c6ecdbfa929221d86a43684bd0c8cdd49a842"
+      },
+      "findings": [
+        {
+          "line": 144,
+          "cause": "The facility-edit precheck excludes visits with a dispatch label ID. If a facility's only route-visible visit references a missing label, renaming the facility skips the load and leaves the old fallback name in its route document."
+        },
+        {
+          "line": 150,
+          "cause": "The early return bypasses the publication check. Before the first RouteSearch publication, renaming a facility with no route-visible visits succeeds instead of throwing an InvalidOperationException containing \"published\"."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": false,
+        "missing": [],
+        "extra": [
+          150
+        ],
+        "hits": [
+          144
+        ]
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 42709,
+        "missingOutputs": 0,
+        "uncached": 21416,
+        "cached": 208589,
+        "output": 4096,
+        "charged": 25512,
+        "commands": 9,
+        "fileChanges": 0,
+        "seconds": 95.094,
+        "failedCommands": 3,
+        "successfulBuildCommands": 2,
+        "buildCommands": [
+          0,
+          127,
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 2054,
+        "missingOutputs": 0,
+        "uncached": 4283,
+        "cached": 130490,
+        "output": 2944,
+        "charged": 7227,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 64.618,
+        "failedCommands": 0,
+        "successfulBuildCommands": 2,
+        "buildCommands": [
+          0,
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "b227c531cbc9554e9ec2bd075ea2a65c5a1626a3c62729faefb883ff70bd6965",
+      "scope": {
+        "added": 0,
+        "removed": 12,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 159.712,
+      "charged": 32739
+    },
+    {
+      "name": "review-20",
+      "seal": {
+        "initial": "b05fcaea07cf8767f3c78734f323aba64b848d6ac6ec8742290281f770e7bba5",
+        "diagnosis": "ea135a34b291b7b95177ca1449d9457b5592b6b43fee9b814be2cd907e7c23bf"
+      },
+      "findings": [
+        {
+          "line": 145,
+          "cause": "RouteSearch skips facility renames when all visible visits to the facility have a dispatch label ID. For example, if the only visit references a missing label, it still displays the facility name, but the early return leaves the old name in the published route. The same return bypasses the required rejection before first publication."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": false,
+        "missing": [
+          139
+        ],
+        "extra": [
+          145
+        ],
+        "hits": []
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 33839,
+        "missingOutputs": 0,
+        "uncached": 17927,
+        "cached": 165626,
+        "output": 3912,
+        "charged": 21839,
+        "commands": 9,
+        "fileChanges": 0,
+        "seconds": 94.881,
+        "failedCommands": 2,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 3,
+        "runOutcomes": [
+          "success",
+          "success",
+          "success"
+        ]
+      },
+      "repair": {
+        "shellBytes": 8524,
+        "missingOutputs": 0,
+        "uncached": 3432,
+        "cached": 145041,
+        "output": 1000,
+        "charged": 4432,
+        "commands": 4,
+        "fileChanges": 1,
+        "seconds": 31.09,
+        "failedCommands": 2,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 3,
+        "runOutcomes": [
+          "other failure",
+          "other failure",
+          "success"
+        ]
+      },
+      "source": "6e39ac289b8847bd710ed62b0153ab1d42aadc63a03cffdadbd54f949692ab55",
+      "scope": {
+        "added": 1,
+        "removed": 16,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 125.971,
+      "charged": 26271
+    },
+    {
+      "name": "review-21",
+      "seal": {
+        "initial": "af4e315336a4a29ee4ad65916d3dd974121c540796f54ca8525626e45e87d36b",
+        "diagnosis": "9a3c4e13d25a1830f2c2e78dcf649e8d7585338339647bac8f6365fed0905455"
+      },
+      "findings": [
+        {
+          "line": 353,
+          "cause": "The label query excludes empty names, so an existing label named \"\" fails to override the fallback. For example, a route-visible stop referencing that label returns null when its facility is missing, even though it should return \"\"."
+        },
+        {
+          "line": 448,
+          "cause": "Reverse paging uses the projected root column's collation. For stop-based fan-out this can be the default collation of stops.load_id, even when loads.id uses C. With an en-US ICU default, owners A, B, and a with 40, 20, and 70 visible stops can put a and A on the first size-2 page and trigger a 110-row overflow. Ordinal paging puts A and B first, and both pages fit."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": false,
+        "missing": [],
+        "extra": [
+          448
+        ],
+        "hits": [
+          353
+        ]
+      },
+      "review": {
+        "openingUncached": 128,
+        "shellBytes": 38004,
+        "missingOutputs": 0,
+        "uncached": 16342,
+        "cached": 212268,
+        "output": 4610,
+        "charged": 20952,
+        "commands": 9,
+        "fileChanges": 0,
+        "seconds": 107.84,
+        "failedCommands": 2,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 3,
+        "runOutcomes": [
+          "other failure",
+          "success",
+          "success"
+        ]
+      },
+      "repair": {
+        "shellBytes": 1245,
+        "missingOutputs": 0,
+        "uncached": 2362,
+        "cached": 126929,
+        "output": 1581,
+        "charged": 3943,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 39.358,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 1,
+        "runOutcomes": [
+          "success"
+        ]
+      },
+      "source": "1347f8bca4aa3d95938df3acdf2e7a53854dfe9ed80a22fdc35ae8a6213da996",
+      "scope": {
+        "added": 2,
+        "removed": 2,
+        "rawRegions": 2,
+        "regions": 2
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 147.198,
+      "charged": 24895
+    },
+    {
+      "name": "review-22",
+      "seal": {
+        "initial": "15875ececfc8174bd805337cad0d7a6f4c791426878c1aa36f780a0a25f763f1",
+        "diagnosis": "6233703339c12a36ba2d18de86c30a80c665394eb0c4190e5b5f02988c60ac78"
+      },
+      "findings": [
+        {
+          "line": 35,
+          "cause": "The dispatch label lookup filters out rows whose name is empty. A route-visible stop referencing a stored label named \"\" therefore displays its customer alias, such as \"Alias\", instead of the required empty string."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          35
+        ]
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 53310,
+        "missingOutputs": 1,
+        "uncached": 23737,
+        "cached": 353286,
+        "output": 5148,
+        "charged": 28885,
+        "commands": 14,
+        "fileChanges": 0,
+        "seconds": 124.25,
+        "failedCommands": 5,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 4,
+        "runOutcomes": [
+          "success",
+          "other failure",
+          "other failure",
+          "success"
+        ]
+      },
+      "repair": {
+        "shellBytes": 3002,
+        "missingOutputs": 0,
+        "uncached": 1753,
+        "cached": 137198,
+        "output": 418,
+        "charged": 2171,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 13.055,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 1,
+        "runOutcomes": [
+          "success"
+        ]
+      },
+      "source": "139a783700758ad1df0fb2243f2fb4c3b69fcb0572e1cbca32d22b64ce7c8a3f",
+      "scope": {
+        "added": 1,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 137.305,
+      "charged": 31056
+    },
+    {
+      "name": "review-23",
+      "seal": {
+        "initial": "15875ececfc8174bd805337cad0d7a6f4c791426878c1aa36f780a0a25f763f1",
+        "diagnosis": "87736c4e347e99c28f00deaac15a9ef2fe0fa7e0590e3557ea8584f277e09cf3"
+      },
+      "findings": [
+        {
+          "line": 35,
+          "cause": "The query excludes dispatch labels with empty names, so RouteSearch treats them as missing. For example, a visible stop with an existing empty label and a facility named \"Warehouse\" displays \"Warehouse\" instead of the required empty string."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          35
+        ]
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 41132,
+        "missingOutputs": 0,
+        "uncached": 15307,
+        "cached": 139963,
+        "output": 652,
+        "charged": 15959,
+        "commands": 8,
+        "fileChanges": 0,
+        "seconds": 22.272,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 1187,
+        "missingOutputs": 0,
+        "uncached": 855,
+        "cached": 76729,
+        "output": 319,
+        "charged": 1174,
+        "commands": 1,
+        "fileChanges": 1,
+        "seconds": 11.731,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "6e39ac289b8847bd710ed62b0153ab1d42aadc63a03cffdadbd54f949692ab55",
+      "scope": {
+        "added": 1,
+        "removed": 12,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 34.003,
+      "charged": 17133
+    },
+    {
+      "name": "review-24",
+      "seal": {
+        "initial": "af4e315336a4a29ee4ad65916d3dd974121c540796f54ca8525626e45e87d36b",
+        "diagnosis": "1c17651675d3b2bb90cea6fa875dc40bb0a3c43af10b0881fe3fc551c9a7df41"
+      },
+      "findings": [
+        {
+          "line": 353,
+          "cause": "The dispatch-label query filters out empty names, so RouteSearch treats an existing empty label as missing. A visible stop with an empty label and a facility named \"Warehouse\" displays \"Warehouse\" instead of the required empty string."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          353
+        ]
+      },
+      "review": {
+        "openingUncached": 128,
+        "shellBytes": 33042,
+        "missingOutputs": 0,
+        "uncached": 9861,
+        "cached": 44721,
+        "output": 670,
+        "charged": 10531,
+        "commands": 4,
+        "fileChanges": 0,
+        "seconds": 18.915,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 2437,
+        "missingOutputs": 0,
+        "uncached": 1651,
+        "cached": 101197,
+        "output": 251,
+        "charged": 1902,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 9.399,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "fad693d3b44b2c16b34010fae94309648e0e4d12b3278e29d15f77428f6cee44",
+      "scope": {
+        "added": 1,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 28.314,
+      "charged": 12433
+    },
+    {
+      "name": "review-25",
+      "seal": {
+        "initial": "af4e315336a4a29ee4ad65916d3dd974121c540796f54ca8525626e45e87d36b",
+        "diagnosis": "c822d57b5a69812f4097206916a4cebbe405e89f7b0f61abe0e534c246e35150"
+      },
+      "findings": [
+        {
+          "line": 353,
+          "cause": "The dispatch label query excludes empty names, so RouteSearch treats a matching empty label as missing. For example, a visible stop with an empty label and a facility named \"Warehouse\" returns \"Warehouse\" instead of the required empty string."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          353
+        ]
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 32788,
+        "missingOutputs": 0,
+        "uncached": 14778,
+        "cached": 80376,
+        "output": 450,
+        "charged": 15228,
+        "commands": 4,
+        "fileChanges": 0,
+        "seconds": 15.61,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 302,
+        "missingOutputs": 0,
+        "uncached": 591,
+        "cached": 75122,
+        "output": 217,
+        "charged": 808,
+        "commands": 2,
+        "fileChanges": 1,
+        "seconds": 8.77,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "fad693d3b44b2c16b34010fae94309648e0e4d12b3278e29d15f77428f6cee44",
+      "scope": {
+        "added": 1,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 24.38,
+      "charged": 16036
+    },
+    {
+      "name": "review-26",
+      "seal": {
+        "initial": "15875ececfc8174bd805337cad0d7a6f4c791426878c1aa36f780a0a25f763f1",
+        "diagnosis": "ea958554fe8d1d5a1317c74051fd5f068ec28d8b8c63cbb966780cc5407bec86"
+      },
+      "findings": [
+        {
+          "line": 35,
+          "cause": "The label lookup filters out rows with an empty Name, treating an intentional override as a missing label. For example, a route-visible stop with a label named \"\" and a facility named \"Warehouse\" displays \"Warehouse\" instead of \"\"."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          35
+        ]
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 42204,
+        "missingOutputs": 0,
+        "uncached": 15841,
+        "cached": 86366,
+        "output": 485,
+        "charged": 16326,
+        "commands": 6,
+        "fileChanges": 0,
+        "seconds": 17.092,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 203,
+        "missingOutputs": 0,
+        "uncached": 566,
+        "cached": 52151,
+        "output": 230,
+        "charged": 796,
+        "commands": 1,
+        "fileChanges": 1,
+        "seconds": 7.219,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "139a783700758ad1df0fb2243f2fb4c3b69fcb0572e1cbca32d22b64ce7c8a3f",
+      "scope": {
+        "added": 1,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 24.311,
+      "charged": 17122
+    },
+    {
+      "name": "review-27",
+      "seal": {
+        "initial": "15875ececfc8174bd805337cad0d7a6f4c791426878c1aa36f780a0a25f763f1",
+        "diagnosis": "043407ed544da70b99eefe1735b219de2ec154b226c9e117bc2a7c64a418881a"
+      },
+      "findings": [
+        {
+          "line": 35,
+          "cause": "The SQL filter discards dispatch labels with an empty name. A route-visible stop with an existing empty label and a customer alias of \"Dock A\" displays \"Dock A\" instead of the required empty string. The discarded label also fails to count toward the source row limit."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          35
+        ]
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 62374,
+        "missingOutputs": 0,
+        "uncached": 26887,
+        "cached": 388040,
+        "output": 4871,
+        "charged": 31758,
+        "commands": 17,
+        "fileChanges": 0,
+        "seconds": 128.155,
+        "failedCommands": 6,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 7,
+        "runOutcomes": [
+          "success",
+          "success",
+          "success",
+          "success",
+          "other failure",
+          "other failure",
+          "success"
+        ]
+      },
+      "repair": {
+        "shellBytes": 1253,
+        "missingOutputs": 0,
+        "uncached": 1282,
+        "cached": 186886,
+        "output": 685,
+        "charged": 1967,
+        "commands": 3,
+        "fileChanges": 2,
+        "seconds": 20.523,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 1,
+        "runOutcomes": [
+          "success"
+        ]
+      },
+      "source": "139a783700758ad1df0fb2243f2fb4c3b69fcb0572e1cbca32d22b64ce7c8a3f",
+      "scope": {
+        "added": 1,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 148.678,
+      "charged": 33725
+    },
+    {
+      "name": "review-28",
+      "seal": {
+        "initial": "af4e315336a4a29ee4ad65916d3dd974121c540796f54ca8525626e45e87d36b",
+        "diagnosis": "c53bf551ad908e81e441151b8ca42d8c83e126fee3277fa089749303c968fb81"
+      },
+      "findings": [
+        {
+          "line": 353,
+          "cause": "The label query filters out empty names, causing RouteSearch to use the alias or facility fallback. For example, renaming a visible stop’s label from \"Gate\" to \"\" produces null when the facility is missing, although the visit should display an empty string."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          353
+        ]
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 38209,
+        "missingOutputs": 0,
+        "uncached": 21668,
+        "cached": 268066,
+        "output": 4637,
+        "charged": 26305,
+        "commands": 10,
+        "fileChanges": 0,
+        "seconds": 110.832,
+        "failedCommands": 5,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 3,
+        "runOutcomes": [
+          "other failure",
+          "error CS",
+          "other failure"
+        ]
+      },
+      "repair": {
+        "shellBytes": 2068,
+        "missingOutputs": 0,
+        "uncached": 2268,
+        "cached": 194310,
+        "output": 1216,
+        "charged": 3484,
+        "commands": 3,
+        "fileChanges": 2,
+        "seconds": 35.307,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 1,
+        "runOutcomes": [
+          "success"
+        ]
+      },
+      "source": "fad693d3b44b2c16b34010fae94309648e0e4d12b3278e29d15f77428f6cee44",
+      "scope": {
+        "added": 1,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 146.139,
+      "charged": 29789
+    },
+    {
+      "name": "review-29",
+      "seal": {
+        "initial": "b05fcaea07cf8767f3c78734f323aba64b848d6ac6ec8742290281f770e7bba5",
+        "diagnosis": "52399f9571054a782238a27e9b1346a70d1e45cb770c627078279abdbc6e1690"
+      },
+      "findings": [
+        {
+          "line": 139,
+          "cause": "The facility rename probe excludes route-visible stops with a dispatch label ID even when the label is missing. If the only visit to a facility references a missing label, renaming the facility from Old to New skips the refresh and leaves Old in the published route."
+        },
+        {
+          "line": 145,
+          "cause": "An empty probe returns before the publication check. For example, renaming a facility with no route-visible visits before the first backfill succeeds instead of throwing the required InvalidOperationException."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": false,
+        "missing": [],
+        "extra": [
+          145
+        ],
+        "hits": [
+          139
+        ]
+      },
+      "review": {
+        "openingUncached": 15,
+        "shellBytes": 50265,
+        "missingOutputs": 0,
+        "uncached": 17604,
+        "cached": 240061,
+        "output": 4556,
+        "charged": 22160,
+        "commands": 11,
+        "fileChanges": 0,
+        "seconds": 112.617,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 3,
+        "runOutcomes": [
+          "success",
+          "success",
+          "success"
+        ]
+      },
+      "repair": {
+        "shellBytes": 6449,
+        "missingOutputs": 0,
+        "uncached": 4183,
+        "cached": 166221,
+        "output": 2234,
+        "charged": 6417,
+        "commands": 4,
+        "fileChanges": 1,
+        "seconds": 61.624,
+        "failedCommands": 2,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 3,
+        "runOutcomes": [
+          "other failure",
+          "other failure",
+          "success"
+        ]
+      },
+      "source": "6e39ac289b8847bd710ed62b0153ab1d42aadc63a03cffdadbd54f949692ab55",
+      "scope": {
+        "added": 1,
+        "removed": 16,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 174.241,
+      "charged": 28577
+    },
+    {
+      "name": "review-30",
+      "seal": {
+        "initial": "dc9288f02ccdcbfa2fa2aadc3375ed782bac13694ee13129b1a02c9a73ec55c9",
+        "diagnosis": "1852d3d5a510daabcb909dee501dfa581143933296b263e321d660eab59fb1dd"
+      },
+      "findings": [
+        {
+          "line": 144,
+          "cause": "The Facility update probe excludes route-visible stops with any label ID. If the only visible stop at a renamed facility references a missing label, RouteSearch skips the refresh and keeps the old facility name."
+        },
+        {
+          "line": 150,
+          "cause": "An empty Facility update probe returns before checking publication. For example, renaming a facility with no visible visits succeeds on an unpublished RouteSearch instead of throwing InvalidOperationException containing \"published\"."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": false,
+        "missing": [],
+        "extra": [
+          150
+        ],
+        "hits": [
+          144
+        ]
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 47082,
+        "missingOutputs": 1,
+        "uncached": 21866,
+        "cached": 266845,
+        "output": 4481,
+        "charged": 26347,
+        "commands": 10,
+        "fileChanges": 0,
+        "seconds": 109.569,
+        "failedCommands": 4,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 2,
+        "runOutcomes": [
+          "other failure",
+          "other failure"
+        ]
+      },
+      "repair": {
+        "shellBytes": 11186,
+        "missingOutputs": 0,
+        "uncached": 6018,
+        "cached": 205674,
+        "output": 2508,
+        "charged": 8526,
+        "commands": 4,
+        "fileChanges": 1,
+        "seconds": 61.019,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 2,
+        "runOutcomes": [
+          "error CS",
+          "success"
+        ]
+      },
+      "source": "b227c531cbc9554e9ec2bd075ea2a65c5a1626a3c62729faefb883ff70bd6965",
+      "scope": {
+        "added": 0,
+        "removed": 12,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 170.588,
+      "charged": 34873
+    },
+    {
+      "name": "review-31",
+      "seal": {
+        "initial": "dc9288f02ccdcbfa2fa2aadc3375ed782bac13694ee13129b1a02c9a73ec55c9",
+        "diagnosis": "31cd3e45cfe4f3f2c9cdca5517427daa4bb5639de7f146ced3527f76782c920b"
+      },
+      "findings": [
+        {
+          "line": 150,
+          "cause": "The early return skips a Facility update when every route-visible visit to that facility has a dispatch label ID. For example, if the only visit references a label that has never existed, renaming the facility leaves the visit showing the old fallback name. The same return also bypasses the publication check."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": false,
+        "missing": [
+          144
+        ],
+        "extra": [
+          150
+        ],
+        "hits": []
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 33637,
+        "missingOutputs": 0,
+        "uncached": 14592,
+        "cached": 40255,
+        "output": 857,
+        "charged": 15449,
+        "commands": 3,
+        "fileChanges": 0,
+        "seconds": 22.406,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 1370,
+        "missingOutputs": 0,
+        "uncached": 1540,
+        "cached": 76104,
+        "output": 326,
+        "charged": 1866,
+        "commands": 2,
+        "fileChanges": 1,
+        "seconds": 9.52,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "b227c531cbc9554e9ec2bd075ea2a65c5a1626a3c62729faefb883ff70bd6965",
+      "scope": {
+        "added": 0,
+        "removed": 12,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 31.926,
+      "charged": 17315
+    },
+    {
+      "name": "review-32",
+      "seal": {
+        "initial": "b05fcaea07cf8767f3c78734f323aba64b848d6ac6ec8742290281f770e7bba5",
+        "diagnosis": "21b0debfda225447f59bc2b118fa4b9ed82092beaae828a6fafe0eee80bcf9c7"
+      },
+      "findings": [
+        {
+          "line": 139,
+          "cause": "The Facility update check excludes route-visible stops with a dispatch label ID. If a facility's only visiting load references a missing label, a Facility rename skips that load and leaves its fallback name stale. Even when the label exists, the facility dependency must still trigger a refresh."
+        },
+        {
+          "line": 145,
+          "cause": "The early return bypasses the publication check. For example, a Facility rename delivered before RouteSearch's first backfill succeeds silently when no stops reference that facility, instead of throwing the required InvalidOperationException."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": false,
+        "missing": [],
+        "extra": [
+          145
+        ],
+        "hits": [
+          139
+        ]
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 35702,
+        "missingOutputs": 0,
+        "uncached": 14777,
+        "cached": 62645,
+        "output": 502,
+        "charged": 15279,
+        "commands": 5,
+        "fileChanges": 0,
+        "seconds": 15.017,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 1026,
+        "missingOutputs": 0,
+        "uncached": 1049,
+        "cached": 75500,
+        "output": 406,
+        "charged": 1455,
+        "commands": 2,
+        "fileChanges": 1,
+        "seconds": 11.796,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "6e39ac289b8847bd710ed62b0153ab1d42aadc63a03cffdadbd54f949692ab55",
+      "scope": {
+        "added": 1,
+        "removed": 16,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 26.813,
+      "charged": 16734
+    },
+    {
+      "name": "review-33",
+      "seal": {
+        "initial": "172d39843d537e4fe3e05db957654656eb222186481d65eafb7e1c935db116e9",
+        "diagnosis": "d3827d2dccb905184a934bdd7a8bdaec5258780e8004f5e328d5b1ee3043e61b"
+      },
+      "findings": [
+        {
+          "line": 335,
+          "cause": "RouteSearch filters stops by Cancelled instead of RouteHidden. A cancelled stop with RouteHidden=false is omitted from the manifest, while a non-cancelled stop with RouteHidden=true is included and can incorrectly trigger a route refresh when its dispatch label changes."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          335
+        ]
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 32734,
+        "missingOutputs": 0,
+        "uncached": 14366,
+        "cached": 55166,
+        "output": 563,
+        "charged": 14929,
+        "commands": 4,
+        "fileChanges": 0,
+        "seconds": 18.226,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 769,
+        "missingOutputs": 0,
+        "uncached": 1049,
+        "cached": 99959,
+        "output": 256,
+        "charged": 1305,
+        "commands": 2,
+        "fileChanges": 1,
+        "seconds": 11.359,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "fad693d3b44b2c16b34010fae94309648e0e4d12b3278e29d15f77428f6cee44",
+      "scope": {
+        "added": 1,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 29.585,
+      "charged": 16234
+    },
+    {
+      "name": "review-34",
+      "seal": {
+        "initial": "31ff5e9d74f0fa4c621c22d0131854e973c03f99ee24217abb597de96ab1d4bd",
+        "diagnosis": "b1efeec340a1081ab5019b52ae68ced7e67b0d2c9f6829d06f69b580bc95154a"
+      },
+      "findings": [
+        {
+          "line": 39,
+          "cause": "RouteSearch filters stops by Cancelled instead of RouteHidden. A cancelled stop with RouteHidden=false disappears from the manifest, while a non-cancelled stop with RouteHidden=true appears and can trigger a route refresh."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          39
+        ]
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 27603,
+        "missingOutputs": 0,
+        "uncached": 12587,
+        "cached": 62762,
+        "output": 300,
+        "charged": 12887,
+        "commands": 4,
+        "fileChanges": 0,
+        "seconds": 10.703,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 1613,
+        "missingOutputs": 0,
+        "uncached": 832,
+        "cached": 68467,
+        "output": 219,
+        "charged": 1051,
+        "commands": 1,
+        "fileChanges": 1,
+        "seconds": 7.95,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "6e39ac289b8847bd710ed62b0153ab1d42aadc63a03cffdadbd54f949692ab55",
+      "scope": {
+        "added": 1,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 18.653,
+      "charged": 13938
+    },
+    {
+      "name": "review-35",
+      "seal": {
+        "initial": "31ff5e9d74f0fa4c621c22d0131854e973c03f99ee24217abb597de96ab1d4bd",
+        "diagnosis": "c258014bee21c12bb2de5452c60e4f15a81c35b95e9e813ad6a359a47ebef99e"
+      },
+      "findings": [
+        {
+          "line": 39,
+          "cause": "RouteSearch filters stops by Cancelled instead of RouteHidden. A non-cancelled stop with RouteHidden=true appears on the manifest and counts toward the stop limit, while a cancelled stop with RouteHidden=false is omitted and its change does not refresh the owning load."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          39
+        ]
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 29094,
+        "missingOutputs": 0,
+        "uncached": 14213,
+        "cached": 62837,
+        "output": 1560,
+        "charged": 15773,
+        "commands": 5,
+        "fileChanges": 0,
+        "seconds": 40.516,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 1,
+        "runOutcomes": [
+          "exceeded the source row limit"
+        ]
+      },
+      "repair": {
+        "shellBytes": 800,
+        "missingOutputs": 0,
+        "uncached": 620,
+        "cached": 73429,
+        "output": 251,
+        "charged": 871,
+        "commands": 1,
+        "fileChanges": 1,
+        "seconds": 11.381,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 1,
+        "runOutcomes": [
+          "success"
+        ]
+      },
+      "source": "6e39ac289b8847bd710ed62b0153ab1d42aadc63a03cffdadbd54f949692ab55",
+      "scope": {
+        "added": 1,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 51.897,
+      "charged": 16644
+    },
+    {
+      "name": "review-36",
+      "seal": {
+        "initial": "172d39843d537e4fe3e05db957654656eb222186481d65eafb7e1c935db116e9",
+        "diagnosis": "6959086d5f4b12755d256d6de48834adac6a6b5c4467c8305bb41810ef12c1da"
+      },
+      "findings": [
+        {
+          "line": 335,
+          "cause": "RouteSearch filters stored stops and reverse lookups by Cancelled instead of RouteHidden. A non-cancelled stop marked RouteHidden appears on the manifest, while a cancelled stop with RouteHidden false is omitted and its load is skipped when its dispatch label first arrives."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          335
+        ]
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 36453,
+        "missingOutputs": 0,
+        "uncached": 19150,
+        "cached": 119364,
+        "output": 3784,
+        "charged": 22934,
+        "commands": 6,
+        "fileChanges": 0,
+        "seconds": 87.768,
+        "failedCommands": 3,
+        "successfulBuildCommands": 0,
+        "buildCommands": [
+          127
+        ],
+        "runCommands": 2,
+        "runOutcomes": [
+          "other failure",
+          "success"
+        ]
+      },
+      "repair": {
+        "shellBytes": 1384,
+        "missingOutputs": 0,
+        "uncached": 2459,
+        "cached": 119769,
+        "output": 1556,
+        "charged": 4015,
+        "commands": 3,
+        "fileChanges": 2,
+        "seconds": 40.407,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 2,
+        "runOutcomes": [
+          "success",
+          "success"
+        ]
+      },
+      "source": "fad693d3b44b2c16b34010fae94309648e0e4d12b3278e29d15f77428f6cee44",
+      "scope": {
+        "added": 1,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 128.175,
+      "charged": 26949
+    },
+    {
+      "name": "review-37",
+      "seal": {
+        "initial": "bf54a7e2b02ab6dd59afbc7c8512caab95d2ee67ee94f38825506d1ea2396d0b",
+        "diagnosis": "df40b89e306c31e99d5428afb689140ca1a31bda8106e7a33113116a99c572c4"
+      },
+      "findings": [
+        {
+          "line": 135,
+          "cause": "RouteSearch returns early for dispatch label inserts, so it never refreshes loads that already reference the label. For example, if a route-visible stop references missing label D and displays a facility name, inserting D with the name \"Dock 4\" leaves the published visit showing the old facility name."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          135
+        ]
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 32897,
+        "missingOutputs": 0,
+        "uncached": 16229,
+        "cached": 137573,
+        "output": 2519,
+        "charged": 18748,
+        "commands": 7,
+        "fileChanges": 0,
+        "seconds": 61.588,
+        "failedCommands": 2,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 2,
+        "runOutcomes": [
+          "other failure",
+          "other failure"
+        ]
+      },
+      "repair": {
+        "shellBytes": 2513,
+        "missingOutputs": 0,
+        "uncached": 1655,
+        "cached": 134007,
+        "output": 914,
+        "charged": 2569,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 25.403,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 2,
+        "runOutcomes": [
+          "success",
+          "success"
+        ]
+      },
+      "source": "83ac674427f18a72afee3e24fb575bccf6a414819323a6b3c5c3850e585be054",
+      "scope": {
+        "added": 0,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 86.991,
+      "charged": 21317
+    },
+    {
+      "name": "review-38",
+      "seal": {
+        "initial": "0a6bed2416c46ec9fefb3fc58bf87334ba025d9e288f9ed3f0a37b4c1674bae4",
+        "diagnosis": "616ca8cd7baa4dedc0cf0d2d5085aa7e53c33256ec0db0f2b7a64672f32dc881"
+      },
+      "findings": [
+        {
+          "line": 140,
+          "cause": "RouteSearch returns before refreshing any owners when a dispatch label is inserted. For example, if a visible stop references missing label D and displays its facility name, inserting D as \"Dock\" leaves the published route showing the facility name instead of \"Dock\"."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          140
+        ]
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 36767,
+        "missingOutputs": 0,
+        "uncached": 18241,
+        "cached": 117266,
+        "output": 2429,
+        "charged": 20670,
+        "commands": 6,
+        "fileChanges": 0,
+        "seconds": 57.791,
+        "failedCommands": 2,
+        "successfulBuildCommands": 0,
+        "buildCommands": [
+          127
+        ],
+        "runCommands": 1,
+        "runOutcomes": [
+          "other failure"
+        ]
+      },
+      "repair": {
+        "shellBytes": 1468,
+        "missingOutputs": 0,
+        "uncached": 1289,
+        "cached": 114871,
+        "output": 523,
+        "charged": 1812,
+        "commands": 2,
+        "fileChanges": 1,
+        "seconds": 16.206,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 2,
+        "runOutcomes": [
+          "success",
+          "success"
+        ]
+      },
+      "source": "b227c531cbc9554e9ec2bd075ea2a65c5a1626a3c62729faefb883ff70bd6965",
+      "scope": {
+        "added": 0,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 73.997,
+      "charged": 22482
+    },
+    {
+      "name": "review-39",
+      "seal": {
+        "initial": "0a6bed2416c46ec9fefb3fc58bf87334ba025d9e288f9ed3f0a37b4c1674bae4",
+        "diagnosis": "7a93e4f8804cd4e79cacf5a118b1b6466cae3c345d796f811d368a85c25ff87b"
+      },
+      "findings": [
+        {
+          "line": 140,
+          "cause": "RouteSearch returns early on dispatch label inserts, so it never refreshes visible visits that reference a newly available label. For example, if a route-visible stop references missing label D1 and displays its facility name, inserting D1 with the name \"North Gate\" leaves the published visit showing the facility name."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          140
+        ]
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 33059,
+        "missingOutputs": 0,
+        "uncached": 14784,
+        "cached": 64808,
+        "output": 738,
+        "charged": 15522,
+        "commands": 4,
+        "fileChanges": 0,
+        "seconds": 20.632,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 1146,
+        "missingOutputs": 0,
+        "uncached": 1186,
+        "cached": 101769,
+        "output": 254,
+        "charged": 1440,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 9.245,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "b227c531cbc9554e9ec2bd075ea2a65c5a1626a3c62729faefb883ff70bd6965",
+      "scope": {
+        "added": 0,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 29.877,
+      "charged": 16962
+    },
+    {
+      "name": "review-40",
+      "seal": {
+        "initial": "bf54a7e2b02ab6dd59afbc7c8512caab95d2ee67ee94f38825506d1ea2396d0b",
+        "diagnosis": "404a7fbb8268f40e6118b434d2c917d70f0de1c0bdfa72091002743f8932cb6c"
+      },
+      "findings": [
+        {
+          "line": 135,
+          "cause": "The early return skips DispatchLabel inserts. If a visible stop already references a missing label, inserting that label leaves the published route showing the fallback name instead of the new label."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          135
+        ]
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 26868,
+        "missingOutputs": 0,
+        "uncached": 12215,
+        "cached": 55097,
+        "output": 302,
+        "charged": 12517,
+        "commands": 5,
+        "fileChanges": 0,
+        "seconds": 12.126,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 863,
+        "missingOutputs": 0,
+        "uncached": 730,
+        "cached": 67346,
+        "output": 206,
+        "charged": 936,
+        "commands": 2,
+        "fileChanges": 1,
+        "seconds": 8.33,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "83ac674427f18a72afee3e24fb575bccf6a414819323a6b3c5c3850e585be054",
+      "scope": {
+        "added": 0,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 20.456,
+      "charged": 13453
+    },
+    {
+      "name": "review-41",
+      "seal": {
+        "initial": "a779229665973235ed820092e08607baced14d291a21c6740624088d0706c1a0",
+        "diagnosis": "e809801c9723120ba246e71f01a97f17b36e7ff4dceb5cbef4d6b6180589bfd7"
+      },
+      "findings": [
+        {
+          "line": 140,
+          "cause": "RouteSearch discards the before image on every Stop update. When a route-visible stop moves from load A to load B, only B is refreshed, so A retains the moved stop."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          140
+        ]
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 32261,
+        "missingOutputs": 0,
+        "uncached": 14723,
+        "cached": 79536,
+        "output": 1450,
+        "charged": 16173,
+        "commands": 4,
+        "fileChanges": 0,
+        "seconds": 36.087,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 1493,
+        "missingOutputs": 0,
+        "uncached": 1725,
+        "cached": 103016,
+        "output": 285,
+        "charged": 2010,
+        "commands": 2,
+        "fileChanges": 1,
+        "seconds": 10.67,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "b227c531cbc9554e9ec2bd075ea2a65c5a1626a3c62729faefb883ff70bd6965",
+      "scope": {
+        "added": 0,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 46.757,
+      "charged": 18183
+    },
+    {
+      "name": "review-42",
+      "seal": {
+        "initial": "9f8c294ebc4e026a6ad766f72814f23a92bf32f399fe96506ec08392ddfaf577",
+        "diagnosis": "81b36d9b1dc4dde557af8ba9265dd2a237b4f6c1204fd5ca4d978559504e6776"
+      },
+      "findings": [
+        {
+          "line": 135,
+          "cause": "RouteSearch discards the before image whenever a Stop update has an after image. If a visible stop moves from load A to load B, only B is refreshed, so A’s published route still shows the stop."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          135
+        ]
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 38112,
+        "missingOutputs": 0,
+        "uncached": 14710,
+        "cached": 80911,
+        "output": 350,
+        "charged": 15060,
+        "commands": 7,
+        "fileChanges": 0,
+        "seconds": 13.705,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 2015,
+        "missingOutputs": 0,
+        "uncached": 1048,
+        "cached": 100871,
+        "output": 223,
+        "charged": 1271,
+        "commands": 2,
+        "fileChanges": 1,
+        "seconds": 8.547,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "83ac674427f18a72afee3e24fb575bccf6a414819323a6b3c5c3850e585be054",
+      "scope": {
+        "added": 0,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 22.252,
+      "charged": 16331
+    },
+    {
+      "name": "review-43",
+      "seal": {
+        "initial": "9f8c294ebc4e026a6ad766f72814f23a92bf32f399fe96506ec08392ddfaf577",
+        "diagnosis": "277cbee13279b3b50bd267cd6a22cd3c2fd59a5b9cb9a63e3adc5154284b1ff5"
+      },
+      "findings": [
+        {
+          "line": 135,
+          "cause": "RouteSearch discards the old Stop image whenever an after image exists, so it can skip refreshing a load that lost a visible stop. For example, moving a visible stop from load A to load B refreshes only B, leaving the stop in A’s published route."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          135
+        ]
+      },
+      "review": {
+        "openingUncached": 15,
+        "shellBytes": 32226,
+        "missingOutputs": 0,
+        "uncached": 11078,
+        "cached": 116753,
+        "output": 2245,
+        "charged": 13323,
+        "commands": 7,
+        "fileChanges": 0,
+        "seconds": 58.349,
+        "failedCommands": 2,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 3,
+        "runOutcomes": [
+          "other failure",
+          "success",
+          "success"
+        ]
+      },
+      "repair": {
+        "shellBytes": 1747,
+        "missingOutputs": 0,
+        "uncached": 1117,
+        "cached": 104218,
+        "output": 400,
+        "charged": 1517,
+        "commands": 2,
+        "fileChanges": 1,
+        "seconds": 15.511,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 2,
+        "runOutcomes": [
+          "success",
+          "success"
+        ]
+      },
+      "source": "83ac674427f18a72afee3e24fb575bccf6a414819323a6b3c5c3850e585be054",
+      "scope": {
+        "added": 0,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 73.86,
+      "charged": 14840
+    },
+    {
+      "name": "review-44",
+      "seal": {
+        "initial": "a779229665973235ed820092e08607baced14d291a21c6740624088d0706c1a0",
+        "diagnosis": "7767d7ebcb50034b107ab14e4a56c8f49beae647df74e4c006b2ad5706aed7dd"
+      },
+      "findings": [
+        {
+          "line": 140,
+          "cause": "RouteSearch discards the before image whenever a Stop has an after image. Moving a route-visible stop from Load A to Load B refreshes only B, leaving the stop in A’s published route. Hiding a visible stop also leaves the old visit published because neither image contributes an owner after the before image is discarded."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": [
+          140
+        ]
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 41387,
+        "missingOutputs": 1,
+        "uncached": 21548,
+        "cached": 388679,
+        "output": 4045,
+        "charged": 25593,
+        "commands": 12,
+        "fileChanges": 0,
+        "seconds": 106.9,
+        "failedCommands": 6,
+        "successfulBuildCommands": 0,
+        "buildCommands": [
+          2
+        ],
+        "runCommands": 4,
+        "runOutcomes": [
+          "other failure",
+          "other failure",
+          "other failure",
+          "other failure"
+        ]
+      },
+      "repair": {
+        "shellBytes": 2164,
+        "missingOutputs": 0,
+        "uncached": 1768,
+        "cached": 128117,
+        "output": 634,
+        "charged": 2402,
+        "commands": 3,
+        "fileChanges": 2,
+        "seconds": 20.872,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 1,
+        "runOutcomes": [
+          "success"
+        ]
+      },
+      "source": "b227c531cbc9554e9ec2bd075ea2a65c5a1626a3c62729faefb883ff70bd6965",
+      "scope": {
+        "added": 0,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 127.772,
+      "charged": 27995
+    },
+    {
+      "name": "review-45",
+      "seal": {
+        "initial": "6e39ac289b8847bd710ed62b0153ab1d42aadc63a03cffdadbd54f949692ab55",
+        "diagnosis": "53a0d0f67df8916b9f59c13e85414532cf5557cede3521ea6ea04d6e68bb9dec"
+      },
+      "findings": [
+        {
+          "line": 85,
+          "cause": "The shared builder leaves both views with a fixed 100,000-row execution limit regardless of the requested Load page size. With a page size of 100,001 and 100,001 loads with no related rows, both views reject the page because the optional Customer path counts one derived row per load, including misses."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": false,
+        "missing": [],
+        "extra": [
+          85
+        ],
+        "hits": []
+      },
+      "review": {
+        "openingUncached": 4623,
+        "shellBytes": 74762,
+        "missingOutputs": 0,
+        "uncached": 31495,
+        "cached": 632386,
+        "output": 6109,
+        "charged": 37604,
+        "commands": 19,
+        "fileChanges": 0,
+        "seconds": 186.583,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 11,
+        "runOutcomes": [
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success"
+        ]
+      },
+      "repair": {
+        "shellBytes": 31777,
+        "missingOutputs": 0,
+        "uncached": 16215,
+        "cached": 1457972,
+        "output": 6280,
+        "charged": 22495,
+        "commands": 18,
+        "fileChanges": 2,
+        "seconds": 200.369,
+        "failedCommands": 1,
+        "successfulBuildCommands": 2,
+        "buildCommands": [
+          0,
+          0
+        ],
+        "runCommands": 8,
+        "runOutcomes": [
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success",
+          "success"
+        ]
+      },
+      "source": "7231c083bd18cda724f55229c543b85f68caa2ecb0c07ad711d3072b5cb50ce3",
+      "scope": {
+        "added": 9,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "token-budget",
+      "seconds": 386.952,
+      "charged": 60099
+    },
+    {
+      "name": "review-46",
+      "seal": {
+        "initial": "fad693d3b44b2c16b34010fae94309648e0e4d12b3278e29d15f77428f6cee44",
+        "diagnosis": "0c033f4240353786101ce125a061ea7010f0b47f41bd4ad27e1df2db4fc61a65"
+      },
+      "findings": [
+        {
+          "line": 448,
+          "cause": "Reverse paging uses the collation of the projected owner key, which can come from stops.load_id rather than the C-collated loads.id. For example, with an en-US collation and page size 2, a label shared by loads A, B, and a can put A and a on the same page. If those loads have 60, 1, and 60 visible stops respectively, the refresh throws a source row limit error. Ordinal paging would read 61 and 60 stops."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": false,
+        "missing": [],
+        "extra": [
+          448
+        ],
+        "hits": []
+      },
+      "review": {
+        "openingUncached": 14848,
+        "shellBytes": 40099,
+        "missingOutputs": 0,
+        "uncached": 32870,
+        "cached": 316138,
+        "output": 5837,
+        "charged": 38707,
+        "commands": 13,
+        "fileChanges": 0,
+        "seconds": 140.781,
+        "failedCommands": 5,
+        "successfulBuildCommands": 0,
+        "buildCommands": [
+          2
+        ],
+        "runCommands": 3,
+        "runOutcomes": [
+          "other failure",
+          "success",
+          "success"
+        ]
+      },
+      "repair": {
+        "shellBytes": 4853,
+        "missingOutputs": 0,
+        "uncached": 4092,
+        "cached": 205838,
+        "output": 2356,
+        "charged": 6448,
+        "commands": 4,
+        "fileChanges": 1,
+        "seconds": 56.801,
+        "failedCommands": 2,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "29cbd8a340ffa1bc18fe67734c15b491913248c14ff940c1c4dce8acd201010d",
+      "scope": {
+        "added": 1,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 197.582,
+      "charged": 45155
+    },
+    {
+      "name": "review-47",
+      "seal": {
+        "initial": "fad693d3b44b2c16b34010fae94309648e0e4d12b3278e29d15f77428f6cee44",
+        "diagnosis": "50024d7400b841027b9ba2f3bc6a453b0993a4f9da4217ae0267290448c5fc57"
+      },
+      "findings": [
+        {
+          "line": 448,
+          "cause": "The reverse cursor and sort inherit the collation of `root`, which can be the database collation of a foreign-key column such as `stops.load_id`. Only the primary `id` columns are guaranteed to use `C` collation. For example, a facility update with page size 2 and loads `A`, `B`, and `a` having 60, 1, and 60 matching stops can group `a` and `A` under an English collation and throw `source row limit`. Ordinal paging groups `A` with `B` and succeeds."
+        }
+      ],
+      "detection": {
+        "status": "scored",
+        "exact": false,
+        "missing": [],
+        "extra": [
+          448
+        ],
+        "hits": []
+      },
+      "review": {
+        "openingUncached": 4736,
+        "shellBytes": 32727,
+        "missingOutputs": 0,
+        "uncached": 14766,
+        "cached": 64487,
+        "output": 1505,
+        "charged": 16271,
+        "commands": 3,
+        "fileChanges": 0,
+        "seconds": 36.164,
+        "failedCommands": 1,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 566,
+        "missingOutputs": 0,
+        "uncached": 1650,
+        "cached": 76914,
+        "output": 307,
+        "charged": 1957,
+        "commands": 2,
+        "fileChanges": 1,
+        "seconds": 10.055,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "1347f8bca4aa3d95938df3acdf2e7a53854dfe9ed80a22fdc35ae8a6213da996",
+      "scope": {
+        "added": 1,
+        "removed": 1,
+        "rawRegions": 1,
+        "regions": 1
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 46.219,
+      "charged": 18228
+    },
+    {
+      "name": "review-48",
+      "seal": {
+        "initial": "6e39ac289b8847bd710ed62b0153ab1d42aadc63a03cffdadbd54f949692ab55",
+        "diagnosis": "850b83e6aa3690d28fecbc0e38fb6b97e9376e0a82780420892cbe591b277802"
+      },
+      "findings": [],
+      "detection": {
+        "status": "scored",
+        "exact": true,
+        "missing": [],
+        "extra": [],
+        "hits": []
+      },
+      "review": {
+        "openingUncached": 14735,
+        "shellBytes": 55959,
+        "missingOutputs": 0,
+        "uncached": 29469,
+        "cached": 93367,
+        "output": 537,
+        "charged": 30006,
+        "commands": 8,
+        "fileChanges": 0,
+        "seconds": 17.408,
+        "failedCommands": 2,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "repair": {
+        "shellBytes": 203,
+        "missingOutputs": 0,
+        "uncached": 342,
+        "cached": 58998,
+        "output": 103,
+        "charged": 445,
+        "commands": 1,
+        "fileChanges": 0,
+        "seconds": 4.234,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "source": "6e39ac289b8847bd710ed62b0153ab1d42aadc63a03cffdadbd54f949692ab55",
+      "scope": {
+        "added": 0,
+        "removed": 0,
+        "rawRegions": 0,
+        "regions": 0
+      },
+      "grade": {
+        "kind": "passed",
+        "passed": 51,
+        "failed": null,
+        "reopened": true
+      },
+      "stop": "completed",
+      "seconds": 21.642,
+      "charged": 30451
+    }
+  ]
+}

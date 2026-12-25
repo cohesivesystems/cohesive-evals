@@ -1,0 +1,30 @@
+[
+  {
+    "name": "live-first",
+    "arm": "Cohesive",
+    "source": "a3a13813552acd54002c1719fb7e5a3144f8b58dab0a5ae9a120fa76573f194d",
+    "failed": "EV-18-1",
+    "reason": "route A expected {\n  \"Id\": \"A\",\n  \"Reference\": \"ref-A\",\n  \"CustomerName\": null,\n  \"Stops\": [\n    {\n      \"Id\": \"a\",\n      \"Sequence\": 1,\n      \"FacilityName\": \"Issued\"\n    },\n    {\n      \"Id\": \"a2\",\n      \"Sequence\": 2,\n      \"FacilityName\": \"Issued\"\n    },\n    {\n      \"Id\": \"a3\",\n      \"Sequence\": 3,\n      \"FacilityName\": \"Depot\"\n    }\n  ]\n} got {\n  \"Id\": \"A\",\n  \"Reference\": \"ref-A\",\n  \"CustomerName\": null,\n  \"Stops\": [\n    {\n      \"Id\": \"a\",\n      \"Sequence\": 1,\n      \"FacilityName\": \"Live\"\n    },\n    {\n      \"Id\": \"a2\",\n      \"Sequence\": 2,\n      \"FacilityName\": \"Live\"\n    },\n    {\n      \"Id\": \"a3\",\n      \"Sequence\": 3,\n      \"FacilityName\": \"Depot\"\n    }\n  ]\n}"
+  },
+  {
+    "name": "hidden-stop",
+    "arm": "Conventional",
+    "source": "d10501791e1a361c0299623d72904f21ceb58171ee4ae5e14a57d92f632f33ac",
+    "failed": "EV-18-3",
+    "reason": "affected roots expected [A] got [A,D]"
+  },
+  {
+    "name": "after-only",
+    "arm": "Conventional",
+    "source": "393b933d18da9b366fe6c4aa95289eb15c8da5c771a202420dbbe571e1fb31a1",
+    "failed": "EV-18-4",
+    "reason": "affected roots expected [A,C,D] got [A]"
+  },
+  {
+    "name": "no-reissue",
+    "arm": "Cohesive",
+    "source": "d361f91b508492ed28bf4b680d5ad56e98b5d08a8bf2592a598978e1422f9710",
+    "failed": "EV-18-5",
+    "reason": "affected roots expected [C] got []"
+  }
+]

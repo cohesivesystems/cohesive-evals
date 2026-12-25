@@ -1,0 +1,91 @@
+
+    Next("EV-23-1");
+    verifyPools = true;
+    await Reset("""
+        truncate equipment_names,unit_names,market_names,equipment_pools;
+        insert into equipment values ('e','t');
+        insert into equipment_types values ('t','Box');
+        insert into equipment_names values ('pair','e','w',15,'',25);
+        insert into unit_names values ('unit','g',0,'Box',null);
+        insert into equipment_pools values ('old','e',0,'Old',null),('pool','e',10,'Red',30),
+            ('next','e',40,'',null),('other','f',0,'red',null),('same','g',0,'Red',null);
+        insert into equipment_assignments values
+            ('a','A','e','w',20),('b','A','e','w',25),('c','A','f',null,20),
+            ('d','A','g',null,20),('e','A','e',null,null),('f','A','h',null,20),
+            ('g','A','f',null,25),('h','A','e','w',40),
+            ('i','B','e','w',30),('j','C','e','w',10),('orphan','gone','e','w',20);
+        """);
+    void PoolA(string? pool, string? other, string? type, bool moved = false)
+    {
+        var rows = new List<AssignedUnit> { new("a","e",type,pool), new("b","e","Box",pool),
+            new("c","f",null,other), new("d","g","Box","Red"), new("e","e","Box"),
+            new("f","h",null), new("g","f",null,other), new("h","e","Box","") };
+        if (moved) rows.RemoveAt(0);
+        Extra("A", rows.ToArray());
+    }
+    PoolA("Red","red","");
+    Extra("B",new AssignedUnit("i","e","Box"));
+    Extra("C",new AssignedUnit("j","e","Box","Red"));
+    await Publish();
+    await RouteBuild();
+    await VerifyRoutes();
+
+    Next("EV-23-2");
+    var pool23 = new EquipmentPool("pool","e",10,"Red",30);
+    var wide23 = pool23 with { ExpiresAt = 35 };
+    await Sql("update equipment_pools set expires_at=35 where id='pool'; truncate writes; insert into faults values ('C')");
+    await using (var sql23 = await live.OpenConnectionAsync())
+    {
+        try
+        {
+            await Open(sql23).ApplyAsync(pool23,wide23);
+            throw new Mismatch("later pool page omitted");
+        }
+        catch (PostgresException error) when (error.SqlState == "P0166") { }
+    }
+    Require((await Keys("select root from writes")).Length == 0,"partial pool publication");
+    await Verify();
+    await Sql("truncate faults");
+    Extra("B",new AssignedUnit("i","e","Box","Red"));
+    await Change(pool23,wide23,"A","B","C");
+    await RouteChange(pool23,wide23);
+
+    Next("EV-23-3");
+    var other23 = new EquipmentPool("other","f",0,"red");
+    var merged23 = other23 with { Name="Red" };
+    await Sql("update equipment_pools set name='Red' where id='other'");
+    PoolA("Red","Red","");
+    await Change(other23,merged23,"A");
+    var blank23 = new EquipmentName("pair","e","w",15,"",25);
+    var box23 = blank23 with { Name="Box" };
+    await Sql("update equipment_names set name='Box' where id='pair'");
+    PoolA("Red","Red","Box");
+    await Change(blank23,box23,"A");
+
+    Next("EV-23-4");
+    var before23 = new EquipmentAssignment("a","A","e","w",20);
+    var moved23 = before23 with { LoadId="D", AssignedAt=39 };
+    await Sql("update equipment_assignments set load_id='D',assigned_at=39 where id='a'");
+    PoolA("Red","Red","Box",true);
+    Extra("D",new AssignedUnit("a","e","Box"));
+    await Change(before23,moved23,"A","D");
+
+    Next("EV-23-5");
+    await Sql("delete from equipment_pools where id='pool'");
+    PoolA("Old","Red","Box",true);
+    Extra("B",new AssignedUnit("i","e","Box","Old"));
+    Extra("C",new AssignedUnit("j","e","Box","Old"));
+    Extra("D",new AssignedUnit("a","e","Box","Old"));
+    await Change(wide23,null,"A","B","C","D");
+
+    Next("EV-23-6");
+    var transfer23 = merged23 with { EquipmentId="e", EffectiveFrom=30, Name="Blue" };
+    await Sql("update equipment_pools set equipment_id='e',effective_from=30,name='Blue' where id='other'");
+    PoolA("Old",null,"Box",true);
+    Extra("B",new AssignedUnit("i","e","Box","Blue"));
+    Extra("D",new AssignedUnit("a","e","Box","Blue"));
+    await Change(merged23,transfer23,"A","B","D");
+    await Change(transfer23,transfer23,"B","D");
+    await Publish();
+    await RouteBuild();
+    await VerifyRoutes();

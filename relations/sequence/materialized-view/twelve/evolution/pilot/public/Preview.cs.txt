@@ -1,0 +1,42 @@
+using Cohesive.Relations.Authoring;
+
+// Compile as a separate consumer of a trusted reference, never as part of the author packet.
+Load[] roots = [new("L", "ref", null, "C", null)];
+var limits = new RootedPageLimits(2, 100, 1000);
+RootedSamples Visits()
+{
+    var rows = new RootedSamples()
+        .Add(new Customer("C", "Buyer"))
+        .Add(new Stop("S", "L", 1, "F"))
+        .Add(new Facility("F", "Dock"));
+#if ALIASES
+    rows.Add(new FacilityAlias("A", "C", "F", "Bay"));
+#endif
+    return rows;
+}
+
+var inputs = Visits().Add<Carrier>().Add<Equipment>().Add<EquipmentType>()
+    .Add<Shipment>().Add<TrackingEvent>().Add<DispatchNote>().Add<Preferences>().Add<Profile>();
+#if MANAGERS
+inputs.Add<AccountManager>();
+#endif
+#if ASSIGNMENTS
+inputs.Add<EquipmentAssignment>();
+#endif
+var plan = LoadSearch.Plan;
+var page = await plan.PreviewAsync(roots, inputs, limits);
+#if ALIASES
+const string name = "Bay";
+if (!page.AffectedRoots(null, new FacilityAlias("A", "C", "F", "Changed")).SequenceEqual(["L"]))
+    throw new Exception("Missing alias dependency.");
+#else
+const string name = "Dock";
+#endif
+if (!ReferenceEquals(plan, LoadSearch.Plan) || page.Rows.Single().Stops.Single().FacilityName != name)
+    throw new Exception("Unexpected document preview.");
+#if ROUTES
+var route = LoadSearch.RoutePlan;
+var routes = await route.PreviewAsync(roots, Visits(), limits);
+if (!ReferenceEquals(route, LoadSearch.RoutePlan) || routes.Rows.Single().Stops.Single().FacilityName != name)
+    throw new Exception("Unexpected route preview.");
+#endif

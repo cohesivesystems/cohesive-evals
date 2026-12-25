@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import shutil
 import subprocess
 import sys
@@ -31,6 +32,7 @@ ATOMIC = PAIR.parent / "settlement-08"
 OWNERSHIP = PAIR.parent / "settlement-09"
 CONTEXT = PAIR.parent / "settlement-10"
 AUTHORIZATION = PAIR.parent / "settlement-11"
+BOUND = PAIR.parent / "settlement-12"
 INTEGRATED_RELEASES = (INTEGRATED, OWNERSHIP)
 DISCOVERY_ONLY = {ATOMIC: INTEGRATED, CONTEXT: OWNERSHIP}
 WORKER = INDEXED / "sdk-delivery"
@@ -304,6 +306,62 @@ def authorization_patch():
     """Verify the pre-session patch that upgrades the payment application on the prior SDK."""
     starter = AUTHORIZATION / "starter"
     return checked(starter / "authorization.patch", read_json(starter / "delta.json")["patch"])
+
+
+def bound_authorization(source, feed, destination):
+    """Rebuild the payment-only checkpoint from #264. Reject a submission or any unpinned change."""
+    prior = read_json(AUTHORIZATION / PARENT / "dispatch.json")
+    if files(source) != prior["source"]:
+        raise ValueError("Expected the unedited settlement-11 payment starter")
+    pin = read_json(BOUND / "release.json")
+    manifest = checked(feed / "dependency-manifest.json", pin["manifestSha256"])
+    if read_json(manifest)["sourceRevision"] != pin["sourceRevision"]:
+        raise ValueError("Unexpected payment SDK revision")
+    starter = BOUND / "starter"
+    delta = read_json(starter / "delta.json")
+    patch = checked(starter / "authorization.patch", delta["patch"])
+    work = shutil.copytree(source, destination / "work")
+    # The patch adds the delivery adapter at the old version. Relock both projects once, offline.
+    apply(work, patch)
+    upgrade(work, feed, pin["previous"], pin["manifestSha256"], include_tests=True)
+    if tool_digest(work) != delta["tree"]:
+        raise ValueError("Bound payment starter does not match the pinned application, guide and dependencies")
+    return work
+
+
+def qualify_authorization(source, work, destination):
+    """Check clean starts, already resolved orders and replacement during either lost reply."""
+    reports = destination / "reports"
+    reports.mkdir()
+    driver = Path(__file__).resolve().parents[1] / "driver" / "warehouse_grade.py"
+
+    def run(application, name, *options, after=None):
+        """Use a fresh restore per schedule and preserve setup failures separately from oracle failures."""
+        output = reports / (f"upgrade-{after}.json" if after else f"{name}.json")
+        subprocess.run([
+            sys.executable, str(driver), "payment", str(application), str(PAYMENT / PARENT / "input"),
+            str(output), "--migration-arg=--migrate-only", *options,
+        ], check=True)
+        result = read_json(output)
+        if result.get("kind") in ("setup", "unsupported", "build"):
+            raise RuntimeError(f"Cannot run payment {output.stem}: {result}")
+        expected = read_json(PAYMENT / PARENT / "session" / f"{name}.json")
+        if after:
+            expected["replacementAfter"] = after
+        if result != expected:
+            raise ValueError(f"Payment {output.stem} differs from the frozen oracle: {result}")
+
+    run(work, "grade")
+    run(work, "decline-fault", "--decline-fault")
+    run(work, "wire", "--fuzz")
+    dump(reports / "upgrade.json", check_authorization_upgrade(work))
+    audit_authorization(reports)
+    # Build the predecessor and replacement separately in the same isolated host.
+    with TemporaryDirectory(dir=destination) as folder:
+        old = shutil.copytree(source, Path(folder) / "prior")
+        shutil.copytree(work, old / "replacement")
+        run(old, "grade", "--payment-upgrade", after="approval")
+        run(old, "decline-fault", "--payment-upgrade", "--decline-fault", after="decline")
 
 
 def receipt_source(source, updated, *, pair=RECEIPT):
@@ -685,6 +743,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--indexed", action="store_true", help="Use the complete printed capability index")
     commands = parser.add_subparsers(dest="action", required=True)
+    bound = commands.add_parser("bound-authorization", help="Rebuild the SDK-bound payment checkpoint")
+    bound.add_argument("starter", type=Path)
+    bound.add_argument("feed", type=Path)
+    bound.add_argument("destination", type=Path)
+    bound.add_argument("--qualify", action="store_true", help="Check payment recovery, upgrades and wire behavior")
     prior = commands.add_parser("check-authorization", help="Replay the retained approvals and declines")
     prior.add_argument("work", type=Path)
     prior.add_argument("report", type=Path)
@@ -739,7 +802,11 @@ if __name__ == "__main__":
     replay_sdk.add_argument("--qualify", action="store_true", help="Run fresh worker checks")
     args = parser.parse_args()
     selected = INDEXED if args.indexed else PAIR
-    if args.action == "check-authorization":
+    if args.action == "bound-authorization":
+        work = bound_authorization(args.starter, args.feed, args.destination.resolve())
+        if args.qualify:
+            qualify_authorization(args.starter, work, args.destination.resolve())
+    elif args.action == "check-authorization":
         receipt_source(read_json(CONTEXT / PARENT / "dispatch.json")["source"], files(args.work), pair=AUTHORIZATION)
         dump(args.report, check_authorization_upgrade(args.work))
     elif args.action == "prepare":

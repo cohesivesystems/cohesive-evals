@@ -15,6 +15,7 @@ How well can a coding agent extend an existing fulfillment system while preservi
 | [Alchemy shipment probe](probes/alchemy-native/README.md) | Can raw PostgreSQL and native Alchemy preserve receipts and rebuild shipping history across a restart? |
 | [Oracle protocol](domain/oracle-v1.md) | How do graders request expected transitions, pages, decisions and reports from Python or another executable? |
 | [Scoring guide](scoring/README.md) | How do observed results become scores for new and preserved behavior? |
+| [Inventory concurrency](runtime-performance/concurrency/README.md) | How do optimistic and serialized commands behave when reservations compete for stock on PostgreSQL? |
 
 The [development pilot](tasks/README.md) contains the current task packets, graders and session evidence. The [evaluation glossary](../../GLOSSARY.md) explains the experimental terms. Keep these guides and future requests outside participant workspaces.
 
@@ -40,6 +41,9 @@ The [persisted availability pilot](materialized-availability/README.md) adds and
 The [async availability evolution](async-availability/README.md) exercises worker lag, crash replay and writes during resync.
 
 The [offline lifecycle sequence pilot](lifecycle-sequences/README.md) compares multi-command test suites on matched order defects.
+
+The independent [Lean service probe](probes/lean-service/README.md) runs the same G0 HTTP checks
+and persisted inventory sequences against PostgreSQL outside the scored pair.
 
 The [HTTP dispatch study](probes/order-details-http/dispatch/README.md) tests Kestrel scheduling and server GC at 32 clients.
 The [Linux comparison](probes/order-details-http/linux/README.md) measures how routing through a published PostgreSQL port affects throughput and tail latency.

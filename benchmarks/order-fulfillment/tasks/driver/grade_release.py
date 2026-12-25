@@ -2,6 +2,7 @@
 import argparse
 from contextlib import contextmanager
 from dataclasses import asdict
+from functools import partial
 import json
 from pathlib import Path
 import subprocess
@@ -75,6 +76,19 @@ def http(name, operation="shipping", quantity=None, key="legacy"):
 
 def exercise(name, migrate, *, runtime=DOTNET, oracle=None, serve=serve, http=http):
     """Compare each command response and persisted read, and restart midway through the release example."""
+    @contextmanager
+    def open_host():
+        """Rerun migration before each host launch and bind its transport."""
+        if migrate:
+            command(name, *runtime.program, *migrate)
+        with serve(name, runtime=runtime):
+            yield partial(http, name)
+
+    return exercise_host(open_host, oracle=oracle)
+
+
+def exercise_host(open_host, *, oracle=None):
+    """Grade either host using the same public responses and selected transition oracle."""
     actual = Order()
     checks = []
     failures = []
@@ -93,19 +107,17 @@ def exercise(name, migrate, *, runtime=DOTNET, oracle=None, serve=serve, http=ht
     for i, sequence in enumerate([[("release-quantity", 2), ("ship", 1), ("ship", 2)],
             [("release-quantity", 0), ("release-quantity", -1), ("release-quantity", 2147483647),
              ("unpack", None), ("pack", None), ("hold", None), ("ship", 1), ("release", None), ("ship", 2)]]):
-        if migrate:
-            command(name, *runtime.program, *migrate)
-        with serve(name, runtime=runtime):
-            equal(f"open-{i}", http(name), (200, view()))
+        with open_host() as request:
+            equal(f"open-{i}", request(), (200, view()))
             for index, (op, qty) in enumerate(sequence):
                 expected, actual = transition("partial-release", actual, op, qty, executable=oracle)
-                status, body = http(name, op, qty)
+                status, body = request(op, qty)
                 label = f"{i}.{index}.{op}"
                 equal(label + ".status", status, expected)
                 if expected == 200 and op not in ("pack", "unpack"):
                     equal(label + ".body", body, view())
-                equal(label + ".persisted", http(name), (200, view()))
-            equal(f"missing-{i}", http(name, "release-quantity", 1, "missing")[0], 404)
+                equal(label + ".persisted", request(), (200, view()))
+            equal(f"missing-{i}", request("release-quantity", 1, "missing")[0], 404)
     return dict(kind="behavioral" if failures else "passed", passed=checks, failures=failures)
 
 

@@ -17,3 +17,10 @@ All three sessions stopped on the first usage report above 100,000 total tokens.
 Each repair captures the old and new order in the writer transaction and gives each committed move its own persistent identity. The review worker consumes batches of 64 and commits the review and its acknowledgement together. Search keeps its own dirty locations and pause state. A replay can deliver an event again while the review identity stays stable. Conventional reads the ordered review ledger with Npgsql. The native arms use a parameterless typed relation from [SDK #622](https://github.com/cohesivesystems/cohesive/pull/622).
 
 All three repairs passed the real two-store check and the deferred-commit fault check. The latter held the review transaction open to failure while search caught up at both locations, then verified one pending event across restart and the same review after replay. The native bounded model traversed 120 reachable states and 1,200 edges. Both native arms passed 64 deterministic 32-step schedules and rejected an implementation that deduplicated by parent pair. This bounded result concerns the delivery model. The PostgreSQL and Elasticsearch evidence comes from the separate integration runs.
+
+## Lean and Rust reference
+
+The [maintainer qualification](lean-rust/SUBMISSION.md) restores both stores
+from the Lean/Rust cutover run and exercises the same reassignment grader,
+a failed review commit, pause during delivery and replay across batches.
+It is separate from the frozen authoring sessions above.

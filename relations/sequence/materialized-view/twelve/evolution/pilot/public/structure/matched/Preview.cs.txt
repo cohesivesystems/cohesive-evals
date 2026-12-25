@@ -1,0 +1,21 @@
+using Cohesive.Relations.Authoring;
+
+Load[] roots = [new("a", "A", null, "c", null), new("b", "B", null, "c", null)];
+var active = new Stop("1", "a", 1, "f");
+var hidden = active with { LoadId = "b", Cancelled = true };
+var rows = new RootedSamples()
+    .Add(Enumerable.Range(2, 100).Select(i => hidden with { Id = i.ToString() }).Append(active).ToArray())
+    .Add(new Customer("c", "Buyer")).Add(new Facility("f", "Dock"))
+    .Add(new FacilityAlias("x", "c", "f", "Bay"))
+    .Add<Carrier>().Add<AccountManager>().Add<Equipment>().Add<EquipmentType>()
+    .Add<EquipmentAssignment>().Add<Preferences>().Add<Profile>()
+    .Add<Shipment>().Add<TrackingEvent>().Add<DispatchNote>();
+var page = await LoadSearch.Plan.PreviewAsync(roots, rows, new(2, 100, 1000));
+if (page.Rows.Single(r => r.Id == "a").Stops.Single().FacilityName != "Bay" ||
+    page.Rows.Single(r => r.Id == "b").Stops.Any() ||
+    page.Lookups.Any(l => l.Root == "b" && (l.Source == typeof(Facility) || l.Source == typeof(FacilityAlias))) ||
+    !page.AffectedRoots(active, hidden).SequenceEqual(["a"]) ||
+    !page.AffectedRoots(hidden, hidden with { Cancelled = false }).SequenceEqual(["b"]) ||
+    page.AffectedRoots(hidden, hidden with { LoadId = "a" }).Any() ||
+    !page.AffectedRoots(null, new FacilityAlias("x", "c", "f", "New")).SequenceEqual(["a"]))
+    throw new Exception("Unexpected visibility or dependency.");

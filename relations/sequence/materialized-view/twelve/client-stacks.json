@@ -1,0 +1,118 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "revision": "a842a19ec2367579bfa581303bb7251c61a6e043",
+    "mongoImageId": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+    "dotnet": "10.0.402",
+    "inputs": {
+      "client_stacks.py": "cdf3a4a3ccb6c5170a1a38e78c67f762bd4c645fda776841e5e8c429daab4775",
+      "page-positions.json": "7f13774c719d6c493147d0ab466a9bd1a264ce82c9e305368bc3974e029e84cf",
+      "reference_scale.py": "13d3b67c451560a155b7f17d43bbd6b990dfeea7d9a0d128a015750599fa94b1",
+      "child_latency.py": "3aa5b5869f0f0061a2dc87a5be48f517fb98a2b1123d2ca1fe43055c259af810",
+      "allocations.py": "53c691592c94fba8f059c3e619457cf0fb49ab0c6599787e31a5ea9673b2aba2",
+      "allocations/Allocations.csproj": "b5245c4de624aa23c15b8bc4dc3c5187f6ccced0c7e891c6f446a4b059e17684"
+    },
+    "cases": {
+      "candidate_reference": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "candidate_drop_type": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late"
+        ],
+        "failed": "chain",
+        "reason": "affected roots"
+      },
+      "candidate_drop_move": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign"
+        ],
+        "failed": "move",
+        "reason": "affected roots"
+      }
+    },
+    "runs": [
+      {
+        "shape": "flat",
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 12080.6621,
+            "allocated": 1158455504,
+            "userMs": 6339.811,
+            "kernelMs": 3286.151
+          },
+          {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 11315.5848,
+            "allocated": 1147995784,
+            "userMs": 3919.413,
+            "kernelMs": 3156.723
+          },
+          {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 10995.813,
+            "allocated": 1147920616,
+            "userMs": 3814.104,
+            "kernelMs": 2949.694
+          }
+        ]
+      },
+      {
+        "shape": "skew",
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 11227.6755,
+            "allocated": 1147333600,
+            "userMs": 6460.571,
+            "kernelMs": 3304.395
+          },
+          {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 9713.5768,
+            "allocated": 1136034248,
+            "userMs": 3599.779,
+            "kernelMs": 2609.725
+          },
+          {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 9773.3392,
+            "allocated": 1136037776,
+            "userMs": 3497.738,
+            "kernelMs": 2617.278
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,149 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "build": {
+      "sdk": "23a0480e8410dee6fa4ddec74fe33073ce52b7fb",
+      "archive": "973d3eeb4d36722394d0702e50e816af733191ad5df0de5647cc8e4af79405ab",
+      "host": "e87ab52a0bfcb95547ac5b4df5d0045f0dc474d2800ae5ec4af5bcceacb349e7",
+      "lean": "Lean (version 4.36.0, arm64-apple-darwin24.6.0, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+      "rust": "rustc 1.98.1 (48a229cea 2026-09-01)",
+      "models": {
+        "Parent": "0aff91b0a7d2ce60fd6b36e9ff65dc72c7263e479687322f6ec20bbeb3cb01a5",
+        "Candidate": "88cfaaa1afb1df9548463f2cebe89893c8c77d4eb1b96e4c075b97a23a79c8f6"
+      },
+      "sources": {
+        "Candidate.lean": "afb2ccfa626fadd3f6b3de7ec7aa6f8403b1709825f7688ff340f41a0b4bca91",
+        "Parent.lean": "ca8f4da715ed46599f8ae7c3b921d54515c941c0a66626f2ae77f367d71e7994",
+        "Shipping.lean": "e63339e9d0c904993afd986f3aa5bf44dbaedbc5047a4b87bdcfb720ea466dba"
+      },
+      "compiler": "f938a267f196a3e3b6e4a14c3041851a5f8ee73dcd0c9c19228e479fe7a9ad2b"
+    },
+    "stores": {
+      "database": "258a331665677bab02234224c718845114fcac54c79b70e637491c9462e890ef",
+      "search": "74cd42fdc7c39581757406fbb837c84c3e344b4fb102169033997364f8cfdff4",
+      "versions": {
+        "A": 3,
+        "B": 3,
+        "H": 3
+      }
+    },
+    "predecessor": "8f398663daf8393a5db6e8b49ee5b1845b16153a",
+    "image": "docker.elastic.co/elasticsearch/elasticsearch@sha256:b21843a4a2efafcb0475ead137ce0a669fca412739694de833a2697f121a87b9",
+    "producer": "48154459c6f05a515a63b6fa3f14d54a65ccd970322d45bc68e42559733d9d97",
+    "grader": "22db083d2e8e442599fd72a9310cb7d748f4baf9c145b2d2cd28561ac6623717",
+    "entries": {
+      "Cutover.lean": "4b713d31b82f70c5e685f464537554c43fae341b3801a87d80c75acffe0317bf",
+      "Index.lean": "9168cccc21087a8081146efd9c707412bbcdfbdb0ba17dcb528d59a5d06889ef",
+      "ReviewsOnly.lean": "f1c7b0e65b6449462c7a3e613516c770f98b4c7205e34feb6601698546f4c79b",
+      "Reviews.lean": "1820faa0a231cfcc2b6553c92a691b6b6c28555672d9a80ae348476f97cadc1a"
+    },
+    "models": {
+      "Cutover": "470c38341150da871e8da8da75cffebcfe0e7c0a00a490d643be21f6ec911c99",
+      "Index": "9a4ebf784507f12beab525dea6a8a403b14f06669ee023bb01d848ac313b04bf",
+      "ReviewsOnly": "cd8ff4d59057863db73906a6ade824111d46695cc683e379045953a5c153b339",
+      "Reviews": "e5c620419f4612ac8707b82cb44574201424183613a72a7535fee21eaf122f7f"
+    },
+    "scripts": {
+      "changes": "15c339100c289c5474de669002e532dbf3c33ed69b7226c3358f8327aa659bfc",
+      "impact": "d684f4cbd18cb5fd83d82acafe3b0e9e2c1d2bec31acbbb7cb511dedd45928d3"
+    },
+    "fault": {
+      "pendingAfterAbort": 1,
+      "searchConvergedDuringFault": true,
+      "reviewAfterReplay": {
+        "id": "3",
+        "lineId": "P020-0",
+        "orderId": "P001",
+        "previousOrderId": "P020"
+      }
+    },
+    "standalone": [
+      {
+        "id": "41",
+        "lineId": "P020-0",
+        "orderId": "P001",
+        "previousOrderId": "P020"
+      }
+    ],
+    "existingReceipt": "2",
+    "observations": {
+      "kind": "passed",
+      "moves": [
+        [
+          "P020-0",
+          "P020",
+          "P001"
+        ],
+        [
+          "P020-0",
+          "P001",
+          "P020"
+        ],
+        [
+          "P020-0",
+          "P020",
+          "P001"
+        ]
+      ],
+      "items": [
+        {
+          "id": "5",
+          "lineId": "P020-0",
+          "orderId": "P001",
+          "previousOrderId": "P020"
+        },
+        {
+          "id": "6",
+          "lineId": "P020-0",
+          "orderId": "P020",
+          "previousOrderId": "P001"
+        },
+        {
+          "id": "7",
+          "lineId": "P020-0",
+          "orderId": "P001",
+          "previousOrderId": "P020"
+        }
+      ],
+      "unrelatedVersion": 3,
+      "restartBoundaries": 3
+    },
+    "archive": {
+      "sourceIds": [
+        "5",
+        "6",
+        "7"
+      ],
+      "retained": 73,
+      "replayed": [
+        {
+          "id": "5",
+          "lineId": "P020-0",
+          "orderId": "P001",
+          "previousOrderId": "P020"
+        },
+        {
+          "id": "6",
+          "lineId": "P020-0",
+          "orderId": "P020",
+          "previousOrderId": "P001"
+        },
+        {
+          "id": "7",
+          "lineId": "P020-0",
+          "orderId": "P001",
+          "previousOrderId": "P020"
+        },
+        {
+          "id": "75",
+          "lineId": "P020-0",
+          "orderId": "P020",
+          "previousOrderId": "P001"
+        }
+      ]
+    },
+    "quietVersion": 3
+  }
+}
