@@ -1,0 +1,118 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -4,5 +4,6 @@
+
+ var versioned = new Cohesive.Storage.OptimisticWriteGate<(string Tenant, string Sku), int>();
+-var fullTrace = bool.Parse(args[4]);
++var fullTrace = false;
++var probe = new Boundaries();
+ var trial = int.Parse(args[1]);
+ var count = int.Parse(args[2]);
+@@ -25,20 +26,9 @@
+ {
+     foreach (var store in stores.Values) await Fixture.CheckBehavior(db, store);
+-    var samples = new List<object>();
+-    const int warmups = 2;
+-    var scenarios = new[] { ("single", 1, 1), ("parallel", 8, 8), ("contended", 8, 1) };
+-    for (int round = -warmups; round < rounds; round++)
+-    for (int step = 0; step < scenarios.Length; step++)
++    const int clients = 8, skus = 1;
++    for (int batch = 0; batch < 3; batch++)
+     {
+-        var (name, clients, skus) = scenarios[(step + trial + round + scenarios.Length) % scenarios.Length];
+-        // A balanced Latin square gives each arm every position and predecessor.
+-        var arms = ((round + trial + 4) % 4) switch
+-        {
+-            0 => new[] { "sdk", "guarded", "csharp", "ef" },
+-            1 => new[] { "guarded", "ef", "sdk", "csharp" },
+-            2 => new[] { "ef", "csharp", "guarded", "sdk" },
+-            _ => new[] { "csharp", "sdk", "ef", "guarded" }
+-        };
+-        foreach (var arm in arms)
++        count = batch < 2 ? 128 : int.Parse(args[2]);
++        var arm = args[4];
+         {
+             var store = stores[arm];
+@@ -56,9 +46,9 @@
+             var handed = new bool[count];
+             var startBytes = GC.GetTotalAllocatedBytes(true);
+-            var cpuStart = CpuClock.Now();
++            if (batch == 2) probe.Mark();
+             var start = Stopwatch.GetTimestamp();
+             await Task.WhenAll(Enumerable.Range(0, clients).Select(Worker));
+             var elapsed = Stopwatch.GetTimestamp() - start;
+-            var cpuNs = CpuClock.Now() - cpuStart;
++            if (batch == 2) probe.Mark();
+             var allocated = GC.GetTotalAllocatedBytes(true) - startBytes;
+             foreach (var semaphore in conventional) semaphore.Dispose();
+@@ -67,6 +57,9 @@
+                     throw new InvalidDataException($"Wrong committed order {i}");
+             await Fixture.VerifyBatch(db, skus, count);
+-            if (round >= 0)
+-                samples.Add(new { name, arm, round, clients, skus, cpuNs, elapsed, ticks, retries, allocated, handoff = true, stockReads, handed });
++            if (retries.Any(n => n != 0) || handed.Count(b => b) + stockReads.Sum() != count)
++                throw new InvalidDataException("Unexpected revision path");
++            if (batch == 2)
++                Console.WriteLine(JsonSerializer.Serialize(new { reader = arm, count, clients, skus, allocated,
++                    hints = handed.Count(b => b), reads = stockReads.Sum() }));
+
+             async Task Worker(int worker)
+@@ -131,33 +124,4 @@
+         }
+     }
+-    // Count provider dispatches in a separate placement after all timed batches.
+-    var commands = new Dictionary<string, string[]>();
+-    var statements = new List<string>();
+-    using var listener = new ActivityListener
+-    {
+-        ShouldListenTo = source => source.Name == "Npgsql",
+-        Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+-        ActivityStopped = activity =>
+-        {
+-            if (activity.GetTagItem("db.query.text") is string sql) statements.Add(sql);
+-        }
+-    };
+-    ActivitySource.AddActivityListener(listener);
+-    foreach (var (arm, store) in stores)
+-    {
+-        await Fixture.Reset(db, 1, 3);
+-        statements.Clear();
+-        if (await store.Commit(new Request("o0", "sku0", 1, 0)) != Outcome.Placed)
+-            throw new InvalidDataException("Command probe failed");
+-        commands[arm] = statements.ToArray();
+-        await Fixture.VerifyBatch(db, 1, 1);
+-    }
+-    Console.WriteLine(JsonSerializer.Serialize(new
+-    {
+-        trial, count, rounds, warmups, fullTrace, commands, frequency = Stopwatch.Frequency,
+-        strategies = new { sdk = "LockedUpdateAndPrimaryKeyCreations", guarded = "LockedUpdateAndCreations", csharp = "Npgsql", ef = "EF Core" },
+-        checks = new[] { "missing", "invalid", "insufficient", "stale", "replay", "conflict", "rollback", "last-unit", "duplicate" },
+-        samples
+-    }));
+ }
+ catch (InvalidDataException failure)
+@@ -166,20 +130,8 @@
+ }
+
+-static class CpuClock
++[System.Diagnostics.Tracing.EventSource(Name = "ReaderProbe")]
++sealed class Boundaries : System.Diagnostics.Tracing.EventSource
+ {
+-    // Linux application process CPU, user and kernel time across all threads.
+-    [System.Runtime.InteropServices.DllImport("libc")]
+-    static extern int clock_gettime(int clock, out Timestamp value);
+-
+-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+-    struct Timestamp { public long Seconds, Nanoseconds; }
+-
+-    public static long Now()
+-    {
+-        const int ProcessCpuTime = 2;
+-        if (!OperatingSystem.IsLinux() || !Environment.Is64BitProcess ||
+-            clock_gettime(ProcessCpuTime, out var stamp) != 0)
+-            throw new InvalidOperationException("Process clock unavailable");
+-        return checked(stamp.Seconds * 1000000000 + stamp.Nanoseconds);
+-    }
++    [System.Diagnostics.Tracing.Event(1)]
++    public void Mark() => WriteEvent(1);
+ }

@@ -1,0 +1,51 @@
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -23,9 +23,9 @@
+     public const string PartitionField = "partition";
+     /// <summary>Declares the shared entities and their canonical references.</summary>
+-    public FulfillmentDomain() : base(revision: "8")
++    public FulfillmentDomain() : base(revision: "9")
+     {
+         var lifecycle = new OrderLifecycle();
+-        (Orders, Inventory, Reservations) = Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding),
+-            entities => (entities.Entity<Order>(), entities.Entity<InventoryItem>(), entities.Entity<Reservation>()));
++        (Orders, Inventory, Reservations, Intake) = Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding),
++            entities => (entities.Entity<Order>(), entities.Entity<InventoryItem>(), entities.Entity<Reservation>(), entities.Entity<AcceptedOrder>()));
+         ReservationOrder = Reservations.References(reservation => reservation.OrderId, Orders);
+         ReservationItem = Reservations.References(reservation => reservation.Sku, Inventory);
+@@ -49,4 +49,5 @@
+     /// <summary>Canonical reservation state authority.</summary>
+     public DomainEntity<Reservation> Reservations { get; }
++    internal DomainEntity<AcceptedOrder> Intake { get; }
+     /// <summary>Reservation-to-order semantic reference, reusable by queries and later processes.</summary>
+     public RelationQueryExpressionRelationship<Reservation, Order> ReservationOrder { get; }
+@@ -187,4 +188,5 @@
+     public Transition<Order, Cohesive.Prelude.Unit, CancellationOutcome> Cancel { get; }
+
++    internal Transition<Order, AcceptedOrder, bool> OpenSubmitted { get; }
+     public Transition<Order, Unit, bool> CancelRemainder { get; }
+     public Transition<Order, OrderQuantity, ReleaseOutcome> ReleaseQuantity { get; }
+@@ -230,4 +232,8 @@
+         Unpack = orders.Transition<bool>(new("example/order/unpack"), new("3"), t => t
+             .Move(lifecycle.Unpack, (_, _) => false).Return(true));
++        OpenSubmitted = orders.Transition<AcceptedOrder, bool>(new("example/order/open-submitted"), new("1"), t => t
++            .CreatesFrom(new("draft"), x => new Order(x.Id, x.Partition, OrderStatus.Draft, false, x.Quantity, 0, "", 0))
++            .Move(lifecycle.Submit, (_, _) => false)
++            .Return(true));
+         Submit = orders.Transition<SubmitOrderResult>(new("example/order/submit"), new("7"), t => t
+             .Requires(order => order.Status != OrderStatus.Cancelled, order => new SubmitOrderResult(order.Status, SubmissionOutcome.OrderCancelled, FulfillmentOutcome.OrderCancelled))
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -56,4 +56,6 @@
+             storage.Entity(stockRuntime, mappings.Inventory);
+             storage.Entity(domain.Reservations, mappings.Reservations);
++            var convention = new PostgresEntityMappingConvention(System.Text.Json.JsonNamingPolicy.SnakeCaseLower);
++            storage.Entity(domain.Intake, convention.For(domain.Intake, "public", "cohesive_intake").Build());
+         });
+         await bindings.PrepareSchemaAsync(database);
+@@ -145,4 +147,5 @@
+     public void MapLifecycle(WebApplication app)
+     {
++        new PartnerOrders(domain).Map(app, persistence);
+         Activity.Map(app, audit, stockAudit);
+         app.MapGet("/orders/{id}/history", async (string id, CancellationToken ct) =>

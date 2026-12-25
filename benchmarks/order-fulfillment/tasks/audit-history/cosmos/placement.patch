@@ -1,0 +1,229 @@
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -2,4 +2,6 @@
+ <PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.147e7120]" />
+ <PackageReference Include="Cohesive.Adapters.AspNet" Version="[0.1.0-eval.147e7120]" />
++<PackageReference Include="Cohesive.Adapters.Cosmos" Version="[0.1.0-eval.147e7120]" />
++<PackageReference Include="Newtonsoft.Json" Version="[13.0.3]" />
+ <PackageReference Include="Cohesive.Analyzers" Version="[0.1.0-eval.147e7120]" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+ </ItemGroup></Project>
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -1,9 +1,12 @@
+ using Fulfillment.Application;
+-using Npgsql;
++using Microsoft.Azure.Cosmos;
+ using System.Text.Json.Serialization;
+
+ var builder = WebApplication.CreateBuilder(args);
+-var connection = builder.Configuration.GetConnectionString("Orders")
+-    ?? throw new InvalidOperationException("Set ConnectionStrings__Orders to a dedicated PostgreSQL database.");
++if (args.Contains("--import-orders"))
++{
++    await CosmosFixture.Import(builder.Configuration.GetConnectionString("Orders")!);
++    return;
++}
+ builder.Services.ConfigureHttpJsonOptions(options =>
+ {
+@@ -11,5 +14,6 @@
+     options.SerializerOptions.RespectRequiredConstructorParameters = true;
+ });
+-builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
++builder.Services.AddSingleton(_ => CosmosFixture.Connect());
++builder.Services.AddSingleton(p => CosmosFixture.Current(p.GetRequiredService<CosmosClient>()));
+ builder.Services.AddSingleton<IFulfillmentBackend, FulfillmentBackend>();
+ builder.Services.AddSingleton<OperationQueue>();
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -1,5 +1,6 @@
+-using Cohesive.Adapters.Postgres;
+-using Cohesive.Adapters.Postgres.Services;
+-using Cohesive.Adapters.Sql;
++using Cohesive.Adapters.Cosmos;
++using Cohesive.Transitions.Execution;
++using Microsoft.Azure.Cosmos;
++using System.Net;
+ using Cohesive.Adapters.AspNet;
+ using Cohesive.Adapters.AspNet.Entities;
+@@ -12,9 +13,9 @@
+ using Cohesive.Storage;
+ using Microsoft.AspNetCore.Mvc;
+-using Npgsql;
++using Container = Microsoft.Azure.Cosmos.Container;
+
+ namespace Fulfillment.Application;
+
+-public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillmentBackend
++public sealed class FulfillmentBackend(Container container) : IFulfillmentBackend
+ {
+     readonly FulfillmentDomain domain = new();
+@@ -22,13 +23,14 @@
+     IEntityRepository<InventoryItem> inventory = null!;
+     IEntityRepository<Reservation> reservations = null!;
+-    PostgresQueryReader<string, OrderDetails?> details = null!;
+-    PostgresPersistenceRegistration persistence = null!;
++    CosmosEntityOutboxRepository orderStore = null!;
++    CosmosEntityOutboxRepository stockStore = null!;
+     IEntityAuditReader audit = null!;
+-    PostgresLocalTransition<Order, Unit, bool> cancelRemainder = null!;
+-    PostgresLocalTransition<InventoryItem, StockQuantity, StockResult> creditStock = null!;
++    OfflineTransition<Order, Unit, bool> cancelRemainder = null!;
++    OfflineTransition<InventoryItem, StockQuantity, StockResult> creditStock = null!;
++    const string Scope = FulfillmentStoragePolicy.LocalPartition;
+     HostedServiceProcess<FulfillOrder, FulfillmentResult> hosted = null!;
+     static OperationContext Context() => OperationContext.Create().WithIdentityContext(FulfillmentDemoIdentity.Context);
+
+-    public async Task Initialize()
++    public Task Initialize()
+     {
+         var orderRuntime = EntityRuntime.For(domain.Orders).Audit(a => a
+@@ -38,34 +40,13 @@
+             .Field(x => x.Released, "Released allowance")
+             .Field(x => x.CancelledUnits, "Cancelled units", name: "cancelled"));
+-        var mappings = new FulfillmentPostgresMappings(domain);
+-        var bindings = PostgresPersistenceBindings.Define(new("orders"), storage =>
+-        {
+-            storage.Schema(PostgresSchemaInitialization.CreateIfMissing, schema =>
+-            {
+-                mappings.ConfigureOrderSchema(schema);
+-                schema.ForeignKey(domain.ReservationItem)
+-                    .Collation(domain.Inventory, item => item.Sku, "C")
+-                    .Check(domain.Inventory, item => item.Partition, SqlBinaryOperator.Equal, FulfillmentStoragePolicy.LocalPartition)
+-                    .Check(domain.Inventory, item => item.Available, SqlBinaryOperator.GreaterThanOrEqual, 0)
+-                    .Check(domain.Inventory, item => item.MaxPerOrder, SqlBinaryOperator.GreaterThan, 0);
+-            });
+-            storage.Entity(orderRuntime, mappings.Orders);
+-            storage.Entity(domain.Inventory, mappings.Inventory);
+-            storage.Entity(domain.Reservations, mappings.Reservations);
+-        });
+-        await bindings.PrepareSchemaAsync(database);
+-        var receipts = new PostgresTransitionReceiptOptions("public", "cohesive_process_receipts", FulfillmentStoragePolicy.LocalPartition);
+-        await using (var command = database.CreateCommand(receipts.SchemaSql)) await command.ExecuteNonQueryAsync();
+-        var receiptStorage = await receipts.BindAsync(database);
+-        persistence = await bindings.BindAsync(database, authority: "fulfillment");
+-        audit = persistence.Audit(domain.Orders);
+-        orders = persistence.Repository(domain.Orders, transitionReceipts: receiptStorage);
+-        inventory = persistence.Repository(domain.Inventory, transitionReceipts: receiptStorage);
+-        reservations = persistence.Repository(domain.Reservations, transitionReceipts: receiptStorage);
+-        // Public row/serialized-byte limits are enforced by shared ReadResults.
+-        // Adapter decoded-row limits must not reject an otherwise allowed response.
+-        details = persistence.Query(new FulfillmentQueries(domain).OrderDetails, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
+-        cancelRemainder = persistence.PrepareTransition(domain.Orders, domain.OrderTransitions.CancelRemainder);
+-        creditStock = persistence.PrepareTransition(domain.Inventory, domain.InventoryTransitions.Release);
++        var stores = new CosmosStores(domain, container, orderRuntime);
++        orderStore = stores.Orders;
++        audit = orderStore.Audit;
++        stockStore = stores.Inventory;
++        orders = new TypedEntityRepository<Order>(orderStore);
++        inventory = new TypedEntityRepository<InventoryItem>(stockStore);
++        reservations = new TypedEntityRepository<Reservation>(stores.Reservations);
++        cancelRemainder = OfflineTransition.Prepare(domain.OrderTransitions.CancelRemainder);
++        creditStock = OfflineTransition.Prepare(domain.InventoryTransitions.Release);
+         var process = new FulfillmentProcess(domain);
+         hosted = Service.Define(new("fulfillment"), new("1"), process.Provenance)
+@@ -74,4 +55,5 @@
+             .Bind(process.Definition, RepositoryBindings.Resolve(orders, inventory, reservations))
+             .Build("fulfillment", new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)));
++        return Task.CompletedTask;
+     }
+     public async Task Seed(SeedData data)
+@@ -105,5 +87,5 @@
+     public async Task<OrderDetailsView?> GetDetails(string id)
+     {
+-        var result = await details.ReadAsync(id);
++        var result = await ReadDetails(id);
+         return result is null ? null : new(result.Id, result.Status.ToString(), result.Reservations
+             .OrderBy(r => r.Id, StringComparer.Ordinal).Select(r => new ReservationView(r.Id, r.Sku, r.Quantity, r.AvailableStock)).ToArray());
+@@ -119,24 +101,68 @@
+     }
+
+-    Task<IResult> CancelRemainder(string id, CancellationToken ct) => persistence.InTransactionAsync<IResult>(async tx =>
+-    {
+-        var row = await details.ReadAsync(tx, id, ct);
+-        if (row is null) return Results.NotFound();
+-        if (row.Reservations.Count != 1 || row.Remaining > row.Reservations[0].Quantity) return Results.Conflict();
+-        if (row.Cancelled > 0) return Balance(row);
++    async Task<OrderDetails?> ReadDetails(string id)
++    {
++        var order = await orders.TryGetEntity(Context(), id, new(partitionKey: Scope));
++        return order is null ? null : await Details(order);
++    }
++
++    async Task<OrderDetails> Details(Order order)
++    {
++        var query = new QueryDefinition("""
++            SELECT VALUE c.observation FROM c WHERE c.documentKind = 'entity'
++              AND c.observationType = @type AND c.observation.orderId = @order
++            """).WithParameter("@type", domain.Reservations.Definition.Shape.Id.Value)
++                 .WithParameter("@order", order.Id);
++        using var pages = container.GetItemQueryIterator<Reservation>(query, requestOptions: new() { PartitionKey = new(Scope) });
++        List<ReservationSummary> rows = [];
++        while (pages.HasMoreResults)
++            foreach (var r in await pages.ReadNextAsync())
++            {
++                var item = await inventory.TryGetEntity(Context(), r.Sku, new(partitionKey: Scope));
++                if (item is null) throw new InvalidOperationException("Missing reserved stock.");
++                rows.Add(new(r.Id, r.Sku, r.Quantity, item.Available));
++            }
++        return new(order.Id, order.Status, order.Remaining, order.CancelledUnits, rows);
++    }
++
++    async Task<IResult> CancelRemainder(string id, CancellationToken ct)
++    {
+         var context = OperationContext.Create(cancellationToken: ct).WithIdentityContext(FulfillmentDemoIdentity.Context);
+-        var scope = FulfillmentStoragePolicy.LocalPartition;
+-        var cancelled = await cancelRemainder.ApplyAsync(tx, context, scope, id, default, new(Guid.NewGuid().ToString()));
+-        if (cancelled is null) return Results.NotFound();
+-        if (cancelled.Outcome)
+-        {
+-            var credited = await creditStock.ApplyAsync(tx, context, scope, row.Reservations[0].Sku,
++        for (var attempt = 0; attempt < 8; attempt++)
++        {
++            ct.ThrowIfCancellationRequested();
++            var source = await orderStore.TryGet(context, id, new(partitionKey: Scope));
++            if (source is null) return Results.NotFound();
++            var order = source.Entity.Observation.Materialize<Order>();
++            var row = await Details(order);
++            if (row.Reservations.Count != 1 || row.Remaining > row.Reservations[0].Quantity) return Results.Conflict();
++            if (row.Cancelled > 0) return Balance(row);
++            var cancelled = cancelRemainder.Execute(order, new(Guid.NewGuid().ToString()));
++            if (!cancelled.Outcome) return Results.Conflict();
++            var sku = row.Reservations[0].Sku;
++            var stock = await stockStore.TryGet(context, sku, new(partitionKey: Scope))
++                ?? throw new InvalidOperationException("Missing reserved stock.");
++            var credited = creditStock.Execute(stock.Entity.Observation.Materialize<InventoryItem>(),
+                 new(cancelled.State.CancelledUnits), new(Guid.NewGuid().ToString()));
+-            if (credited?.Outcome.Outcome != StockOutcome.Released) throw new InvalidOperationException("Could not restore reserved inventory.");
++            if (credited.Outcome.Outcome != StockOutcome.Released) throw new InvalidOperationException("Stock credit failed.");
++
++            // Reservation links are immutable in this lifecycle. Fence both mutable inputs.
++            var batch = container.CreateTransactionalBatch(new(Scope));
++            try
++            {
++                await orderStore.EnlistReplaceAsync(context, batch, new(domain.Orders.Definition.CreateSnapshot(
++                    id, cancelled.State, source.Entity.Version + 1), source.ConcurrencyToken));
++                await stockStore.EnlistReplaceAsync(context, batch, new(domain.Inventory.Definition.CreateSnapshot(
++                    sku, credited.State, stock.Entity.Version + 1), stock.ConcurrencyToken));
++            }
++            catch (ObservationConcurrencyConflictException) { continue; }
++            using var result = await batch.ExecuteAsync(ct);
++            if (result.StatusCode is HttpStatusCode.PreconditionFailed or HttpStatusCode.Conflict) continue;
++            if (!result.IsSuccessStatusCode) throw new InvalidOperationException($"Cancellation batch failed: {result.StatusCode}");
++            return Balance(row with { Status = cancelled.State.Status, Remaining = cancelled.State.Remaining,
++                Cancelled = cancelled.State.CancelledUnits });
+         }
+-        else if (cancelled.State.CancelledUnits == 0) return Results.Conflict();
+-        return Balance(row with { Status = cancelled.State.Status, Remaining = cancelled.State.Remaining,
+-            Cancelled = cancelled.State.CancelledUnits });
+-    }, ct);
++        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
++    }
+
+     public void MapLifecycle(WebApplication app)
+@@ -145,5 +171,5 @@
+             await audit.ReadAsync(FulfillmentStoragePolicy.LocalPartition, id, cancellationToken: ct)
+                 is { } history ? Results.Ok(history) : Results.NotFound());
+-        app.MapGet("/orders/{id}/reservation-balance", async (string id) => Balance(await details.ReadAsync(id)));
++        app.MapGet("/orders/{id}/reservation-balance", async (string id) => Balance(await ReadDetails(id)));
+         app.MapPost("/orders/{id}/cancel-remainder", (string id, CancellationToken ct) => CancelRemainder(id, ct));
+         app.MapGet("/orders/{id}/shipping", async (string id) =>

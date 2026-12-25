@@ -1,0 +1,24 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresLocalTransaction.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresLocalTransaction.cs
+@@ -205,6 +205,7 @@
+             if (!await authorize(context, new(candidate, partition, default)).ConfigureAwait(false))
+                 throw new UnauthorizedAccessException("Access to the proposed entity was denied.");
+
++            var setup = PlacementSpans.Now;
+             var command = insert.Take();
+             int affected;
+             try
+@@ -219,7 +220,12 @@
+                     var field = fields[i];
+                     BindField(command.Parameters, i, candidate.Observation.GetField(field.FieldName), field);
+                 }
+-                affected = await command.ExecuteNonQueryAsync(context.CancellationToken).ConfigureAwait(false);
++                PlacementSpans.Bound(command, context.CancellationToken, setup);
++                var start = PlacementSpans.Now;
++                var pending = command.ExecuteNonQueryAsync(context.CancellationToken);
++                PlacementSpans.Submitted(start);
++                affected = await pending.ConfigureAwait(false);
++                PlacementSpans.Write(start, true);
+             }
+             catch
+             {

@@ -1,0 +1,182 @@
+--- a/src/partner.ts
++++ b/src/partner.ts
+@@ -4,7 +4,7 @@
+ import type { FastifyInstance } from "fastify";
+ import type pg from "pg";
+ import { randomUUID } from "node:crypto";
+-import { Quantity, Shipment } from "./order.js";
++import { Quantity, Shipment, Denied, StatusChanged, cancel } from "./order.js";
+ 
+ const fields = { sku: Schema.String, quantity: Quantity.fields.quantity };
+ const Provider = Schema.Literals(["North", "South"]);
+@@ -35,15 +35,11 @@
+ }) {}
+ 
+ export class Reservation extends Domain.Aggregate("Reservation", {
+-  id: Schema.String, commands: [Reserve, Confirm],
++  id: Schema.String, commands: [Confirm], events: [Requested, Confirmed],
+   state: Schema.Struct({ intent: Schema.NullOr(Intent), reference: Schema.NullOr(Schema.String) }),
+   initial: { intent: null, reference: null },
+   keyOf: command => command.id,
+   decide: {
+-    Reserve: ({ intent }, { key, sku, quantity, provider }) => {
+-      if (!intent) return [new Requested({ key, sku, quantity, provider })];
+-      return intent.sku === sku && intent.quantity === quantity ? [] : new Conflict();
+-    },
+     Confirm: (state, { key, reference }) => {
+       if (state.intent?.key !== key || !reference) return new Conflict();
+       if (state.reference === null) return [new Confirmed({ reference })];
+@@ -53,6 +49,32 @@
+   evolve: {
+     Requested: (_, { key, sku, quantity, provider }) => ({ intent: { key, sku, quantity, provider }, reference: null }),
+     Confirmed: (state, { reference }) => ({ ...state, reference })
++  }
++}) {}
++
++const reads = { order: Shipment, partner: Reservation };
++const keyOf = ({ id }: { id: string }) => ({ order: id, partner: id });
++
++export class Admit extends Domain.Decision(Reserve, {
++  reads, keyOf,
++  decide: ({ order, partner }, { key, sku, quantity, provider }) => {
++    const { intent } = partner.state;
++    if (intent) return intent.sku === sku && intent.quantity === quantity ? [] : new Conflict();
++    if (order.state.status === "Cancelled") return new Conflict();
++    return [partner.record(new Requested({ key, sku, quantity, provider }))];
++  }
++}) {}
++
++export class Cancel extends Domain.Command("Cancel", {
++  input: { id: Schema.String }, events: [StatusChanged], rejects: [Denied]
++}) {}
++export class CancelIfFree extends Domain.Decision(Cancel, {
++  reads, keyOf,
++  decide: ({ order, partner }) => {
++    if (partner.state.intent) return new Denied();
++    const outcome = cancel(order.state);
++    if (outcome instanceof Denied) return outcome;
++    return outcome.map(event => order.record(event));
+   }
+ }) {}
+ 
+@@ -111,16 +133,16 @@
+ }), { retry }).pipe(Layer.provide(liveInventory));
+ 
+ class Warehouse extends Domain.Model("Fulfillment", {
+-  aggregates: [Shipment, Reservation], policies: [Deliver]
++  aggregates: [Shipment, Reservation], decisions: [Admit, CancelIfFree], policies: [Deliver]
+ }) {}
+ export const warehouse = Warehouse.layer(delivery);
+ 
+ type Path = { Params: { id: string } };
+ const path = "/orders/:id/partner-reservation";
+ 
+-type Run = <A>(effect: Effect.Effect<A, never, Context.Service.Identifier<typeof Reservation>>) => Promise<A>;
++type Run = <A>(effect: Effect.Effect<A, never, Context.Service.Identifier<typeof Reservation> | Context.Service.Identifier<typeof Admit>>) => Promise<A>;
+ 
+-export async function registerPartner(app: FastifyInstance, db: pg.Pool, run: Run) {
++export async function registerPartner(app: FastifyInstance, db: pg.Pool, run: Run, sync: (id: string) => Promise<number>) {
+   const provider = assignment();
+   // A killed policy can leave its outbox lease held for 60s. Index only IDs
+   // before admission and recover from aggregate state on this single host.
+@@ -137,12 +159,12 @@
+ 
+   app.post<Path>(path, async ({ params: { id }, body }, reply) => {
+     if (!Schema.is(Body)(body) || !body.sku.trim()) return reply.code(400).send();
+-    if (!(await db.query("SELECT 1 FROM orders WHERE id=$1", [id])).rowCount) return reply.code(404).send();
++    if (await sync(id) === 404) return reply.code(404).send();
+     await db.query("INSERT INTO reservation_members VALUES ($1) ON CONFLICT DO NOTHING", [id]);
+     const command = new Reserve({ id, provider, key: randomUUID(), sku: body.sku, quantity: body.quantity });
+     const status = await run(Effect.gen(function* () {
+-      const reservations = yield* Reservation;
+-      return yield* reservations.send(command).pipe(
++      const admit = yield* Admit;
++      return yield* admit.send(command).pipe(
+         Effect.as(202), Effect.catchTag("ReservationConflict", () => Effect.succeed(409)));
+     }));
+     return reply.code(status).send();
+--- a/src/native.mjs
++++ b/src/native.mjs
+@@ -1,4 +1,4 @@
+-import { warehouse } from "./partner.js";
++import { warehouse, Cancel, CancelIfFree } from "./partner.js";
+ import { Effect, Schema } from "effect";
+ import { runtimeFor } from "./host.mjs";
+ import { Action, ImportOrder, Move, ReleaseQuantity, Quantity, Ship, Shipment } from "./order.js";
+@@ -44,7 +44,10 @@
+     const orders = yield* Shipment;
+     // Retrying a rolled-back projection must not re-import stale warehouse state.
+     if (pending) yield* orders.send(new ImportOrder({ id, snapshot }), { commandId: pending });
+-    const denied = command && (yield* orders.send(command).pipe(
++    const send = command?.action === "cancel"
++      ? (yield* CancelIfFree).send(new Cancel({ id }))
++      : command && orders.send(command);
++    const denied = send && (yield* send.pipe(
+       Effect.as(false), Effect.catchTag("Denied", () => Effect.succeed(true))));
+     return { denied, state: yield* orders.get(Shipment.ref(id)) };
+   }));
+--- a/src/order.ts
++++ b/src/order.ts
+@@ -35,12 +35,16 @@
+   events: [Shipped], rejects: [Denied]
+ }) {}
+ 
++export function cancel(order: State) {
++  return ["Draft", "Cancelled"].includes(order.status) ? [new StatusChanged({ status: "Cancelled" })] : new Denied();
++}
++
+ function move(order: State, { action }: Move) {
+   switch (action) {
+     case "submit":
+       return order.status === "Draft" ? [new StatusChanged({ status: "Submitted" })] : new Denied();
+     case "cancel":
+-      return ["Draft", "Cancelled"].includes(order.status) ? [new StatusChanged({ status: "Cancelled" })] : new Denied();
++      return cancel(order);
+     case "pack":
+     case "unpack":
+       return ["Submitted", "Packed"].includes(order.status)
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -52,7 +52,8 @@
+ registerFulfillment(app, db);
+ registerReviews(app, db);
+ await model().context();
+-await registerPartner(app, db, effect => model().runPromise(effect));
++await registerPartner(app, db, effect => model().runPromise(effect),
++  async id => (await runOrder(db, id, "shipping")).code);
+ 
+ function conflict(action: string, status: string) {
+   switch (action) {
+--- a/tests/partner.test.js
++++ b/tests/partner.test.js
+@@ -2,9 +2,10 @@
+ import * as Domain from "@alchemy.run/domain";
+ import { Story } from "@alchemy.run/domain/Story";
+ import { Effect } from "effect";
+-import { Reservation, Reserve, Requested, Confirm, Confirmed, Conflict } from "../dist/partner.js";
++import { Denied, Shipment } from "../dist/order.js";
++import { Cancel, CancelIfFree, Admit, Reservation, Reserve, Requested, Confirm, Confirmed, Conflict } from "../dist/partner.js";
+ 
+-class Decisions extends Domain.Model("Decisions", { aggregates: [Reservation] }) {}
++class Decisions extends Domain.Model("Decisions", { aggregates: [Shipment, Reservation], decisions: [Admit, CancelIfFree] }) {}
+ 
+ test("a route change cannot replace a pending intent or its receipt", async () => {
+   const id = "order";
+@@ -15,6 +16,8 @@
+   await Effect.runPromise(Story.make(Decisions)(
+     Story.when(new Reserve({ id, ...first })),
+     Story.then(ref, new Requested(first)),
++    Story.when(new Cancel({ id })),
++    Story.rejected(new Denied()),
+     Story.when(new Reserve(retry)),
+     Story.state(ref, { intent: first, reference: null }),
+     Story.when(new Reserve({ ...retry, quantity: 1 })),
+@@ -25,6 +28,8 @@
+     Story.then(ref, new Confirmed({ reference: "original" })),
+     Story.when(new Confirm({ ...confirmation, reference: "changed" })),
+     Story.rejected(new Conflict()),
++    Story.when(new Cancel({ id })),
++    Story.rejected(new Denied()),
+     Story.when(new Reserve(retry)),
+     Story.state(ref, { intent: first, reference: "original" })
+   ));

@@ -1,0 +1,193 @@
+--- a/src/partner.ts
++++ b/src/partner.ts
+@@ -34,17 +34,19 @@
+     const choice = customer === undefined ? undefined : config.CustomerPreferences?.[customer];
+     const eligible = [...permitted].filter(name =>
+       (requirements.get(id) ?? []).every(service => config.PartnerCapabilities?.[name]?.includes(service)));
+-    return eligible.find(name => name === choice) ?? eligible[0] ?? null;
++    const provider = eligible.find(name => name === choice) ?? eligible[0] ?? null;
++    return { provider, alternate: eligible.find(name => name !== provider) };
+   };
+ }
+
+ // Legacy events lack a provider. New admissions require one after checking replay.
+-const request = { key: Schema.String, ...fields, provider: Schema.optional(Provider) };
++const request = { key: Schema.String, ...fields, provider: Schema.optional(Provider), alternate: Schema.optional(Provider) };
+ const Intent = Schema.Struct(request);
+ const receipt = { reference: Schema.String };
+ const Body = Schema.Struct(fields);
+
+ export class Requested extends Domain.Event("Requested", request) {}
++export class Refused extends Domain.Event("Refused", { provider: Provider }) {}
+ export class Confirmed extends Domain.Event("Confirmed", receipt) {}
+ export class ReleaseRequested extends Domain.Event("ReleaseRequested", {}) {}
+ export class Released extends Domain.Event("Released", receipt) {}
+@@ -54,19 +56,31 @@
+   events: [Released], rejects: [Conflict]
+ }) {}
+ export class Reserve extends Domain.Command("Reserve", {
+-  input: { id: Schema.String, ...fields, key: Schema.String, provider: Schema.NullOr(Provider) }, events: [Requested], rejects: [Conflict]
++  input: { id: Schema.String, ...fields, key: Schema.String, provider: Schema.NullOr(Provider),
++    alternate: Schema.optional(Provider) }, events: [Requested], rejects: [Conflict]
++}) {}
++export class RecordRefusal extends Domain.Command("RecordRefusal", {
++  input: { id: Schema.String, key: Schema.String, provider: Provider }, events: [Refused], rejects: [Conflict]
+ }) {}
+ export class Confirm extends Domain.Command("Confirm", {
+   input: { id: Schema.String, key: Schema.String, ...receipt }, events: [Confirmed], rejects: [Conflict]
+ }) {}
+
+ export class Reservation extends Domain.Aggregate("Reservation", {
+-  id: Schema.String, commands: [Confirm, RecordRelease], events: [Requested, Confirmed, ReleaseRequested, Released],
++  id: Schema.String, commands: [Confirm, RecordRelease, RecordRefusal], events: [Requested, Refused, Confirmed, ReleaseRequested, Released],
+   state: Schema.Struct({ intent: Schema.NullOr(Intent), reference: Schema.NullOr(Schema.String),
++    declined: Schema.optional(Schema.Boolean),
+     releasing: Schema.optional(Schema.Boolean), release: Schema.optional(Schema.String) }),
+   initial: { intent: null, reference: null },
+   keyOf: command => command.id,
+   decide: {
++    RecordRefusal: (state, { key, provider }) => {
++      if (state.intent?.key !== key) return new Conflict();
++      // A duplicate refusal cannot advance a different account.
++      if (state.declined || (state.intent.provider ?? "North") !== provider) return [];
++      if (state.reference !== null) return new Conflict();
++      return [new Refused({ provider })];
++    },
+     RecordRelease: (state, { key, original, reference }) => {
+       if (!state.releasing || state.intent?.key !== key || state.reference !== original || !reference)
+         return new Conflict();
+@@ -74,13 +88,21 @@
+       return state.release === reference ? [] : new Conflict();
+     },
+     Confirm: (state, { key, reference }) => {
+-      if (state.intent?.key !== key || !reference) return new Conflict();
++      if (state.declined || state.intent?.key !== key || !reference) return new Conflict();
+       if (state.reference === null) return [new Confirmed({ reference })];
+       return state.reference === reference ? [] : new Conflict();
+     }
+   },
+   evolve: {
+-    Requested: (_, { key, sku, quantity, provider }) => ({ intent: { key, sku, quantity, provider }, reference: null }),
++    Requested: (_, { key, sku, quantity, provider, alternate }) => ({
++      intent: { key, sku, quantity, provider, ...(alternate ? { alternate } : {}) }, reference: null
++    }),
++    Refused: state => {
++      const { alternate, ...intent } = state.intent!;
++      return alternate
++        ? { ...state, intent: { ...intent, provider: alternate } }
++        : { ...state, declined: true, releasing: false };
++    },
+     ReleaseRequested: state => ({ ...state, releasing: true }),
+     Released: (state, { reference }) => ({ ...state, release: reference }),
+     Confirmed: (state, { reference }) => ({ ...state, reference })
+@@ -92,11 +114,11 @@
+
+ export class Admit extends Domain.Decision(Reserve, {
+   reads, keyOf,
+-  decide: ({ order, partner }, { key, sku, quantity, provider }) => {
++  decide: ({ order, partner }, { key, sku, quantity, provider, alternate }) => {
+     const { intent } = partner.state;
+     if (intent) return intent.sku === sku && intent.quantity === quantity ? [] : new Conflict();
+     if (provider === null || order.state.status === "Cancelled") return new Conflict();
+-    return [partner.record(new Requested({ key, sku, quantity, provider }))];
++    return [partner.record(new Requested({ key, sku, quantity, provider, ...(alternate ? { alternate } : {}) }))];
+   }
+ }) {}
+
+@@ -109,14 +131,14 @@
+     const outcome = cancel(order.state);
+     if (outcome instanceof Denied) return outcome;
+     const changes = order.state.status === "Cancelled" ? [] : outcome.map(event => order.record(event));
+-    if (!partner.state.intent || partner.state.releasing) return changes;
++    if (!partner.state.intent || partner.state.declined || partner.state.releasing) return changes;
+     return [...changes, partner.record(new ReleaseRequested({}))];
+   }
+ }) {}
+
+ class Inventory extends Domain.ExternalSystem("Inventory", {
+   release: { args: { orderId: Schema.String, ...request, original: Schema.String }, success: receipt },
+-  reserve: { args: { orderId: Schema.String, ...request }, success: receipt }
++  reserve: { args: { orderId: Schema.String, ...request }, success: { reference: Schema.NullOr(Schema.String) } }
+ }) {}
+
+ function deliver(orderId: string, intent: typeof Intent.Type, original?: string) {
+@@ -133,6 +155,11 @@
+         body: JSON.stringify(original ? { orderId, reservationReference: original } : { orderId, sku, quantity })
+       });
+     }
++    if (!original && response.status === 422) {
++      const refusal = await response.json();
++      if (refusal?.key === key && refusal.code === "NotAccepted") return { reference: null };
++      throw new Error("Unverified refusal");
++    }
+     if (response.status !== 200 && !(submit && response.status === 201)) {
+       await response.body?.cancel();
+       throw new Error("Reservation unavailable: " + response.status);
+@@ -145,26 +172,35 @@
+
+ const liveInventory = Inventory.toLayer(Effect.succeed({
+   reserve: ({ orderId, ...intent }) => deliver(orderId, intent),
+-  release: ({ orderId, original, ...intent }) => deliver(orderId, intent, original)
++  release: ({ orderId, original, ...intent }) => deliver(orderId, intent, original).pipe(
++    Effect.map(({ reference }) => {
++      if (!reference) throw new Error("Missing release receipt");
++      return { reference };
++    }))
+ }));
+
+ // Both the event handler and restart path consult the authoritative intent.
+ function settle<R>(reservations: Context.Service.Shape<typeof Reservation>, id: string,
+-    submit: (intent: typeof Intent.Type, original?: string) => Effect.Effect<{ reference: string }, never, R>) {
++    submit: (intent: typeof Intent.Type, original?: string) => Effect.Effect<{ reference: string | null }, never, R>) {
+   return Effect.gen(function* () {
+-    const { intent, reference } = yield* reservations.get(Reservation.ref(id));
+-    if (!intent) return;
+-    if (reference === null) {
+-      const result = yield* submit(intent);
+-      yield* reservations.send(new Confirm({ id, key: intent.key, ...result })).pipe(Effect.orDie);
+-    }
+-    // A cancellation can commit while the original request is in flight.
+-    const current = yield* reservations.get(Reservation.ref(id));
+-    if (current.releasing && current.reference && !current.release) {
+-      const result = yield* submit(intent, current.reference);
+-      yield* reservations.send(new RecordRelease({
+-        id, key: intent.key, original: current.reference, ...result
+-      })).pipe(Effect.orDie);
++    while (true) {
++      const { intent, reference, declined, releasing, release } = yield* reservations.get(Reservation.ref(id));
++      if (!intent || declined || release || (reference && !releasing)) return;
++      const result = yield* submit(intent, reference ?? undefined);
++      const key = intent.key;
++      if (reference !== null) {
++        if (!result.reference) return yield* Effect.die(new Error("Missing release receipt"));
++        yield* reservations.send(new RecordRelease({
++          id, key, original: reference, reference: result.reference
++        })).pipe(Effect.orDie);
++        return;
++      }
++      if (result.reference === null) {
++        yield* reservations.send(new RecordRefusal({ id, key, provider: intent.provider ?? "North" })).pipe(Effect.orDie);
++      } else {
++        yield* reservations.send(new Confirm({ id, key, reference: result.reference })).pipe(Effect.orDie);
++      }
++      // Read the durable decision again after a refusal or a concurrent cancellation.
+     }
+   });
+ }
+@@ -222,7 +258,7 @@
+     if (!Schema.is(Body)(body) || !body.sku.trim()) return reply.code(400).send();
+     if (await sync(id) === 404) return reply.code(404).send();
+     await watchPartner(db, id);
+-    const command = new Reserve({ id, provider: forOrder(id), key: randomUUID(), sku: body.sku, quantity: body.quantity });
++    const command = new Reserve({ id, ...forOrder(id), key: randomUUID(), sku: body.sku, quantity: body.quantity });
+     const status = await run(Effect.gen(function* () {
+       const admit = yield* Admit;
+       return yield* admit.send(command).pipe(
+@@ -236,6 +272,7 @@
+       return yield* reservations.get(Reservation.ref(id));
+     }));
+     if (!state.intent) return reply.code(404).send();
++    if (state.declined) return { state: "Declined", reference: null, revision: 1 };
+     if (state.release) return { state: "Released", reference: state.reference, revision: 2, releaseReference: state.release };
+     if (state.releasing) return { state: "Releasing", reference: state.reference, revision: state.reference ? 1 : 0 };
+     return state.reference === null

@@ -1,0 +1,7 @@
+--- a/src/Fulfillment.Application/ActivityFixture.cs
++++ b/src/Fulfillment.Application/ActivityFixture.cs
+@@ -33,2 +33,4 @@
+                 || pattern == "warehouses/{warehouse}/delivery-policy"
++                || pattern == "warehouses/{warehouse}/delivery-policy/preview"
++                || pattern == "warehouses/{warehouse}/delivery-policy/v4"
+                 || (HttpMethods.IsPost(http.Request.Method) && pattern.StartsWith("orders/{id}/", StringComparison.Ordinal))))

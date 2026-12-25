@@ -1,0 +1,64 @@
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -1,6 +1,7 @@
+ <Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><AssemblyName>Fulfillment.Application</AssemblyName><RootNamespace>Fulfillment.Application</RootNamespace></PropertyGroup><ItemGroup><PackageReference Include="Npgsql" Version="[10.0.3]" /></ItemGroup><ItemGroup>
+ <PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.3fa9fad4]" />
+ <PackageReference Include="Cohesive.Adapters.AspNet" Version="[0.1.0-eval.3fa9fad4]" />
++<PackageReference Include="Cohesive" Version="[0.1.0-eval.f4783d41]" />
+ <PackageReference Include="Cohesive.Adapters.DurableTask" Version="[0.1.0-eval.54b97c78]" />
+ <PackageReference Include="Microsoft.DurableTask.Client.AzureManaged" Version="[1.25.0]" />
+ <PackageReference Include="Microsoft.DurableTask.Worker.AzureManaged" Version="[1.25.0]" />
+--- a/src/Fulfillment.Application/packages.lock.json
++++ b/src/Fulfillment.Application/packages.lock.json
+@@ -2,6 +2,15 @@
+   "version": 1,
+   "dependencies": {
+     "net10.0": {
++      "Cohesive": {
++        "type": "Direct",
++        "requested": "[0.1.0-eval.f4783d41, 0.1.0-eval.f4783d41]",
++        "resolved": "0.1.0-eval.f4783d41",
++        "contentHash": "L53IOCsjX/YlmSHJJi/iWKGvUCOJoOndl95N6GKfNxWZmxxHDVgNQSp/BDHNQbfHmwxdjW6xQOzptU9quZwJpQ==",
++        "dependencies": {
++          "Microsoft.Extensions.AsyncState": "10.0.0"
++        }
++      },
+       "Cohesive.Adapters.AspNet": {
+         "type": "Direct",
+         "requested": "[0.1.0-eval.3fa9fad4, 0.1.0-eval.3fa9fad4]",
+@@ -140,14 +149,6 @@
+         "resolved": "5.2.1",
+         "contentHash": "wHARzQA695jwwKreOzNsq54KiGqKP38tv8hi8e2FXDEC/sA6BtrX90tVPDkOfVu13PbEzr00TCV8coikl+D1Iw=="
+       },
+-      "Cohesive": {
+-        "type": "Transitive",
+-        "resolved": "0.1.0-eval.3fa9fad4",
+-        "contentHash": "8wr2npBbTgV1kOsU90WQhq/123mkdTJEZivxzeFDov3kvjzt7kTFSs0w+xqiWRmDbB9taNfX5MikoWQx1ivzgw==",
+-        "dependencies": {
+-          "Microsoft.Extensions.AsyncState": "10.0.0"
+-        }
+-      },
+       "Cohesive.Adapters.AzureStorage": {
+         "type": "Transitive",
+         "resolved": "0.1.0-eval.3fa9fad4",
+--- a/tests/Fulfillment.TestHost/packages.lock.json
++++ b/tests/Fulfillment.TestHost/packages.lock.json
+@@ -64,8 +64,8 @@
+       },
+       "Cohesive": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.3fa9fad4",
+-        "contentHash": "8wr2npBbTgV1kOsU90WQhq/123mkdTJEZivxzeFDov3kvjzt7kTFSs0w+xqiWRmDbB9taNfX5MikoWQx1ivzgw==",
++        "resolved": "0.1.0-eval.f4783d41",
++        "contentHash": "L53IOCsjX/YlmSHJJi/iWKGvUCOJoOndl95N6GKfNxWZmxxHDVgNQSp/BDHNQbfHmwxdjW6xQOzptU9quZwJpQ==",
+         "dependencies": {
+           "Microsoft.Extensions.AsyncState": "10.0.0"
+         }
+@@ -586,6 +586,7 @@
+       "fulfillment.application": {
+         "type": "Project",
+         "dependencies": {
++          "Cohesive": "[0.1.0-eval.f4783d41, 0.1.0-eval.f4783d41]",
+           "Cohesive.Adapters.AspNet": "[0.1.0-eval.3fa9fad4, 0.1.0-eval.3fa9fad4]",
+           "Cohesive.Adapters.DurableTask": "[0.1.0-eval.54b97c78, 0.1.0-eval.54b97c78]",
+           "Cohesive.Adapters.Postgres.Services": "[0.1.0-eval.3fa9fad4, 0.1.0-eval.3fa9fad4]",

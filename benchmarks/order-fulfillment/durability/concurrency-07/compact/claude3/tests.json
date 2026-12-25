@@ -1,0 +1,14 @@
+{
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "ok: admit 202, got 202 /fulfillment/results/NUIxNjAyMzM4N0Y3MERERDM1MDNEQjQ0MUU2RkFCQ0NGNEYzOTk3RTQzQzUzNkJERUM0MzZCNEQxNTlBMjlGOA\nok: recovered result: (200, {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"})\nok: stock 843180de-crash-sku == 6 (was 6)\nok: order submitted once\nok: one reservation\nok: replay returns original receipt\nok: conflict preserved\nok: completed result retained after restart\nok: replay after restart returns original receipt\nok: conflict after restart\nok: stock 843180de-crash-sku == 6 (was 6)\nok: blank id is 400\nok: malformed json 400\nok: unknown op 404\nok: all six acknowledged\nok: no contention failures: 200,200,200,200,200,200\nok: exactly three fit\nok: three rejected\nok: stock 843180de-scarce == 0 (was 0)\nok: order s1 state matches outcome\nok: order s1 reservation matches outcome\nok: order s2 state matches outcome\nok: order s2 reservation matches outcome\nok: order s3 state matches outcome\nok: order s3 reservation matches outcome\nok: order s4 state matches outcome\nok: order s4 reservation matches outcome\nok: order s5 state matches outcome\nok: order s5 reservation matches outcome\nok: order s6 state matches outcome\nok: order s6 reservation matches outcome\nok: admitted six more\nok: completed after repeated restarts\nok: completed after repeated restarts\nok: completed after repeated restarts\nok: completed after repeated restarts\nok: completed after repeated restarts\nok: completed after repeated restarts\nok: stock 843180de-plenty == 88 (was 88)\nok: non-draft rejected: {\"status\":\"Rejected\",\"outcome\":\"OrderRejected\"}\nok: stock 843180de-plenty == 88 (was 88)\nok: missing order outcome\nALL PASSED\n"
+}

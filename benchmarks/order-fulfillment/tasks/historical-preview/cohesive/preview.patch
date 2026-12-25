@@ -1,0 +1,23 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -26,4 +26,5 @@
+     IEntityAuditReader audit = null!;
+     HoldHistory holds = null!;
++    OrderPreview preview = null!;
+     IEntityAuditReader stockAudit = null!;
+     HostedServiceProcess<FulfillOrder, FulfillmentResult> hosted = null!;
+@@ -74,5 +75,7 @@
+             undatedDay: configuration.GetValue<DateOnly?>("CertifiedShipmentDay"));
+         audit = persistence.Audit(domain.Orders);
+-        holds = new(persistence.History(orderRuntime), changes);
++        var history = persistence.History(orderRuntime);
++        holds = new(history, changes);
++        preview = new(history, changes);
+         stockAudit = persistence.Audit(domain.Inventory);
+         orders = persistence.Repository(domain.Orders, transitionReceipts: receiptStorage);
+@@ -140,4 +143,5 @@
+     {
+         Activity.Map(app, audit, stockAudit);
++        app.MapPost("/orders/{id}/revisions/{revision}/preview", preview.Run);
+         app.MapGet("/orders/{id}/revisions/{revision}/hold", holds.Read);
+         app.MapGet("/orders/{id}/revisions/{revision}",

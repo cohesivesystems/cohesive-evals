@@ -1,0 +1,132 @@
+{
+  "patchSha256": "54e1abb3a2e887c11ea34e43deedebf5287c338574e9fc5eb38793b2def7a8a2",
+  "dispatchSha256": "c83e9e9bd0532a9caad2a852be3b86c18f0b79302ce8ceec82ffd4e9f27ef966",
+  "compliance": "passed",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Cohesive.Processes.StartAdmission.v1",
+          "status": "Completed",
+          "activities": []
+        },
+        {
+          "workflow": "Cohesive.Processes.Sequential.v1",
+          "status": "Completed",
+          "activities": [
+            {
+              "id": 0,
+              "name": "Cohesive.Processes.HostOperation.v1",
+              "completed": true
+            },
+            {
+              "id": 1,
+              "name": "Cohesive.Processes.HostOperation.v1",
+              "completed": true
+            },
+            {
+              "id": 2,
+              "name": "Cohesive.Processes.HostOperation.v1",
+              "completed": true
+            },
+            {
+              "id": 3,
+              "name": "Cohesive.Processes.HostOperation.v1",
+              "completed": true
+            },
+            {
+              "id": 4,
+              "name": "Cohesive.Processes.HostOperation.v1",
+              "completed": true
+            },
+            {
+              "id": 5,
+              "name": "Cohesive.Processes.HostOperation.v1",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Cohesive.Processes.StartAdmission.v1",
+          "status": "Completed",
+          "activities": []
+        },
+        {
+          "workflow": "Cohesive.Processes.Sequential.v1",
+          "status": "Completed",
+          "activities": [
+            {
+              "id": 0,
+              "name": "Cohesive.Processes.HostOperation.v1",
+              "completed": true
+            },
+            {
+              "id": 1,
+              "name": "Cohesive.Processes.HostOperation.v1",
+              "completed": true
+            },
+            {
+              "id": 2,
+              "name": "Cohesive.Processes.HostOperation.v1",
+              "completed": true
+            },
+            {
+              "id": 3,
+              "name": "Cohesive.Processes.HostOperation.v1",
+              "completed": true
+            },
+            {
+              "id": 4,
+              "name": "Cohesive.Processes.HostOperation.v1",
+              "completed": true
+            },
+            {
+              "id": 5,
+              "name": "Cohesive.Processes.HostOperation.v1",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

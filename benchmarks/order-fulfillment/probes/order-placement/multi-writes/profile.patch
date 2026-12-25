@@ -1,0 +1,66 @@
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -42,4 +42,13 @@
+ static class RunPairs
+ {
++    // Activity clocks are diagnostic only. A request owns its list across awaits.
++    static readonly AsyncLocal<List<(string Sql, long Ns)>?> Current = new();
++    static readonly Dictionary<string, int> Commands = new();
++    static int Command(string sql)
++    {
++        if (!Commands.TryGetValue(sql, out var index)) Commands.Add(sql, index = Commands.Count);
++        return index;
++    }
++
+     const int Clients = 8;
+     static Basket Input(int i, int pairs, bool reverse)
+@@ -137,4 +146,5 @@
+         var requests = ids.Select(i => Input(i, pairs, (i+round+trial)%2 != 0)).ToArray();
+         if (scenario != "opposed") requests = requests.Select(x => x.Ordered()).ToArray();
++        var spans = ids.Select(_ => new List<(string Sql, long Ns)>()).ToArray();
+         var ticks = new long[count];
+         var states = new string?[count];
+@@ -142,4 +152,5 @@
+         async Task Place(int i)
+         {
++            Current.Value = spans[i];
+             long start = Stopwatch.GetTimestamp();
+             var input = requests[i];
+@@ -164,5 +175,6 @@
+         long allocated = GC.GetTotalAllocatedBytes(true)-memory;
+         await Fixture.VerifyPairs(db, pairs, count, ids);
+-        return new { arm, scenario, round, pairs, elapsed, cpuNs, allocated, ticks, states, retries,
++        var calls = spans.Select(list => list.Select(c => new { command = Command(c.Sql), ns = c.Ns }).ToArray()).ToArray();
++        return new { calls, arm, scenario, round, pairs, elapsed, cpuNs, allocated, ticks, states, retries,
+             first = requests.Select(x => x.First), second = requests.Select(x => x.Second), verified = count };
+     }
+@@ -192,4 +204,16 @@
+             var checks = new Dictionary<string, object>();
+             foreach (var (arm, store) in stores) checks.Add(arm, await Check(db, store));
++            using var listener = new ActivityListener
++            {
++                ShouldListenTo = source => source.Name == "Npgsql",
++                Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
++                ActivityStopped = activity =>
++                {
++                    if (Current.Value is { } list)
++                        list.Add((activity.GetTagItem("db.query.text") as string ?? activity.DisplayName,
++                            activity.Duration.Ticks * 100));
++                }
++            };
++            ActivitySource.AddActivityListener(listener);
+             var samples = new List<object>();
+             string[] scenarios = ["disjoint", "ordered", "opposed"];
+@@ -200,4 +224,5 @@
+             {
+                 int index = (round+3+trial+step)%3;
++                if (scenarios[index] != "ordered") continue;
+                 for (int j = 0; j < arms.Length; ++j)
+                 {
+@@ -209,5 +234,5 @@
+             Console.WriteLine(JsonSerializer.Serialize(new
+             {
+-                trial, count, rounds, warmups, timeout, checks, frequency = Stopwatch.Frequency,
++                commands = Commands.OrderBy(c => c.Value).Select(c => c.Key), trial, count, rounds, warmups, timeout, checks, frequency = Stopwatch.Frequency,
+                 strategies = new { sdk = "Atomic", ef = "EF Core", csharp = "Npgsql" }, samples
+             }));

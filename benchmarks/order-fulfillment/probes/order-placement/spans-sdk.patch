@@ -1,0 +1,129 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
+@@ -14,6 +14,38 @@
+ using Npgsql;
+
+ namespace Cohesive.Adapters.Postgres;
++
++// Diagnostic export only. One serial gated transaction can run at a time.
++// Nontransactional order readback does not touch these counters.
++public sealed class PlacementSpans
++{
++    public static PlacementSpans? Current;
++    public static long Now => System.Diagnostics.Stopwatch.GetTimestamp();
++    public long Wait { get; set; }
++    public long Attempt { get; set; }
++    public long Open { get; set; }
++    public long Reads { get; set; }
++    public long Writes { get; set; }
++    public long Insert { get; set; }
++    public long Prepare { get; set; }
++    public long Commit { get; set; }
++    public int ReadCalls { get; set; }
++    public int WriteCalls { get; set; }
++    public static void Read(long start)
++    {
++        if (Current is not { } spans) return;
++        spans.Reads += Now - start;
++        spans.ReadCalls++;
++    }
++    public static void Write(long start, bool create)
++    {
++        if (Current is not { } spans) return;
++        var ticks = Now - start;
++        spans.Writes += ticks;
++        if (create) spans.Insert += ticks;
++        spans.WriteCalls++;
++    }
++}
+
+ public sealed partial class PostgresPersistenceRegistration
+ {
+@@ -189,12 +221,14 @@
+         {
+             if (activation.AuthorityScope != scope)
+                 throw new UnauthorizedAccessException("The invocation is outside the bound authority or tenant.");
++            var opened = PlacementSpans.Now;
+             var connection = await source.OpenConnectionAsync(context.CancellationToken).ConfigureAwait(false);
+             try
+             {
+                 var tx = await connection.BeginTransactionAsync(isolation, context.CancellationToken).ConfigureAwait(false);
+                 if (admit is not null)
+                     await admit(context, tx).ConfigureAwait(false);
++                if (PlacementSpans.Current is { } spans) spans.Open = PlacementSpans.Now - opened;
+                 return new Session(connection, tx, operations);
+             }
+             catch
+@@ -260,12 +294,14 @@
+         public ValueTask<ProcessSignalTargetResult> ResolveSignalTargetAsync(OperationContext context, ProcessSignalTargetResolution resolution) =>
+             throw new NotSupportedException("An atomic PostgreSQL Process cannot emit signals.");
+
+-        public ValueTask CommitAsync(CancellationToken cancellationToken)
++        public async ValueTask CommitAsync(CancellationToken cancellationToken)
+         {
+             if (Interlocked.CompareExchange(ref state, Closed, Idle) != Idle)
+                 throw new InvalidOperationException("Atomic session is busy or closed.");
+             lastLock = default;
+-            return new(transaction.CommitAsync(cancellationToken));
++            var start = PlacementSpans.Now;
++            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
++            if (PlacementSpans.Current is { } spans) spans.Commit = PlacementSpans.Now - start;
+         }
+
+         public async ValueTask DisposeAsync()
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresLocalTransaction.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresLocalTransaction.cs
+@@ -137,10 +137,12 @@
+         if (before is null || (expected.HasValue && before.ConcurrencyToken != expected.Value)) return null;
+         if (authorize is not null && !await authorize(context, before).ConfigureAwait(false))
+             throw new UnauthorizedAccessException("Access to the locked entity was denied.");
++        var started = PlacementSpans.Now;
+         var decision = TransitionReferenceInterpreter.DecideFullState(plan, invocation, input,
+             PortableValue.Concrete(plan.Definition.Observation, before.Entity.Observation.Value));
+         if (!decision.Emissions.IsEmpty) throw new NotSupportedException("Local state transitions cannot dispatch emitted interactions.");
+         var projected = TransitionStateProjector.ApplyToEntity(EntityDefinition, id, decision, before.Entity);
++        if (PlacementSpans.Current is { } spans) spans.Prepare += PlacementSpans.Now - started;
+         if (decision.GuaranteeDemands.CommitRequired)
+             await WriteLocalRow(context, transaction, partition, new(projected.Snapshot, before.ConcurrencyToken)).ConfigureAwait(false);
+         return (decision, projected.Snapshot.Observation.Value);
+@@ -156,8 +158,11 @@
+             command.Connection = transaction.Connection;
+             command.Transaction = transaction;
+             BindReadParameters(command, lockByPartition.Template, id, partition);
++            var start = PlacementSpans.Now;
+             await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+-            snapshot = await reader.ReadAsync(token).ConfigureAwait(false) ? ReadSnapshot(reader, null) : null;
++            var present = await reader.ReadAsync(token).ConfigureAwait(false);
++            PlacementSpans.Read(start);
++            snapshot = present ? ReadSnapshot(reader, null) : null;
+         }
+         catch
+         {
+@@ -176,6 +181,7 @@
+         CompiledTransitionPlan plan, PortableValue input, ActivationId invocation,
+         Func<OperationContext, EntitySnapshot, ValueTask<bool>> authorize)
+     {
++        var started = PlacementSpans.Now;
+         var decision = TransitionReferenceInterpreter.DecideCreation(plan, invocation, input);
+         if (!decision.Emissions.IsEmpty)
+             throw new NotSupportedException("Local creation cannot dispatch emitted interactions.");
+@@ -184,6 +190,7 @@
+
+         var candidate = TransitionStateProjector.ApplyToEntity(EntityDefinition, id, decision).Snapshot;
+         var write = new EntityWriteRequest(candidate);
++        if (PlacementSpans.Current is { } spans) spans.Prepare += PlacementSpans.Now - started;
+         ValidateLocalWrite(partition, write);
+         // Authorization sees the complete candidate before any SQL. Only a persisted
+         // row has a PostgreSQL concurrency token.
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresEntityRepository.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresEntityRepository.cs
+@@ -393,7 +393,9 @@
+             command.Connection = connection;
+             command.Transaction = transaction;
+             BindWriteParameters(command.Parameters, plan.Template, write);
++            var start = PlacementSpans.Now;
+             var token = await command.ExecuteScalarAsync(context.CancellationToken).ConfigureAwait(false);
++            PlacementSpans.Write(start, createOnly);
+             if (token is not uint transactionId)
+             {
+                 throw new ObservationConcurrencyConflictException(

@@ -1,0 +1,295 @@
+--- /dev/null
++++ b/src/feeds.ts
+@@ -0,0 +1,192 @@
++import { createHash } from "node:crypto";
++import { type Context, Effect } from "effect";
++import type { FastifyInstance, FastifyRequest } from "fastify";
++import type pg from "pg";
++import { Import, Intake, Reschedule } from "./intake.js";
++
++type Run = <A>(effect: Effect.Effect<A, never, Context.Service.Identifier<typeof Intake>>) => Promise<A>;
++type Order = { externalId: string; revision: number; quantity: number; sku: string;
++  requestedShipDate?: string; deliveryNote?: string };
++type Carton = { number: string; version: number; item: string; pack: { cartons: number; unitsPerCarton: number };
++  requestedShipDate?: string; deliveryNote?: string };
++type Change = { externalId: string; revision: number; publishedAt: number };
++type Page = { after: string; changes: Change[] };
++type Path = { Params: { id: string; revision: string } };
++const key = (change: Pick<Change, "externalId" | "revision">) => JSON.stringify([change.externalId, change.revision]);
++
++async function cursor(db: pg.Pool, partner: string): Promise<string | null> {
++  const { rows } = await db.query("SELECT token FROM feed_progress WHERE partner=$1", [partner]);
++  return rows[0]?.token ?? null;
++}
++
++async function report(db: pg.Pool, partner: string, pages: Page[]) {
++  const token = await cursor(db, partner);
++  const end = token === null ? -1 : pages.findIndex(page => page.after === token);
++  if (token !== null && end < 0) return null;
++  const { rows } = await db.query('SELECT external_id AS "externalId", revision FROM feed_issues WHERE partner=$1 AND NOT resolved', [partner]);
++  const open = new Set(rows.map(key));
++  const now = Number(process.env.Coverage__Now);
++  const seen = new Set<string>();
++  const unresolved = [];
++  let processed = 0, covered = 0, through = 0, lagSeconds = 0;
++  for (const [index, page] of pages.entries()) {
++    for (const change of page.changes) {
++      const id = key(change);
++      if (seen.has(id)) continue;
++      seen.add(id);
++      if (index <= end) processed++;
++      if (index <= end && !open.has(id)) {
++        covered++;
++        if (through === seen.size - 1) through++;
++      } else {
++        const ageSeconds = now - change.publishedAt;
++        lagSeconds = Math.max(lagSeconds, ageSeconds);
++        if (index <= end) unresolved.push({ externalId: change.externalId, revision: change.revision,
++          ageSeconds, reason: "InvalidPack" });
++      }
++    }
++  }
++  return { partner, announced: seen.size, processed, covered, through, lagSeconds, unresolved };
++}
++
++export async function registerFeeds(app: FastifyInstance, db: pg.Pool, run: Run) {
++  const env = process.env;
++  const manifest: Record<string, Page[]> = JSON.parse(env.Coverage__Manifest!);
++  const live = env.PartnerFeed__Partner!, cartons = env.CartonFeed__Partner!;
++  const credential = (req: FastifyRequest) => req.headers.authorization;
++  const actors = new Map([["Bearer " + env.ACTIVITY_A, "operator-a"], ["Bearer " + env.ACTIVITY_B, "operator-b"]]);
++  const partners = new Map([["Bearer " + env.partner_a, live], ["Bearer " + env.partner_b, cartons]]);
++  await db.query(`
++    CREATE TABLE IF NOT EXISTS feed_progress(partner text PRIMARY KEY, token text NOT NULL);
++    CREATE TABLE IF NOT EXISTS feed_issues(partner text, external_id text, revision integer,
++      resolved boolean NOT NULL DEFAULT false, PRIMARY KEY(partner, external_id, revision));
++  `);
++  const state = (id: string) => run(Effect.gen(function* () {
++    const orders = yield* Intake;
++    return yield* orders.get(Intake.ref(id));
++  }));
++
++  async function accept(partner: string, row: Order) {
++    const { externalId, revision, quantity, sku, requestedShipDate = "", deliveryNote = "" } = row;
++    const id = createHash("sha256").update(JSON.stringify([partner, externalId])).digest("hex");
++    const tx = await db.connect();
++    try {
++      await tx.query("BEGIN");
++      const stock = await tx.query("SELECT available FROM inventory WHERE sku=$1 FOR UPDATE", [sku]);
++      const prior = await state(id);
++      if (revision === 1 && prior.revision && prior.original !== quantity) throw Error("Conflicting order");
++      const { rows } = await tx.query("SELECT quantity FROM reservations WHERE id=$1", [id]);
++      const delta = (revision > prior.revision ? quantity : prior.quantity) - (rows[0]?.quantity ?? 0);
++      if (!stock.rowCount || stock.rows[0].available < delta) throw Error("Insufficient stock");
++      // The feed advances only after the mirror commits. Retry an interrupted mirror
++      // from the aggregate's accepted quantity, even for an already-seen revision.
++      if (revision > prior.revision) {
++        await run(Effect.gen(function* () {
++          const orders = yield* Intake;
++          yield* orders.send(new Import({ id, partner, externalId, revision, quantity, requestedShipDate, deliveryNote }));
++        }));
++      }
++      if (delta) {
++        const units = (await state(id)).quantity;
++        await tx.query("INSERT INTO orders(id,status,remaining) VALUES ($1,'Submitted',$2) ON CONFLICT(id) DO UPDATE SET remaining=excluded.remaining", [id, units]);
++        await tx.query("INSERT INTO reservations VALUES ($1,$1,$2,$3) ON CONFLICT(id) DO UPDATE SET quantity=excluded.quantity", [id, sku, units]);
++        await tx.query("UPDATE inventory SET available=available-$2 WHERE sku=$1", [sku, delta]);
++      }
++      await tx.query("UPDATE feed_issues SET resolved=true WHERE partner=$1 AND external_id=$2 AND revision=$3 AND NOT resolved", [partner, externalId, revision]);
++      await tx.query("COMMIT");
++      return { orderId: id, partner, externalId, revision };
++    } catch (error) {
++      await tx.query("ROLLBACK");
++      throw error;
++    } finally {
++      tx.release();
++    }
++  }
++
++  async function poll(partner: string) {
++    const after = await cursor(db, partner);
++    const options = { signal: AbortSignal.timeout(3000) };
++    let next: string;
++    if (partner === cartons) {
++      const response = await fetch(env.CartonFeed__Url + "/changes", {
++        ...options, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ after })
++      });
++      if (!response.ok) throw Error("Carton poll failed");
++      const page: { changes: Carton[]; continuation: string } = await response.json();
++      for (const row of page.changes) {
++        const { cartons, unitsPerCarton } = row.pack;
++        const quantity = cartons * unitsPerCarton;
++        if (cartons <= 0 || unitsPerCarton <= 0 || quantity > 2147483647) {
++          await db.query("INSERT INTO feed_issues(partner,external_id,revision) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
++            [partner, row.number, row.version]);
++        } else {
++          await accept(partner, { ...row, externalId: row.number, revision: row.version, sku: row.item, quantity });
++        }
++      }
++      next = page.continuation;
++    } else {
++      const url = new URL("/orders", env.PartnerFeed__Url);
++      if (after) url.searchParams.set("cursor", after);
++      const response = await fetch(url, options);
++      if (!response.ok) throw Error("Live poll failed");
++      const page: { orders: Order[]; nextCursor: string } = await response.json();
++      for (const row of page.orders) await accept(partner, row);
++      next = page.nextCursor;
++    }
++    if (next && next !== after) await db.query(
++      "INSERT INTO feed_progress VALUES ($1,$2) ON CONFLICT(partner) DO UPDATE SET token=excluded.token", [partner, next]);
++  }
++
++  app.post<{ Body: Order }>("/partner/submit-order", async (req, reply) => {
++    const partner = partners.get(credential(req)!);
++    if (!partner) return reply.code(403).send();
++    if (req.body.revision !== 1 || req.body.quantity < 1) return reply.code(400).send();
++    return accept(partner, req.body);
++  });
++  await app.register(async api => {
++    api.addHook("onRequest", async (req, reply) => {
++      const token = credential(req);
++      if (!actors.has(token!)) return reply.code(partners.has(token!) || token === "Bearer " + env.ACTIVITY_Bot ? 403 : 401).send();
++    });
++    api.get<{ Params: { partner: string } }>("/partners/:partner/coverage", async (req, reply) => {
++      const { partner } = req.params;
++      if (!Object.hasOwn(manifest, partner)) return reply.code(404).send();
++      return await report(db, partner, manifest[partner]) ?? reply.code(503).send();
++    });
++    api.get<{ Params: { partner: string; number: string; revision: string } }>(
++      "/partners/:partner/issues/:number/:revision", async (req, reply) => {
++        const { partner, number, revision } = req.params;
++        const { rows } = await db.query("SELECT resolved FROM feed_issues WHERE partner=$1 AND external_id=$2 AND revision=$3",
++          [partner, number, revision]);
++        return rows.length ? { partner, externalId: number, revision: Number(revision),
++          reason: "InvalidPack", resolved: rows[0].resolved } : reply.code(404).send();
++      });
++    api.get<Path>("/orders/:id/origin", async ({ params: { id } }, reply) => {
++      const { partner, externalId, revision } = await state(id);
++      return revision ? { orderId: id, partner, externalId, revision } : reply.code(404).send();
++    });
++    api.get<Path>("/orders/:id/delivery", async ({ params: { id } }, reply) => {
++      const { revision, requestedShipDate, deliveryNote, protectedBy } = await state(id);
++      return revision ? { requestedShipDate, deliveryNote, protectedBy } : reply.code(404).send();
++    });
++    api.get<Path>("/orders/:id/decisions/:revision", async ({ params }, reply) => {
++      const value = (await state(params.id)).dates[params.revision];
++      return value ? { ...value, reason: "ManualOverride", field: "requestedShipDate", label: "Ship date" } : reply.code(404).send();
++    });
++    api.post<Path & { Body: { requestedShipDate: string } }>("/orders/:id/delivery", async (req, reply) => {
++      const id = req.params.id;
++      if (!(await state(id)).revision) return reply.code(404).send();
++      const operator = actors.get(credential(req)!)!;
++      await run(Effect.gen(function* () {
++        const orders = yield* Intake;
++        yield* orders.send(new Reschedule({ id, operator, date: req.body.requestedShipDate }));
++      }));
++      return reply.code(204).send();
++    });
++  });
++  for (const partner of [cartons, live]) {
++    const every = Number(partner === live ? env.PartnerFeed__IntervalMs : env.CartonFeed__IntervalMs);
++    const tick = () => poll(partner).catch(error => console.error(error)).finally(() => setTimeout(tick, every));
++    void tick();
++  }
++}
+--- /dev/null
++++ b/src/intake.ts
+@@ -0,0 +1,51 @@
++import * as Domain from "@alchemy.run/domain";
++import { Schema } from "effect";
++
++const origin = { partner: Schema.String, externalId: Schema.String, revision: Schema.Int };
++const delivery = { requestedShipDate: Schema.String, deliveryNote: Schema.String };
++const fields = { ...origin, ...delivery, quantity: Schema.Int };
++const decision = Schema.Struct({
++  requested: Schema.String, retained: Schema.String, protectedBy: Schema.String
++});
++const state = Schema.Struct({
++  ...fields, protectedBy: Schema.String, original: Schema.Int,
++  dates: Schema.Record(Schema.String, decision)
++});
++const edit = { operator: Schema.String, date: Schema.String };
++const id = Schema.String;
++export class ImportedOrder extends Domain.Event("ImportedOrder", fields) {}
++export class DateAssigned extends Domain.Event("DateAssigned", edit) {}
++export class Import extends Domain.Command("Import", { input: { id, ...fields }, events: [ImportedOrder] }) {}
++export class Reschedule extends Domain.Command("Reschedule", { input: { id, ...edit }, events: [DateAssigned] }) {}
++
++function amend(prior: typeof state.Type, event: ImportedOrder): typeof state.Type {
++  const { partner, externalId, revision, quantity, requestedShipDate, deliveryNote } = event;
++  const { protectedBy, dates } = prior;
++  const blocked = protectedBy && requestedShipDate && requestedShipDate !== prior.requestedShipDate;
++  return {
++    ...prior, partner, externalId, revision, quantity, original: prior.original || quantity,
++    requestedShipDate: protectedBy ? prior.requestedShipDate : requestedShipDate || prior.requestedShipDate,
++    deliveryNote: deliveryNote || prior.deliveryNote,
++    dates: blocked ? { ...dates, [revision]: {
++      requested: requestedShipDate, retained: prior.requestedShipDate, protectedBy
++    } } : dates
++  };
++}
++
++export class Intake extends Domain.Aggregate("Intake", {
++  id, state, commands: [Import, Reschedule],
++  initial: { partner: "", externalId: "", revision: 0, quantity: 0, original: 0,
++    requestedShipDate: "", deliveryNote: "", protectedBy: "", dates: {} },
++  keyOf: command => command.id,
++  decide: {
++    Import: (prior, next) => next.revision <= prior.revision ? [] : [new ImportedOrder({
++      partner: next.partner, externalId: next.externalId, revision: next.revision,
++      quantity: next.quantity, requestedShipDate: next.requestedShipDate, deliveryNote: next.deliveryNote
++    })],
++    Reschedule: (_, { date, operator }) => [new DateAssigned({ date, operator })]
++  },
++  evolve: {
++    ImportedOrder: amend,
++    DateAssigned: (prior, event) => ({ ...prior, protectedBy: event.operator, requestedShipDate: event.date })
++  }
++}) {}
+--- a/src/native.mjs
++++ b/src/native.mjs
+@@ -23,7 +23,7 @@
+ }
+
+ let runtime;
+-function model() {
++export function model() {
+   if (!runtime) {
+     const env = process.env;
+     const url = new URL("postgres://localhost");
+--- a/src/order.ts
++++ b/src/order.ts
+@@ -1,3 +1,4 @@
++import { Intake } from "./intake.js";
+ import * as Domain from "@alchemy.run/domain";
+ import { Schema } from "effect";
+
+@@ -80,4 +81,4 @@
+   evolve
+ }) {}
+
+-export class Fulfillment extends Domain.Model("Fulfillment", { aggregates: [Shipment] }) {}
++export class Fulfillment extends Domain.Model("Fulfillment", { aggregates: [Shipment, Intake] }) {}
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -1,3 +1,4 @@
++import { registerFeeds } from "./feeds.js";
+ import { parseBody } from "./input.js";
+ import { registerBalance } from "./balance.js";
+ import { registerCatalog } from "./catalog.js";
+@@ -5,7 +6,7 @@
+ import { seed } from "./seed.js";
+ import Fastify from "fastify";
+ import pg from "pg";
+-import { install, runOrder, recover } from "./native.mjs";
++import { install, runOrder, recover, model } from "./native.mjs";
+
+ const db = new pg.Pool();
+ const app = Fastify({ routerOptions: { maxParamLength: 2048 } });
+@@ -70,4 +71,5 @@
+   }
+ });
+
++await registerFeeds(app, db, effect => model().runPromise(effect));
+ await app.listen({ host: "127.0.0.1", port: Number(process.env.PORT ?? 5088) });

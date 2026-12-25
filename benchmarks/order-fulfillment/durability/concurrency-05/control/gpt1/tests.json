@@ -1,0 +1,14 @@
+{
+  "kind": "failed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 1,
+  "output": "System.InvalidOperationException: The process must retain the four separate fulfillment transition calls.\n   at Fulfillment.RecoveryTests.RecoverySuite.Require(Boolean condition, String description) in /tmp/work/tests/Fulfillment.RecoveryTests/RecoverySuite.cs:line 368\n   at Fulfillment.RecoveryTests.RecoverySuite.VerifyProcessDefinition() in /tmp/work/tests/Fulfillment.RecoveryTests/RecoverySuite.cs:line 51\n   at Fulfillment.RecoveryTests.RecoverySuite.Run(String application, CancellationToken cancellation) in /tmp/work/tests/Fulfillment.RecoveryTests/RecoverySuite.cs:line 37\n   at Fulfillment.RecoveryTests.RecoverySuite.Run(String application, CancellationToken cancellation) in /tmp/work/tests/Fulfillment.RecoveryTests/RecoverySuite.cs:line 42\n   at Program.<Main>$(String[] args) in /tmp/work/tests/Fulfillment.RecoveryTests/Program.cs:line 12\n"
+}

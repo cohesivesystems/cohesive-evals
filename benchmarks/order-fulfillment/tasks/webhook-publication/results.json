@@ -1,0 +1,180 @@
+{
+  "sdkRevision": "51d3844b5d51dd348c5948fd7f5ff092333e61d8",
+  "sdkManifest": "2c0322c06f2563a9c3035f89a1d88608abd3ba65afaa8b9dea5b700d7aa7507c",
+  "nativeImage": "sha256:938d3bdd8bd30fa2441299a70fb851ab85b972ba3b806a5716355e34f9333234",
+  "references": {
+    "conventional": {
+      "kind": "passed",
+      "source": "f3a60f29dbe5f93c78a63505225a8767b857def769771f6612b77b04e3458556",
+      "database": "2f7a4c869a24a43f80dbca0c1cc32f8abc62f873ac064ebfd6c3350e1e2d8738",
+      "schedules": [
+        {
+          "seed": 1071,
+          "variant": "cancel-first",
+          "checks": 68,
+          "customerCommits": 0
+        },
+        {
+          "seed": 1072,
+          "variant": "ship-first",
+          "checks": 69,
+          "customerCommits": 1
+        },
+        {
+          "seed": 1073,
+          "variant": "race",
+          "checks": 57,
+          "customerCommits": 0
+        },
+        {
+          "seed": 1074,
+          "variant": "race",
+          "checks": 59,
+          "customerCommits": 0
+        },
+        {
+          "seed": 1075,
+          "variant": "race",
+          "checks": 57,
+          "customerCommits": 0
+        }
+      ],
+      "rollback": "witnessed, unchanged and silent",
+      "delivery": {
+        "attempts": 3,
+        "beforeCrash": 1,
+        "customerCommits": 2,
+        "acknowledgedRemaining": [
+          0,
+          1
+        ],
+        "quietRestart": true
+      },
+      "parent": "6548a0e0a922b4abb048428428a2dd9ea1bea36033d2e529f39fc97f700b9207"
+    },
+    "cohesive": {
+      "kind": "passed",
+      "source": "0dd878f74f825ffc613dc01776d80492cb3035d30ab8ad67c70dc9c93a19edcf",
+      "database": "cbdf2895df79a8d98ab7e553ab6ecf960b058a7462c52d8f4e37bc48168c7ca9",
+      "schedules": [
+        {
+          "seed": 1071,
+          "variant": "cancel-first",
+          "checks": 68,
+          "customerCommits": 0
+        },
+        {
+          "seed": 1072,
+          "variant": "ship-first",
+          "checks": 69,
+          "customerCommits": 1
+        },
+        {
+          "seed": 1073,
+          "variant": "race",
+          "checks": 57,
+          "customerCommits": 0
+        },
+        {
+          "seed": 1074,
+          "variant": "race",
+          "checks": 59,
+          "customerCommits": 0
+        },
+        {
+          "seed": 1075,
+          "variant": "race",
+          "checks": 57,
+          "customerCommits": 0
+        }
+      ],
+      "rollback": "witnessed, unchanged and silent",
+      "delivery": {
+        "attempts": 3,
+        "beforeCrash": 1,
+        "customerCommits": 2,
+        "acknowledgedRemaining": [
+          0,
+          1
+        ],
+        "quietRestart": true
+      },
+      "parent": "16142b9ac9020c26ac0d57f3df7a745f850ea579737ae8e9946b10d63bda8272"
+    },
+    "alchemy": {
+      "kind": "passed",
+      "source": "76e5d187926d992627b876805790eaa0a8fc9b887bd217ecab5521cf41255f16",
+      "database": "cb645b23ea197a8b680d1512137ef0d8da4ab062a1f7cf4338ebec9b937b6578",
+      "schedules": [
+        {
+          "seed": 1071,
+          "variant": "cancel-first",
+          "checks": 68,
+          "customerCommits": 0
+        },
+        {
+          "seed": 1072,
+          "variant": "ship-first",
+          "checks": 69,
+          "customerCommits": 1
+        },
+        {
+          "seed": 1073,
+          "variant": "race",
+          "checks": 57,
+          "customerCommits": 1
+        },
+        {
+          "seed": 1074,
+          "variant": "race",
+          "checks": 59,
+          "customerCommits": 0
+        },
+        {
+          "seed": 1075,
+          "variant": "race",
+          "checks": 57,
+          "customerCommits": 0
+        }
+      ],
+      "rollback": "witnessed, unchanged and silent",
+      "delivery": {
+        "attempts": 3,
+        "beforeCrash": 1,
+        "customerCommits": 2,
+        "acknowledgedRemaining": [
+          0,
+          1
+        ],
+        "quietRestart": true
+      },
+      "parent": "cb6e8bc0c2dccd9cc89d72bf225962047f2cef0503f5deaa0190bd033451b30a"
+    }
+  },
+  "controls": [
+    {
+      "arm": "alchemy",
+      "variant": "omitted",
+      "source": "cb6e8bc0c2dccd9cc89d72bf225962047f2cef0503f5deaa0190bd033451b30a",
+      "detected": "customer/before-crash"
+    },
+    {
+      "arm": "conventional",
+      "variant": "leaked",
+      "source": "691f0d83b75835b58dc5af99e725dbcfa30061fd147d69824a8b355cfa008a8f",
+      "detected": "rollback/silent"
+    },
+    {
+      "arm": "conventional",
+      "variant": "rotated",
+      "source": "95e03a0ee4be4f11d71faeb58a6284c34a0b19597fdfab04dc46bbd2b91f66c3",
+      "detected": "customer/immutable"
+    },
+    {
+      "arm": "cohesive",
+      "variant": "before",
+      "source": "d5ae8540704738c4d6f69c36e23afa63d6379b70d62b629767655bfcfdf019a6",
+      "detected": "customer/amount"
+    }
+  ]
+}

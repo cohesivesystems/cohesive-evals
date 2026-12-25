@@ -1,0 +1,4 @@
+FROM node:24-bookworm@sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624
+WORKDIR /opt/preview
+COPY package*.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund

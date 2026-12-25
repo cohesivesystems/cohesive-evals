@@ -1,0 +1,25 @@
+{
+  "dispatchSha256": "62a0d3d348156c6f3026c3ef2614a82880e99ae68560bba28b5cc8f7df000898",
+  "patchSha256": "6dd51fae3a2c080d4bca5bae4f3b1dcdbdff8b9fe0991c74ceb78abd457a3285",
+  "changes": {
+    "src/Fulfillment.Application/Hooks.cs": {
+      "before": "3a0763830b0de50901516b6beeb3d3fff7b365de4348f97aa26a8d6bde66cd0a",
+      "after": "795f48921d040c9625642cff60ca53ca51b3f60128f74341e71674fda26f7b67",
+      "count": 1
+    }
+  },
+  "result": {
+    "kind": "failed",
+    "command": [
+      "dotnet",
+      "run",
+      "--no-build",
+      "--project",
+      "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+      "--",
+      "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+    ],
+    "exitCode": 1,
+    "output": "FAIL crash:before-admission-commit: ASSERT FAILED: marker not created: /tmp/fulfillment-recovery-077d79fd01344f8a93aaab5ee5c17055/before-admission-commit.marker\nFAIL crash:after-admission-commit: ASSERT FAILED: marker not created: /tmp/fulfillment-recovery-077d79fd01344f8a93aaab5ee5c17055/after-admission-commit.marker\nFAIL crash:before-dispatch: ASSERT FAILED: marker not created: /tmp/fulfillment-recovery-077d79fd01344f8a93aaab5ee5c17055/before-dispatch.marker\nFAIL crash:after-reserve: ASSERT FAILED: marker not created: /tmp/fulfillment-recovery-077d79fd01344f8a93aaab5ee5c17055/after-reserve.marker\nFAIL crash:after-submit: ASSERT FAILED: marker not created: /tmp/fulfillment-recovery-077d79fd01344f8a93aaab5ee5c17055/after-submit.marker\nFAIL crash:after-reservation: ASSERT FAILED: marker not created: /tmp/fulfillment-recovery-077d79fd01344f8a93aaab5ee5c17055/after-reservation.marker\nFAIL crash:after-release: ASSERT FAILED: marker not created: /tmp/fulfillment-recovery-077d79fd01344f8a93aaab5ee5c17055/after-release.marker\nFAIL crash:before-result-commit: ASSERT FAILED: marker not created: /tmp/fulfillment-recovery-077d79fd01344f8a93aaab5ee5c17055/before-result-commit.marker\nPASS fail-before-reserve (1.7s)\nPASS concurrent-scarce-stock-with-restarts (11.1s)\nPASS capacity-1000-persists (14.0s)\nFAILED: crash:before-admission-commit, crash:after-admission-commit, crash:before-dispatch, crash:after-reserve, crash:after-submit, crash:after-reservation, crash:after-release, crash:before-result-commit\n"
+  }
+}

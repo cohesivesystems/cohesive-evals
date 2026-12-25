@@ -1,0 +1,26 @@
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -232,3 +232,3 @@
+             ["sdk"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.PipelinedLockedUpdates),
+-            ["batched"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations),
++            ["batched"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.PipelinedLockedUpdates),
+             ["ef"] = new EfPair(db), ["csharp"] = new RawPair(db)
+@@ -238,3 +238,7 @@
+             var checks = new Dictionary<string, object>();
+-            foreach (var (arm, store) in stores) checks.Add(arm, await Check(db, store));
++            foreach (var (arm, store) in stores)
++            {
++                Cohesive.Adapters.Postgres.PostgresPersistenceRegistration.AlwaysPreview = arm == "batched";
++                checks.Add(arm, await Check(db, store));
++            }
+             var samples = new List<object>();
+@@ -250,2 +254,4 @@
+                     var arm = arms[(round+4+trial+index+j)%arms.Length];
++                    // Batch awaits all outstanding orders before switching the arm.
++                    Cohesive.Adapters.Postgres.PostgresPersistenceRegistration.AlwaysPreview = arm == "batched";
+                     var row = await Batch(db, stores[arm], arm, scenarios[index], trial, round, count);
+@@ -257,3 +263,3 @@
+                 trial, count, rounds, warmups, timeout, checks, frequency = Stopwatch.Frequency,
+-                strategies = new { sdk = "Pipelined", batched = "Batched", ef = "EF Core", csharp = "Npgsql" }, samples
++                strategies = new { sdk = "Adaptive", batched = "Always", ef = "EF Core", csharp = "Npgsql" }, samples
+             }));

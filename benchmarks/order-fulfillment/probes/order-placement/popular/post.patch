@@ -1,0 +1,36 @@
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -176,4 +176,5 @@
+         string scenario, int trial, int round, int count)
+     {
++        Cohesive.Adapters.Postgres.PostgresPersistenceRegistration.DeferCreationEvaluation = arm == "batched";
+         bool shared = scenario != "ordered";
+         int pairs = shared ? Clients : Clients/2;
+@@ -181,5 +182,5 @@
+         var ids = Enumerable.Range(0, count).ToArray();
+         var requests = ids.Select(i => Input(i, pairs, scenario == "hot-last", shared)).ToArray();
+-        var clocks = ids.Select(_ => new long[10]).ToArray();
++        var clocks = ids.Select(_ => new long[11]).ToArray();
+         await using (var reset = db.CreateCommand("SELECT pg_stat_statements_reset()"))
+             await reset.ExecuteNonQueryAsync();
+@@ -232,5 +233,5 @@
+                 statements.Add(new { sql = reader.GetString(0), calls = reader.GetInt64(1), rows = reader.GetInt64(2),
+                     executionMs = reader.GetDouble(3), planningMs = reader.GetDouble(4) });
+-        var creation = clocks.Select(c => new { decide = c[6], project = c[7], count = c[8],
++        var creation = clocks.Select(c => new { decide = c[6], project = c[7], count = c[8], preview = c[10],
+             prepareBatch = c[9] == 0 ? 0 : c[2]-c[9] });
+         var client = clocks.Select(c => new { betweenLocks = c[1]-c[0], prepare = c[2]-c[1],
+@@ -259,5 +260,5 @@
+         {
+             ["sdk"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.PipelinedLockedUpdates),
+-            ["batched"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations),
++            ["batched"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.PipelinedLockedUpdates),
+             ["ef"] = new EfPair(db)
+         };
+@@ -295,5 +296,5 @@
+             {
+                 trial, count, rounds, warmups, timeout, checks, frequency = Stopwatch.Frequency,
+-                strategies = new { sdk = "Pipelined", batched = "Batched", ef = "EF Core" }, samples
++                strategies = new { sdk = "Overlap", batched = "Deferred", ef = "EF Core" }, samples
+             }));
+         }

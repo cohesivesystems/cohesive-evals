@@ -1,0 +1,38 @@
+{
+  "1-cli": {
+    "tree": "69cf3ea86239a8a02e89918e4a1413e2d40b0498ca391ff418ae6458ccb1d76a",
+    "exit": 0,
+    "checks": [
+      {
+        "name": "partner",
+        "status": "passed",
+        "code": null,
+        "message": null
+      },
+      {
+        "name": "payment",
+        "status": "passed",
+        "code": null,
+        "message": null
+      },
+      {
+        "name": "delivery-schema",
+        "status": "passed",
+        "code": null,
+        "message": null
+      }
+    ]
+  },
+  "2-source": {
+    "tree": "6cca7c171f9aac0ea9bbc8fd6432bdf6e76d2d0e2797f4646770907e11ac9f0d",
+    "exit": 1,
+    "checks": [
+      {
+        "name": "registration",
+        "status": "failed",
+        "code": "services.subjectSuccessConflict",
+        "message": "Operation 'pause-commitments' maps PartnerAdmission to [Accepted, NoContent, Forbidden, NotFound, Conflict]. Declare one empty success kind per operation. Use separate outcome types for Accepted (202) and NoContent (204). (Parameter 'outcomes')"
+      }
+    ]
+  }
+}

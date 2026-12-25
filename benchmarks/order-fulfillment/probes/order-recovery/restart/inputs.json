@@ -1,0 +1,46 @@
+{
+  "sdk": "bfc103bf286a8ad7d444162c82a1a020337670cf",
+  "sources": {
+    "CommitFault.cs": "bc95f7f177fb3607a5c37ce0c6de29fbdad3eff40fef1590de47075331cd5b1f",
+    "MeasuredStore.cs": "25514ee9ab88c48f4949f0d1affb3a7016f00364b15955382d5206aa17331d48",
+    "Program.cs": "77ed35ef1da9cab866aaafd1d4f23f6fc28c58be366e3ba45ce45c5df7dc3edc",
+    "Remote.cs": "f2af6572e8019cb90fbddba679fd4da0e4ba61b2d9b58879985f7baa5afad84b",
+    "Server.cs": "d48bc8fe2fc093752de4bacf40a3a67ed6ce396aedf8df4dcacdc8318332f8b4",
+    "Shipping.cs": "5a9472ed92ae6831e1470c6f06de46ebc28f69112556d1fa314d816e0c0329b9",
+    "Worker.cs": "bcc65e8ab7bcbfb32d1d78c484674a138ec0a2c6a94344d2ff91a29044ca8da7",
+    "matrix.csproj": "a091705e0978db9afba8234eac4d216e384e0fd3d857ee3fd0eb4a542d585c30",
+    "commit-loss.patch": "3599ac41301d33b63a8bc2f68d4cda46aaed51a278d564bcb8de7286886e52e8",
+    "restart.patch": "bb4504f32097a0865112f0a9f6dffb22e8558e93906a170501c31603b3f0e406"
+  },
+  "postgres": "postgres:17.10-alpine3.24",
+  "linux": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+  "binaries": {
+    "Cohesive.Adapters.Postgres.dll": "fa9c6b6049512264a9d622b137bf41880c6a9a651984875c569ba104726151db",
+    "Cohesive.Adapters.Sql.dll": "4dbb1b512c20f6d32680789c39953c03ac255e40eb6d910c13d78fc470a5a3f7",
+    "Cohesive.Processes.Distribution.dll": "b8a44023ca391a53042d027fc2647336e0f1a43c63bed22961d6b6bcfd3d3ec9",
+    "Cohesive.Processes.dll": "4fa8e5168de0703af40ef95a4fd2f97521bcdb32b0019528cf8930f848fa99a9",
+    "Cohesive.Relations.dll": "6f266bf2dd8f9f24483deb7df46451782973a73c8fa9c5ba906443543bd3874d",
+    "Cohesive.Storage.dll": "f6dcc5754da3f6d4daac7ea6283d201e4ca6393f6d4be3d9a3647e7684ca79ed",
+    "Cohesive.Transitions.dll": "3c44ccda08b1ddc4a945578fab6a214e036abb8183795b6ee28a95a2d8b39807",
+    "Cohesive.dll": "2b2697e8b106af81bcc4ed96f16ba242dae55feddcaa1602a8573118e112c56c",
+    "Microsoft.Extensions.AsyncState.dll": "2a8696c5eab5b020cec080925dcbc6f3bfe240fa83f275df40960c85f37e35f8",
+    "Microsoft.Extensions.DependencyInjection.AutoActivation.dll": "d60ba599b2ad871dc0f1e772ceb9fa6032ba77ce3f9fb78c9498596abf50390a",
+    "Npgsql.dll": "e2bcafe1660fe4543fe9dfcabed972ec8d32259e5ea8009462ce1de23c7034c2",
+    "matrix.dll": "5ea6e6b8282399138c5a28387761941b8222e21a631f142039a450c4ac9d2168"
+  },
+  "serverArgs": [
+    "sh",
+    "-ec",
+    "# Run only as the entrypoint of the disposable PostgreSQL fixture.\n# Keep the container and PGDATA alive while the actual server process dies.\nset -eu\nlog=/tmp/shipping-postgres.log\nstart_server() {\n    docker-entrypoint.sh postgres \"$@\" >\"$log\" 2>&1 &\n    postmaster=$!\n    for n in $(seq 1 200); do\n        if pg_isready -qh 127.0.0.1 -U postgres; then return; fi\n        sleep 0.1\n    done\n    tail -40 \"$log\" >&2\n    exit 1\n}\nsql() {\n    psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d postgres -c \"$1\"\n}\nstart_server \"$@\"\nwhile true; do\n    # Only a worker that observed the specific COMMIT can arm a crash.\n    cut=$(sql \"SELECT pid || ':' || wait_event FROM pg_stat_activity AS target\n        WHERE datname='shipping_cut' AND application_name='shipping-cut'\n        AND state='active' AND query ILIKE 'COMMIT%' AND wait_event IN ('advisory','SyncRep')\n        AND EXISTS (SELECT FROM pg_stat_activity AS supervisor\n            WHERE supervisor.application_name='shipping-crash-' || target.pid)\")\n    if [ -z \"$cut\" ]; then\n        sleep 0.2\n        continue\n    fi\n    [ \"$postmaster\" -gt 1 ] && [ \"$postmaster\" = \"$(head -1 \"$PGDATA/postmaster.pid\")\" ] || exit 2\n    prior=$postmaster\n    kill -KILL \"$prior\"\n    status=0\n    wait \"$prior\" || status=$?\n    [ \"$status\" = 137 ] || exit 3\n    # Allow orphaned backends to notice postmaster death and the worker\n    # to exhaust its two reconnects while no server is listening.\n    sleep 3\n    start_server \"$@\"\n    grep -q 'database system was not properly shut down' \"$log\" || { tail -40 \"$log\" >&2; exit 4; }\n    begin=$(sed -n 's/.*redo starts at \\([0-9A-F]*\\/[0-9A-F]*\\).*/\\1/p' \"$log\")\n    end=$(sed -n 's/.*redo done at \\([0-9A-F]*\\/[0-9A-F]*\\).*/\\1/p' \"$log\")\n    test -n \"$begin\" && test -n \"$end\" || { tail -40 \"$log\" >&2; exit 5; }\n    sql \"INSERT INTO restart_log VALUES ($prior, $postmaster, ${cut%:*}, '${cut#*:}',\n        $status, '$begin', '$end', pg_postmaster_start_time())\"\ndone\n",
+    "shipping-restart",
+    "-c",
+    "synchronous_commit=local",
+    "-c",
+    "synchronous_standby_names=fixture_absent"
+  ],
+  "trials": {
+    "first.json.gz": "9ab1f0b83cc359c2656271a2343ecd55f7e3a5a992baaa4416ef8d52e96432f4",
+    "second.json.gz": "d9202bbd942884d747906af714869ad269fad83ff02ac17aad75995f188f9ab0",
+    "third.json.gz": "0e147649d666e94da1e4b003ddb2a6160716b573942c864e8359a47dca747db1"
+  }
+}

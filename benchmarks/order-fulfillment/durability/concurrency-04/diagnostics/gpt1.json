@@ -1,0 +1,25 @@
+{
+  "dispatchSha256": "9ef6787febc7f6304a1fad732a5a76a17e2523dafd1f13a603cffe04fc9b3700",
+  "patchSha256": "be0cb05ffacda0160bc9eee2ab405e701fff8a3982c1d7ef526c74c0dac3de11",
+  "changes": {
+    "src/Fulfillment.Application/EvaluatorHooks.cs": {
+      "before": "89d56f1ecd5c8f5f3c0b6ef5230bbfe2953bb491e29141b9755796934068d853",
+      "after": "95051f9699b921d831ad18898dd220d5f52ce244fab3217e6dee656954db2cf8",
+      "count": 1
+    }
+  },
+  "result": {
+    "kind": "failed",
+    "command": [
+      "dotnet",
+      "run",
+      "--no-build",
+      "--project",
+      "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+      "--",
+      "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+    ],
+    "exitCode": 1,
+    "output": "Testing before-admission-commit\nSystem.InvalidOperationException: Timed out waiting for marker before-admission-commit.\nwarn: Microsoft.AspNetCore.Hosting.Diagnostics[15]\n      Overriding HTTP_PORTS '8080' and HTTPS_PORTS ''. Binding to values defined by URLS instead 'http://127.0.0.1:33985/'.\n ---> System.TimeoutException: Timed out waiting for marker before-admission-commit.\n   at Fulfillment.RecoveryTests.RecoverySuite.Until(Func`2 condition, String subject, CancellationToken cancellationToken, Nullable`1 timeout) in /tmp/work/tests/Fulfillment.RecoveryTests/RecoverySuite.cs:line 322\n   at Fulfillment.RecoveryTests.RecoverySuite.WaitMarker(ApplicationHost host, String path) in /tmp/work/tests/Fulfillment.RecoveryTests/RecoverySuite.cs:line 252\n   --- End of inner exception stack trace ---\n   at Fulfillment.RecoveryTests.RecoverySuite.WaitMarker(ApplicationHost host, String path) in /tmp/work/tests/Fulfillment.RecoveryTests/RecoverySuite.cs:line 256\n   at Fulfillment.RecoveryTests.RecoverySuite.AmbiguousAdmission(Intent request, Boolean committed) in /tmp/work/tests/Fulfillment.RecoveryTests/RecoverySuite.cs:line 75\n   at Fulfillment.RecoveryTests.RecoverySuite.AmbiguousAdmission(Intent request, Boolean committed) in /tmp/work/tests/Fulfillment.RecoveryTests/RecoverySuite.cs:line 85\n   at Fulfillment.RecoveryTests.RecoverySuite.Run() in /tmp/work/tests/Fulfillment.RecoveryTests/RecoverySuite.cs:line 52\n   at Program.<Main>$(String[] args) in /tmp/work/tests/Fulfillment.RecoveryTests/Program.cs:line 20\n"
+  }
+}

@@ -1,0 +1,490 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "mongoImageId": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+    "timeout": 1200,
+    "runner": "6c90f4549946f795bde2e31b1cf1a83156e4bf3e81863233bd0294fab41424b4",
+    "indexed": "cc81b626a841545d1077aa41c38fc9a9772e74dae2ea90a4c12642389587fc3c",
+    "samples": {
+      "leanrust": {
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 496919.6621,
+        "costs": [
+          {
+            "query": "BEGIN",
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.8647839999999934,
+            "walBytes": 0
+          },
+          {
+            "query": "COMMIT",
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 1.469360999999997,
+            "walBytes": 0
+          },
+          {
+            "query": "DELETE FROM public.cohesive_paged_generations old\n                         USING public.cohesive_paged_generations new\n                         WHERE new.id=$1 AND old.name=new.name AND old.revision=new.revision\n                         AND old.last_root IS NULL",
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0.072917,
+            "execMs": 0.004457,
+            "walBytes": 0
+          },
+          {
+            "query": "INSERT INTO public.cohesive_paged_documents(scope,root,body)\n                     SELECT $1,root,body FROM unnest($2::text[],$3::jsonb[]) AS docs(root,body)\n                     ON CONFLICT(scope,root) DO UPDATE SET body=EXCLUDED.body\n                     WHERE cohesive_paged_documents.body IS DISTINCT FROM EXCLUDED.body",
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 0.8719999999999999,
+            "execMs": 1383.0783820000022,
+            "walBytes": 93605378
+          },
+          {
+            "query": "INSERT INTO public.cohesive_paged_generations(name,revision,last_root,indexed)\n             VALUES($1,$2,$3,$4)\n             ON CONFLICT (name,revision) WHERE last_root IS NOT NULL\n             DO UPDATE SET name=excluded.name RETURNING id,indexed,last_root",
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0.14825,
+            "execMs": 0.576875,
+            "walBytes": 655
+          },
+          {
+            "query": "SELECT a.attname::text, t.typname::text, a.attnotnull\n                 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace\n                 JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>$4 AND NOT a.attisdropped\n                 JOIN pg_type t ON t.oid=a.atttypid AND t.typnamespace=$5::regnamespace\n                 WHERE n.nspname=$1 AND c.relname=$2 AND c.relkind=$6 AND c.relpersistence=$7\n                 AND EXISTS (SELECT FROM pg_index i WHERE i.indrelid=c.oid AND i.indisprimary\n                    AND i.indimmediate AND i.indisvalid AND $3::text[]=ARRAY(\n                       SELECT k.attname::text FROM unnest(i.indkey) WITH ORDINALITY AS x(num,pos)\n                       JOIN pg_attribute k ON k.attrelid=c.oid AND k.attnum=x.num ORDER BY x.pos))",
+            "calls": 1,
+            "rows": 5,
+            "planMs": 2.609209,
+            "execMs": 0.12245800000000001,
+            "walBytes": 4821
+          },
+          {
+            "query": "SELECT jsonb_build_object($2, t.\"id\", $3, t.\"reference\", $4, t.\"carrier_id\", $5, t.\"customer_id\", $6, t.\"equipment_id\") FROM \"public\".\"loads\" AS t ORDER BY t.\"id\" COLLATE \"C\" LIMIT $1",
+            "calls": 1,
+            "rows": 50,
+            "planMs": 0.625375,
+            "execMs": 0.120417,
+            "walBytes": 3665
+          },
+          {
+            "query": "SELECT jsonb_build_object($3, t.\"id\", $4, t.\"load_id\", $5, t.\"name\") FROM \"public\".\"dispatch_notes\" AS t WHERE t.\"load_id\" COLLATE \"C\" = ANY($1) LIMIT $2",
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0.40375199999999994,
+            "execMs": 149714.75034700002,
+            "walBytes": 0
+          },
+          {
+            "query": "SELECT jsonb_build_object($3, t.\"id\", $4, t.\"load_id\", $5, t.\"name\") FROM \"public\".\"shipments\" AS t WHERE t.\"load_id\" COLLATE \"C\" = ANY($1) LIMIT $2",
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0.445376,
+            "execMs": 149547.10083099973,
+            "walBytes": 0
+          },
+          {
+            "query": "SELECT jsonb_build_object($3, t.\"id\", $4, t.\"load_id\", $5, t.\"name\") FROM \"public\".\"tracking_events\" AS t WHERE t.\"load_id\" COLLATE \"C\" = ANY($1) LIMIT $2",
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0.5280009999999999,
+            "execMs": 149562.7222709999,
+            "walBytes": 0
+          },
+          {
+            "query": "SELECT jsonb_build_object($3, t.\"id\", $4, t.\"load_id\", $5, t.\"sequence\", $6, t.\"facility_id\") FROM \"public\".\"stops\" AS t WHERE t.\"load_id\" COLLATE \"C\" = ANY($1) LIMIT $2",
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 0.487041,
+            "execMs": 331.68293499999953,
+            "walBytes": 0
+          },
+          {
+            "query": "SELECT jsonb_build_object($3, t.\"id\", $4, t.\"name\") FROM \"public\".\"carriers\" AS t WHERE t.\"id\" COLLATE \"C\" = ANY($1) LIMIT $2",
+            "calls": 2000,
+            "rows": 88798,
+            "planMs": 0.32716700000000004,
+            "execMs": 203.15805799999967,
+            "walBytes": 0
+          },
+          {
+            "query": "SELECT jsonb_build_object($3, t.\"id\", $4, t.\"name\") FROM \"public\".\"customers\" AS t WHERE t.\"id\" COLLATE \"C\" = ANY($1) LIMIT $2",
+            "calls": 2000,
+            "rows": 97595,
+            "planMs": 0.223458,
+            "execMs": 867.9364729999998,
+            "walBytes": 0
+          },
+          {
+            "query": "SELECT jsonb_build_object($3, t.\"id\", $4, t.\"name\") FROM \"public\".\"equipment_types\" AS t WHERE t.\"id\" COLLATE \"C\" = ANY($1) LIMIT $2",
+            "calls": 2000,
+            "rows": 19925,
+            "planMs": 0.225084,
+            "execMs": 36.633446,
+            "walBytes": 0
+          },
+          {
+            "query": "SELECT jsonb_build_object($3, t.\"id\", $4, t.\"reference\", $5, t.\"carrier_id\", $6, t.\"customer_id\", $7, t.\"equipment_id\") FROM \"public\".\"loads\" AS t WHERE (t.\"id\" COLLATE \"C\" > $1) ORDER BY t.\"id\" COLLATE \"C\" LIMIT $2",
+            "calls": 2000,
+            "rows": 99950,
+            "planMs": 108.28358300000019,
+            "execMs": 187.7760080000004,
+            "walBytes": 0
+          },
+          {
+            "query": "SELECT jsonb_build_object($3, t.\"id\", $4, t.\"type_id\") FROM \"public\".\"equipment\" AS t WHERE t.\"id\" COLLATE \"C\" = ANY($1) LIMIT $2",
+            "calls": 2000,
+            "rows": 99580,
+            "planMs": 0.371291,
+            "execMs": 3923.465454999999,
+            "walBytes": 0
+          },
+          {
+            "query": "SELECT last_root FROM public.cohesive_paged_generations\n             WHERE id=$1 AND last_root IS NOT NULL FOR UPDATE",
+            "calls": 2001,
+            "rows": 2001,
+            "planMs": 0.583041,
+            "execMs": 31.676039000000053,
+            "walBytes": 113246
+          },
+          {
+            "query": "SELECT root FROM public.cohesive_paged_documents\n             WHERE scope=$1 ORDER BY root DESC LIMIT $2",
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0.222416,
+            "execMs": 0.006625,
+            "walBytes": 0
+          },
+          {
+            "query": "UPDATE public.cohesive_paged_generations SET last_root=$2\n         WHERE id=$1 AND last_root IS NOT NULL RETURNING last_root",
+            "calls": 2001,
+            "rows": 2001,
+            "planMs": 0.914247,
+            "execMs": 73.32069600000003,
+            "walBytes": 540682
+          },
+          {
+            "query": "WITH wanted AS (\n             SELECT i COLLATE \"C\" AS input_id, k COLLATE \"C\" AS lookup, r COLLATE \"C\" AS root\n             FROM unnest($3::text[],$4::text[],$5::text[]) AS refs(i,k,r)\n           ), obsolete AS (\n             SELECT input_id,lookup,root FROM public.cohesive_paged_dependencies\n             WHERE scope=$1 AND root=ANY($2)\n             EXCEPT SELECT * FROM wanted\n           ), removed AS (\n             DELETE FROM public.cohesive_paged_dependencies d USING obsolete o\n             WHERE d.scope=$1 AND (d.input_id,d.lookup,d.root)=(o.input_id,o.lookup,o.root)\n           )\n           INSERT INTO public.cohesive_paged_dependencies(scope,input_id,lookup,root)\n           SELECT $1,input_id,lookup,root FROM wanted ON CONFLICT DO NOTHING",
+            "calls": 2000,
+            "rows": 800000,
+            "planMs": 5.392917000000001,
+            "execMs": 14679.76333800004,
+            "walBytes": 291345965
+          }
+        ]
+      },
+      "conventional": {
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 13559.2403,
+        "costs": [
+          {
+            "query": "BEGIN TRANSACTION ISOLATION LEVEL READ COMMITTED",
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 5.916052000000006,
+            "walBytes": 0
+          },
+          {
+            "query": "COMMIT",
+            "calls": 2001,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 1.0886209999999938,
+            "walBytes": 0
+          },
+          {
+            "query": "delete from builds where name=$1 and last_root is null",
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0.05875,
+            "execMs": 0.003,
+            "walBytes": 0
+          },
+          {
+            "query": "delete from documents where scope=$1 and root=any($2)",
+            "calls": 2000,
+            "rows": 0,
+            "planMs": 39.19200600000002,
+            "execMs": 17.94047899999997,
+            "walBytes": 0
+          },
+          {
+            "query": "insert into builds(name,last_root) values($1,$2)\non conflict(name,(last_root is null)) do update set name=excluded.name\nreturning id,last_root",
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0.075708,
+            "execMs": 0.408,
+            "walBytes": 442
+          },
+          {
+            "query": "insert into documents select $1, doc->>$3, doc from jsonb_array_elements($2::jsonb) doc",
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 642.75808,
+            "execMs": 1133.1743040000003,
+            "walBytes": 90610158
+          },
+          {
+            "query": "select id from loads where id>$1 order by id limit $2",
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 58.722516999999876,
+            "execMs": 37.82611400000014,
+            "walBytes": 0
+          },
+          {
+            "query": "select id,load_id,sequence,facility_id from stops where load_id=any($1)\norder by sequence,id limit $2",
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 69.08818200000007,
+            "execMs": 103.45697299999998,
+            "walBytes": 0
+          },
+          {
+            "query": "select l.id,l.reference,c.id,c.name,u.id,u.name,t.name from loads l\nleft join carriers c on c.id=l.carrier_id left join customers u on u.id=l.customer_id\nleft join equipment e on e.id=l.equipment_id left join equipment_types t on t.id=e.type_id\nwhere l.id=any($1)",
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 710.2352040000007,
+            "execMs": 702.0738450000013,
+            "walBytes": 0
+          },
+          {
+            "query": "select load_id,id,name from dispatch_notes where load_id=any($1) order by id limit $2",
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 61.268919999999916,
+            "execMs": 88.34466300000001,
+            "walBytes": 0
+          },
+          {
+            "query": "select load_id,id,name from shipments where load_id=any($1) order by id limit $2",
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 68.43856700000009,
+            "execMs": 95.01067900000012,
+            "walBytes": 0
+          },
+          {
+            "query": "select load_id,id,name from tracking_events where load_id=any($1) order by id limit $2",
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 74.301746,
+            "execMs": 97.10328000000021,
+            "walBytes": 0
+          },
+          {
+            "query": "update builds set last_root=$2 where id=$1",
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0.009708,
+            "execMs": 0.018625,
+            "walBytes": 204
+          },
+          {
+            "query": "update builds set last_root=$2 where id=$1",
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 38.64516599999991,
+            "execMs": 51.312478999999854,
+            "walBytes": 420913
+          }
+        ]
+      },
+      "cohesive": {
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 12738.7329,
+        "costs": [
+          {
+            "query": "BEGIN TRANSACTION ISOLATION LEVEL READ COMMITTED",
+            "calls": 2003,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 6.514021000000007,
+            "walBytes": 0
+          },
+          {
+            "query": "COMMIT",
+            "calls": 2002,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.9990939999999904,
+            "walBytes": 0
+          },
+          {
+            "query": "ROLLBACK",
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0,
+            "execMs": 0.0005,
+            "walBytes": 0
+          },
+          {
+            "query": "SELECT pg_try_advisory_lock($1)",
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0.007,
+            "execMs": 0.003084,
+            "walBytes": 0
+          },
+          {
+            "query": "delete from \"public\".cohesive_root_generations where name=$1 and last_root is null",
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0.036334,
+            "execMs": 0.005208999999999999,
+            "walBytes": 0
+          },
+          {
+            "query": "insert into \"public\".cohesive_root_documents\nselect $1, root, body from jsonb_to_recordset($2::jsonb) d(root text, body jsonb)\non conflict (scope, root) do update set body=excluded.body",
+            "calls": 2000,
+            "rows": 100000,
+            "planMs": 760.8115729999987,
+            "execMs": 1839.7844590000013,
+            "walBytes": 95427095
+          },
+          {
+            "query": "insert into \"public\".cohesive_root_generations as g (id,name,revision,last_root,lookup_routes)\nvalues ($1,$2,$3,$5,$4::jsonb)\non conflict (name, (last_root is null)) do update set lookup_routes=excluded.lookup_routes\nwhere g.revision=excluded.revision returning id,last_root",
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0.285417,
+            "execMs": 0.386458,
+            "walBytes": 984
+          },
+          {
+            "query": "select \"id\",\"load_id\",\"name\" from \"public\".\"dispatch_notes\" where \"load_id\"=any($1) limit $2",
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 24.23528400000003,
+            "execMs": 91.888823,
+            "walBytes": 0
+          },
+          {
+            "query": "select \"id\",\"load_id\",\"name\" from \"public\".\"shipments\" where \"load_id\"=any($1) limit $2",
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 25.929878000000087,
+            "execMs": 69.0608549999999,
+            "walBytes": 0
+          },
+          {
+            "query": "select \"id\",\"load_id\",\"name\" from \"public\".\"tracking_events\" where \"load_id\"=any($1) limit $2",
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 24.667114999999992,
+            "execMs": 66.2394620000001,
+            "walBytes": 0
+          },
+          {
+            "query": "select \"id\",\"load_id\",\"sequence\",\"facility_id\" from \"public\".\"stops\" where \"load_id\"=any($1) limit $2",
+            "calls": 2000,
+            "rows": 200000,
+            "planMs": 30.70493600000009,
+            "execMs": 108.32171500000005,
+            "walBytes": 0
+          },
+          {
+            "query": "select \"id\",\"name\" from \"public\".\"carriers\" where \"id\"=any($1) limit $2",
+            "calls": 2000,
+            "rows": 88798,
+            "planMs": 45.49108700000002,
+            "execMs": 36.006197999999955,
+            "walBytes": 0
+          },
+          {
+            "query": "select \"id\",\"name\" from \"public\".\"customers\" where \"id\"=any($1) limit $2",
+            "calls": 2000,
+            "rows": 97595,
+            "planMs": 24.189431000000067,
+            "execMs": 90.87982300000006,
+            "walBytes": 0
+          },
+          {
+            "query": "select \"id\",\"name\" from \"public\".\"equipment_types\" where \"id\"=any($1) limit $2",
+            "calls": 2000,
+            "rows": 19925,
+            "planMs": 44.644889000000056,
+            "execMs": 15.119503000000098,
+            "walBytes": 0
+          },
+          {
+            "query": "select \"id\",\"type_id\" from \"public\".\"equipment\" where \"id\"=any($1) limit $2",
+            "calls": 2000,
+            "rows": 99580,
+            "planMs": 25.713315000000062,
+            "execMs": 154.87914000000015,
+            "walBytes": 0
+          },
+          {
+            "query": "select $2 from \"public\".cohesive_root_pending where scope=$1 limit $3",
+            "calls": 1,
+            "rows": 0,
+            "planMs": 0.018334,
+            "execMs": 0.002,
+            "walBytes": 0
+          },
+          {
+            "query": "select * from \"public\".\"loads\" where \"id\" collate \"C\" > $1 order by \"id\" collate \"C\" limit $2",
+            "calls": 2001,
+            "rows": 100000,
+            "planMs": 60.446345999999906,
+            "execMs": 57.783828000000014,
+            "walBytes": 0
+          },
+          {
+            "query": "select current_database() = $1 and current_user = $2 and exists (\n    select from pg_catalog.pg_locks\n    where locktype = $5 and granted and pid = $3\n      and database = (select oid from pg_catalog.pg_database where datname = current_database())\n      -- A bigint advisory key occupies the high and low 32-bit OIDs.\n      and objsubid = $6 and (classid::bigint << $7 | objid::bigint) = $4)",
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0.060958,
+            "execMs": 0.052416000000000004,
+            "walBytes": 0
+          },
+          {
+            "query": "select current_database(), current_user, pg_try_advisory_xact_lock($1), pg_backend_pid()",
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0.006875,
+            "execMs": 0.005125,
+            "walBytes": 0
+          },
+          {
+            "query": "select max(receipt) from \"public\".cohesive_root_pending where scope=$1",
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0.384,
+            "execMs": 0.004916,
+            "walBytes": 0
+          },
+          {
+            "query": "select pg_advisory_xact_lock($1)",
+            "calls": 2,
+            "rows": 2,
+            "planMs": 0.011666000000000001,
+            "execMs": 0.004959,
+            "walBytes": 0
+          },
+          {
+            "query": "update \"public\".cohesive_root_generations set last_root=$2 where id=$1 and last_root is not null",
+            "calls": 2000,
+            "rows": 2000,
+            "planMs": 38.906769000000004,
+            "execMs": 33.26983400000003,
+            "walBytes": 426174
+          },
+          {
+            "query": "update \"public\".cohesive_root_generations set last_root=$2 where id=$1 and last_root is not null",
+            "calls": 1,
+            "rows": 1,
+            "planMs": 0.02025,
+            "execMs": 0.023666,
+            "walBytes": 206
+          }
+        ]
+      }
+    }
+  }
+}

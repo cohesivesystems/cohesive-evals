@@ -1,0 +1,49 @@
+--- a/src/Npgsql/NpgsqlCommand.cs
++++ b/src/Npgsql/NpgsqlCommand.cs
+@@ -30,4 +30,6 @@
+ public class NpgsqlCommand : DbCommand, ICloneable, IComponent
+ {
++    static readonly Action<NpgsqlCommand, string>? Probe =
++        AppContext.GetData("Placement.Probe") as Action<NpgsqlCommand, string>;
+     #region Fields
+
+@@ -1125,4 +1127,5 @@
+             }
+
++            Probe?.Invoke(this, "Encode");
+             if (flush)
+                 await connector.Flush(async, cancellationToken).ConfigureAwait(false);
+@@ -1436,4 +1439,5 @@
+                 {
+                     var fullyPrepared = false;
++                    Probe?.Invoke(this, "Entry");
+
+                     switch (IsExplicitlyPrepared)
+@@ -1492,5 +1496,7 @@
+                         {
+                             _parameters?.ProcessParameters(reloadableState, validateParameterValues, CommandType);
++                            Probe?.Invoke(this, "Bind");
+                             ProcessRawQuery(connector.SqlQueryParser, connector.UseConformingStrings, batchCommand: null);
++                            Probe?.Invoke(this, "Sql");
+
+                             if (connector.Settings.MaxAutoPrepare > 0)
+@@ -1516,4 +1522,5 @@
+                     // If a cancellation is in progress, wait for it to "complete" before proceeding (#615)
+                     // We do it before changing the state because we only allow sending cancellation request if State == InProgress
++                    Probe?.Invoke(this, "Prepare");
+                     connector.ResetCancellation();
+
+@@ -1541,5 +1548,7 @@
+                     // in a special synchronization context to prevents a dependency on the thread pool (which would also trigger
+                     // deadlocks).
++                    Probe?.Invoke(this, "BeforeWrite");
+                     sendTask = Write(connector, async, flush: true, CancellationToken.None);
++                    Probe?.Invoke(this, "Flush");
+
+                     // The following is a hack. It raises an exception if one was thrown in the first phases
+@@ -1558,4 +1567,5 @@
+                 var reader = connector.DataReader;
+                 reader.Init(this, behavior, InternalBatchCommands, startTimestamp, sendTask);
++                Probe?.Invoke(this, "Reader");
+                 connector.CurrentReader = reader;
+                 if (async)

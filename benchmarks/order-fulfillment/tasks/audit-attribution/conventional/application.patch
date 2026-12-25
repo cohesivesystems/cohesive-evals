@@ -1,0 +1,74 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -16,5 +16,9 @@
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ HostSetup.Configure(builder.Services);
++builder.Services.AddHttpContextAccessor();
+ var app = builder.Build();
++app.UseActivityIdentity();
++app.MapGet("/orders/{id}/activity", Audit.OrderActivity);
++app.MapGet("/inventory/{sku}/activity", Activity.Stock);
+ app.MapGet("/orders/{id}/history", Audit.History);
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -3,7 +3,7 @@
+ namespace Fulfillment.Application;
+
+-public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillmentBackend
++public sealed class FulfillmentBackend(NpgsqlDataSource database, IHttpContextAccessor request) : IFulfillmentBackend
+ {
+-    readonly OrderStore store = new(database);
++    readonly OrderStore store = new(database, request);
+     public Task Seed(SeedData data) => Seeding.Write(database, data);
+     public Task Initialize() => store.Initialize();
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -4,5 +4,5 @@
+ namespace Fulfillment.Application;
+
+-public sealed class OrderStore(NpgsqlDataSource database)
++public sealed class OrderStore(NpgsqlDataSource database, IHttpContextAccessor request)
+ {
+     public async Task Initialize()
+@@ -159,4 +159,5 @@
+             }
+         }
++        await Activity.Identify(request.HttpContext, connection, transaction);
+         var result = await action(connection, transaction);
+         if (key is not null)
+--- a/src/Fulfillment.Application/Audit.cs
++++ b/src/Fulfillment.Application/Audit.cs
+@@ -5,8 +5,14 @@
+ internal static class Audit
+ {
+-    internal static async Task<IResult> History(string id, NpgsqlDataSource database, CancellationToken ct)
++    internal static Task<IResult> History(string id, NpgsqlDataSource database, CancellationToken ct) =>
++        Timeline(id, database, ct, activity: false);
++
++    internal static Task<IResult> OrderActivity(string id, NpgsqlDataSource database, CancellationToken ct) =>
++        Timeline(id, database, ct, activity: true);
++
++    static async Task<IResult> Timeline(string id, NpgsqlDataSource database, CancellationToken ct, bool activity)
+     {
+         await using var query = database.CreateCommand("""
+-            SELECT status, held, remaining, released, cancelled
++            SELECT status, held, remaining, released, cancelled, attribution
+             FROM order_history WHERE order_id = $1 ORDER BY position
+             """);
+@@ -18,10 +24,13 @@
+         var previous = opening;
+         var changes = new List<Change>();
++        var entries = new List<Activity.Entry>();
+         while (await rows.ReadAsync(ct))
+         {
+             var current = Read(rows);
+-            changes.Add(Describe(previous, current));
++            var change = Describe(previous, current);
++            if (activity) entries.Add(new(change.Summary, Activity.Read(rows, 5)));
++            else changes.Add(change);
+             previous = current;
+         }
+-        return Results.Ok(new { id, opening, changes });
++        return activity ? Results.Ok(entries) : Results.Ok(new { id, opening, changes });
+     }

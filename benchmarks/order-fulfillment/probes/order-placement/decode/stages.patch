@@ -1,0 +1,150 @@
+--- a/Evidence.cs
++++ b/Evidence.cs
+@@ -122,4 +122,68 @@
+ sealed class Capture
+ {
++    // Profile only synchronous consumption of retained results, after PostgreSQL
++    // and the normal evidence, stock and database checks have completed.
++    sealed class Clock
++    {
++        long start, allocated;
++        public long Ticks { get; private set; }
++        public long Bytes { get; private set; }
++        public int Calls { get; private set; }
++
++        internal void Start()
++        {
++            allocated = GC.GetAllocatedBytesForCurrentThread();
++            start = System.Diagnostics.Stopwatch.GetTimestamp();
++        }
++
++        internal void Stop()
++        {
++            Ticks += System.Diagnostics.Stopwatch.GetTimestamp() - start;
++            Bytes += GC.GetAllocatedBytesForCurrentThread() - allocated;
++            Calls++;
++        }
++    }
++
++    sealed class Breakdown
++    {
++        public Clock Total { get; } = new();
++        public Clock Lookup { get; } = new();
++        public Clock Relation { get; } = new();
++        public Clock Stock { get; } = new();
++        public Clock Order { get; } = new();
++        public Clock Scalar { get; } = new();
++        public Clock Terminal { get; } = new();
++    }
++
++    // One worker, no awaits inside a round. Timed and plain passes alternate
++    // to keep the cost of reading the clocks out of the headline result.
++    static Breakdown? measure;
++    internal static object Profile(Capture[] captures, Request[] requests, int rounds, int trial)
++    {
++        var samples = new List<object>();
++        for (int round = -4; round < rounds; round++)
++        {
++            var blocks = new Breakdown();
++            var plain = new Clock();
++            for (int pass = 0; pass < 2; pass++)
++            {
++                measure = ((round + pass + trial) & 1) == 0 ? blocks : null;
++                var total = measure?.Total ?? plain;
++                total.Start();
++                for (int iteration = 0; iteration < 16; iteration++)
++                for (int i = 0; i < captures.Length; i++)
++                {
++                    var capture = captures[i];
++                    capture.record = null;
++                    capture.CheckPlaced(requests[i]);
++                }
++                total.Stop();
++            }
++            if (round >= 0) samples.Add(new { round, plain, blocks });
++        }
++        measure = null;
++        return samples;
++    }
++
+     EphemeralProcessResult? sdk;
+     CompiledProcessPlan? plan;
+@@ -181,20 +245,30 @@
+                     break;
+                 case ProcessTraceEventKind.OperationCompleted:
++                    measure?.Lookup.Start();
+                     if (!host.CompletedOperations.TryGetValue(item.Node, out var op) ||
+                         item.OperationOccurrence != occurrence || item.Detail != (op.IsSuccessful ? "completed" : "failed"))
+                         throw new InvalidDataException("Unmatched operation");
+                     operations++;
++                    measure?.Lookup.Stop();
+                     if (!op.IsSuccessful)
+                         failure = op.Failure?.Code ?? throw new InvalidDataException("Missing failure code");
+                     if (plan.GetNode(item.Node) is EvaluateRelationProcessNode read)
+                     {
+-                        if (read.Relation == Shop.Inventory.PointRead().Reference)
++                        measure?.Relation.Start();
++                        bool inventory = read.Relation == Shop.Inventory.PointRead().Reference;
++                        bool orders = !inventory && read.Relation == Shop.Orders.PointRead().Reference;
++                        measure?.Relation.Stop();
++                        if (inventory)
+                         {
++                            measure?.Stock.Start();
+                             stock = Value<EntityPointReadResult<Stock>>(op).Entity;
++                            measure?.Stock.Stop();
+                             events.Add(Mark.Stock);
+                         }
+-                        else if (read.Relation == Shop.Orders.PointRead().Reference)
++                        else if (orders)
+                         {
++                            measure?.Order.Start();
+                             prior = Value<EntityPointReadResult<Order>>(op).Entity;
++                            measure?.Order.Stop();
+                             events.Add(Mark.Order);
+                         }
+@@ -210,5 +284,7 @@
+                         else
+                         {
++                            measure?.Scalar.Start();
+                             bool? applied = op.IsSuccessful ? Value<bool>(op) : null;
++                            measure?.Scalar.Stop();
+                             if (node.Transition == Shop.Submit.Reference) { submit = applied; events.Add(Mark.Submit); }
+                             else if (node.Transition == Shop.Hold.Reference) { hold = applied; events.Add(Mark.Hold); }
+@@ -227,8 +303,10 @@
+         if (operations != host.CompletedOperations.Count || events.Count == 0 || events[^1] != Mark.Terminal)
+             throw new InvalidDataException("Incomplete process evidence");
++        measure?.Terminal.Start();
+         var outcome = result.Decision.Disposition == ProcessActivationDisposition.Completed
+             ? result.Decision.State.Terminal.RequireOutput<Outcome>()
+             : failure == "processes.atomic.conflict" ? Outcome.Conflict
+             : throw new InvalidDataException("Unexpected failed activation");
++        measure?.Terminal.Stop();
+         return new(identity.ProcessInstanceId.Value, identity.ProcessAttemptId.Value, stock, prior,
+             debit, submit, hold, enqueue, failure == "processes.atomic.conflict" ? "WriteConflict" : failure,
+--- a/Program.cs
++++ b/Program.cs
+@@ -37,5 +37,5 @@
+     var samples = new List<object>();
+     const int warmups = 2;
+-    var scenarios = new[] { ("single", 1, 1), ("parallel", 8, 8), ("contended", 8, 1) };
++    var scenarios = new[] { ("single", 1, 1) };
+     for (int round = -warmups; round < rounds; round++)
+     for (int step = 0; step < scenarios.Length; step++)
+@@ -52,4 +52,5 @@
+         foreach (var arm in arms)
+         {
++            if (arm != "sdk") continue;
+             var store = stores[arm];
+             await Fixture.Reset(db, skus, count * 3);
+@@ -82,4 +83,11 @@
+                 Fixture.VerifyChain(captures, requests, skus);
+             await Fixture.VerifyBatch(db, skus, count);
++            if (round == 0)
++            {
++                var profile = Capture.Profile(captures!, requests, rounds, trial);
++                Console.WriteLine(JsonSerializer.Serialize(new { trial, count, rounds, rules, examples,
++                    frequency = Stopwatch.Frequency, profile }));
++                return;
++            }
+             if (round >= 0)
+                 samples.Add(new { name, arm, round, clients, skus, cpuNs, elapsed, ticks, retries, allocated, verified = captures?.Length ?? 0, handoff = true, stockReads, handed });

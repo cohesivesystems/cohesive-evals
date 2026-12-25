@@ -1,0 +1,98 @@
+--- a/TwoLines.cs
++++ b/TwoLines.cs
+@@ -76,5 +76,9 @@
+         if (result.Decision.Disposition != ProcessActivationDisposition.Completed)
+         {
+-            if (ops.Count == 2 && ops.Values.Any(op => op.Failure?.Code == "processes.atomic.transitionRejected"))
++            // Only the common row can sell out in timed waves. The existing
++            // preflight also exercises an empty second row in a disjoint basket.
++            int expected = OnLock != null || input.First == input.High.Sku ? 2 : 1;
++            if (ops.Count == expected && result.Evidence.InterruptedOperation == null &&
++                ops.Values.Count(op => op.Failure?.Code == "processes.atomic.transitionRejected") == 1)
+                 return false;
+             throw new InvalidDataException($"Unexpected activation {result.Decision.Disposition}");
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -7,13 +7,13 @@
+ {
+     // Derive expected rows from lane numbers, independently of the placement payloads.
+-    internal static Task VerifyPairs(NpgsqlDataSource db, int pairs, int stock, int[] ids, bool emptySecond = false, bool shared = false)
++    internal static Task VerifyPairs(NpgsqlDataSource db, int pairs, int stock, int[] ids, bool emptySecond = false, bool shared = false, int waves = 1)
+     {
+         var selected = string.Join(',', ids);
+-        int stockRows = shared ? pairs+1 : 2*pairs;
++        int stockRows = shared ? waves*(pairs+1) : 2*pairs;
+         return Require(db, $"""
+             WITH requests AS (
+                 SELECT 'o'||i AS id,
+-                    CASE WHEN {shared} THEN 0 ELSE 2*((i%8)/{8/pairs}) END AS lo,
+-                    CASE WHEN {shared} THEN i%8+1 ELSE 2*((i%8)/{8/pairs})+1 END AS hi
++                    CASE WHEN {shared} THEN (i/8)*9 ELSE 2*((i%8)/{8/pairs}) END AS lo,
++                    CASE WHEN {shared} THEN (i/8)*9+i%8+1 ELSE 2*((i%8)/{8/pairs})+1 END AS hi
+                 FROM unnest(ARRAY[{selected}]::int[]) i
+             ), headers AS (
+@@ -49,6 +49,6 @@
+     static Basket Input(int i, int pairs, bool reverse, bool shared = false)
+     {
+-        int k = shared ? 0 : 2 * (i % Clients / (Clients / pairs));
+-        string id = $"o{i}", low = $"sku{k}", high = $"sku{(shared ? i%Clients+1 : k+1)}";
++        int k = shared ? (i / Clients) * (Clients + 1) : 2 * (i % Clients / (Clients / pairs));
++        string id = $"o{i}", low = $"sku{k}", high = $"sku{(shared ? k+i%Clients+1 : k+1)}";
+         return new(new(id, low + "+" + high, 2, 0), new(id + "/0", low, 1, 0),
+             new(id + "/1", high, 1, 0), reverse ? high : low, reverse ? low : high);
+@@ -176,19 +176,18 @@
+         string scenario, int trial, int round, int count)
+     {
+-        bool shared = scenario != "ordered";
+-        int pairs = shared ? Clients : Clients/2;
+-        await Fixture.Reset(db, shared ? Clients+1 : pairs*2, count);
++        // Use a fresh nine-row basket group for each wave. No restock,
++        // table reset or barrier between the sixteen timed waves.
++        int capacity = scenario.StartsWith("limited-", StringComparison.Ordinal) ? Clients/2 : Clients;
++        bool last = scenario.EndsWith("-last", StringComparison.Ordinal);
++        int waves = count/Clients;
++        await Fixture.Reset(db, waves*(Clients+1), capacity);
+         var ids = Enumerable.Range(0, count).ToArray();
+-        var requests = ids.Select(i => Input(i, pairs, scenario == "hot-last", shared)).ToArray();
++        var requests = ids.Select(i => Input(i, Clients, last, shared: true)).ToArray();
+         var ticks = new long[count];
+-        var states = new string?[count];
+-        var retryErrors = new List<string>?[count];
+-        var retries = new int[count];
++        var placed = new bool[count];
+         async Task Place(int i)
+         {
+             long start = Stopwatch.GetTimestamp();
+-            var input = requests[i];
+-            states[i] = await Attempt(store, input);
+-            if (states[i] != null) throw new InvalidDataException("Unexpected lock cycle");
++            placed[i] = await store.Place(requests[i], 0);
+             ticks[i] = Stopwatch.GetTimestamp()-start;
+         }
+@@ -204,6 +203,10 @@
+         long elapsed = Stopwatch.GetTimestamp()-start, cpuNs = CpuClock.Now()-cpu;
+         long allocated = GC.GetTotalAllocatedBytes(true)-memory;
+-        await Fixture.VerifyPairs(db, pairs, count, ids, shared: shared);
+-        return new { arm, scenario, round, pairs, elapsed, cpuNs, allocated, ticks, states, retries, retryErrors,
++        for (int offset = 0; offset < count; offset += Clients)
++            if (placed.AsSpan(offset, Clients).Count(true) != capacity)
++                throw new InvalidDataException("Wrong number of winners in a wave");
++        var winners = ids.Where(i => placed[i]).ToArray();
++        await Fixture.VerifyPairs(db, Clients, capacity, winners, shared: true, waves: waves);
++        return new { arm, scenario, round, capacity, elapsed, cpuNs, allocated, ticks, placed,
+             first = requests.Select(x => x.First), second = requests.Select(x => x.Second), verified = count };
+     }
+@@ -236,5 +239,5 @@
+             foreach (var (arm, store) in stores) checks.Add(arm, await Check(db, store));
+             var samples = new List<object>();
+-            string[] scenarios = ["ordered", "hot-first", "hot-last"];
++            string[] scenarios = ["full-first", "limited-first", "full-last", "limited-last"];
+             var arms = stores.Keys.ToArray();
+             const int warmups = 2;
+@@ -242,5 +245,5 @@
+             for (int step = 0; step < scenarios.Length; ++step)
+             {
+-                int index = (round+3+trial+step)%3;
++                int index = (round+scenarios.Length+trial+step)%scenarios.Length;
+                 for (int j = 0; j < arms.Length; ++j)
+                 {

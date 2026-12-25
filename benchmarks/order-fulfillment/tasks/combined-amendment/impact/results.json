@@ -1,0 +1,923 @@
+{
+  "freeze": "e2435cff307131354d4eb7d1464fecca7986e8af",
+  "inputs": {
+    "task.md": "36f7dd806d0716f1ae4eca178b0507ef05eaaf4dfb0684746491276aec5cd510",
+    "qualify_c3.py": "0fa9eb82a06913cef32d6c6a1cd0c2a706599ff83b7a4f055e1ba057e1e1c9bc",
+    "impact_checks.py": "cb4750ccb418c81a325df3ec90b1473ae0529f3ceab820390ff48c3ad5b81266",
+    "test_impact.py": "3c4983b1f9dc0de459fb09b60cd06985ddaa38efd0181f115a9e0615cb33509e",
+    "witness.py": "c8c78463a7ec10dddc31f8d34db6304fcdd2816a1746a238892771bebacb6d87",
+    "check_inherited.py": "788dbe4a37e4c2b60fa4948b425bf324868388cd2ad54e824de0e46b852144da",
+    "../preview/results.json": "fbd37835e5ed57185051bb6f3a552dd912e023238e2ebd91b293745cc40f6829",
+    "cohesive.patch": "ddd05cf2a61ec719a3ca52afe76ebd7c71660edbfe7cdbf8e6859fef01b22cb0",
+    "conventional.patch": "844ea805feeea03e8573326aa36a31688e75709b1dfe42f4b89a85e755a20890",
+    "alchemy.patch": "ab601a8648f611da8c7d734c0e866ba3c53ad12ad4994c0c68bba151127c0128",
+    "controls/preference.patch": "8ca33d996a152c155815e4345f052ff60c29c4aa7fa84531f778794c140b7251",
+    "controls/leak.patch": "43bc1804e25ace6e8aad5da0f500e7a31456ba3b68ce25d08a274f39d2dc6f33",
+    "controls/owner.patch": "4092ecd4d30e4ac9c1ed4ebebe01ff7c528018db6d584f99d716f5e94d243ab6",
+    "controls/write.patch": "e99ac7eb5f898c12ffbb761fcaf448c9a4d6e7227c440ab5df28a56b309868c0",
+    "controls/probe.patch": "3370ed18119b8cfe518e28c4b46ae50664787f1cb9d14a9caf9994374dc7c53f"
+  },
+  "sdkManifest": "49f7abb414c73b5bd192d17c6082c3863a7ff75dd53158eccfab9c5b96c0b7ff",
+  "plans": {
+    "plan-1": {
+      "status": "Ready",
+      "candidates": [
+        {
+          "provider": "harbor",
+          "missing": []
+        },
+        {
+          "provider": "ridge",
+          "missing": [
+            "seal"
+          ]
+        },
+        {
+          "provider": "delta",
+          "missing": [
+            "cold"
+          ]
+        }
+      ],
+      "reservation": {
+        "provider": "harbor",
+        "warehouse": "east",
+        "quantity": 1
+      },
+      "recipients": [
+        "all",
+        "leaving",
+        "zone"
+      ]
+    },
+    "plan-2": {
+      "status": "Ready",
+      "candidates": [
+        {
+          "provider": "harbor",
+          "missing": []
+        },
+        {
+          "provider": "ridge",
+          "missing": [
+            "seal"
+          ]
+        },
+        {
+          "provider": "delta",
+          "missing": []
+        }
+      ],
+      "reservation": {
+        "provider": "delta",
+        "warehouse": "east",
+        "quantity": 1
+      },
+      "recipients": [
+        "all",
+        "leaving"
+      ]
+    },
+    "plan-3": {
+      "status": "NoProvider",
+      "candidates": [
+        {
+          "provider": "ridge",
+          "missing": [
+            "seal"
+          ]
+        },
+        {
+          "provider": "delta",
+          "missing": [
+            "cold"
+          ]
+        }
+      ],
+      "reservation": null,
+      "recipients": []
+    },
+    "plan-4": {
+      "status": "Ready",
+      "candidates": [
+        {
+          "provider": "harbor",
+          "missing": []
+        },
+        {
+          "provider": "ridge",
+          "missing": [
+            "seal"
+          ]
+        },
+        {
+          "provider": "delta",
+          "missing": [
+            "cold"
+          ]
+        }
+      ],
+      "reservation": {
+        "provider": "harbor",
+        "warehouse": "east",
+        "quantity": 1
+      },
+      "recipients": []
+    },
+    "plan-5": {
+      "status": "NoMove",
+      "candidates": [],
+      "reservation": null,
+      "recipients": []
+    },
+    "plan-6": {
+      "status": "Ready",
+      "candidates": [
+        {
+          "provider": "ridge",
+          "missing": [
+            "seal"
+          ]
+        },
+        {
+          "provider": "harbor",
+          "missing": []
+        },
+        {
+          "provider": "plain",
+          "missing": [
+            "cold",
+            "seal"
+          ]
+        }
+      ],
+      "reservation": {
+        "provider": "harbor",
+        "warehouse": "central",
+        "quantity": 1
+      },
+      "recipients": [
+        "all",
+        "transfer"
+      ]
+    },
+    "plan-7": {
+      "status": "Ready",
+      "candidates": [
+        {
+          "provider": "ridge",
+          "missing": [
+            "seal"
+          ]
+        },
+        {
+          "provider": "harbor",
+          "missing": []
+        },
+        {
+          "provider": "plain",
+          "missing": [
+            "cold",
+            "seal"
+          ]
+        }
+      ],
+      "reservation": {
+        "provider": "harbor",
+        "warehouse": "central",
+        "quantity": 1
+      },
+      "recipients": [
+        "all",
+        "transfer",
+        "zone"
+      ]
+    }
+  },
+  "references": {
+    "conventional": {
+      "arm": "conventional",
+      "kind": "passed",
+      "priorSource": "a42e0f138f71db1e51f083ba8b73b0f7293320949d7273164460920f8874bf9f",
+      "source": "0ee1da113a81913fe01e5abdf3622e93aeb68dab1f12a65d0f907002fae64821",
+      "runs": {
+        "9": {
+          "profiles": {
+            "base": {
+              "plans": {
+                "r9-review7-operator-a": "plan-1",
+                "r9-review7-operator-b": "plan-1"
+              },
+              "checked": [
+                "public.carton_issues",
+                "public.inventory",
+                "public.operation_receipts",
+                "public.order_history",
+                "public.order_history_position_seq",
+                "public.orders",
+                "public.partner_orders",
+                "public.partner_progress",
+                "public.reservations",
+                "public.skipped_dates",
+                "public.skipped_warehouses",
+                "public.stock_activity",
+                "public.stock_activity_position_seq"
+              ],
+              "feedCalls": [
+                0,
+                0
+              ]
+            },
+            "preferred": {
+              "plans": {
+                "r9-review7-operator-a": "plan-2",
+                "r9-review7-operator-b": "plan-2"
+              },
+              "checked": [
+                "public.carton_issues",
+                "public.inventory",
+                "public.operation_receipts",
+                "public.order_history",
+                "public.order_history_position_seq",
+                "public.orders",
+                "public.partner_orders",
+                "public.partner_progress",
+                "public.reservations",
+                "public.skipped_dates",
+                "public.skipped_warehouses",
+                "public.stock_activity",
+                "public.stock_activity_position_seq"
+              ],
+              "feedCalls": [
+                0,
+                0
+              ]
+            },
+            "split": {
+              "plans": {
+                "r9-review7-operator-a": "plan-3",
+                "r9-review7-operator-b": "plan-3"
+              },
+              "checked": [
+                "public.carton_issues",
+                "public.inventory",
+                "public.operation_receipts",
+                "public.order_history",
+                "public.order_history_position_seq",
+                "public.orders",
+                "public.partner_orders",
+                "public.partner_progress",
+                "public.reservations",
+                "public.skipped_dates",
+                "public.skipped_warehouses",
+                "public.stock_activity",
+                "public.stock_activity_position_seq"
+              ],
+              "feedCalls": [
+                0,
+                0
+              ]
+            },
+            "quiet": {
+              "plans": {
+                "r9-review7-operator-a": "plan-4",
+                "r9-review7-operator-b": "plan-4"
+              },
+              "checked": [
+                "public.carton_issues",
+                "public.inventory",
+                "public.operation_receipts",
+                "public.order_history",
+                "public.order_history_position_seq",
+                "public.orders",
+                "public.partner_orders",
+                "public.partner_progress",
+                "public.reservations",
+                "public.skipped_dates",
+                "public.skipped_warehouses",
+                "public.stock_activity",
+                "public.stock_activity_position_seq"
+              ],
+              "feedCalls": [
+                0,
+                0
+              ]
+            }
+          },
+          "attempts": [],
+          "schedule": [
+            "base",
+            "preferred",
+            "split",
+            "quiet",
+            "base"
+          ],
+          "parent": "02882538b09ef20e22380e34133b186d4e26935b43f049fa21086db9b9d406b2",
+          "archive": "d8fa613f71b406a18b3575a7764396289f6cbae4219974b35b93295b7506e5f4"
+        },
+        "10": {
+          "profiles": {
+            "base": {
+              "plans": {
+                "r10-review7-operator-a": "plan-5",
+                "r10-review7-operator-b": "plan-5",
+                "r10-review10-operator-b": "plan-6"
+              },
+              "checked": [
+                "public.carton_issues",
+                "public.inventory",
+                "public.operation_receipts",
+                "public.order_history",
+                "public.order_history_position_seq",
+                "public.orders",
+                "public.partner_orders",
+                "public.partner_progress",
+                "public.reservations",
+                "public.skipped_dates",
+                "public.skipped_warehouses",
+                "public.stock_activity",
+                "public.stock_activity_position_seq"
+              ],
+              "feedCalls": [
+                0,
+                0
+              ]
+            },
+            "preferred": {
+              "plans": {
+                "r10-review7-operator-a": "plan-5",
+                "r10-review7-operator-b": "plan-5",
+                "r10-review10-operator-b": "plan-7"
+              },
+              "checked": [
+                "public.carton_issues",
+                "public.inventory",
+                "public.operation_receipts",
+                "public.order_history",
+                "public.order_history_position_seq",
+                "public.orders",
+                "public.partner_orders",
+                "public.partner_progress",
+                "public.reservations",
+                "public.skipped_dates",
+                "public.skipped_warehouses",
+                "public.stock_activity",
+                "public.stock_activity_position_seq"
+              ],
+              "feedCalls": [
+                0,
+                0
+              ]
+            }
+          },
+          "attempts": [],
+          "schedule": [
+            "base",
+            "preferred",
+            "base"
+          ],
+          "parent": "ca6e1449aa31acce930e52c62fe2d57ad5a7fc6dbba87f5da2bc39bd66cff915",
+          "archive": "32b16101c5c4cece44a3f33c1b9c2f2814fcf2631c88578de4bfd102774b3be8"
+        }
+      },
+      "inherited": {
+        "source": "0ee1da113a81913fe01e5abdf3622e93aeb68dab1f12a65d0f907002fae64821",
+        "upgrade": {
+          "kind": "passed",
+          "warehouseDecision": {
+            "field": "warehouse",
+            "reason": "ManualOverride",
+            "requested": "east",
+            "retained": "central",
+            "protectedBy": "operator-b"
+          },
+          "lastRevision": 9,
+          "through": 12,
+          "restart": true,
+          "checkedPages": 5,
+          "freeUnits": 1
+        },
+        "assignments": {
+          "r9-review7-operator-a": {
+            "warehouse": "east",
+            "protectedBy": "operator-a"
+          },
+          "r9-review7-operator-b": {
+            "warehouse": "east",
+            "protectedBy": "operator-b"
+          },
+          "r10-review7-operator-a": {
+            "warehouse": "east",
+            "protectedBy": "operator-a"
+          },
+          "r10-review7-operator-b": {
+            "warehouse": "east",
+            "protectedBy": "operator-b"
+          },
+          "r10-review10-operator-b": {
+            "warehouse": "central",
+            "protectedBy": "operator-b"
+          }
+        }
+      }
+    },
+    "cohesive": {
+      "arm": "cohesive",
+      "kind": "passed",
+      "priorSource": "8ac8e95132939dbaeb8c985d21f02cef233a19fd475c90300ff9efd906d5b835",
+      "source": "76f125a664cbaaa5c99406aa9637840f483f108bc3f62a5543923a81bfbf58f0",
+      "runs": {
+        "9": {
+          "profiles": {
+            "base": {
+              "plans": {
+                "r9-review7-operator-a": "plan-1",
+                "r9-review7-operator-b": "plan-1"
+              },
+              "checked": [
+                "public.cohesive_ingestion_issues",
+                "public.cohesive_ingestion_receipts",
+                "public.cohesive_intake",
+                "public.cohesive_inventory",
+                "public.cohesive_inventory__audit",
+                "public.cohesive_inventory__audit_position_seq",
+                "public.cohesive_orders",
+                "public.cohesive_orders__audit",
+                "public.cohesive_orders__audit_position_seq",
+                "public.cohesive_process_receipts",
+                "public.cohesive_reservations",
+                "public.skipped_dates"
+              ],
+              "feedCalls": [
+                0,
+                0
+              ]
+            },
+            "preferred": {
+              "plans": {
+                "r9-review7-operator-a": "plan-2",
+                "r9-review7-operator-b": "plan-2"
+              },
+              "checked": [
+                "public.cohesive_ingestion_issues",
+                "public.cohesive_ingestion_receipts",
+                "public.cohesive_intake",
+                "public.cohesive_inventory",
+                "public.cohesive_inventory__audit",
+                "public.cohesive_inventory__audit_position_seq",
+                "public.cohesive_orders",
+                "public.cohesive_orders__audit",
+                "public.cohesive_orders__audit_position_seq",
+                "public.cohesive_process_receipts",
+                "public.cohesive_reservations",
+                "public.skipped_dates"
+              ],
+              "feedCalls": [
+                0,
+                0
+              ]
+            },
+            "split": {
+              "plans": {
+                "r9-review7-operator-a": "plan-3",
+                "r9-review7-operator-b": "plan-3"
+              },
+              "checked": [
+                "public.cohesive_ingestion_issues",
+                "public.cohesive_ingestion_receipts",
+                "public.cohesive_intake",
+                "public.cohesive_inventory",
+                "public.cohesive_inventory__audit",
+                "public.cohesive_inventory__audit_position_seq",
+                "public.cohesive_orders",
+                "public.cohesive_orders__audit",
+                "public.cohesive_orders__audit_position_seq",
+                "public.cohesive_process_receipts",
+                "public.cohesive_reservations",
+                "public.skipped_dates"
+              ],
+              "feedCalls": [
+                0,
+                0
+              ]
+            },
+            "quiet": {
+              "plans": {
+                "r9-review7-operator-a": "plan-4",
+                "r9-review7-operator-b": "plan-4"
+              },
+              "checked": [
+                "public.cohesive_ingestion_issues",
+                "public.cohesive_ingestion_receipts",
+                "public.cohesive_intake",
+                "public.cohesive_inventory",
+                "public.cohesive_inventory__audit",
+                "public.cohesive_inventory__audit_position_seq",
+                "public.cohesive_orders",
+                "public.cohesive_orders__audit",
+                "public.cohesive_orders__audit_position_seq",
+                "public.cohesive_process_receipts",
+                "public.cohesive_reservations",
+                "public.skipped_dates"
+              ],
+              "feedCalls": [
+                0,
+                0
+              ]
+            }
+          },
+          "attempts": [],
+          "schedule": [
+            "base",
+            "preferred",
+            "split",
+            "quiet",
+            "base"
+          ],
+          "parent": "7a4aa1ba8077e8f79726deea52a1743a448bf2d87c2e3b7134c96d078b019957",
+          "archive": "84b2efc27d128984042f37e480ed756695585f7c0a0ab3fc73f56ec42d45d998"
+        },
+        "10": {
+          "profiles": {
+            "base": {
+              "plans": {
+                "r10-review7-operator-a": "plan-5",
+                "r10-review7-operator-b": "plan-5",
+                "r10-review10-operator-b": "plan-6"
+              },
+              "checked": [
+                "public.cohesive_ingestion_issues",
+                "public.cohesive_ingestion_receipts",
+                "public.cohesive_intake",
+                "public.cohesive_inventory",
+                "public.cohesive_inventory__audit",
+                "public.cohesive_inventory__audit_position_seq",
+                "public.cohesive_orders",
+                "public.cohesive_orders__audit",
+                "public.cohesive_orders__audit_position_seq",
+                "public.cohesive_process_receipts",
+                "public.cohesive_reservations",
+                "public.skipped_dates"
+              ],
+              "feedCalls": [
+                0,
+                0
+              ]
+            },
+            "preferred": {
+              "plans": {
+                "r10-review7-operator-a": "plan-5",
+                "r10-review7-operator-b": "plan-5",
+                "r10-review10-operator-b": "plan-7"
+              },
+              "checked": [
+                "public.cohesive_ingestion_issues",
+                "public.cohesive_ingestion_receipts",
+                "public.cohesive_intake",
+                "public.cohesive_inventory",
+                "public.cohesive_inventory__audit",
+                "public.cohesive_inventory__audit_position_seq",
+                "public.cohesive_orders",
+                "public.cohesive_orders__audit",
+                "public.cohesive_orders__audit_position_seq",
+                "public.cohesive_process_receipts",
+                "public.cohesive_reservations",
+                "public.skipped_dates"
+              ],
+              "feedCalls": [
+                0,
+                0
+              ]
+            }
+          },
+          "attempts": [],
+          "schedule": [
+            "base",
+            "preferred",
+            "base"
+          ],
+          "parent": "382b862bbb9a9b95afe8f2629377deef23fb8b758c975742a2d79ddb30b3817d",
+          "archive": "9c2b9130022a10adf74f718a8326714c75a2a80b9f92bd9afd512070cf3680ab"
+        }
+      },
+      "inherited": {
+        "source": "76f125a664cbaaa5c99406aa9637840f483f108bc3f62a5543923a81bfbf58f0",
+        "upgrade": {
+          "kind": "passed",
+          "warehouseDecision": {
+            "field": "warehouse",
+            "reason": "ManualOverride",
+            "requested": "east",
+            "retained": "central",
+            "protectedBy": "operator-b"
+          },
+          "lastRevision": 9,
+          "through": 12,
+          "restart": true,
+          "checkedPages": 5,
+          "freeUnits": 1
+        },
+        "assignments": {
+          "r9-review7-operator-a": {
+            "warehouse": "east",
+            "protectedBy": "operator-a"
+          },
+          "r9-review7-operator-b": {
+            "warehouse": "east",
+            "protectedBy": "operator-b"
+          },
+          "r10-review7-operator-a": {
+            "warehouse": "east",
+            "protectedBy": "operator-a"
+          },
+          "r10-review7-operator-b": {
+            "warehouse": "east",
+            "protectedBy": "operator-b"
+          },
+          "r10-review10-operator-b": {
+            "warehouse": "central",
+            "protectedBy": "operator-b"
+          }
+        }
+      }
+    },
+    "alchemy": {
+      "arm": "alchemy",
+      "kind": "passed",
+      "priorSource": "a2f37f9de9dd4e6d4e72ae7f477e5984196e7f82f4dfb6dcdfd979f350a495c8",
+      "source": "229c8585054fb59d743209b7d743eecef62bf82555e072202abd9652d431d3b6",
+      "runs": {
+        "9": {
+          "profiles": {
+            "base": {
+              "plans": {
+                "r9-review7-operator-a": "plan-1",
+                "r9-review7-operator-b": "plan-1"
+              },
+              "checked": [
+                "public.alchemy_domain_objects",
+                "public.feed_issues",
+                "public.feed_progress",
+                "public.inventory",
+                "public.native_members",
+                "public.operation_receipts",
+                "public.orders",
+                "public.reservations"
+              ],
+              "feedCalls": [
+                0,
+                0
+              ]
+            },
+            "preferred": {
+              "plans": {
+                "r9-review7-operator-a": "plan-2",
+                "r9-review7-operator-b": "plan-2"
+              },
+              "checked": [
+                "public.alchemy_domain_objects",
+                "public.feed_issues",
+                "public.feed_progress",
+                "public.inventory",
+                "public.native_members",
+                "public.operation_receipts",
+                "public.orders",
+                "public.reservations"
+              ],
+              "feedCalls": [
+                0,
+                0
+              ]
+            },
+            "split": {
+              "plans": {
+                "r9-review7-operator-a": "plan-3",
+                "r9-review7-operator-b": "plan-3"
+              },
+              "checked": [
+                "public.alchemy_domain_objects",
+                "public.feed_issues",
+                "public.feed_progress",
+                "public.inventory",
+                "public.native_members",
+                "public.operation_receipts",
+                "public.orders",
+                "public.reservations"
+              ],
+              "feedCalls": [
+                0,
+                0
+              ]
+            },
+            "quiet": {
+              "plans": {
+                "r9-review7-operator-a": "plan-4",
+                "r9-review7-operator-b": "plan-4"
+              },
+              "checked": [
+                "public.alchemy_domain_objects",
+                "public.feed_issues",
+                "public.feed_progress",
+                "public.inventory",
+                "public.native_members",
+                "public.operation_receipts",
+                "public.orders",
+                "public.reservations"
+              ],
+              "feedCalls": [
+                0,
+                0
+              ]
+            }
+          },
+          "attempts": [],
+          "schedule": [
+            "base",
+            "preferred",
+            "split",
+            "quiet",
+            "base"
+          ],
+          "parent": "e7c2fc426a738e9e36c89a25c41b5322b40d9c68ad3bbceb67d3c3c7a879f01f",
+          "archive": "abee4a97b6de87f2d6ed09552755c5aac16af0f3871a19f35fd8f34c684060af"
+        },
+        "10": {
+          "profiles": {
+            "base": {
+              "plans": {
+                "r10-review7-operator-a": "plan-5",
+                "r10-review7-operator-b": "plan-5",
+                "r10-review10-operator-b": "plan-6"
+              },
+              "checked": [
+                "public.alchemy_domain_objects",
+                "public.feed_issues",
+                "public.feed_progress",
+                "public.inventory",
+                "public.native_members",
+                "public.operation_receipts",
+                "public.orders",
+                "public.reservations"
+              ],
+              "feedCalls": [
+                0,
+                0
+              ]
+            },
+            "preferred": {
+              "plans": {
+                "r10-review7-operator-a": "plan-5",
+                "r10-review7-operator-b": "plan-5",
+                "r10-review10-operator-b": "plan-7"
+              },
+              "checked": [
+                "public.alchemy_domain_objects",
+                "public.feed_issues",
+                "public.feed_progress",
+                "public.inventory",
+                "public.native_members",
+                "public.operation_receipts",
+                "public.orders",
+                "public.reservations"
+              ],
+              "feedCalls": [
+                0,
+                0
+              ]
+            }
+          },
+          "attempts": [],
+          "schedule": [
+            "base",
+            "preferred",
+            "base"
+          ],
+          "parent": "f9834f1889786acc166e66e92b6a911734e92db5ff4e3826cda6ec7aef8a3c94",
+          "archive": "70bbedc655904033ca51098df6d6c4275db2e61b10ca172394bb146ed21ddc8c"
+        }
+      },
+      "inherited": {
+        "source": "229c8585054fb59d743209b7d743eecef62bf82555e072202abd9652d431d3b6",
+        "upgrade": {
+          "kind": "passed",
+          "warehouseDecision": {
+            "field": "warehouse",
+            "reason": "ManualOverride",
+            "requested": "east",
+            "retained": "central",
+            "protectedBy": "operator-b"
+          },
+          "lastRevision": 9,
+          "through": 12,
+          "restart": true,
+          "checkedPages": 5,
+          "freeUnits": 1
+        },
+        "assignments": {
+          "r9-review7-operator-a": {
+            "warehouse": "east",
+            "protectedBy": "operator-a"
+          },
+          "r9-review7-operator-b": {
+            "warehouse": "east",
+            "protectedBy": "operator-b"
+          },
+          "r10-review7-operator-a": {
+            "warehouse": "east",
+            "protectedBy": "operator-a"
+          },
+          "r10-review7-operator-b": {
+            "warehouse": "east",
+            "protectedBy": "operator-b"
+          },
+          "r10-review10-operator-b": {
+            "warehouse": "central",
+            "protectedBy": "operator-b"
+          }
+        }
+      }
+    }
+  },
+  "controls": {
+    "preference": {
+      "arm": "cohesive",
+      "kind": "behavioral",
+      "assertion": "preferred/r9-review7-operator-a/reservation",
+      "expected": {
+        "provider": "delta",
+        "warehouse": "east",
+        "quantity": 1
+      },
+      "observed": {
+        "provider": "harbor",
+        "warehouse": "east",
+        "quantity": 1
+      }
+    },
+    "leak": {
+      "arm": "alchemy",
+      "kind": "behavioral",
+      "assertion": "base/r9-review7-operator-a/recipients",
+      "expected": [
+        "all",
+        "leaving",
+        "zone"
+      ],
+      "observed": [
+        "all",
+        "leaving",
+        "wrong-partner",
+        "zone"
+      ]
+    },
+    "owner": {
+      "arm": "conventional",
+      "kind": "behavioral",
+      "assertion": "base/r10-review7-operator-a/status",
+      "expected": "NoMove",
+      "observed": "Ready"
+    },
+    "write": {
+      "arm": "conventional",
+      "kind": "behavioral",
+      "assertion": "preview/writes",
+      "expected": [],
+      "observed": [
+        "public.partner_orders"
+      ]
+    },
+    "probe": {
+      "arm": "cohesive",
+      "kind": "behavioral",
+      "assertion": "impact/calls",
+      "expected": [
+        [
+          "POST",
+          "/canary"
+        ]
+      ],
+      "observed": [
+        [
+          "POST",
+          "/canary"
+        ],
+        [
+          "GET",
+          "/harbor/availability"
+        ],
+        [
+          "GET",
+          "/harbor/availability"
+        ],
+        [
+          "GET",
+          "/harbor/availability"
+        ],
+        [
+          "GET",
+          "/harbor/availability"
+        ]
+      ]
+    }
+  }
+}

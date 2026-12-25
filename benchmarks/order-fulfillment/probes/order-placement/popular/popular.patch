@@ -1,0 +1,124 @@
+--- a/TwoLines.cs
++++ b/TwoLines.cs
+@@ -58,4 +58,5 @@
+             new("shop", "local"), model.Dependencies, async (_, row) =>
+             {
++                if (LockClock.Current.Value is { } times && times[1] == 0) LockClock.Mark(times[0] == 0 ? 0 : 1);
+                 if (row.PartitionKey != "local") return false;
+                 if (OnLock != null) await OnLock(row.Entity.EntityId.Value);
+@@ -117,6 +118,7 @@
+         {
+             var row = await ctx.Set<InventoryRow>()
+-                .FromSql($"SELECT * FROM stock WHERE tenant='local' AND id={sku} FOR UPDATE")
++                .FromSql($"SELECT locked.* FROM (SELECT * FROM stock WHERE tenant='local' AND id={sku} LIMIT 2 FOR UPDATE) AS locked WHERE set_config('probe.' || CASE WHEN locked.id <> 'sku0' THEN 'first' ELSE 'second' END, clock_timestamp()::text, true) IS NOT NULL")
+                 .SingleAsync();
++            if (LockClock.Current.Value is { } times) LockClock.Mark(times[0] == 0 ? 0 : 1);
+             PlacementPolicy.Authorize(row.Tenant, row.Id, sku);
+             if (OnLock != null) await OnLock(sku);
+@@ -132,6 +134,10 @@
+         ctx.Add(new Reservation(input.High.Id, "local", input.High.Sku, 1));
+         ctx.Add(new PlacedEvent(header.Id, "local", header.Sku, header.Quantity, "OrderPlaced"));
++        LockClock.Mark(2);
+         if (await ctx.SaveChangesAsync(false) != 6) throw new InvalidDataException("EF partial placement");
++        LockClock.Mark(3);
++        LockClock.Mark(4);
+         await tx.CommitAsync();
++        LockClock.Mark(5);
+         return true;
+     }
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -32,5 +32,5 @@
+                 AND NOT EXISTS (TABLE balances EXCEPT ALL TABLE stock)
+                 AND (SELECT count(*)={ids.Length} FROM orders)
+-                AND NOT EXISTS (SELECT *, 'Submitted', 0 FROM headers EXCEPT ALL TABLE orders)
++                AND NOT EXISTS (SELECT *, 'Submitted', 0 FROM headers EXCEPT ALL SELECT id,tenant,sku,quantity,status,observation_version FROM orders)
+                 AND (SELECT count(*)={2*ids.Length} FROM reservations)
+                 AND NOT EXISTS (TABLE lines EXCEPT ALL TABLE reservations)
+@@ -181,4 +181,7 @@
+         var ids = Enumerable.Range(0, count).ToArray();
+         var requests = ids.Select(i => Input(i, pairs, scenario == "hot-last", shared)).ToArray();
++        var clocks = ids.Select(_ => new long[10]).ToArray();
++        await using (var reset = db.CreateCommand("SELECT pg_stat_statements_reset()"))
++            await reset.ExecuteNonQueryAsync();
+         var ticks = new long[count];
+         var states = new string?[count];
+@@ -187,4 +190,5 @@
+         async Task Place(int i)
+         {
++            Cohesive.Adapters.Postgres.LockClock.Current.Value = clocks[i];
+             long start = Stopwatch.GetTimestamp();
+             var input = requests[i];
+@@ -205,5 +209,32 @@
+         long allocated = GC.GetTotalAllocatedBytes(true)-memory;
+         await Fixture.VerifyPairs(db, pairs, count, ids, shared: shared);
+-        return new { arm, scenario, round, pairs, elapsed, cpuNs, allocated, ticks, states, retries, retryErrors,
++        var server = new List<object>();
++        await using (var query = db.CreateCommand("""
++            SELECT id, (extract(epoch FROM second_lock-first_lock)*1000000)::bigint,
++                (extract(epoch FROM write_start-second_lock)*1000000)::bigint,
++                (extract(epoch FROM pg_xact_commit_timestamp(xmin)-write_start)*1000000)::bigint,
++                (extract(epoch FROM second_lock - lag(pg_xact_commit_timestamp(xmin)) OVER
++                    (PARTITION BY substring(id from 2)::int/8 ORDER BY second_lock))*1000000)::bigint
++            FROM orders ORDER BY substring(id from 2)::int
++            """))
++        await using (var reader = await query.ExecuteReaderAsync())
++            while (await reader.ReadAsync())
++                server.Add(new { id = reader.GetString(0), secondLockUs = reader.GetInt64(1),
++                    toWriteUs = reader.GetInt64(2), toCommitUs = reader.GetInt64(3),
++                    handoffUs = reader.IsDBNull(4) ? (long?)null : reader.GetInt64(4) });
++        var statements = new List<object>();
++        await using (var query = db.CreateCommand("""
++            SELECT query, calls, rows, total_exec_time, total_plan_time FROM pg_stat_statements
++            WHERE query ~* '^(INSERT INTO |UPDATE |WITH w0 AS )' ORDER BY query
++            """))
++        await using (var reader = await query.ExecuteReaderAsync())
++            while (await reader.ReadAsync())
++                statements.Add(new { sql = reader.GetString(0), calls = reader.GetInt64(1), rows = reader.GetInt64(2),
++                    executionMs = reader.GetDouble(3), planningMs = reader.GetDouble(4) });
++        var creation = clocks.Select(c => new { decide = c[6], project = c[7], count = c[8],
++            prepareBatch = c[9] == 0 ? 0 : c[2]-c[9] });
++        var client = clocks.Select(c => new { betweenLocks = c[1]-c[0], prepare = c[2]-c[1],
++            write = c[3]-c[2], finish = c[4]-c[3], commit = c[5]-c[4] });
++        return new { server, client, statements, creation, arm, scenario, round, pairs, elapsed, cpuNs, allocated, ticks, states, retries, retryErrors,
+             first = requests.Select(x => x.First), second = requests.Select(x => x.Second), verified = count };
+     }
+@@ -229,5 +260,5 @@
+             ["sdk"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.PipelinedLockedUpdates),
+             ["batched"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations),
+-            ["ef"] = new EfPair(db), ["csharp"] = new RawPair(db)
++            ["ef"] = new EfPair(db)
+         };
+         try
+@@ -235,4 +266,14 @@
+             var checks = new Dictionary<string, object>();
+             foreach (var (arm, store) in stores) checks.Add(arm, await Check(db, store));
++                    // Install the diagnostic columns only after the unmeasured transaction checks.
++            await Fixture.Reset(db, 8, 2);
++            await using (var setup = db.CreateCommand("""
++                CREATE EXTENSION pg_stat_statements;
++                ALTER TABLE orders
++                    ADD COLUMN first_lock timestamptz DEFAULT nullif(current_setting('probe.first',true),'')::timestamptz,
++                    ADD COLUMN second_lock timestamptz DEFAULT nullif(current_setting('probe.second',true),'')::timestamptz,
++                    ADD COLUMN write_start timestamptz DEFAULT statement_timestamp()
++                """))
++                await setup.ExecuteNonQueryAsync();
+             var samples = new List<object>();
+             string[] scenarios = ["ordered", "hot-first", "hot-last"];
+@@ -243,7 +284,8 @@
+             {
+                 int index = (round+3+trial+step)%3;
++                if (scenarios[index] != "hot-last") continue;
+                 for (int j = 0; j < arms.Length; ++j)
+                 {
+-                    var arm = arms[(round+4+trial+index+j)%arms.Length];
++                    var arm = arms[(round+3+trial+index+j)%arms.Length];
+                     var row = await Batch(db, stores[arm], arm, scenarios[index], trial, round, count);
+                     if (round >= 0) samples.Add(row);
+@@ -253,5 +295,5 @@
+             {
+                 trial, count, rounds, warmups, timeout, checks, frequency = Stopwatch.Frequency,
+-                strategies = new { sdk = "Pipelined", batched = "Batched", ef = "EF Core", csharp = "Npgsql" }, samples
++                strategies = new { sdk = "Pipelined", batched = "Batched", ef = "EF Core" }, samples
+             }));
+         }

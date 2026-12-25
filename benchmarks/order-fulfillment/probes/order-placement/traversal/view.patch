@@ -1,0 +1,25 @@
+--- a/Evidence.cs
++++ b/Evidence.cs
+@@ -148,10 +148,10 @@
+     {
+         var host = result.Evidence;
+-        var evidence = result.Decision.Evidence;
++        var evidence = result.Decision.ReadTrace();
+         var identity = host.Continuation;
+         if (host.InterruptedOperation != null || host.Definition != evidence.Definition ||
+             result.Decision.State.Continuation != identity)
+             throw new InvalidDataException("Inconsistent execution identity");
+-        var events = ImmutableArray.CreateBuilder<Mark>(evidence.Trace.Length);
++        var events = ImmutableArray.CreateBuilder<Mark>(evidence.Count);
+         Stock? stock = null;
+         Order? prior = null;
+@@ -159,6 +159,7 @@
+         bool? submit = null, hold = null, enqueue = null;
+         int operations = 0, occurrence = -1;
+-        foreach (var item in evidence.Trace)
+-        {
++        for (int index = 0; index < evidence.Count; index++)
++        {
++            var item = evidence[index];
+             if (item.Sequence != events.Count || item.Continuation != identity ||
+                 item.Activation != evidence.Activation || item.Definition != host.Definition)

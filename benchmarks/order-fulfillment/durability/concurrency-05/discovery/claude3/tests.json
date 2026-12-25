@@ -1,0 +1,14 @@
+{
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "ok  all concurrent admissions acknowledged with 202\nok  concurrent duplicates share the original receipt\nok  distinct intents have distinct operations\nok  5 orders fit and 1 is rejected for stock after restart (200 {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"} | 200 {\"status\":\"Rejected\",\"outcome\":\"InsufficientStock\"})\nok  stock debited exactly once per fitting order\nok  ord-0 submitted with one reservation\nok  ord-1 submitted with one reservation\nok  ord-2 submitted with one reservation\nok  ord-3 left Draft without reservation\nok  ord-4 submitted with one reservation\nok  ord-5 submitted with one reservation\nok  exactly five reservations\nok  duplicate replays original receipt after restart\nok  changed input conflicts after restart\nok  result 0 retained after restart\nok  result 1 retained after restart\nok  result 2 retained after restart\nok  result 3 retained after restart\nok  result 4 retained after restart\nok  result 5 retained after restart\nok  no extra stock effect from replays\nok  unknown operation is 404\nok  blank identifier is 400\nok  malformed JSON is 400\nok  unknown order rejected\nok  work acknowledged just before kill completes autonomously\nok  gadget stock debited exactly once\nALL RECOVERY TESTS PASSED\n"
+}

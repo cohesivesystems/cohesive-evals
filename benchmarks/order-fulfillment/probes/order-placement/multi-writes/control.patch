@@ -1,0 +1,41 @@
+--- a/TwoLines.cs
++++ b/TwoLines.cs
+@@ -52,5 +52,5 @@
+     readonly EphemeralProcessExecutor executor;
+
+-    internal SdkPair(NpgsqlDataSource db)
++    internal SdkPair(NpgsqlDataSource db, PostgresAtomicWriteMode mode = PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations)
+     {
+         var storage = SdkStore.BindStorage(db);
+@@ -61,5 +61,5 @@
+                 if (OnLock != null) await OnLock(row.Entity.EntityId.Value);
+                 return true;
+-            }, writeMode: PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations));
++            }, writeMode: mode));
+     }
+
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -186,5 +186,7 @@
+         var stores = new Dictionary<string, PairStore>
+         {
+-            ["sdk"] = new SdkPair(db), ["ef"] = new EfPair(db), ["csharp"] = new RawPair(db)
++            ["sdk"] = new SdkPair(db),
++            ["serial"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.Sequential),
++            ["ef"] = new EfPair(db), ["csharp"] = new RawPair(db)
+         };
+         try
+@@ -202,5 +204,5 @@
+                 for (int j = 0; j < arms.Length; ++j)
+                 {
+-                    var arm = arms[(round+3+trial+index+j)%3];
++                    var arm = arms[(round+4+trial+index+j)%arms.Length];
+                     var row = await Batch(db, stores[arm], arm, scenarios[index], trial, round, count);
+                     if (round >= 0) samples.Add(row);
+@@ -210,5 +212,5 @@
+             {
+                 trial, count, rounds, warmups, timeout, checks, frequency = Stopwatch.Frequency,
+-                strategies = new { sdk = "Atomic", ef = "EF Core", csharp = "Npgsql" }, samples
++                strategies = new { sdk = "Atomic", serial = "Sequential", ef = "EF Core", csharp = "Npgsql" }, samples
+             }));
+         }

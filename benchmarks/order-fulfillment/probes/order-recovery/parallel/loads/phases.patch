@@ -1,0 +1,92 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStore.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStore.cs
+@@ -283,5 +283,7 @@
+             .ConfigureAwait(false);
+         var execute = PostgresNpgsqlExecution.CreateTransactionExecutor(connection, transaction);
++        LoadClock.Mark("open");
+         var root = await LoadRootAsync(execute, instanceId, cancellationToken).ConfigureAwait(false);
++        LoadClock.Mark("root");
+         var loaded = root is null ? null
+             : await LoadAggregateAsync(execute, instanceId, root, cancellationToken).ConfigureAwait(false);
+@@ -291,7 +293,10 @@
+                 schemaVersion: ProcessDurableStoreDocument.CurrentSchemaVersion,
+                 aggregates: [loaded]));
++        LoadClock.Mark("restore");
+         var providerNow = await ReadProviderNowAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
++        LoadClock.Mark("providerClock");
+         var providerContext = context with { TimeProvider = new FixedTimeProvider(providerNow) };
+         var result = await operation(reference, providerContext).ConfigureAwait(false);
++        LoadClock.Mark("reference");
+         var replacement = reference.CaptureDocument().Aggregates;
+         if (replacement.IsEmpty)
+@@ -477,4 +482,5 @@
+                 cancellationToken)
+             .ConfigureAwait(false);
++        LoadClock.Mark("fetch");
+         var pages = ImmutableDictionary.CreateBuilder<string, ImmutableArray<byte>>(StringComparer.Ordinal);
+         foreach (var row in result.Rows)
+@@ -489,4 +495,5 @@
+             }
+         }
++        LoadClock.Mark("materialize");
+         var aggregate = paging.Reconstruct(
+             aggregateFingerprint: root.AggregateFingerprint,
+@@ -568,2 +575,25 @@
+     : InvalidOperationException(
+         $"The PostgreSQL Process aggregate '{instanceId.Value}' changed before its root compare-and-swap.");
++
++// Diagnostic overlay only. Each asynchronous load owns its own clock.
++public sealed class LoadClock
++{
++    static readonly AsyncLocal<LoadClock?> Current = new();
++    readonly Dictionary<string, long> phases = new();
++    long start = System.Diagnostics.Stopwatch.GetTimestamp();
++    public static LoadClock Begin() => Current.Value = new LoadClock();
++    internal static void Mark(string name)
++    {
++        if (Current.Value is not { } clock) return;
++        long now = System.Diagnostics.Stopwatch.GetTimestamp();
++        clock.phases.Add(name, now - clock.start);
++        clock.start = now;
++    }
++    public Dictionary<string, long> Finish()
++    {
++        if (Current.Value != this) throw new InvalidDataException("Switched load clocks");
++        Mark("finish");
++        Current.Value = null;
++        return phases;
++    }
++}
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStorePaging.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStorePaging.cs
+@@ -111,4 +111,5 @@
+         // Always verify the current root and pages first. Only identical bytes may
+         // share the immutable result of a prior successful canonical round trip.
++        LoadClock.Mark("verifyPages");
+         var prior = Volatile.Read(ref previous);
+         Entry? entry = null;
+@@ -116,4 +117,5 @@
+             && content.AsSpan().SequenceEqual(entry.Content))
+         {
++            LoadClock.Mark("exact");
+             return entry.Aggregate;
+         }
+@@ -132,4 +134,6 @@
+                 exception);
+         }
++        LoadClock.Mark("encoding");
++        LoadClock.Mark(entry is null ? "cold" : entry.Aggregate.InstanceId == aggregate.InstanceId ? "same" : "other");
+         Volatile.Write(ref previous, new WeakReference<Entry>(new(content, aggregate)));
+         return aggregate;
+@@ -140,4 +144,5 @@
+         var aggregate = JsonSerializer.Deserialize<ProcessDurableAggregateDocument>(content, JsonOptions)
+             ?? throw new JsonException("A PostgreSQL Process aggregate cannot deserialize to null.");
++        LoadClock.Mark("decode");
+         var canonical = StrictDocumentJson.GetCanonicalBytes(aggregate, JsonOptions);
+         if (!canonical.AsSpan().SequenceEqual(content))
+@@ -193,4 +198,5 @@
+         added.CopyTo(reduced.AsSpan(start));
+         tail.CopyTo(reduced.AsSpan(start + added.Length));
++        LoadClock.Mark("history");
+         var changed = DecodeCanonical(reduced);
+         if (inserted >= 0)

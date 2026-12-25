@@ -1,0 +1,122 @@
+--- a/BasketMix.cs
++++ b/BasketMix.cs
+@@ -1,19 +1,43 @@
+ using Npgsql;
+
+-// Each rotation puts every mixed width in every launch slot twice per batch.
+-// Every wave requests 64 lines, including two popular units per buyer.
+-readonly record struct BasketMix(bool Mixed, bool Limited, bool First, int Rotation)
++// Sizes and deadlines use distinct reproducible streams. All implementations
++// and both lock positions receive identical draws, even across window sizes.
++readonly record struct BasketMix(bool First, int WindowMs, int[] Sizes, long[] TargetNs)
+ {
+-    static readonly int[] Pattern = [2, 10, 15, 5, 10, 2, 5, 15];
++    static readonly int[] Windows = [0, 8, 40, 200];
+
+-    internal static BasketMix For(int index, int trial, int round) =>
+-        new((index & 4) != 0, (index & 2) != 0, (index & 1) == 0,
+-            (trial + round + RunPairs.Clients) % RunPairs.Clients);
++    static int Draw(int trial, int round, int group, string stream, int index, int bound)
++    {
++        var key = FormattableString.Invariant($"buyer-v1/{trial}/{round}/{group}/{stream}/{index}");
++        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key));
++        return (int)(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(hash) % bound);
++    }
+
+-    internal int Width(int i) => Mixed
+-        ? Pattern[(i + i / RunPairs.Clients + Rotation) % RunPairs.Clients] : 8;
+-    internal int Stock => Limited ? 8 : 16;
+-    internal string Name => string.Join('-', Mixed ? "mixed" : "uniform",
+-        Limited ? "limited" : "full", First ? "first" : "last");
++    internal static BasketMix For(int index, int trial, int round, int count)
++    {
++        int window = Windows[index / 2];
++        var sizes = new int[count];
++        var targets = new long[count];
++        for (int start = 0; start < count; start += RunPairs.Clients)
++        {
++            int group = start / RunPairs.Clients;
++            int[] widths = [2, 2, 5, 5, 10, 10, 15, 15];
++            for (int j = widths.Length - 1; j > 0; --j)
++            {
++                int k = Draw(trial, round, group, "width", j, j + 1);
++                (widths[j], widths[k]) = (widths[k], widths[j]);
++            }
++            for (int lane = 0; lane < widths.Length; ++lane)
++            {
++                sizes[start + lane] = widths[lane];
++                int fraction = Draw(trial, round, group, "arrival", lane, 1_000_000);
++                targets[start + lane] = group * 12_000_000L + window * fraction;
++            }
++        }
++        return new(index % 2 == 0, window, sizes, targets);
++    }
++
++    internal int Stock => 8;
++    internal string Name => $"{WindowMs}ms-{(First ? "first" : "last")}";
+ }
+
+@@ -49,7 +73,5 @@
+                 CASE WHEN j=width-1 THEN 2 ELSE 1 END AS quantity
+             FROM (
+-                SELECT i, CASE WHEN {mix.Mixed}
+-                    THEN (ARRAY[2,10,15,5,10,2,5,15])[1+((i+i/8+{mix.Rotation})%8)]
+-                    ELSE 8 END AS width
++                SELECT i, (ARRAY[{string.Join(',', mix.Sizes)}])[1+i] AS width
+                 FROM unnest(ARRAY[{string.Join(',', winners)}]) AS buyer(i)
+             ) AS accepted CROSS JOIN LATERAL generate_series(0,width-1) AS line(j)
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -58,10 +58,12 @@
+         await Fixture.SeedMix(db, count, mix.Stock);
+         var inputs = Enumerable.Range(0, count).Select(i =>
+-            Basket.Create(i, count, mix.Width(i), false, mix)).ToArray();
++            Basket.Create(i, count, mix.Sizes[i], false, mix)).ToArray();
+         var writers = inputs.Select(input => stores[(arm, input.Lines.Length)]).ToArray();
+         var placed = new bool[count];
+         var ticks = new long[count];
+         var starts = new long[count];
+-        var tasks = new Task[Clients];
++        var tasks = new Task[count];
++        // Stable ordering breaks simultaneous deadlines by buyer index.
++        var launches = Enumerable.Range(0, count).OrderBy(i => mix.TargetNs[i]).ToArray();
+         long start = 0;
+         async Task Place(int i)
+@@ -75,9 +77,13 @@
+         long memory = GC.GetTotalAllocatedBytes(true), cpu = CpuClock.Now();
+         start = Stopwatch.GetTimestamp();
+-        for (int offset = 0; offset < count; offset += Clients)
++        // Schedule from an absolute clock. A slow buyer never gates the next one.
++        foreach (int i in launches)
+         {
+-            for (int j = 0; j < Clients; ++j) tasks[j] = Place(offset + j);
+-            await Task.WhenAll(tasks);
++            long remaining;
++            while ((remaining = mix.TargetNs[i] - (Stopwatch.GetTimestamp() - start)) > 0)
++                await Task.Delay((int)((remaining + 999_999) / 1_000_000));
++            tasks[i] = Place(i);
+         }
++        await Task.WhenAll(tasks);
+         long elapsed = Stopwatch.GetTimestamp() - start, cpuNs = CpuClock.Now() - cpu;
+         long allocated = GC.GetTotalAllocatedBytes(true) - memory;
+@@ -86,5 +92,5 @@
+         {
+             scenario = mix.Name, stock = mix.Stock, arm, round, ticks, starts, elapsed, cpuNs, allocated,
+-            verified = count, placed, keys = inputs.Select(x => x.Lines.Select(line => line.Sku))
++            targets = mix.TargetNs, verified = count, placed, keys = inputs.Select(x => x.Lines.Select(line => line.Sku))
+         };
+     }
+@@ -153,5 +159,5 @@
+             {
+                 int index = (round + trial + step + cases) % cases;
+-                var mix = BasketMix.For(index, trial, round);
++                var mix = BasketMix.For(index, trial, round, count);
+                 // All six permutations of the three implementations in each six-round block.
+                 for (int j = 0; j < Arms.Length; ++j)
+@@ -169,5 +175,5 @@
+             Console.WriteLine(JsonSerializer.Serialize(new
+             {
+-                trial, count, rounds, warmups, clients = Clients, frequency = Stopwatch.Frequency,
++                trial, count, rounds, warmups, clients = Clients, pool = options.MaxPoolSize, frequency = Stopwatch.Frequency,
+                 strategies = new { sdk = "Ordered", ef = "EF Core", csharp = "Npgsql" },
+                 conflicts, checks, samples, profiles

@@ -1,0 +1,17 @@
+--- a/src/Cohesive/Execution/PortableValue.cs
++++ b/src/Cohesive/Execution/PortableValue.cs
+@@ -40,6 +40,8 @@
+ [JsonConverter(typeof(PortableValueJsonConverter))]
+ public sealed record PortableValue
+ {
++    public static System.Action? OnConstruction { get; set; }
++
+     PortableValue(
+         ValueContract contract,
+         PortableValueState state,
+@@ -91,4 +93,5 @@
+         State = state;
+         Value = value;
+         Failure = failure;
++        OnConstruction?.Invoke();
+     }
