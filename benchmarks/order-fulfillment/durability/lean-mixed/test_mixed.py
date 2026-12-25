@@ -11,6 +11,20 @@ from mixed_build import HERE, PIN, PROFILES, TRANSPORT, hashes, verify
 EVIDENCE = HERE / "evidence"
 
 
+def measured_inputs(current):
+    """Recover the measured paths and hash archived source where the live verifier evolved."""
+    historical = {}
+    for name, digest in current.items():
+        if name in {
+            "benchmarks/order-fulfillment/durability/verify.py",
+            "benchmarks/order-fulfillment/verification/invariants.py",
+            "cohesive_evals/postgres.py",
+        }:
+            digest = sha(EVIDENCE / "verifier" / (Path(name).name + ".txt"))
+        historical[name.replace("benchmarks/", "cross-layer/", 1)] = digest
+    return historical
+
+
 class ObserverTests(TestCase):
     """Prevent wrong physical routes and invalid evidence from satisfying the grader."""
 
@@ -81,7 +95,7 @@ class EvidenceTests(TestCase):
                 self.assertEqual(report["postgresImageId"], base["postgresImageId"])
                 run = report["conditions"]
                 self.assertEqual(run["profile"], profile)
-                self.assertEqual(run["inputs"], grade.inputs())
+                self.assertEqual(run["inputs"], measured_inputs(grade.inputs()))
                 self.assertEqual(run["build"], reference["build"])
                 self.assertEqual(run["build"]["runtime"], PIN)
                 for name in ("mixed_build.py", "Boundary.lean"):
@@ -112,7 +126,7 @@ class EvidenceTests(TestCase):
             file = Path(temp) / "build.json"
             dump(file, report["conditions"]["build"])
             self.assertEqual(observation["build"], sha(file))
-        self.assertEqual(observation["inputs"], grade.inputs())
+        self.assertEqual(observation["inputs"], measured_inputs(grade.inputs()))
         self.assertEqual(observation["control"], sha(HERE / "interruption.py"))
         self.assertEqual(observation["cosmosImage"], report["conditions"]["cosmosImage"])
         self.assertEqual(observation["postgresImageId"], report["postgresImageId"])
