@@ -1,5 +1,6 @@
 """Build the v1 lifecycle projection alongside the pinned fulfillment deployment."""
 import argparse
+from importlib import import_module
 from pathlib import Path
 import shutil
 import sys
@@ -8,8 +9,7 @@ from cohesive_evals.evidence import sha
 
 HERE = Path(__file__).resolve().parent
 CASE = HERE.parents[2]
-sys.path.insert(0, str(CASE / "durability/lean-rust"))
-import prepare
+prepare = import_module("benchmarks.order-fulfillment.durability.lean-rust.prepare")
 
 SOURCES = {
     "Shipping.lean": "lean/Examples/Shared/Shipping.lean",

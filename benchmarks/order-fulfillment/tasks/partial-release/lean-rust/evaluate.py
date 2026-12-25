@@ -1,29 +1,29 @@
 """Grade the maintainer-built partial release and retain a two-step development trajectory."""
 import argparse
+from importlib import import_module
 from pathlib import Path
-import runpy
 import sys
 
 from cohesive_evals import evolution
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import run
-import release
-from release import CASE, HERE, lifecycle, prepare
-import qualify
-import check as checkpoint
-import upgrade
-from checkpoint.lifecycle_checks import Mismatch, expect, lifecycle_routes
 
+release = import_module("benchmarks.order-fulfillment.tasks.partial-release.lean-rust.release")
+upgrade = import_module("benchmarks.order-fulfillment.tasks.partial-release.lean-rust.upgrade")
+checkpoint = import_module("benchmarks.order-fulfillment.tasks.checkpoint.lean-rust.check")
+lifecycle = import_module("benchmarks.order-fulfillment.tasks.checkpoint.lean-rust.lifecycle")
+prepare = import_module("benchmarks.order-fulfillment.durability.lean-rust.prepare")
+qualify = import_module("benchmarks.order-fulfillment.durability.lean-rust.qualify")
+contract = import_module("benchmarks.order-fulfillment.tasks.checkpoint.lifecycle_checks")
 BASE = lifecycle.HERE / "evidence"
 
 
 def inputs():
-    """Bind the migration, independent driver and checkpoint observations to this run."""
-    files = [HERE / "evaluate.py", HERE / "upgrade.py", upgrade.MIGRATION,
-             upgrade.DRIVER / "release_oracle.py", upgrade.DRIVER / "grade_release.py",
-             upgrade.DRIVER / "partial-release.md", BASE / "baseline.json", BASE / "build.json"]
-    return checkpoint.inputs() | {str(p.relative_to(CASE)): sha(p) for p in files}
+    """Bind migration inputs and actual release oracles to the carried checkpoint."""
+    return upgrade.inputs(
+        Path(__file__), upgrade.MIGRATION, upgrade.DRIVER / "partial-release.md",
+        BASE / "baseline.json", BASE / "build.json")
 
 
 def builds(old, new):
@@ -38,21 +38,23 @@ def builds(old, new):
 
 def verify_upgrade(old, new, folder):
     """Use independent stores for the real upgrade, two failure controls and new deployments."""
-    with verification_run(folder, "lean-release", Mismatch) as db:
+    if not __debug__:
+        raise RuntimeError("Run without Python optimization")
+    with verification_run(folder, "lean-release", contract.Mismatch) as db:
         pins = builds(old, new)
         sources = inputs()
         db.condition = "inherited offline lifecycle"
         run(sys.executable, "-B", lifecycle.HERE / "traces.py", new, folder)
         offline = read_json(folder / "comparisons.json")
-        expect("inherited sequences", offline,
-               read_json(BASE / "shipping.json")["conditions"]["offline"], [])
+        contract.expect("inherited sequences", offline,
+                        read_json(BASE / "shipping.json")["conditions"]["offline"], [])
         results = dict(offline=offline, traces=sha(folder / "traces.json"))
         for name, build, test in (
             ("carried", old, lambda case: upgrade.carried(case, new)),
             ("pending", old, upgrade.refuse_pending),
             ("drift", old, upgrade.refuse_drift),
             ("fresh", new, lambda case: upgrade.fresh(
-                case, runpy.run_path(str(checkpoint.PACKING)), lifecycle_routes)),
+                case, checkpoint.packing_checks(), contract.lifecycle_routes)),
             ("bounded", new, upgrade.explore),
         ):
             db.condition = name
@@ -77,7 +79,7 @@ def record(old, new, output):
         raise ValueError("Mismatched upgrade and regression evidence")
     facts = read_json(output / "recovery/regression/invariants.json")
     for reference in checkpoint.REFERENCES:
-        expect("retained inventory", facts, read_json(reference)["invariantSequences"], [])
+        contract.expect("retained inventory", facts, read_json(reference)["invariantSequences"], [])
     trajectory = read_json(BASE / "baseline.json")
     trajectory["run"] = "lean-rust-development-partial-release"
     # Each row is a positive control, not a partial score for a failed run.

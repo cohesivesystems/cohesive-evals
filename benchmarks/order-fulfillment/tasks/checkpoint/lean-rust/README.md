@@ -54,8 +54,8 @@ output directories. Keep Python assertions enabled.
 ```sh
 export PYTHONPATH="$PWD"
 export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
-case_dir=cross-layer/order-fulfillment
-checkpoint=$case_dir/full-stack/checkpoint/lean-rust
+case_dir=benchmarks/order-fulfillment
+checkpoint=$case_dir/tasks/checkpoint/lean-rust
 python3.13 -B "$checkpoint/lifecycle.py" /path/to/cohesive "$case_dir/artifacts/checkpoint-build"
 python3.13 -B "$checkpoint/check.py" "$case_dir/artifacts/checkpoint-build" "$case_dir/artifacts/checkpoint-run"
 ```

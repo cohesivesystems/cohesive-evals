@@ -1,5 +1,6 @@
 """Build the release-quantity evolution from the v1 checkpoint and its pinned SDK."""
 import argparse
+from importlib import import_module
 from pathlib import Path
 import shutil
 import sys
@@ -8,9 +9,9 @@ from cohesive_evals.evidence import sha
 
 HERE = Path(__file__).resolve().parent
 CASE = HERE.parents[2]
-sys.path.insert(0, str(CASE / "full-stack/checkpoint/lean-rust"))
-import lifecycle
-from lifecycle import prepare, project
+prepare = import_module("benchmarks.order-fulfillment.durability.lean-rust.prepare")
+lifecycle = import_module("benchmarks.order-fulfillment.tasks.checkpoint.lean-rust.lifecycle")
+project = lifecycle.project
 
 
 def hashes(folder):

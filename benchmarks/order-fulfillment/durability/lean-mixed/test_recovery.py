@@ -1,11 +1,13 @@
 """Check receipt correspondence and the two independent recovery reports without Docker."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase, main
+from unittest.mock import Mock, patch
 
 from cohesive_evals.evidence import read_json, sha
 import grade
 import recovery
-from recovery_build import PIN
-from test_mixed import measured_inputs
+from recovery_build import Fixture, PIN, TRANSPORT
 
 HERE = grade.HERE
 EVIDENCE = HERE / "evidence"
@@ -13,6 +15,46 @@ EVIDENCE = HERE / "evidence"
 
 class RecoveryTests(TestCase):
     """Keep the recovery claim scoped to observed schedules, inputs and physical owners."""
+
+    def test_projection_uses_only_archived_transport(self):
+        """The build must remain self-contained after the pinned archive is extracted."""
+        with TemporaryDirectory() as temp:
+            source = Path(temp) / "archive"
+            output = Path(temp) / "build"
+            fixture = Fixture()
+            for name in TRANSPORT:
+                self.assertTrue(name.startswith(("lean/", "rust/")) or name in fixture.archive_paths)
+                path = source / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(name)
+            fixture.project(source, output, "cohesive", Mock())
+            for name in TRANSPORT:
+                self.assertEqual((output / name).read_text(), name)
+
+    def test_empty_receipts_leave_barrier_armed(self):
+        """A successful unrelated write cannot count as a committed reserve."""
+        case = recovery.Mixed(Mock(output=Path(".")), Path("."), "empty", Mock())
+        case.armed = "after-reserve"
+        case.gateway = Mock(return_value=(200, {}))
+        reply = case.transport("/write", {"etag": "one", "value": {"receipts": []}})
+        self.assertEqual(reply, (200, {}))
+        self.assertEqual(case.armed, "after-reserve")
+        self.assertIsNone(case.withheld)
+
+    def test_single_journal_snapshot(self):
+        """Compare claims with the ordered union of local and remote occurrences."""
+        case = recovery.Mixed(Mock(output=Path(".")), Path("."), "journal", Mock())
+        case.gateway = Mock()
+        case.layout = {}
+        stock = dict(root=grade.INVENTORY, key="a", operation="reserve", payload={})
+        order = [2, "example/order", "a", "submit", {}]
+        row = {"instance": "target"}
+        case.observe = Mock(return_value=dict(
+            invocation=row, claims=[[1, grade.INVENTORY, "a", "reserve", {}], order], local=[order]))
+        receipts = [["other", 1, stock], ["target", 1, stock]]
+        with patch.object(grade, "documents", return_value={"local": {"value": {"receipts": receipts}}}):
+            self.assertEqual(case.journal(), dict(invocation=row, effects=["reserve", "submit"]))
+        case.observe.assert_called_once()
 
     def test_receipt_correspondence(self):
         """A missing, stale, misrouted or duplicated receipt cannot discharge an intent."""
@@ -46,8 +88,8 @@ class RecoveryTests(TestCase):
         control, result = pg["conditions"], mixed["conditions"]
         self.assertEqual(result["build"], control["build"])
         self.assertEqual(result["build"]["runtime"], PIN)
-        self.assertEqual(result["verifier"], measured_inputs(recovery.inputs()))
-        self.assertEqual(control["verifier"], measured_inputs(grade.qualify.verifier_inputs()))
+        self.assertEqual(result["verifier"], recovery.inputs())
+        self.assertEqual(control["verifier"], grade.qualify.verifier_inputs())
         for name in ("recovery_build.py", "mixed_build.py"):
             self.assertEqual(result["build"]["hashes"][name], sha(HERE / name))
         for name in ("barriers.patch", "mutations.patch", "prepare.py"):

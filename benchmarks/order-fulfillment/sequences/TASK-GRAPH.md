@@ -8,14 +8,13 @@ For example, a warehouse can ask for **cancellation** after a partial shipment. 
 
 ## Development paths
 
+This diagram follows the [frozen v1 manifest](graph-v1.json). The [warehouse publication sequence](#warehouse-publication-after-v1) continues from the search cutover.
+
 ```mermaid
 flowchart TD
   baseline[Existing fulfillment] --> partial-release[Release part of a held order]
   partial-release --> remainder[Cancel remainder] --> ranked[Rank eligible orders]
   ranked --> historical[Import history while picking] --> search-cutover[Publish to Elasticsearch]
-  search-cutover --> incremental-publication[Bound reads for sparse warehouse corrections]
-  incremental-publication --> online-quantity[Accept fractional quantities alongside whole-unit scanners]
-  online-quantity --> publication-telemetry[Trace publication lag and retries]
   search-cutover --> reassignment[Review reassigned reservations] --> partner-reservation[Reserve with partner]
   partner-reservation --> payment[Authorize payment]
   partner-reservation --> expiry[Recover expired reservation]
@@ -64,7 +63,16 @@ Fork [field reconciliation](HISTORY-AND-INTEGRATIONS.md#field-reconciliation) an
 
 These paths have no v1 scores. Promote a request to a future manifest only after qualifying its parent, fixture, packet and grader.
 
-[Incremental publication](../tasks/incremental-publication/README.md) is a development branch beyond the frozen v1 manifest. Its budget check requires correct complete pages and timely propagation. [Online quantity migration](../tasks/online-quantity/README.md) carries this budget forward through a mixed-writer upgrade.
+## Warehouse publication after v1
+
+```mermaid
+flowchart TD
+  search-cutover[Publish to Elasticsearch] --> incremental-publication[Bound reads for sparse warehouse corrections]
+  incremental-publication --> online-quantity[Accept fractional quantities alongside whole-unit scanners]
+  online-quantity --> publication-telemetry[Trace publication lag and retries]
+```
+
+[Incremental publication](../tasks/incremental-publication/README.md) requires complete pages, timely propagation and bounded reads. [Online quantity migration](../tasks/online-quantity/README.md) carries that budget through a mixed-writer upgrade. [Publication telemetry](../tasks/publication-telemetry/README.md) adds lag and retry observations. These three requests sit outside the frozen v1 score.
 
 ## Writing new task packets
 
