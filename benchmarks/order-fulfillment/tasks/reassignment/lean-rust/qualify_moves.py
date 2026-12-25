@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "search-cutover/lean-rust"))
 import run as cutover
 
-SDK = "c086e284d6f2016ca17a613fd825aac933a5051d"
+SDK = "ca2e33a09d105bff923220a7885b2f3cd5343ed9"
 oracle = cutover.oracle
 search = cutover.warehouse_search
 Service = cutover.Service
@@ -118,12 +118,65 @@ def pause_barrier(app, db):
         equal("committed-at-pause", (moves.NEW, moves.OLD), (last["previousOrderId"], last["orderId"]))
 
 
+def publications(app):
+    """Fail a command at commit, then drain stock while only one subscriber is paused."""
+    take = "/inventory/sku/take"
+    stock = "/inventory/sku"
+    control = "/reservation-control/"
+    app.sql("""
+        CREATE FUNCTION reject_depletion() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'injected failure after outbox insert'; END $$;
+        CREATE CONSTRAINT TRIGGER rollback_publication AFTER INSERT ON cohesive.stream_events
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.stream='fulfillment/stock-depleted')
+        EXECUTE FUNCTION reject_depletion();
+    """)
+    with app.serve():
+        equal("pause-reservations", 200, app.request("POST", control + "pause")[0])
+        failure = app.request("POST", take, dict(quantity=2))[0]
+        equal("publication-failure", 503, failure)
+        equal("stock-rolled-back", (200, dict(sku="sku", available=2)), app.get(stock))
+        empty = app.sql("""
+            SELECT NOT EXISTS (SELECT FROM cohesive.receipts)
+               AND NOT EXISTS (SELECT FROM cohesive.stream_pending)
+               AND NOT EXISTS (SELECT FROM cohesive.stream_events WHERE instance IS NOT NULL)
+        """)
+        equal("no-partial-publication", "t", empty)
+        app.sql("DROP TRIGGER rollback_publication ON cohesive.stream_events")
+        for remaining in (1, 0):
+            equal("take-stock", (200, dict(sku="sku", available=remaining)),
+                  app.request("POST", take, dict(quantity=1)))
+        equal("domain-refusal", 409, app.request("POST", take, dict(quantity=1))[0])
+        cutover.eventually(app, "SELECT count(*)=1 FROM cohesive.stream_receipts "
+                                "WHERE stream='fulfillment/stock-depleted'")
+        equal("paused-events", (200, []), app.get("/reservations"))
+        status, drained = app.get("/depletions")
+        equal("depletion-active", (200, 1), (status, len(drained)))
+        equal("depletion-body", dict(id=drained[0]["id"], type="fulfillment/stock-depleted",
+                                     revision=1, payload=dict(sku="sku")), drained[0])
+        equal("two-pending", "2", app.sql("SELECT count(*) FROM cohesive.stream_pending"))
+    with app.serve():
+        equal("pause-retained", (200, []), app.get("/reservations"))
+        equal("resume-publications", 200, app.request("POST", control + "resume")[0])
+        cutover.eventually(app, QUEUE_EMPTY)
+        status, rows = app.get("/reservations")
+        equal("both-reservations", (200, 2), (status, len(rows)))
+        equal("distinct-occurrences", 2, len({r["id"] for r in rows}))
+        for row in rows:
+            equal("reservation-body", dict(id=row["id"], type="fulfillment/stock-reserved",
+                                           revision=1, payload=dict(sku="sku", quantity=1)), row)
+        equal("replay-publications", 202, app.request("POST", control + "replay")[0])
+        cutover.eventually(app, QUEUE_EMPTY)
+        equal("same-occurrences", (200, rows), app.get("/reservations"))
+        equal("independent-depletion", (200, drained), app.get("/depletions"))
+    return dict(rollbackStatus=failure, noPartialPublication=empty == "t", reserved=rows, depleted=drained)
+
+
 def independent_streams(session, sdk):
-    """Bind two projected update streams to the coordinator with no search resource."""
+    """Bind image and transition streams to one coordinator without a search resource."""
     session.condition = "independent-streams"
     app = Service(session, sdk, "streams", "Streams")
     app.sql((cutover.TASKS / "ranked/writer.sql").read_text())
-    app.seed(dict(orders=[], inventory=[], reservations=[]))
+    app.seed(dict(orders=[], inventory=[dict(sku="sku", available=2)], reservations=[]))
     equal("without-pages", False, "pagePublication" in app.pin())
     with app.serve():
         equal("pause-sites", 200, app.request("POST", "/site-control/pause")[0])
@@ -152,7 +205,9 @@ def independent_streams(session, sdk):
         cutover.eventually(app, QUEUE_EMPTY)
         equal("site-id", (200, sites), app.get("/sites"))
         equal("line-id", (200, rows), app.get("/fulfillment-reviews"))
-    return dict(sites=sites, lines=rows, search=False, artifact=sha(app.model))
+    session.condition = "transactional-outbox"
+    events = publications(app)
+    return dict(sites=sites, lines=rows, search=False, artifact=sha(app.model), events=events)
 
 
 def page_routes(app, node):
