@@ -7,13 +7,14 @@ import subprocess
 import time
 
 from fixture import BATCH, COUNT, expected_history, sql
+from grade_release import DOTNET
 from ranked.qualify import WrongObservation, carried_database, command, compiled_host, get as clr_get, serve as clr_serve
 from cohesive_evals.http_client import HttpClient
 
 
-def serve(host):
+def serve(host, *, runtime=DOTNET):
     """Use the standalone listener lifecycle or the frozen CLR launcher."""
-    return host.serve() if isinstance(host, HttpClient) else clr_serve(host)
+    return host.serve() if isinstance(host, HttpClient) else clr_serve(host, runtime=runtime)
 
 
 def get(host, path):
@@ -94,10 +95,10 @@ def visible(host, expected):
         time.sleep(.05)
 
 
-def exercise(host,db):
+def exercise(host, db, *, runtime=DOTNET):
     """Drive a live import through throttling, durable pause, catch-up, completion and a final cold read."""
     page = [dict(orderId="P018",priority=100)] + [dict(orderId=f"P{i:03}",priority=0) for i in range(16)]
-    with serve(host):
+    with serve(host, runtime=runtime):
         require("missing",404,control(host,"GET",key="absent")[0])
         require("invalid-rate",400,control(host,"PUT",payload={"rowsPerSecond":0})[0])
         job(host,"PUT",rate=16)
@@ -110,7 +111,7 @@ def exercise(host,db):
         require("repeat-pause",paused,job(host,"POST","/pause"))
         sql(db,"UPDATE picking_stock SET units=1 WHERE location='B' AND sku='x'")
         hidden = visible(host,[])
-    with serve(host):
+    with serve(host, runtime=runtime):
         require("restart-paused",paused,job(host))
         require("restart-ledger",[paused["imported"]]*3,ledger(db))
         require("offline-live-page",(200,[]),get(host,"/locations/B/pick-list"))
@@ -134,7 +135,7 @@ def exercise(host,db):
         require("completed-ledger",[COUNT]*3,ledger(db))
         final = expected_history()
         require("history-page",(200,final),get(host,"/locations/H/pick-list"))
-    with serve(host):
+    with serve(host, runtime=runtime):
         require("cold-history-page",(200,final),get(host,"/locations/H/pick-list"))
         require("cold-status",state,job(host))
         require("legacy-credit",9,get(host,"/inventory/widget")[1]["available"])

@@ -2,7 +2,7 @@
 
 [Audit #338](https://github.com/cohesivesystems/cohesive-evals/issues/338) · [Evidence and hashes](results.json) · [Cumulative study #327](https://github.com/cohesivesystems/cohesive-evals/issues/327) · [Import and search #340](https://github.com/cohesivesystems/cohesive-evals/issues/340)
 
-**Both configurations can start the historical import task.** Each passed the baseline, partial release, cancellation and ranked picking, then restored its own 1,024-ticket input. Dispatch passed on a separate branch from partial release. Import execution and search cutover are still unqualified.
+**Both configurations can start the historical import task.** Each passed the baseline, partial release, cancellation and ranked picking, then restored its own 1,024-ticket input. Dispatch passed on a separate branch from partial release. The [follow-up qualification](../alchemy-warehouse-340/README.md) covers import execution and search cutover.
 
 These are compatibility checks on one known implementation per arm. Raw SQL uses [archived author submissions](../multi-model-preview-01/gpt-typescript-01/) with verified parent manifests. Native uses [reference overlays](../transfer-03/alchemy-native/). No author sessions ran. These results cannot estimate model success rates or compare developer effort. Graders exercise selected inherited behavior at each step. Full cumulative preservation of every earlier obligation still needs the schedule in #327.
 

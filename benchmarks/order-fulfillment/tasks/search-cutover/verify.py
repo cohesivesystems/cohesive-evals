@@ -10,6 +10,7 @@ from cutover_pages import expected
 from fixture import sql
 from qualify import WrongObservation, carried_database, compiled_host, DLL, command, serve
 from warehouse_search import URL, request, warehouse_search
+from grade_release import DOTNET
 
 
 def equal(label,wanted,actual):
@@ -75,9 +76,9 @@ def read_count(host):
     return total["get"]["total"]+total["search"]["query_total"]
 
 
-def exercise(host,db):
+def exercise(host, db, *, runtime=DOTNET):
     """Require an old readable page through a blocked build, then mutate, restart and disconnect the source."""
-    with serve(host):
+    with serve(host, runtime=runtime):
         base={s:expected(s) for s in ("A","B","H")}
         for site,rows in base.items():
             check_page(host,site,rows)
@@ -117,7 +118,7 @@ def exercise(host,db):
         both=time.monotonic()-commit
         if both>2:
             raise WrongObservation("both-locations-deadline","2 seconds",both)
-    with serve(host):
+    with serve(host, runtime=runtime):
         equal("cold-active",(200,{"state":"Active"}),app(host,"/warehouse-publications"))
         subprocess.run(["docker","pause",db],check=True,stdout=subprocess.DEVNULL)
         try:
