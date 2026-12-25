@@ -15,7 +15,9 @@ operations. A denied move added no reservation or customer notification.
 
 The later [SDK replay](exclusive/README.md) removes the application's
 Departure entity and assignment Process wrapper. Its results and SDK pin
-are separate from the original comparison.
+are separate from the original comparison. The [routed replay](reaction/README.md)
+then shares the provider lookup between assignment and activation. It retains
+the first withdrawal failure and reruns all 43 scenarios on the corrected SDK.
 
 ## What the barrier proves
 

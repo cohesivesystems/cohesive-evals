@@ -10,9 +10,10 @@ from qualify_c7 import HERE, c2, dump, prior, qualify, read_json, sha
 from sdk_release import upgrade
 
 REPLAY = HERE / "exclusive"
+REACTION = HERE / "reaction"
 
 
-def prepare(previous, feed, staging):
+def prepare(previous, feed, staging, replay=REPLAY):
     """Build a disposable binary overlay so the sealed runner can verify its usual C6 input."""
     frozen = read_json(HERE / "results.json")
     for name, digest in frozen["inputs"].items():
@@ -21,13 +22,13 @@ def prepare(previous, feed, staging):
     source = previous / "reference"
     if c2.parent.digest(source) != frozen["references"]["cohesive"]["parent"]:
         raise ValueError("Expected the original Cohesive C6 application")
-    manifest = (REPLAY / "sdk.sha256").read_text().strip()
+    manifest = (replay / "sdk.sha256").read_text().strip()
     original = staging / "a"
     candidate = staging / "b"
     shutil.copytree(source, original)
     shutil.copytree(source, candidate)
     upgrade(candidate, feed, frozen["sdk"][:8], manifest)
-    prior.i8.intake.history.overlay(candidate, REPLAY / "cohesive.patch")
+    prior.i8.intake.history.overlay(candidate, replay / "cohesive.patch")
     # Keep packages out of Git. The only persisted changes are the application
     # patch, the feed manifest and the evidence for the exact resulting tree.
     overlay = staging / "upgrade.patch"
@@ -45,19 +46,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("root", "previous", "feed", "out"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--reaction", action="store_true", help="Use the declared route policy and its SDK pin")
     args = parser.parse_args()
+    replay = REACTION if args.reaction else REPLAY
     args.out.mkdir(parents=True)
     result = dict(kind="setup")
     try:
         with TemporaryDirectory(dir=args.out.resolve()) as temporary:
-            overlay, expected = prepare(args.previous, args.feed, Path(temporary))
+            overlay, expected = prepare(args.previous, args.feed, Path(temporary), replay)
             grade = qualify(argparse.Namespace(arm="cohesive", root=args.root, previous=args.previous,
                                                out=args.out, overlay=overlay, only=None))
             if grade["source"] != expected:
                 raise ValueError("Graded tree does not match the prepared application")
             result = dict(grade, sdk=read_json(args.feed / "dependency-manifest.json")["sourceRevision"],
                           manifest=sha(args.feed / "dependency-manifest.json"),
-                          applicationPatch=sha(REPLAY / "cohesive.patch"))
+                          applicationPatch=sha(replay / "cohesive.patch"))
     except c2.parent.BuildFailure as error:
         result = dict(kind="build", detail=str(error))
     except c2.i7.prior.WrongObservation as error:
