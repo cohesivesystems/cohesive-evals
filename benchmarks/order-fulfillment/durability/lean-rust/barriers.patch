@@ -1,0 +1,85 @@
+--- a/rust/src/host/postgres/recovery.rs
++++ b/rust/src/host/postgres/recovery.rs
+@@ -183,7 +183,9 @@
+                 Admission::Accepted(id)
+             }
+         };
++        barrier("before-admission-commit").await;
+         tx.commit().await.map_err(database)?;
++        barrier("after-admission-commit").await;
+         Ok(admission)
+     }
+
+@@ -230,6 +232,11 @@
+         let Action::Workflow(w) = &self.app.ops[self.app.method(&method)?].action else {
+             return Err("missing durable workflow".into());
+         };
++        // Do not race the unacknowledged commit with the polling worker.
++        if std::env::var("EVAL_POINT").as_deref() == Ok("after-admission-commit") {
++            std::future::pending::<()>().await;
++        }
++        barrier("before-dispatch").await;
+         let request = w.bind(&self.app, object(input)?)?;
+         let replay = Replay {
+             saved,
+@@ -256,6 +263,7 @@
+         if count < replay.saved.len() {
+             return Err("workflow observation past exit".into());
+         }
++        barrier("before-result-commit").await;
+         let written = sqlx::query("UPDATE cohesive.invocations SET outcome=$2,failed=$3
+             WHERE instance=$1 AND outcome IS NULL AND NOT failed AND jsonb_array_length(history)=$4")
+             .bind(instance).bind(outcome).bind(outcome.is_none()).bind(count as i64)
+@@ -264,8 +272,16 @@
+             return Err("concurrent workflow completion".into());
+         }
+         Ok(true)
+     }
+ }
+
++/// Evaluator overlay only. Park this future until an external SIGKILL.
++pub(super) async fn barrier(name: &str) {
++    if std::env::var("EVAL_POINT").as_deref() == Ok(name) {
++        std::fs::write(std::env::var("EVAL_MARKER").unwrap(), name).unwrap();
++        std::future::pending::<()>().await;
++    }
++}
++
+ #[cfg(test)]
+ #[tokio::test]
+--- a/rust/src/host/postgres.rs
++++ b/rust/src/host/postgres.rs
+@@ -397,6 +397,15 @@
+             .app
+             .operation(id, index, key, cmd)
+             .map_err(TaskError::Terminal)?;
++        if op.request.operation == "fulfillment/reserve"
++            && std::env::var("EVAL_POINT").as_deref() == Ok("terminal-failure")
++        {
++            let marker = std::env::var("EVAL_MARKER").unwrap();
++            if !std::path::Path::new(&marker).exists() {
++                std::fs::write(marker, "terminal-failure").unwrap();
++                return Err(TaskError::Terminal("injected before reserve".into()));
++            }
++        }
+         if !self.remotes.is_empty() && id.is_direct() {
+             let claimed = sqlx::query(
+                 "INSERT INTO cohesive.direct_routes(instance,root)
+--- a/rust/src/host/postgres/concurrency.rs
++++ b/rust/src/host/postgres/concurrency.rs
+@@ -117,6 +117,15 @@
+             return Ok(false);
+         }
+         tx.commit().await.map_err(database)?;
++        if change.write().is_some() {
++            match req.operation {
++                "fulfillment/reserve" => super::recovery::barrier("after-reserve").await,
++                "orders/submit" => super::recovery::barrier("after-submit").await,
++                "fulfillment/record" => super::recovery::barrier("after-reservation").await,
++                "fulfillment/release" => super::recovery::barrier("after-release").await,
++                _ => (),
++            }
++        }
+         Ok(true)
+     }
+ }

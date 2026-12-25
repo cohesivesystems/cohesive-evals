@@ -17,6 +17,10 @@ tests and charged tokens for Temporal .NET and the five earlier conditions.
 See the [30-session native durability comparison](matched-02) for recovery,
 activity history and submitted tests across five stacks and two models.
 
+The [standalone Lean/Rust qualification](lean-rust/README.md) runs the same
+recovery oracle against the PostgreSQL workflow journal. It is separate from
+the paired Durable Task comparison below.
+
 ```sh
 python3 durability/build.py
 python3 durability/verify.py
