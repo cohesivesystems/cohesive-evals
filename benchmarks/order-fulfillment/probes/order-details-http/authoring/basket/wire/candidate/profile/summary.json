@@ -1,0 +1,938 @@
+{
+  "cost": {
+    "sdk": "6340387b7b33778d89fcbd13352556bb567476ac",
+    "calls": 442368,
+    "setupPlans": {
+      "first": {
+        "sdk": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        },
+        "schema": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        }
+      },
+      "second": {
+        "sdk": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        },
+        "schema": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        }
+      },
+      "third": {
+        "sdk": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        },
+        "schema": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        }
+      }
+    },
+    "batched": {
+      "p50": {
+        "medianUs": {
+          "sdk": 102.7915,
+          "schema": 103.6565,
+          "raw": 101.2815,
+          "csharp": 101.68725
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.0302239244408753,
+          "faster": 2,
+          "pairs": 18,
+          "deltaUs": 2.687750000000001
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0120998284580769,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 1.0622499999999988
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 1.0207497065211681,
+          "faster": 2,
+          "pairs": 18,
+          "deltaUs": 1.8960000000000008
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 0.9995306077791735,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.0625
+        }
+      },
+      "p99": {
+        "medianUs": {
+          "sdk": 243.64600000000002,
+          "schema": 258.6875,
+          "raw": 251.729,
+          "csharp": 238.20850000000002
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.04354506801533,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 8.1875
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0000971347591256,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.021000000000000796
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 1.02286634577037,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 4.896000000000001
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 1.0187795937331485,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 5.666500000000013
+        }
+      }
+    },
+    "interleaved": {
+      "p50": {
+        "medianUs": {
+          "sdk": 104.375,
+          "schema": 106.12475,
+          "raw": 101.43775,
+          "csharp": 99.59375
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.044560553610057,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 4.34375
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0109942948820279,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 0.8855000000000004
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 1.032115540460675,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 3.135249999999999
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 1.0058141636527456,
+          "faster": 1,
+          "pairs": 18,
+          "deltaUs": 0.6144999999999996
+        }
+      },
+      "p99": {
+        "medianUs": {
+          "sdk": 270.25,
+          "schema": 263.104,
+          "raw": 266.8125,
+          "csharp": 252.979
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.0513576028004221,
+          "faster": 3,
+          "pairs": 18,
+          "deltaUs": 12.5415
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0184998401861742,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 3.978999999999999
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 1.0427042126577621,
+          "faster": 3,
+          "pairs": 18,
+          "deltaUs": 11.625500000000002
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 1.0061373605857828,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 1.4375000000000142
+        }
+      }
+    }
+  },
+  "phases": {
+    "sdk": "6340387b7b33778d89fcbd13352556bb567476ac",
+    "calls": 442368,
+    "setupPlans": {
+      "first": {
+        "sdk": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        },
+        "schema": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        }
+      },
+      "second": {
+        "sdk": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        },
+        "schema": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        }
+      },
+      "third": {
+        "sdk": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        },
+        "schema": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        }
+      }
+    },
+    "batched": {
+      "p50": {
+        "medianUs": {
+          "sdk": 113.0415,
+          "schema": 114.1875,
+          "raw": 113.4585,
+          "csharp": 109.875
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.0277506277660717,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 3.2079999999999984
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 0.999052740434333,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.1144999999999996
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 1.0261732499681293,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 3.0522499999999937
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 1.0037264530646743,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 0.3335000000000008
+        }
+      },
+      "p99": {
+        "medianUs": {
+          "sdk": 292.79150000000004,
+          "schema": 283.39549999999997,
+          "raw": 277.1245,
+          "csharp": 280.0625
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.0164303200115827,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 3.2505000000000024
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0242160977446022,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 6.062500000000014
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 1.0154267183777215,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 3.771000000000029
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 1.023790580712129,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 8.166000000000025
+        }
+      },
+      "nearP99Total": {
+        "medianUs": {
+          "sdk": 296.13734375,
+          "schema": 290.074875,
+          "raw": 283.651546875,
+          "csharp": 291.911546875
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.024490552950804,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 4.919921875000014
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0180769515150967,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 4.555921874999996
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 1.0086197353942676,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 1.2492968750000273
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 1.0406818278551915,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 11.677687500000019
+        }
+      },
+      "medianSetup": {
+        "medianUs": {
+          "sdk": 0.75,
+          "schema": 0.75,
+          "raw": 0.625,
+          "csharp": 0.625
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.2768246998284734,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 0.16649999999999998
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0013828620023308,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.0010000000000000009
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 1.231977818853974,
+          "faster": 1,
+          "pairs": 18,
+          "deltaUs": 0.16599999999999993
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 1.0007507507507507,
+          "faster": 2,
+          "pairs": 18,
+          "deltaUs": 0.0005000000000000004
+        }
+      },
+      "nearP99Setup": {
+        "medianUs": {
+          "sdk": 2.680234375,
+          "schema": 2.93753125,
+          "raw": 1.757859375,
+          "csharp": 1.600203125
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.6591261538166708,
+          "faster": 3,
+          "pairs": 18,
+          "deltaUs": 0.8475937499999999
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.1020472884510797,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.14770312500000005
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 1.6116744493316193,
+          "faster": 2,
+          "pairs": 18,
+          "deltaUs": 0.9921875
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 1.1062931163150136,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.30804687500000005
+        }
+      },
+      "medianExecute": {
+        "medianUs": {
+          "sdk": 107.458,
+          "schema": 108.27074999999999,
+          "raw": 110.34375,
+          "csharp": 106.55225
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.005145396003307,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.5722499999999968
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0019877727164799,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.208750000000002
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 0.9955254832941398,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.6565000000000012
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 0.9976121027958385,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.2809999999999988
+        }
+      },
+      "nearP99Execute": {
+        "medianUs": {
+          "sdk": 277.68684375,
+          "schema": 275.1504375,
+          "raw": 275.10290625,
+          "csharp": 281.996
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 0.9983900551234826,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.384750000000011
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0215894887305694,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 5.268890624999997
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 0.9769459595573389,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -4.637374999999992
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 1.0284468497721408,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 7.414109374999995
+        }
+      },
+      "medianRead": {
+        "medianUs": {
+          "sdk": 1.7705,
+          "schema": 2.1665,
+          "raw": 0.73975,
+          "csharp": 0.9165000000000001
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.9067699018538713,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 0.8534999999999999
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 0.826722338204593,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.16599999999999993
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 2.281749065220033,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 1.0
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 1.210296340425562,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 0.3750000000000001
+        }
+      },
+      "nearP99Read": {
+        "medianUs": {
+          "sdk": 5.38409375,
+          "schema": 5.730515625000001,
+          "raw": 2.31440625,
+          "csharp": 3.06584375
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.5875361021806849,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 1.556671875
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 0.8050071420724697,
+          "faster": 14,
+          "pairs": 18,
+          "deltaUs": -0.4784218750000002
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 2.123435310750894,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 2.3385625
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 1.2730909513628077,
+          "faster": 3,
+          "pairs": 18,
+          "deltaUs": 0.9315156249999998
+        }
+      },
+      "medianFinish": {
+        "medianUs": {
+          "sdk": 2.146,
+          "schema": 2.083,
+          "raw": 0.9994999999999999,
+          "csharp": 0.958
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 2.213581419624217,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 1.146
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 2.1488077897825795,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 1.1255000000000002
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 0.9995010251015352,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.0010000000000000009
+        }
+      },
+      "nearP99Finish": {
+        "medianUs": {
+          "sdk": 8.528,
+          "schema": 8.339953125000001,
+          "raw": 3.291640625,
+          "csharp": 3.60159375
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 2.1947213462840405,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 4.503281250000001
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0493356484728038,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.12826562499999994
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 2.1024463826730733,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 4.00653125
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 1.077520999238136,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.4668281249999997
+        }
+      }
+    },
+    "interleaved": {
+      "p50": {
+        "medianUs": {
+          "sdk": 119.41675000000001,
+          "schema": 120.656,
+          "raw": 115.9685,
+          "csharp": 115.55225
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.042340794219088,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 4.83325
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0109530036237353,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 1.2505000000000024
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 1.031922647932646,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 3.666499999999999
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 1.004279447911261,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 0.5624999999999858
+        }
+      },
+      "p99": {
+        "medianUs": {
+          "sdk": 280.854,
+          "schema": 274.4375,
+          "raw": 261.5,
+          "csharp": 263.375
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.0366978432332714,
+          "faster": 1,
+          "pairs": 18,
+          "deltaUs": 11.978499999999997
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0087382901492374,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 2.353499999999997
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 1.0320560969402333,
+          "faster": 2,
+          "pairs": 18,
+          "deltaUs": 9.312000000000012
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 1.0013868643523982,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 0.4164999999999992
+        }
+      },
+      "nearP99Total": {
+        "medianUs": {
+          "sdk": 279.9675,
+          "schema": 277.902359375,
+          "raw": 263.9765,
+          "csharp": 264.7381875
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.0369991938021559,
+          "faster": 1,
+          "pairs": 18,
+          "deltaUs": 11.026671875000005
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0105392707567782,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 2.3646875000000023
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 1.0263185063175895,
+          "faster": 3,
+          "pairs": 18,
+          "deltaUs": 6.305390625000015
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 0.9928825130506984,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -1.9069531250000153
+        }
+      },
+      "medianSetup": {
+        "medianUs": {
+          "sdk": 1.1665,
+          "schema": 1.19825,
+          "raw": 0.792,
+          "csharp": 0.75
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.5478333333333332,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 0.4165
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0483333333333333,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 0.04200000000000004
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 1.4697111111111112,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 0.37499999999999994
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 1.044711014176663,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 0.04200000000000004
+        }
+      },
+      "nearP99Setup": {
+        "medianUs": {
+          "sdk": 3.50784375,
+          "schema": 3.6380625,
+          "raw": 2.01428125,
+          "csharp": 2.09375
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.9113765075074913,
+          "faster": 1,
+          "pairs": 18,
+          "deltaUs": 1.81909375
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0169642209431438,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 0.057328125000000174
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 1.8522210076402044,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 1.60090625
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 1.0846409078469157,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.24209375
+        }
+      },
+      "medianExecute": {
+        "medianUs": {
+          "sdk": 112.39574999999999,
+          "schema": 113.031,
+          "raw": 112.2705,
+          "csharp": 111.79175000000001
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.012750356128798,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 1.3440000000000012
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0123392936195907,
+          "faster": 2,
+          "pairs": 18,
+          "deltaUs": 1.3960000000000008
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 1.0035234704394824,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.3335000000000008
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 0.9989779232489997,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.1355000000000075
+        }
+      },
+      "nearP99Execute": {
+        "medianUs": {
+          "sdk": 264.09053125,
+          "schema": 261.85021874999995,
+          "raw": 254.770234375,
+          "csharp": 256.06896875
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.0102593682086174,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 2.803468749999979
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0125447459193444,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 2.857406249999997
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 0.9968638074840324,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.8691562500000174
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 0.9957313297367519,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -1.0345468749999895
+        }
+      },
+      "medianRead": {
+        "medianUs": {
+          "sdk": 1.9585,
+          "schema": 2.333,
+          "raw": 1.0,
+          "csharp": 1.1665
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.672129943502825,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 0.792
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 0.8391806147456543,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.20799999999999996
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 1.999478623566215,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 0.9790000000000001
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 1.171185174069628,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 0.33399999999999996
+        }
+      },
+      "nearP99Read": {
+        "medianUs": {
+          "sdk": 5.8287812500000005,
+          "schema": 5.67446875,
+          "raw": 2.6295625,
+          "csharp": 3.0676875
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 1.8077663780022286,
+          "faster": 1,
+          "pairs": 18,
+          "deltaUs": 2.63275
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 0.9033987904732329,
+          "faster": 13,
+          "pairs": 18,
+          "deltaUs": -0.25065625
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 2.2054629423231553,
+          "faster": 2,
+          "pairs": 18,
+          "deltaUs": 3.21034375
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 0.9539942166726733,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.22395312499999975
+        }
+      },
+      "medianFinish": {
+        "medianUs": {
+          "sdk": 2.5415,
+          "schema": 2.521,
+          "raw": 1.1045,
+          "csharp": 1.1045
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 2.3863548315478447,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 1.4375
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0,
+          "faster": 1,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 2.3129714285714282,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 1.4375
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 1.0,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.0
+        }
+      },
+      "nearP99Finish": {
+        "medianUs": {
+          "sdk": 8.253343749999999,
+          "schema": 7.9459687500000005,
+          "raw": 3.734984375,
+          "csharp": 4.152984375
+        },
+        "sdkVsCsharp": {
+          "pairedRatio": 2.1805576776086433,
+          "faster": 1,
+          "pairs": 18,
+          "deltaUs": 4.330687500000001
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 0.8849636730861905,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.4466406249999999
+        },
+        "sdkVsRaw": {
+          "pairedRatio": 2.389439522561,
+          "faster": 1,
+          "pairs": 18,
+          "deltaUs": 4.544390625
+        },
+        "schemaVsSdk": {
+          "pairedRatio": 1.027041535118108,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.27146875000000037
+        }
+      }
+    }
+  }
+}

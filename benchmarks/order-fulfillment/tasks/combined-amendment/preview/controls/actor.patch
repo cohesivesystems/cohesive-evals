@@ -1,0 +1,11 @@
+--- a/src/feeds.ts
++++ b/src/feeds.ts
+@@ -195,7 +195,7 @@
+       const after = routing(prediction.state);
+       return {
+         orderId: id, partner: order.partner, externalId: order.externalId,
+-        decisionRevision: Number(revision), currentRevision: order.revision, decision, before, after,
++        decisionRevision: Number(revision), currentRevision: order.revision, decision: { ...decision, protectedBy: before.protectedBy }, before, after,
+         warehouseChanged: before.warehouse !== after.warehouse,
+         ownerChanged: before.protectedBy !== after.protectedBy
+       };

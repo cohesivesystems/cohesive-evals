@@ -1,0 +1,68 @@
+--- a/Worker.cs
++++ b/Worker.cs
+@@ -20,5 +20,5 @@
+         await using var control = await db.OpenConnectionAsync();
+         await using var target = NpgsqlDataSource.Create(connection +
+-            ";Pooling=false;Application Name=shipping-cut;Options=-c synchronous_commit=on");
++            ";Pooling=false;Application Name=shipping-cut;Options=-c synchronous_commit=remote_apply");
+         await using var admin = new NpgsqlConnection(connection + ";Database=postgres");
+         if (role == "start") await admin.OpenAsync();
+--- a/CommitFault.cs
++++ b/CommitFault.cs
+@@ -71,4 +71,5 @@
+             throw new InvalidDataException("Ambiguous retry changed the commit");
+         if (first && before) await Execute("SELECT pg_advisory_lock(525208)");
++        if (first && !before) await Server.PauseApply(control);
+         var pending = selected.CommitAsync(context, commit);
+         if (first)
+@@ -100,5 +101,5 @@
+     async Task Interrupt(Task pending)
+     {
+-        // With synchronous_commit=on and an absent standby, SyncRep occurs
++        // With remote_apply and a paused standby, SyncRep occurs
+         // after local commit but before the success response is sent.
+         var timeout = Stopwatch.StartNew();
+--- a/Program.cs
++++ b/Program.cs
+@@ -19,5 +19,6 @@
+ }
+
+-var host = args[0];
++string Node(int index) => $"{args[0]};Port={5432 + index}";
++var host = Node(0);
+ int trial = int.Parse(args[1]);
+ int count = int.Parse(args[4]);
+@@ -78,9 +79,9 @@
+ }
+
+-await using var db = NpgsqlDataSource.Create(CommitFault.Connection(host) + ";Pooling=false");
+-var observer = CommitFault.Store(db);
+ var model = new Shipping();
+ async Task<object> Inspect(string order)
+ {
++    await using var db = NpgsqlDataSource.Create(CommitFault.Connection(host) + ";Pooling=false");
++    var observer = CommitFault.Store(db);
+     var snapshot = await observer.LoadAsync(OperationContext.Create(), new(order))
+         ?? throw new InvalidDataException("Order was lost");
+@@ -107,7 +108,9 @@
+ {
+     string order = schedule[(trial + i) % schedule.Length];
+-    var before = await Server.Before(host);
++    var next = Node(i + 1);
++    var before = await Server.Before(host, next);
+     var start = await Launch(order, "start");
+-    var restart = await Server.Restarted(host);
++    var promotion = await Server.Promoted(next);
++    host = next;
+     var cut = await Inspect(order);
+     var initial = history[order].ToArray();
+@@ -118,7 +121,7 @@
+     var replay = await Launch(order, "replay");
+     var after = await Inspect(order);
+-    cases.Add(new { order, before, restart, start, cut, initial, recovery, final, completed, replay, after, ledger = history[order] });
++    cases.Add(new { order, before, promotion, start, cut, initial, recovery, final, completed, replay, after, ledger = history[order] });
+ }
+-// Re-read every order after the final restart, including those finished before later crashes.
++// Re-read every order after the final promotion, including those finished before later crashes.
+ var retained = new Dictionary<string, object>();
+ foreach (var id in schedule) retained.Add(id, await Inspect(id));

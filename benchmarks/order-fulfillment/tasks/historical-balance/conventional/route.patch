@@ -1,0 +1,13 @@
+--- a/src/Fulfillment.Application/Audit.cs
++++ b/src/Fulfillment.Application/Audit.cs
+@@ -4,3 +4,3 @@
+
+-internal static class Audit
++internal static partial class Audit
+ {
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -21,2 +21,3 @@
+ app.MapGet("/orders/{id}/activity", Audit.OrderActivity);
++app.MapGet("/orders/{id}/revisions/{revision}", Audit.Revision);
+ app.MapGet("/inventory/{sku}/activity", Activity.Stock);

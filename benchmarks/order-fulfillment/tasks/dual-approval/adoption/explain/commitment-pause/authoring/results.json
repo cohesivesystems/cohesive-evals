@@ -1,0 +1,620 @@
+[
+  {
+    "slot": "1-source",
+    "reader": false,
+    "checks": {
+      "control.authority": {
+        "kind": "behavioral",
+        "assertion": "control.denied.anonymous"
+      },
+      "control.scope": {
+        "kind": "behavioral",
+        "assertion": "control.pause"
+      },
+      "pause.reserve": {
+        "kind": "behavioral",
+        "assertion": "control.pause"
+      },
+      "pause.expire": {
+        "kind": "behavioral",
+        "assertion": "control.pause"
+      },
+      "pause.approve": {
+        "kind": "behavioral",
+        "assertion": "control.pause"
+      },
+      "pause.replay": {
+        "kind": "behavioral",
+        "assertion": "control.pause"
+      },
+      "pause.upgrade": {
+        "kind": "behavioral",
+        "assertion": "control.pause"
+      },
+      "pause.drain.reserve": {
+        "kind": "behavioral",
+        "assertion": "control.pause"
+      },
+      "pause.order.reserve": {
+        "kind": "behavioral",
+        "assertion": "control.pause"
+      },
+      "pause.drain.expire": {
+        "kind": "behavioral",
+        "assertion": "control.pause"
+      },
+      "pause.order.expire": {
+        "kind": "behavioral",
+        "assertion": "control.pause"
+      },
+      "pause.drain.approve": {
+        "kind": "behavioral",
+        "assertion": "control.pause"
+      },
+      "pause.order.approve": {
+        "kind": "behavioral",
+        "assertion": "control.pause"
+      },
+      "inherited": {
+        "kind": "passed"
+      },
+      "reservation": {
+        "kind": "passed"
+      },
+      "permissions": {
+        "kind": "passed"
+      },
+      "outage": {
+        "kind": "passed"
+      },
+      "removal": {
+        "kind": "passed"
+      },
+      "accepted": {
+        "kind": "passed"
+      },
+      "replacement": {
+        "kind": "passed"
+      },
+      "review": {
+        "kind": "passed"
+      },
+      "read_race": {
+        "kind": "passed"
+      },
+      "authority": {
+        "kind": "passed"
+      },
+      "proposer_removed": {
+        "kind": "passed"
+      },
+      "supervisor_removed": {
+        "kind": "passed"
+      },
+      "approval_recovery": {
+        "kind": "passed"
+      },
+      "repeat_incident": {
+        "kind": "passed"
+      }
+    },
+    "stop": "token-budget",
+    "charged": 62065,
+    "output": 6451,
+    "uncached": 55614,
+    "commands": 23,
+    "indicators": [
+      {
+        "command": 2,
+        "notes": true
+      },
+      {
+        "command": 4,
+        "snippet": true
+      }
+    ],
+    "trace": "9692943676f3e4e940abb3c06621e7f92143fb0cf114a61ddaa659581ea6b9ae",
+    "growthWithOpening": 66203,
+    "shellBytes": 212688,
+    "missingOutputs": 0,
+    "visibleSource": [
+      "src/Fulfillment.Application/FixtureAuthentication.cs",
+      "src/Fulfillment.Application/FulfillmentBackend.cs",
+      "src/Fulfillment.Application/FulfillmentDemoIdentity.cs",
+      "src/Fulfillment.Application/FulfillmentDomain.cs",
+      "src/Fulfillment.Application/FulfillmentStorage.cs",
+      "src/Fulfillment.Application/PartnerDelivery.cs",
+      "src/Fulfillment.Application/PartnerRecovery.cs",
+      "src/Fulfillment.Application/PartnerReservation.cs",
+      "src/Fulfillment.Application/PartnerReservationEndpoints.cs",
+      "src/Fulfillment.Application/PaymentAuthorizationEndpoints.cs",
+      "src/Fulfillment.Application/Program.cs"
+    ],
+    "changed": [],
+    "tree": "7878ee1eb845aa9d3ed7713698ea97265538a8782b56a48473eb06a5aa6fede3",
+    "patch": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "dispatch": "da98aca9679c0804c10eab1edc52b79d7daf7a7de84005feb334f1dd7d227fe4"
+  },
+  {
+    "slot": "1-cli",
+    "reader": true,
+    "checks": {
+      "control.authority": {
+        "kind": "build"
+      },
+      "control.scope": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.reserve": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.expire": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.approve": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.replay": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.upgrade": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.drain.reserve": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.order.reserve": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.drain.expire": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.order.expire": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.drain.approve": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.order.approve": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "inherited": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "reservation": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "permissions": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "outage": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "removal": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "accepted": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "replacement": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "review": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "read_race": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "authority": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "proposer_removed": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "supervisor_removed": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "approval_recovery": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "repeat_incident": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      }
+    },
+    "stop": "token-budget",
+    "charged": 60404,
+    "output": 6008,
+    "uncached": 54396,
+    "commands": 19,
+    "indicators": [
+      {
+        "command": 2,
+        "notes": true
+      },
+      {
+        "command": 4,
+        "snippet": true
+      },
+      {
+        "command": 13,
+        "raw": true
+      },
+      {
+        "command": 19,
+        "raw": true
+      }
+    ],
+    "trace": "78da96d46b609c2bcde2017bb4e988a518b13e69ef3b42f760f3fd8a5f186585",
+    "growthWithOpening": 64665,
+    "shellBytes": 288193,
+    "missingOutputs": 0,
+    "visibleSource": [
+      "src/Fulfillment.Application/FixtureAuthentication.cs",
+      "src/Fulfillment.Application/FulfillmentBackend.cs",
+      "src/Fulfillment.Application/FulfillmentDomain.cs",
+      "src/Fulfillment.Application/FulfillmentStorage.cs",
+      "src/Fulfillment.Application/PartnerDelivery.cs",
+      "src/Fulfillment.Application/PartnerRecovery.cs",
+      "src/Fulfillment.Application/PartnerReservation.cs",
+      "src/Fulfillment.Application/PartnerReservationEndpoints.cs",
+      "src/Fulfillment.Application/PaymentAuthorizationEndpoints.cs",
+      "src/Fulfillment.Application/Program.cs"
+    ],
+    "changed": [
+      "src/Fulfillment.Application/FulfillmentDomain.cs",
+      "src/Fulfillment.Application/FulfillmentStorage.cs",
+      "src/Fulfillment.Application/PartnerCommitmentControl.cs",
+      "src/Fulfillment.Application/PartnerRecovery.cs",
+      "src/Fulfillment.Application/PartnerReservationEndpoints.cs",
+      "src/Fulfillment.Application/Program.cs"
+    ],
+    "tree": "511149b2e6c8e2aed0d99a059444f42bfefb4c303b52ac957e84a8d5ce91c9c6",
+    "patch": "45caa1eb111dd90ee4c11961c4cc0a4aee66db3146d27d75181260b06a636ee7",
+    "dispatch": "7f83f4ab8ff64461ce5cf3b2961d0fe2cff3f368b74df96d8ea3eb13974035bc"
+  },
+  {
+    "slot": "2-cli",
+    "reader": true,
+    "checks": {
+      "control.authority": {
+        "kind": "passed"
+      },
+      "control.scope": {
+        "kind": "passed"
+      },
+      "pause.reserve": {
+        "kind": "passed"
+      },
+      "pause.expire": {
+        "kind": "passed"
+      },
+      "pause.approve": {
+        "kind": "behavioral",
+        "assertion": "approval.paused"
+      },
+      "pause.replay": {
+        "kind": "passed"
+      },
+      "pause.upgrade": {
+        "kind": "passed"
+      },
+      "pause.drain.reserve": {
+        "kind": "passed"
+      },
+      "pause.order.reserve": {
+        "kind": "passed",
+        "status": 409,
+        "overlap": true
+      },
+      "pause.drain.expire": {
+        "kind": "passed"
+      },
+      "pause.order.expire": {
+        "kind": "passed",
+        "status": 409,
+        "overlap": true
+      },
+      "pause.drain.approve": {
+        "kind": "passed"
+      },
+      "pause.order.approve": {
+        "kind": "behavioral",
+        "assertion": "order.pause-first"
+      },
+      "inherited": {
+        "kind": "passed"
+      },
+      "reservation": {
+        "kind": "passed"
+      },
+      "permissions": {
+        "kind": "passed"
+      },
+      "outage": {
+        "kind": "passed"
+      },
+      "removal": {
+        "kind": "passed"
+      },
+      "accepted": {
+        "kind": "passed"
+      },
+      "replacement": {
+        "kind": "passed"
+      },
+      "review": {
+        "kind": "passed"
+      },
+      "read_race": {
+        "kind": "passed"
+      },
+      "authority": {
+        "kind": "passed"
+      },
+      "proposer_removed": {
+        "kind": "passed"
+      },
+      "supervisor_removed": {
+        "kind": "passed"
+      },
+      "approval_recovery": {
+        "kind": "passed"
+      },
+      "repeat_incident": {
+        "kind": "passed"
+      }
+    },
+    "stop": "token-budget",
+    "charged": 61341,
+    "output": 7820,
+    "uncached": 53521,
+    "commands": 24,
+    "indicators": [
+      {
+        "command": 2,
+        "notes": true
+      },
+      {
+        "command": 4,
+        "snippet": true
+      },
+      {
+        "command": 7,
+        "installation": true
+      },
+      {
+        "command": 8,
+        "installation": true
+      },
+      {
+        "command": 9,
+        "installation": true
+      },
+      {
+        "command": 10,
+        "installation": true
+      },
+      {
+        "command": 22,
+        "raw": true
+      },
+      {
+        "command": 23,
+        "installation": true
+      }
+    ],
+    "trace": "26f54124dbded58800dae157716886774cdc9cf5b04ac48b88990ca1e6661a21",
+    "growthWithOpening": 63778,
+    "shellBytes": 189813,
+    "missingOutputs": 0,
+    "visibleSource": [
+      "src/Fulfillment.Application/FixtureAuthentication.cs",
+      "src/Fulfillment.Application/FulfillmentBackend.cs",
+      "src/Fulfillment.Application/FulfillmentDemoIdentity.cs",
+      "src/Fulfillment.Application/FulfillmentDomain.cs",
+      "src/Fulfillment.Application/FulfillmentStorage.cs",
+      "src/Fulfillment.Application/PartnerDelivery.cs",
+      "src/Fulfillment.Application/PartnerRecovery.cs",
+      "src/Fulfillment.Application/PartnerReservation.cs",
+      "src/Fulfillment.Application/PartnerReservationEndpoints.cs",
+      "src/Fulfillment.Application/PaymentAuthorizationEndpoints.cs",
+      "src/Fulfillment.Application/Program.cs",
+      "src/Fulfillment.Application/RepositoryBindings.cs",
+      "src/Fulfillment.Application/WarehouseConsumerEndpoints.cs"
+    ],
+    "changed": [
+      "artifacts/development.json",
+      "src/Fulfillment.Application/FulfillmentDomain.cs",
+      "src/Fulfillment.Application/FulfillmentStorage.cs",
+      "src/Fulfillment.Application/PartnerCommitments.cs",
+      "src/Fulfillment.Application/PartnerRecovery.cs",
+      "src/Fulfillment.Application/PartnerReservationEndpoints.cs",
+      "src/Fulfillment.Application/Program.cs"
+    ],
+    "tree": "f2f07fc75d0a973ee26e62e2127f07433f98e2abc4762a7bd2ca712e978b9421",
+    "patch": "7fa0afacee2d415a4abdfef8dc168608b6f92764df204720244ba97f1069c054",
+    "dispatch": "7f83f4ab8ff64461ce5cf3b2961d0fe2cff3f368b74df96d8ea3eb13974035bc"
+  },
+  {
+    "slot": "2-source",
+    "reader": false,
+    "checks": {
+      "control.authority": {
+        "kind": "build"
+      },
+      "control.scope": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.reserve": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.expire": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.approve": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.replay": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.upgrade": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.drain.reserve": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.order.reserve": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.drain.expire": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.order.expire": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.drain.approve": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "pause.order.approve": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "inherited": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "reservation": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "permissions": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "outage": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "removal": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "accepted": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "replacement": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "review": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "read_race": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "authority": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "proposer_removed": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "supervisor_removed": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "approval_recovery": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      },
+      "repeat_incident": {
+        "kind": "blocked",
+        "prerequisite": "control.authority"
+      }
+    },
+    "stop": "token-budget",
+    "charged": 61025,
+    "output": 6629,
+    "uncached": 54396,
+    "commands": 24,
+    "indicators": [
+      {
+        "command": 4,
+        "notes": true
+      },
+      {
+        "command": 10,
+        "raw": true,
+        "snippet": true
+      }
+    ],
+    "trace": "f0dcd32b3824102a8d0b5f0f2b559af4baef5498311fdde5ecc8e8d54d05c33c",
+    "growthWithOpening": 64518,
+    "shellBytes": 221114,
+    "missingOutputs": 0,
+    "visibleSource": [
+      "src/Fulfillment.Application/FixtureAuthentication.cs",
+      "src/Fulfillment.Application/FulfillmentBackend.cs",
+      "src/Fulfillment.Application/FulfillmentDomain.cs",
+      "src/Fulfillment.Application/FulfillmentStorage.cs",
+      "src/Fulfillment.Application/PartnerDelivery.cs",
+      "src/Fulfillment.Application/PartnerRecovery.cs",
+      "src/Fulfillment.Application/PartnerReservation.cs",
+      "src/Fulfillment.Application/PartnerReservationEndpoints.cs",
+      "src/Fulfillment.Application/Program.cs",
+      "src/Fulfillment.Application/WarehouseConsumerEndpoints.cs"
+    ],
+    "changed": [
+      "src/Fulfillment.Application/FulfillmentDomain.cs",
+      "src/Fulfillment.Application/FulfillmentStorage.cs",
+      "src/Fulfillment.Application/PartnerCommitments.cs",
+      "src/Fulfillment.Application/PartnerRecovery.cs",
+      "src/Fulfillment.Application/PartnerReservationEndpoints.cs",
+      "src/Fulfillment.Application/Program.cs"
+    ],
+    "tree": "66a03ad58c78a413cdfd678d722ffce141310a82933eda48c76736b098980cc8",
+    "patch": "6ed34e6e3e3e5da33fc3d10edc2b4fa1af5435badec831e655dc77da1ca9b120",
+    "dispatch": "da98aca9679c0804c10eab1edc52b79d7daf7a7de84005feb334f1dd7d227fe4"
+  }
+]

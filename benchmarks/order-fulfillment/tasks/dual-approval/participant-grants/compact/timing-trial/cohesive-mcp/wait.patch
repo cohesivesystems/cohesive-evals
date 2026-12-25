@@ -1,0 +1,39 @@
+--- a/tests/verify-partner-recovery-approval.py
++++ b/tests/verify-partner-recovery-approval.py
+@@ -137,15 +137,27 @@
+                     until(lambda: waits_for(gate_pid), 2)
+                     duplicate = pool.submit(request, approve, "POST", {}, base=second_base)
+                     other_actor = pool.submit(request, approve, "POST", {}, "reviewer", base=second_base)
+-                    # The duplicate must reach the reservation lock with its
+-                    # grant secured before starting the staffing edits.
+-                    until(lambda: sql(f"""
+-                        SELECT count(*) >= 2
+-                        FROM pg_stat_activity AS approval, pg_stat_activity AS replay
+-                        WHERE {gate_pid} = ANY(pg_blocking_pids(approval.pid))
+-                          AND approval.pid = ANY(pg_blocking_pids(replay.pid))
+-                          AND replay.query LIKE '%cohesive_partner_reservations%'
+-                    """) == "t", 2)
++                    def queued_replays():
++                        """Count both replays waiting for the winner, including a wait behind the other replay."""
++                        waits = sql(f"""
++                            WITH RECURSIVE waiters(pid, depth) AS (
++                                SELECT pid, 0 FROM pg_stat_activity
++                                WHERE {gate_pid} = ANY(pg_blocking_pids(pid))
++                                UNION
++                                SELECT replay.pid, waits.depth + 1
++                                FROM waiters waits JOIN pg_stat_activity replay
++                                  ON waits.pid = ANY(pg_blocking_pids(replay.pid))
++                                WHERE waits.depth < 2 AND replay.query LIKE '%cohesive_partner_reservations%'
++                            )
++                            SELECT count(*) FILTER (WHERE depth = 1), count(DISTINCT pid) FILTER (WHERE depth > 0)
++                            FROM waiters
++                        """)
++                        direct, total = map(int, waits.split("|"))
++                        if total == 2:
++                            print(f"Queued replays: {direct} direct, {total} total", flush=True)
++                        return total == 2
++
++                    until(queued_replays, 2)
+                     revocations = [
+                         pool.submit(sql, f"UPDATE {MEMBERSHIP} SET active = false WHERE {condition}")
+                         for condition in (OPERATOR, LEAD)

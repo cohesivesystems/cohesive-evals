@@ -1,0 +1,269 @@
+--- /dev/null
++++ b/src/Fulfillment.Application/PickLists.cs
+@@ -0,0 +1,56 @@
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++public sealed record PickListEntry(string OrderId, int Priority);
++
++static class PickLists
++{
++    public static async Task<PickListEntry[]> Get(string id, NpgsqlDataSource database, CancellationToken cancellationToken)
++    {
++        // A single statement sees one committed snapshot of the ticket, stock, and lifecycle state.
++        await using var command = database.CreateCommand("""
++            SELECT assignment.order_id, assignment.priority
++            FROM public.picking_assignment AS assignment
++            JOIN public.cohesive_orders AS orders
++              ON orders.order_id = assignment.order_id COLLATE "C"
++             AND orders.partition_key = $2
++            CROSS JOIN LATERAL (
++                SELECT line.sku COLLATE "C" AS sku, sum(line.quantity) AS quantity
++                FROM public.picking_line AS line
++                WHERE line.order_id COLLATE "C" = assignment.order_id COLLATE "C"
++                GROUP BY line.sku COLLATE "C"
++            ) AS ticket
++            LEFT JOIN public.picking_stock AS stock
++              ON stock.location COLLATE "C" = assignment.location COLLATE "C"
++             AND stock.sku COLLATE "C" = ticket.sku
++            WHERE assignment.location COLLATE "C" = $1
++              AND orders.status = 'Packed'
++              AND orders.remaining > 0
++              AND (NOT orders.shipping_hold OR orders.released >= orders.remaining)
++            GROUP BY assignment.order_id, assignment.priority, orders.remaining
++            HAVING sum(ticket.quantity) = orders.remaining
++               AND bool_and(coalesce(stock.units, 0) >= ticket.quantity)
++            """);
++        command.Parameters.Add(new NpgsqlParameter { Value = id });
++        command.Parameters.Add(new NpgsqlParameter { Value = FulfillmentStoragePolicy.LocalPartition });
++
++        var ready = new List<PickListEntry>();
++        try
++        {
++            await using var rows = await command.ExecuteReaderAsync(cancellationToken);
++            while (await rows.ReadAsync(cancellationToken))
++                ready.Add(new(rows.GetString(0), rows.GetInt32(1)));
++        }
++        catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.UndefinedTable)
++        {
++            // Legacy installations can run before the warehouse provisions its source tables.
++            return [];
++        }
++
++        return ready.OrderByDescending(entry => entry.Priority)
++            .ThenBy(entry => entry.OrderId, StringComparer.Ordinal)
++            .Take(50)
++            .ToArray();
++    }
++}
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -54,6 +54,7 @@
+     await backend.GetOrder(id) is { } order ? Results.Ok(order) : Results.NotFound());
+ app.MapGet("/inventory/{sku}", async (string sku, IFulfillmentBackend backend) =>
+     await backend.GetInventory(sku) is { } item ? Results.Ok(item) : Results.NotFound());
++app.MapGet("/locations/{id}/pick-list", PickLists.Get);
+ app.MapGet("/orders/{id}/details", async (string id, IFulfillmentBackend backend) =>
+     await backend.GetDetails(id) is { } details ? ReadResults.Reply(details, details.Reservations.Count) : Results.NotFound());
+ app.MapGet("/orders/{id}/availability", async (string id, IFulfillmentBackend backend) =>
+--- /dev/null
++++ b/tests/Fulfillment.Tests/PickListHttpChecks.cs
+@@ -0,0 +1,167 @@
++using System.Net;
++using System.Net.Http.Json;
++using System.Text.Json;
++using Fulfillment.Application;
++using Npgsql;
++
++static partial class ShippingHttpChecks
++{
++    static async Task CheckPickLists(NpgsqlDataSource database, string connection)
++    {
++        // The warehouse provisions and writes its tables independently of the application.
++        await Execute(database, """
++            CREATE TABLE public.picking_assignment (
++                order_id text PRIMARY KEY, location text NOT NULL, priority integer NOT NULL
++            );
++            CREATE TABLE public.picking_line (
++                id text PRIMARY KEY, order_id text NOT NULL, sku text NOT NULL,
++                quantity integer NOT NULL CHECK (quantity > 0)
++            );
++            CREATE TABLE public.picking_stock (
++                location text NOT NULL, sku text NOT NULL, units integer NOT NULL CHECK (units >= 0),
++                PRIMARY KEY (location, sku)
++            );
++
++            INSERT INTO public.cohesive_orders
++                (order_id, partition_key, remaining, shipping_hold, status, observation_version, released)
++            SELECT CASE i WHEN 50 THEN U&'\+010000' WHEN 51 THEN U&'\E000' ELSE 'pick-' || lpad(i::text, 3, '0') END,
++                'local', 1, false, 'Packed', 0, 0 FROM generate_series(1, 120) AS i;
++            INSERT INTO public.picking_assignment
++            SELECT order_id, CASE WHEN order_id <= 'pick-060' OR order_id IN (U&'\+010000', U&'\E000')
++                       THEN 'north' ELSE 'south' END,
++                   CASE WHEN order_id BETWEEN 'pick-052' AND 'pick-060' THEN -1 ELSE 0 END
++            FROM public.cohesive_orders
++            WHERE order_id LIKE 'pick-%' OR order_id IN (U&'\+010000', U&'\E000');
++            INSERT INTO public.picking_line
++            SELECT order_id, order_id, 'shared', 1 FROM public.picking_assignment;
++            INSERT INTO public.picking_stock VALUES
++                ('north', 'shared', 1), ('south', 'shared', 1),
++                ('south', 'red', 1), ('south', 'blue', 0), ('north', 'blue', 20);
++
++            INSERT INTO public.cohesive_orders
++                (order_id, partition_key, remaining, shipping_hold, status, observation_version, released)
++            VALUES ('ticket', 'local', 3, true, 'Packed', 0, 2),
++                   ('wrong-partition', 'other', 1, false, 'Packed', 0, 0);
++            INSERT INTO public.cohesive_reservations
++                (reservation_id, order_id, partition_key, sku, quantity, observation_version)
++            VALUES ('res-ticket', 'ticket', 'local', 'widget', 4, 0);
++            INSERT INTO public.picking_assignment VALUES
++                ('ticket', 'south', 100), ('legacy', 'south', 100),
++                ('wrong-partition', 'south', 100), ('unknown-order', 'south', 100);
++            INSERT INTO public.picking_line VALUES
++                ('red-a', 'ticket', 'red', 1), ('red-b', 'ticket', 'red', 1), ('blue', 'ticket', 'blue', 1),
++                ('cancelled-line', 'legacy', 'shared', 1),
++                ('wrong-partition-line', 'wrong-partition', 'shared', 1),
++                ('unknown-line', 'unknown-order', 'shared', 1);
++            """);
++        await Migrate(connection);
++        await Migrate(connection);
++
++        var north = Enumerable.Range(1, 60).ToDictionary(i => i switch
++        {
++            50 => "\U00010000",
++            51 => "\uE000",
++            _ => $"pick-{i:D3}"
++        }, i => i >= 52 ? -1 : 0, StringComparer.Ordinal);
++        var south = Enumerable.Range(61, 60).ToDictionary(i => $"pick-{i:D3}", _ => 0, StringComparer.Ordinal);
++
++        await WithHost(connection, async client =>
++        {
++            var originalInventory = await client.GetFromJsonAsync<InventoryView>("/inventory/widget");
++            await Page(client, "unknown", []);
++            await BothPages(client);
++
++            await Execute(database, "UPDATE public.picking_assignment SET priority = 1 WHERE order_id = 'pick-060'");
++            north["pick-060"] = 1;
++            await BothPages(client);
++
++            await Execute(database, "UPDATE public.picking_assignment SET location = 'south' WHERE order_id = 'pick-060'");
++            north.Remove("pick-060");
++            south.Add("pick-060", 1);
++            await BothPages(client);
++
++            await Execute(database, "UPDATE public.picking_stock SET units = 0 WHERE location = 'north' AND sku = 'shared'");
++            await Page(client, "north", []);
++            await Page(client, "south", south);
++            await Execute(database, "UPDATE public.picking_stock SET units = 1 WHERE location = 'north' AND sku = 'shared'");
++            await BothPages(client);
++
++            const string ticket = "/orders/ticket";
++            await View(Post(client, ticket + "/release-quantity", 1), "ticket", "Packed", true, 3, 3);
++            await BothPages(client);
++            await Execute(database, "UPDATE public.picking_stock SET units = 1 WHERE location = 'south' AND sku = 'blue'");
++            await BothPages(client); // Two one-unit red lines require two units of red stock.
++            await Execute(database, "UPDATE public.picking_stock SET units = 2 WHERE location = 'south' AND sku = 'red'");
++            south.Add("ticket", 100);
++            await BothPages(client);
++
++            await Execute(database, "DELETE FROM public.picking_stock WHERE location = 'south' AND sku = 'blue'");
++            south.Remove("ticket");
++            await BothPages(client);
++            await Execute(database, "INSERT INTO public.picking_stock VALUES ('south', 'blue', 1)");
++            south.Add("ticket", 100);
++            await BothPages(client);
++
++            await View(Post(client, ticket + "/ship", 1), "ticket", "Packed", true, 2, 2);
++            south.Remove("ticket");
++            await BothPages(client);
++            await Execute(database, "DELETE FROM public.picking_line WHERE id = 'red-b'");
++            south.Add("ticket", 100);
++            await BothPages(client);
++
++            await Status(client.PostAsync(ticket + "/unpack", null), HttpStatusCode.OK);
++            south.Remove("ticket");
++            await BothPages(client);
++            await Status(client.PostAsync(ticket + "/pack", null), HttpStatusCode.OK);
++            south.Add("ticket", 100);
++            await BothPages(client);
++            await View(client.PostAsync(ticket + "/hold", null), "ticket", "Packed", true, 2, 0);
++            south.Remove("ticket");
++            await BothPages(client);
++            await View(client.PostAsync(ticket + "/release", null), "ticket", "Packed", false, 2, 0);
++            south.Add("ticket", 100);
++            await BothPages(client);
++
++            await Execute(database, "DELETE FROM public.picking_line WHERE order_id = 'pick-001'");
++            north.Remove("pick-001");
++            await BothPages(client);
++            await Execute(database, "INSERT INTO public.picking_line VALUES ('pick-001', 'pick-001', 'shared', 1)");
++            north.Add("pick-001", 0);
++            await BothPages(client);
++            await Execute(database, "DELETE FROM public.picking_assignment WHERE order_id = 'pick-002'");
++            north.Remove("pick-002");
++            await BothPages(client);
++
++            await Balance(client.GetAsync(ticket + "/reservation-balance"), new("ticket", "Packed", 2, 0, 2));
++            await Balance(client.GetAsync("/orders/legacy/reservation-balance"), new("legacy", "Cancelled", 1, 2, 0));
++            Check.That(await client.GetFromJsonAsync<InventoryView>("/inventory/widget") == originalInventory,
++                "Picking reads preserve inventory and the inherited cancellation credit");
++        });
++        await Migrate(connection);
++        await WithHost(connection, BothPages);
++
++        async Task BothPages(HttpClient client)
++        {
++            await Page(client, "north", north);
++            await Page(client, "south", south);
++        }
++    }
++
++    static async Task Page(HttpClient client, string location, Dictionary<string, int> orders)
++    {
++        var expected = orders.OrderByDescending(order => order.Value)
++            .ThenBy(order => order.Key, StringComparer.Ordinal)
++            .Take(50).Select(order => new PickListEntry(order.Key, order.Value)).ToArray();
++        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
++        using var response = await client.GetAsync($"/locations/{location}/pick-list", timeout.Token);
++        var body = await response.Content.ReadAsStringAsync(timeout.Token);
++        CheckStatus(response, HttpStatusCode.OK, body);
++        using var json = JsonDocument.Parse(body);
++        var actual = json.RootElement.EnumerateArray().Select(entry =>
++        {
++            Check.That(entry.EnumerateObject().Count() == 2, $"Unexpected pick-list fields: {entry}");
++            return new PickListEntry(entry.GetProperty("orderId").GetString()!, entry.GetProperty("priority").GetInt32());
++        });
++        Check.That(actual.SequenceEqual(expected), $"Unexpected complete page for {location}: {body}");
++    }
++}
+--- a/tests/Fulfillment.Tests/Program.cs
++++ b/tests/Fulfillment.Tests/Program.cs
+@@ -7,7 +7,7 @@
+ CheckTransitions();
+ CheckRemainderTransitions();
+ await ShippingHttpChecks.Run();
+-Console.WriteLine("Shipping and remainder cancellation transition, HTTP, and migration checks passed.");
++Console.WriteLine("Shipping, remainder cancellation, and pick-list checks passed.");
+ 
+ static void CheckRemainderTransitions()
+ {
+--- a/tests/Fulfillment.Tests/ShippingHttpChecks.cs
++++ b/tests/Fulfillment.Tests/ShippingHttpChecks.cs
+@@ -6,7 +6,7 @@
+ using Fulfillment.Application;
+ using Npgsql;
+ 
+-static class ShippingHttpChecks
++static partial class ShippingHttpChecks
+ {
+     public static async Task Run()
+     {
+@@ -110,6 +110,7 @@
+             });
+ 
+             await CheckReservationBalances(database, connection.ConnectionString);
++            await CheckPickLists(database, connection.ConnectionString);
+         }
+         finally
+         {

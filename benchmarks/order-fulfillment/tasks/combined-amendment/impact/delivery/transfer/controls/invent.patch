@@ -1,0 +1,7 @@
+--- a/src/Fulfillment.Application/TransferWorker.cs
++++ b/src/Fulfillment.Application/TransferWorker.cs
+@@ -53,3 +53,3 @@
+             Content = JsonContent.Create(new { item.OrderId, item.From, item.To, item.Provider,
+-                item.Quantity, reference = item.Ticket })
++                item.Quantity, reference = action == "release" ? "invented" : item.Ticket })
+         };

@@ -1,0 +1,68 @@
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -29,7 +29,11 @@
+                 ADD COLUMN IF NOT EXISTS protected_by text NOT NULL DEFAULT '',
+                 ADD COLUMN IF NOT EXISTS override_id text NOT NULL DEFAULT '',
+                 ADD COLUMN IF NOT EXISTS partner_date text NOT NULL DEFAULT '',
+-                ADD COLUMN IF NOT EXISTS partner_date_revision integer NOT NULL DEFAULT 0;
++                ADD COLUMN IF NOT EXISTS partner_date_revision integer NOT NULL DEFAULT 0,
++                ADD COLUMN IF NOT EXISTS plan_revision integer NOT NULL DEFAULT 0,
++                ADD COLUMN IF NOT EXISTS plan_patch text NOT NULL DEFAULT '',
++                ADD COLUMN IF NOT EXISTS plan_date text NOT NULL DEFAULT '',
++                ADD COLUMN IF NOT EXISTS plan_note text NOT NULL DEFAULT '';
+             CREATE TABLE IF NOT EXISTS skipped_dates(
+                 order_id text NOT NULL REFERENCES partner_orders(order_id), revision integer NOT NULL,
+                 requested text NOT NULL, retained text NOT NULL, protected_by text NOT NULL,
+@@ -46,9 +50,13 @@
+             """);
+         await schema.ExecuteNonQueryAsync();
+         MapDelivery(app);
++        app.MapPost("/orders/{id}/planning", PlanOrder);
+         app.Use(async (http, next) =>
+         {
+-            if (http.User.HasClaim("origin", "partner") && http.Request.Path != "/partner/submit-order")
++            if (http.User.HasClaim("origin", "planning") &&
++                (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText?.TrimStart('/') != "orders/{id}/planning")
++                http.Response.StatusCode = 403;
++            else if (http.User.HasClaim("origin", "partner") && http.Request.Path != "/partner/submit-order")
+                 http.Response.StatusCode = 403;
+             else
+                 await next(http);
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -30,13 +30,15 @@
+         {
+             if (!user.HasClaim("origin", "console")) return Results.StatusCode(403);
+             await using var read = database.CreateCommand("""
+-                SELECT requested_ship_date, delivery_note, protected_by, override_id FROM partner_orders WHERE order_id=$1
++                SELECT requested_ship_date, delivery_note, protected_by, override_id, plan_date, plan_note
++                FROM partner_orders WHERE order_id=$1
+                 """);
+             read.Parameters.AddWithValue(id);
+             await using var row = await read.ExecuteReaderAsync(ct);
+             if (!await row.ReadAsync(ct)) return Results.NotFound();
+             if (row.GetString(3) != "") response.Headers["Override-Id"] = row.GetString(3);
+-            return Results.Ok(new Delivery(row.GetString(0), row.GetString(1), row.GetString(2)));
++            return Results.Ok(DeliveryPolicy.Resolve(row.GetString(0), row.GetString(1),
++                row.GetString(2), row.GetString(4), row.GetString(5)));
+         });
+         app.MapGet("/orders/{id}/decisions/{revision:int}", async (string id, int revision,
+             ClaimsPrincipal user, CancellationToken ct) =>
+@@ -58,7 +60,7 @@
+         await using var db = await database.OpenConnectionAsync(ct);
+         await using var tx = await db.BeginTransactionAsync(ct);
+         await using var read = new NpgsqlCommand("""
+-            SELECT override_id, partner_date FROM partner_orders WHERE order_id=$1 FOR UPDATE
++            SELECT override_id, partner_date, plan_date FROM partner_orders WHERE order_id=$1 FOR UPDATE
+             """, db, tx);
+         read.Parameters.AddWithValue(id);
+         await using (var row = await read.ExecuteReaderAsync(ct))
+@@ -67,7 +69,7 @@
+             var current = row.GetString(0);
+             if (current == "") return Results.NoContent();
+             if (current != observed) return Results.Conflict(new { code = "OverrideChanged" });
+-            if (row.GetString(1) == "") return Results.Conflict(new { code = "PartnerDateUnknown" });
++            if (row.GetString(1) == "" && row.GetString(2) == "") return Results.Conflict(new { code = "PartnerDateUnknown" });
+         }
+         await using var release = new NpgsqlCommand("""
+             UPDATE partner_orders SET requested_ship_date=partner_date, protected_by='', override_id=''

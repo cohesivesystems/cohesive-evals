@@ -1,16 +1,18 @@
 """PostgreSQL fixtures, execution-plan capture and failure reports for evaluation probes."""
 
 from __future__ import annotations
-from contextlib import contextmanager
-from dataclasses import dataclass
+
 import json
-from pathlib import Path
 import subprocess
 import sys
 import time
 import uuid
-from .runtime import capture
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
 from .qualification import failure
+from .runtime import capture
 
 IMAGE = "postgres:17.10-alpine3.24"
 
@@ -53,7 +55,9 @@ class VerificationRun:
 
 
 @contextmanager
-def verification_run(output, prefix, behavioral_failure, *, server_args=()):
+def verification_run(
+    output, prefix, behavioral_failure, *, server_args=(), container_args=()
+):
     """Start an optional isolated database and always remove it, preserving primary failures."""
     output.mkdir(parents=True, exist_ok=False)
     session = VerificationRun(output, prefix + "-" + uuid.uuid4().hex[:12])
@@ -66,6 +70,7 @@ def verification_run(output, prefix, behavioral_failure, *, server_args=()):
             capture(
                 "docker",
                 "run",
+                *container_args,
                 "-d",
                 "--name",
                 session.container,
@@ -90,6 +95,7 @@ def verification_run(output, prefix, behavioral_failure, *, server_args=()):
                             "-U",
                             "postgres",
                         ],
+                        check=False,
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
                         timeout=5,
@@ -106,11 +112,12 @@ def verification_run(output, prefix, behavioral_failure, *, server_args=()):
             yield session
         finally:
             if started:
-                # A cleanup failure must not replace the original behavioral/setup error.
+                # The image declares PGDATA as a volume. Remove this fixture's
+                # anonymous storage even on failure, preserving the original error.
                 pending = sys.exc_info()[0] is not None
                 try:
                     subprocess.run(
-                        ["docker", "rm", "-f", session.container],
+                        ["docker", "rm", "-fv", session.container],
                         stdout=subprocess.DEVNULL,
                         check=True,
                         timeout=30,

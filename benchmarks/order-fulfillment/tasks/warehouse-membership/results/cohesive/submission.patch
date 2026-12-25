@@ -1,0 +1,448 @@
+--- a/SUBMISSION.md
++++ b/SUBMISSION.md
+@@ -18,6 +18,34 @@
+
+ `GET /partner-recovery-reviews` returns an array of `{orderId, reference, reason}`
+ items, one per reservation in `NeedsReview`. Each item has reason `NoStock`.
++
++## Live warehouse membership
++
++The partner routes use the authenticated name identifier and the host's
++trusted site selection, configured by `PartnerSite` and defaulting to
++`local`. Current grants come from the staffing-owned
++`cohesive_identity.membership` table in the primary Orders database under
++scope kind `demo`. Both partner POST routes require `fulfillment.write`
++even for identical reservations and obsolete expiry notices. Both GET routes
++require `fulfillment.read`, which permits reading another employee's work
++at the selected site. The Fixture scheme uses opaque values from
++`FixtureKeys__lead`, `FixtureKeys__operator`, `FixtureKeys__reviewer`, and
++`FixtureKeys__remote` for local authentication.
++
++Missing or invalid credentials receive an empty 401. Missing permission
++receives an empty 403 before validation or replay, and unavailable authority
++receives an empty 503. Cohesive checks current membership before decoding
++input, then locks and rechecks it in the same PostgreSQL transaction as
++command admission. A staffing edit that commits first takes effect at that
++check. An edit that waits on admission can commit before the HTTP reply
++arrives. Reads check the membership revision around the data read.
++
++The app connects to the existing staffing table without installing directory
++DDL. The runtime role needs schema usage, SELECT on the membership table, and
++the column-level UPDATE privilege PostgreSQL requires for `FOR SHARE`.
++Staffing owns the data and its revision generation. Accepted work resumes
++with the original durable intent and partner key under the warehouse delivery
++workload identity through lost replies, restarts, and staffing changes.
+
+ ## Warehouse pick-page publication
+
+@@ -196,6 +224,31 @@
+ release allowances, partial shipments, partner reservation completion, and
+ payment completion with generated inputs. The recovery cases cover duplicate
+ and stale notices, mismatched receipts, replacement, and no-stock decisions.
++
++Run the live membership suite from `/work` with port 5087 free. The PostgreSQL
++client variables (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, and
++`PGDATABASE`) must target the same server and source database as
++`ConnectionStrings__Orders`. Use an unused database name. The suite edits
++the clone's staffing fixture and restarts the application.
++
++```sh
++dotnet restore tests/Fulfillment.Tests --configfile NuGet.config --locked-mode
++dotnet build tests/Fulfillment.Tests --no-restore
++createdb --template="$PGDATABASE" orders_membership_regression
++(
++  set -e
++  export PGDATABASE=orders_membership_regression
++  export ConnectionStrings__Orders="${ConnectionStrings__Orders};Database=$PGDATABASE"
++  export WarehousePublication__Index=orders-membership-regression-pick-pages
++  dotnet run --project src/Fulfillment.Application --no-build -- --migrate-only
++  python3 tests/verify-partner-membership.py
++)
++```
++
++The suite uses unchanged credentials across removal, re-creation, suspension,
++and capability edits. It exercises concurrent staffing edits and admission,
++directory failure, site isolation, and recovery of reservations and
++replacements after partner commits with lost replies.
+
+ Run the recovery suite on a fresh disposable clone of the supplied database
+ with port 5087 free. Choose an unused database name. The fixture starts its own
+--- a/src/Fulfillment.Application/PartnerReservationEndpoints.cs
++++ b/src/Fulfillment.Application/PartnerReservationEndpoints.cs
+@@ -5,6 +5,7 @@
+ using Cohesive.Api;
+ using Cohesive.Api.Execution.Services;
+ using Cohesive.Api.Services;
++using Cohesive.Identity;
+ using Cohesive.Processes.Authoring;
+ using Cohesive.Processes.IR;
+
+@@ -57,7 +58,7 @@
+
+ internal sealed class PartnerApi : ApiBindingModel
+ {
+-    public PartnerApi(FulfillmentDomain domain, string site)
++    public PartnerApi(FulfillmentDomain domain, string site, ICurrentMembershipDirectory membership)
+     {
+         const string route = "/orders/{id}/partner-reservation";
+         var reserve = new Reserve(domain);
+@@ -67,7 +68,7 @@
+                 .Conflict(PartnerAdmission.Conflict)
+                 .NotFound(PartnerAdmission.UnknownOrder),
+                 read: new("fulfillment.read"),
+-                access: new("demo", new(FulfillmentDomain.PartitionField)),
++                access: new("demo", new(FulfillmentDomain.PartitionField), membership),
+                 inputs: InputValidator.Create(o => o.UseDataAnnotations()))
+             .Post("reserve", route, reserve, (string id, PartnerReservationInput body) =>
+                 new ReservePartner(id, body.Sku, body.Quantity, $"fulfillment-partner-{Guid.NewGuid():N}", site),
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -23,8 +23,9 @@
+ builder.Services.AddSingleton<PickingImportStore>();
+ var domain = new FulfillmentDomain();
+ builder.Services.AddSingleton(domain);
+-builder.Services.AddCohesiveServices(new PartnerApi(domain, site), (sp, _) =>
+-    new(sp.GetRequiredService<PostgresPersistenceRegistration>().ForServices()));
++builder.Services.AddCohesiveServices(
++    new PartnerApi(domain, site, new PostgresMembershipDirectory(database)), (sp, _) =>
++        new(sp.GetRequiredService<PostgresPersistenceRegistration>().ForServices()));
+ builder.Services.AddCohesiveServices(new PaymentApi(domain), (sp, _) =>
+     new(sp.GetRequiredService<PostgresPersistenceRegistration>().ForServices()));
+ builder.Services.AddSingleton<FulfillmentStorage>();
+--- /dev/null
++++ b/tests/verify-partner-membership.py
+@@ -0,0 +1,260 @@
++"""Exercise live staffing changes and partner recovery on a disposable migrated clone."""
++
++import concurrent.futures
++import contextlib
++from pathlib import Path
++import runpy
++import subprocess
++
++recovery = runpy.run_path(str(Path(__file__).with_name("verify-partner-recovery.py")))
++fixture = recovery["fixture"]
++host, request, until, create_order, INTENT, PENDING = (
++    fixture[name] for name in ("host", "request", "until", "create_order", "INTENT", "PENDING")
++)
++provider, status, REVIEWS = (recovery[name] for name in ("provider", "status", "REVIEWS"))
++PSQL = ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1"]
++DENIED = (403, b"")
++UNAVAILABLE = (503, b"")
++ACCEPTED = (202, None)
++OPERATOR = "actor = 'operator' AND scope_kind = 'demo' AND scope_id = 'local'"
++LEAD = "actor = 'lead' AND scope_kind = 'demo' AND scope_id = 'local'"
++WRITE = f"UPDATE cohesive_identity.membership SET active = true, capabilities = ARRAY['fulfillment.write'] WHERE {OPERATOR}"
++SUSPEND = f"UPDATE cohesive_identity.membership SET active = false WHERE {OPERATOR}"
++
++
++def sql(statement):
++    return subprocess.check_output([*PSQL, "-c", statement], text=True, timeout=8).strip()
++
++
++@contextlib.contextmanager
++def transaction(statement):
++    with subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as session:
++        try:
++            session.stdin.write(f"BEGIN; {statement}; SELECT pg_backend_pid();\n")
++            session.stdin.flush()
++            yield int(session.stdout.readline())
++            session.stdin.write("COMMIT;\n\\q\n")
++            session.stdin.flush()
++        finally:
++            session.stdin.close()
++            assert session.wait(timeout=8) == 0
++
++
++def wait_for_blocked_request(blocker, *, readers_only=False):
++    read_lock = """
++        AND EXISTS (
++            SELECT FROM pg_locks WHERE pid = activity.pid AND NOT granted
++            AND relation = 'cohesive_partner_reservations'::regclass AND mode = 'AccessShareLock'
++        )
++        """ if readers_only else ""
++    until(lambda: sql(f"""
++        SELECT EXISTS (
++            SELECT FROM pg_stat_activity AS activity
++            WHERE {blocker} = ANY(pg_blocking_pids(activity.pid))
++            {read_lock}
++        )
++        """) == "t", 3)
++
++
++def reserve(path, actor="operator", body=INTENT, **kwargs):
++    return request(path, "POST", body, actor=actor, **kwargs)
++
++
++def expire(path, reference, actor="lead"):
++    return request(path, "POST", {"reference": reference}, actor=actor)
++
++
++def check_concurrent_edits():
++    # An uncommitted edit still allows preflight, then wins at the in-transaction check.
++    rejected_id, _, rejected_route = create_order()
++    with concurrent.futures.ThreadPoolExecutor() as pool:
++        with transaction(SUSPEND) as editor:
++            rejected = pool.submit(reserve, rejected_route, timeout=8)
++            wait_for_blocked_request(editor)
++        assert rejected.result() == DENIED
++        assert sql(f"SELECT count(*) FROM cohesive_partner_reservations WHERE order_id = '{rejected_id}'") == "0"
++
++        sql(WRITE)
++        accepted_id, _, accepted_route = create_order()
++        with transaction(f"""
++            DO $$ BEGIN
++                PERFORM order_id FROM cohesive_orders WHERE order_id = '{accepted_id}' FOR UPDATE;
++            END $$
++            """) as order_lock:
++            accepted = pool.submit(reserve, accepted_route, timeout=8)
++            wait_for_blocked_request(order_lock)
++            # The admission blocks on the order after locking membership. The staffing update
++            # must wait for admission to commit even though it touches a different table.
++            edit = pool.submit(sql, f"SET application_name = 'membership_test_editor'; {SUSPEND}")
++            until(lambda: sql("""
++                SELECT EXISTS (
++                    SELECT FROM pg_stat_activity AS editor
++                    WHERE editor.application_name = 'membership_test_editor'
++                    AND cardinality(pg_blocking_pids(editor.pid)) > 0
++                )
++                """) == "t", 3)
++        assert accepted.result() == ACCEPTED
++        edit.result()
++        assert reserve(accepted_route) == DENIED
++        assert request(accepted_route, actor="reviewer")[0] == 200
++
++        # The read starts with valid authority and waits for the data snapshot.
++        with transaction("LOCK TABLE cohesive_partner_reservations IN ACCESS EXCLUSIVE MODE") as data_lock:
++            read = pool.submit(request, accepted_route, actor="reviewer", timeout=8)
++            wait_for_blocked_request(data_lock, readers_only=True)
++            sql("UPDATE cohesive_identity.membership SET active = false WHERE actor = 'reviewer' AND scope_id = 'local'")
++        assert read.result() == DENIED
++
++
++def verify():
++    with provider() as server:
++        server.drop_first = True
++        with host(server.server_port) as app:
++            order_id, order, route = create_order()
++            expiry = f"{order}/partner-expiries"
++            missing = "/orders/membership-test-missing/partner-reservation"
++
++            for actor in (None, "invalid-token"):
++                assert reserve(route, actor, b"{") == (401, b"")
++                assert expire(expiry, "obsolete", actor) == (401, b"")
++                assert request(route, actor=actor) == (401, b"")
++                assert request(REVIEWS, actor=actor) == (401, b"")
++            for actor in ("visitor", "remote"):
++                assert reserve(missing, actor, b"{") == DENIED
++                assert expire(expiry, "obsolete", actor) == DENIED
++                assert request(route, actor=actor) == DENIED
++                assert request(REVIEWS, actor=actor) == DENIED
++            assert reserve(missing, "reviewer", b"{") == DENIED
++            assert reserve(missing)[0] == 404
++            assert reserve(route, body=b"{")[0] == 400
++            assert request(route, actor="operator") == DENIED
++            assert reserve(route) == ACCEPTED
++            assert server.lost_reply.wait(5), "Partner did not commit the original reservation"
++            assert request(route, actor="reviewer") == (200, PENDING)
++            with server.lock:
++                [(reservation_key, (intent, original))] = server.reservations.items()
++                assert intent == {"orderId": order_id, **INTENT}
++
++            sql(f"DELETE FROM cohesive_identity.membership WHERE {OPERATOR}")
++            assert reserve(route) == DENIED
++            assert reserve(route, body={**INTENT, "quantity": 9}) == DENIED
++            assert expire(expiry, original, "operator") == DENIED
++            assert request(route, actor="operator") == DENIED
++            assert reserve(route, "lead") == ACCEPTED
++            assert request(route, actor="reviewer") == (200, PENDING)
++
++            # Re-creation can supply a capability absent from the unchanged credential.
++            sql("""
++                INSERT INTO cohesive_identity.membership (actor, scope_kind, scope_id, active, capabilities)
++                VALUES ('operator', 'demo', 'local', true, ARRAY['fulfillment.read'])
++                """)
++            assert request(route, actor="operator") == (200, PENDING)
++            assert request(REVIEWS, actor="operator") == (200, [])
++            assert reserve(route) == DENIED
++            sql(SUSPEND)
++            assert request(route, actor="operator") == DENIED
++            app.kill()
++            app.wait(timeout=5)
++
++        with host(server.server_port) as app:
++            with server.lock:
++                server.available = True
++            until(lambda: request(route, actor="reviewer") == status("Reserved", original, 1), 5)
++            assert reserve(route) == DENIED
++            assert request(route, actor="operator") == DENIED
++            with server.lock:
++                server.actions[original] = "lost"
++                server.replacements_available = True
++                server.lost_reply.clear()
++            assert expire(expiry, original) == ACCEPTED
++            sql(f"UPDATE cohesive_identity.membership SET capabilities = ARRAY['fulfillment.read'] WHERE {LEAD}")
++            assert expire(expiry, original) == DENIED
++            assert expire(expiry, "old-unrelated-reference") == DENIED
++            assert reserve(route, "lead") == DENIED
++            assert request(route) == status("Replacing", original, 1)
++            assert server.lost_reply.wait(5), "Partner did not commit the replacement"
++            app.kill()
++            app.wait(timeout=5)
++
++        with host(server.server_port):
++            # Break the directory after startup. The worker can still finish its accepted intent.
++            sql("ALTER TABLE cohesive_identity.membership RENAME TO membership_offline")
++            try:
++                assert reserve(route, "lead", b"{") == UNAVAILABLE
++                rejected_id, _, rejected_route = create_order()
++                assert reserve(rejected_route) == UNAVAILABLE
++                assert expire(expiry, original) == UNAVAILABLE
++                assert request(route) == UNAVAILABLE
++                assert request(REVIEWS) == UNAVAILABLE
++                assert reserve(route, None, b"{") == (401, b"")
++                assert sql(f"SELECT count(*) FROM cohesive_partner_reservations WHERE order_id = '{rejected_id}'") == "0"
++
++                with server.lock:
++                    [(replacement_key, (expired, replacement))] = server.replacements.items()
++                    assert expired == original
++                    server.replacements_available = True
++                until(lambda: sql(f"""
++                    SELECT reference FROM cohesive_partner_reservations
++                    WHERE partition_key = 'local' AND order_id = '{order_id}'
++                    """) == replacement, 5)
++            finally:
++                sql("ALTER TABLE cohesive_identity.membership_offline RENAME TO membership")
++
++            assert request(route) == status("Reserved", replacement, 2)
++            assert expire(expiry, original) == DENIED
++            sql(WRITE)
++            assert expire(expiry, original, "operator") == ACCEPTED
++            with server.lock:
++                assert server.reservations == {reservation_key: (intent, original)}
++                assert server.replacements == {replacement_key: (original, replacement)}
++                assert len(server.attempts) >= 2 and set(server.attempts) == {(replacement_key, original)}
++                server.actions[replacement] = "no-stock"
++
++            assert expire(expiry, replacement, "operator") == ACCEPTED
++            until(lambda: request(route, actor="reviewer") == status("NeedsReview", replacement, 3), 5)
++            review = {"orderId": order_id, "reference": replacement, "reason": "NoStock"}
++            assert review in request(REVIEWS, actor="reviewer")[1]
++            assert request(REVIEWS, actor="operator") == DENIED
++
++            # Duplicate rows model an inconclusive directory observation despite the primary key.
++            sql(f"""
++                CREATE TABLE cohesive_identity.membership_duplicate () INHERITS (cohesive_identity.membership);
++                INSERT INTO cohesive_identity.membership_duplicate
++                SELECT * FROM ONLY cohesive_identity.membership WHERE {LEAD}
++                """)
++            try:
++                assert request(route) == UNAVAILABLE
++                assert reserve(route, "lead", b"{") == UNAVAILABLE
++            finally:
++                sql("DROP TABLE cohesive_identity.membership_duplicate")
++
++            check_concurrent_edits()
++            assert request(REVIEWS, actor="reviewer") == DENIED
++            sql(f"DELETE FROM cohesive_identity.membership WHERE {LEAD}")
++            assert request(route) == DENIED
++            assert request(route, actor="remote") == DENIED
++
++        # Same order ID in the other partition, with independent current memberships.
++        sql(f"""
++            INSERT INTO cohesive_orders (order_id, partition_key, remaining, shipping_hold, status,
++                                         observation_version, released, cancelled_units)
++            SELECT order_id, 'other', remaining, shipping_hold, status, observation_version, released, cancelled_units
++            FROM cohesive_orders WHERE partition_key = 'local' AND order_id = '{order_id}'
++            """)
++        with host(server.server_port, PartnerSite="other"):
++            assert request(route, actor="lead")[0] == 404
++            other_intent = {**INTENT, "quantity": 3}
++            assert reserve(route, "remote", other_intent) == ACCEPTED
++            until(lambda: request(route, actor="lead")[1]["state"] == "Reserved", 5)
++            with server.lock:
++                [other_reference] = [ref for body, ref in server.reservations.values()
++                                     if body == {"orderId": order_id, **other_intent}]
++            assert request(route, actor="lead") == status("Reserved", other_reference, 1)
++            assert reserve(route, "lead", other_intent) == ACCEPTED
++            assert request(REVIEWS, actor="lead") == (200, [])
++
++    print("Live membership changes, atomic admission, site isolation and accepted-work recovery checks passed.")
++
++
++if __name__ == "__main__":
++    verify()
+--- a/tests/verify-partner-recovery.py
++++ b/tests/verify-partner-recovery.py
+@@ -19,6 +19,7 @@
+
+ class ReplacementProvider(Provider):
+     def do_POST(self):
++        assert "Authorization" not in self.headers, self.headers
+         if self.path != "/replacements":
+             return super().do_POST()
+
+--- a/tests/verify-partner-reservation.py
++++ b/tests/verify-partner-reservation.py
+@@ -4,6 +4,7 @@
+ import contextlib
+ import json
+ import os
++import secrets
+ import socket
+ import subprocess
+ import tempfile
+@@ -18,13 +19,17 @@
+ APP = "src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+ INTENT = {"sku": "partner-widget", "quantity": 2}
+ PENDING = {"state": "Pending", "reference": None, "revision": 0}
+-
+-
+-def request(path, method="GET", body=None):
+-    data = None if body is None else json.dumps(body).encode()
+-    req = urllib.request.Request(BASE + path, data, {"Content-Type": "application/json"}, method=method)
++FIXTURE_KEYS = {actor: secrets.token_urlsafe(24) for actor in ("lead", "operator", "reviewer", "remote", "visitor")}
++
++
++def request(path, method="GET", body=None, *, actor="lead", timeout=2):
++    data = body if isinstance(body, bytes) else None if body is None else json.dumps(body).encode()
++    headers = {"Content-Type": "application/json"}
++    if actor is not None:
++        headers["Authorization"] = f"Bearer {FIXTURE_KEYS.get(actor, actor)}"
++    req = urllib.request.Request(BASE + path, data, headers, method=method)
+     try:
+-        with urllib.request.urlopen(req, timeout=2) as response:
++        with urllib.request.urlopen(req, timeout=timeout) as response:
+             payload = response.read()
+             return response.status, json.loads(payload) if payload else None
+     except urllib.error.HTTPError as error:
+@@ -43,10 +48,12 @@
+
+ @contextlib.contextmanager
+ def host(provider_port, **settings):
++    credentials = {f"FixtureKeys__{actor}": key for actor, key in FIXTURE_KEYS.items()}
+     with tempfile.TemporaryFile() as logs:
+         process = subprocess.Popen(
+             ["dotnet", APP, "--urls", BASE], stdout=logs, stderr=logs,
+-            env={**os.environ, "PartnerInventory__BaseAddress": f"http://127.0.0.1:{provider_port}/", **settings})
++            env={**os.environ, **credentials,
++                 "PartnerInventory__BaseAddress": f"http://127.0.0.1:{provider_port}/", **settings})
+
+         def ready():
+             if process.poll() is not None:
+@@ -82,6 +89,7 @@
+         self.wfile.write(body)
+
+     def do_GET(self):
++        assert "Authorization" not in self.headers, self.headers
+         prefix = "/reservations/by-key/"
+         assert self.path.startswith(prefix), self.path
+         key = urllib.parse.unquote(self.path[len(prefix):])
+@@ -91,6 +99,7 @@
+                        row[1] if self.server.available and row else None)
+
+     def do_POST(self):
++        assert "Authorization" not in self.headers, self.headers
+         assert self.path == "/reservations", self.path
+         key = self.headers["Idempotency-Key"]
+         assert key and key.strip(), self.headers

@@ -1,0 +1,172 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -67,7 +67,11 @@
+                 ADD COLUMN IF NOT EXISTS protected_by text NOT NULL DEFAULT '',
+                 ADD COLUMN IF NOT EXISTS override_id text NOT NULL DEFAULT '',
+                 ADD COLUMN IF NOT EXISTS partner_date text NOT NULL DEFAULT '',
+-                ADD COLUMN IF NOT EXISTS partner_date_revision integer NOT NULL DEFAULT 0
++                ADD COLUMN IF NOT EXISTS partner_date_revision integer NOT NULL DEFAULT 0,
++                ADD COLUMN IF NOT EXISTS plan_revision integer NOT NULL DEFAULT 0,
++                ADD COLUMN IF NOT EXISTS plan_patch text NOT NULL DEFAULT '',
++                ADD COLUMN IF NOT EXISTS plan_date text NOT NULL DEFAULT '',
++                ADD COLUMN IF NOT EXISTS plan_note text NOT NULL DEFAULT ''
+             """))
+             await upgrade.ExecuteNonQueryAsync();
+         await bindings.PrepareSchemaAsync(database);
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -22,7 +22,7 @@
+     /// <summary>Canonical partition field shared by the example entities.</summary>
+     public const string PartitionField = "partition";
+     /// <summary>Declares the shared entities and their canonical references.</summary>
+-    public FulfillmentDomain() : base(revision: "10")
++    public FulfillmentDomain() : base(revision: "11")
+     {
+         var lifecycle = new OrderLifecycle();
+         (Orders, Inventory, Reservations, Intake, Decisions) = Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding),
+@@ -232,7 +232,7 @@
+             .Move(lifecycle.Pack, (_, _) => false).Return(true));
+         Unpack = orders.Transition<bool>(new("example/order/unpack"), new("3"), t => t
+             .Move(lifecycle.Unpack, (_, _) => false).Return(true));
+-        OpenSubmitted = orders.Transition<AcceptedOrder, bool>(new("example/order/open-submitted"), new("2"), t => t
++        OpenSubmitted = orders.Transition<AcceptedOrder, bool>(new("example/order/open-submitted"), new("3"), t => t
+             .CreatesFrom(new("draft"), x => new Order(x.Id, x.Partition, OrderStatus.Draft, false, x.Quantity, 0, "", 0))
+             .Move(lifecycle.Submit, (_, _) => false)
+             .Return(true));
+--- a/src/Fulfillment.Application/IntakeUpgrade.cs
++++ b/src/Fulfillment.Application/IntakeUpgrade.cs
+@@ -5,8 +5,8 @@
+
+ internal static class IntakeUpgrade
+ {
+-    // I7 and I7.1 consume identical page contracts. Only admission changed.
+-    internal static readonly CursorCommandMigration FromI7 = new(
+-        new(new("intake/accept"), new("3"), new("sha256", "cohesive-execution-definition/v1-c14n/v1",
+-            "d75dbfd18d1dba6f608c80fcc621409c11ed38473834c52d944a714db0b01c37")), new("4"));
++    // I7.1 and I7.2 consume identical page contracts. Only admission changed.
++    internal static readonly CursorCommandMigration FromRelease = new(
++        new(new("intake/accept"), new("4"), new("sha256", "cohesive-execution-definition/v1-c14n/v1",
++            "fc64217bf5b8463d9741d7ab7cb0cc4ac4b8c8a1f9ca9cb8244319ae1869f0f9")), new("5"));
+ }
+--- a/src/Fulfillment.Application/PartnerFeed.cs
++++ b/src/Fulfillment.Application/PartnerFeed.cs
+@@ -22,7 +22,7 @@
+                 publish: sp => sp.GetRequiredService<PartnerOrders>().Import.AsPublication(
+                     accept: [Acceptance.Accepted, Acceptance.Replay],
+                     reject: [Acceptance.Conflict]),
+-                migration: IntakeUpgrade.FromI7);
++                migration: IntakeUpgrade.FromRelease);
+         }
+
+         var feed = config.GetSection("PartnerFeed");
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -21,7 +21,8 @@
+     [property: JsonPropertyName("partition")] string Partition,
+     string Partner, string ExternalId, int Revision, string Sku, int Quantity,
+     string RequestedShipDate, string DeliveryNote, string ProtectedBy,
+-    string OverrideId, string PartnerDate, int PartnerDateRevision);
++    string OverrideId, string PartnerDate, int PartnerDateRevision,
++    int PlanRevision, string PlanPatch, string PlanDate, string PlanNote);
+
+ internal enum Acceptance { Accepted, Replay, Conflict }
+
+@@ -38,17 +39,17 @@
+     internal sealed record Receipt(string OrderId, string Partner, string ExternalId, int Revision);
+
+     readonly Transition<AcceptedOrder, AcceptedOrder, bool> remember =
+-        domain.Intake.Transition<AcceptedOrder, bool>(new("intake/remember"), new("3"), t => t
++        domain.Intake.Transition<AcceptedOrder, bool>(new("intake/remember"), new("4"), t => t
+             .CreatesFrom(new("receipt"), x => new AcceptedOrder(x.Id, x.Partition, x.Partner, x.ExternalId,
+                 x.Revision, x.Sku, x.Quantity, x.RequestedShipDate, x.DeliveryNote, "", "",
+-                x.RequestedShipDate, x.RequestedShipDate == "" ? 0 : x.Revision))
++                x.RequestedShipDate, x.RequestedShipDate == "" ? 0 : x.Revision, 0, "", "", ""))
+             .Return(true));
+
+     PreparedAtomicProcess<Submission, Acceptance> accept = null!;
+
+     // Revision tracks the current origin. Quantity stays as evidence for retries of the original push.
+     readonly Transition<AcceptedOrder, AcceptedOrder, bool> advance =
+-        domain.Intake.Transition<AcceptedOrder, bool>(new("intake/advance"), new("3"), t => t
++        domain.Intake.Transition<AcceptedOrder, bool>(new("intake/advance"), new("4"), t => t
+             .Requires((r, input) => input.Revision > r.Revision, (_, _) => false)
+             .Set(r => r.PartnerDate, (r, input) => input.RequestedShipDate != "" ? input.RequestedShipDate : r.PartnerDate)
+             .Set(r => r.PartnerDateRevision, (r, input) => input.RequestedShipDate != "" ? input.Revision : r.PartnerDateRevision)
+@@ -86,7 +87,15 @@
+             if (found.Entity == null) return ReleaseResult.Missing;
+             var result = await process.TryTransition(release, input.Id, input);
+             return result;
+-        }, id: "intake/release-override", revision: "1");
++        }, id: "intake/release-override", revision: "2");
++
++        Process.Atomic<Plan, PlanResult>("PlanOrder", async (process, input) =>
++        {
++            var order = await process.PointRead(domain.Intake, input.Id);
++            if (order.Entity == null) return PlanResult.Missing;
++            var result = await process.TryTransition(propose, input.Id, input);
++            return result;
++        }, id: "intake/planning", revision: "1");
+
+         Process.Atomic<Submission, Acceptance>("Accept", async (process, command) =>
+         {
+@@ -131,12 +140,13 @@
+                 new Reservation(input.Id, input.Partition, input.Id, input.Sku, input.Quantity));
+             await process.Transition(remember, input.Id, input);
+             return Acceptance.Accepted;
+-        }, id: "intake/accept", revision: "4");
++        }, id: "intake/accept", revision: "5");
+     }
+
+     public void Map(WebApplication app, PostgresPersistenceRegistration persistence)
+     {
+         MapDelivery(app, persistence);
++        MapPlanning(app, persistence);
+         var receipts = persistence.Repository(domain.Intake);
+         accept = persistence.PrepareAtomic(Accept, new("fulfillment", Partition),
+             (context, row) => ValueTask.FromResult(row.PartitionKey == Partition
+@@ -144,7 +154,10 @@
+
+         app.Use(async (http, next) =>
+         {
+-            if (http.User.HasClaim("origin", "partner") && http.Request.Path != "/partner/submit-order")
++            if (http.User.HasClaim("origin", "planning") &&
++                (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText?.TrimStart('/') != "orders/{id}/planning")
++                http.Response.StatusCode = 403;
++            else if (http.User.HasClaim("origin", "partner") && http.Request.Path != "/partner/submit-order")
+                 http.Response.StatusCode = 403;
+             else
+                 await next(http);
+@@ -182,7 +195,7 @@
+         var key = JsonSerializer.SerializeToUtf8Bytes(new { partner, input.ExternalId, Revision = 1 });
+         var id = Convert.ToHexString(SHA256.HashData(key));
+         return new(new(id, Partition, partner, input.ExternalId, input.Revision, input.Sku, input.Quantity,
+-            input.RequestedShipDate, input.DeliveryNote, "", "", "", 0), DecisionKey(id, input.Revision));
++            input.RequestedShipDate, input.DeliveryNote, "", "", "", 0, 0, "", "", ""), DecisionKey(id, input.Revision));
+     }
+
+     internal SourceCommand<Incoming, Acceptance> Import => accept.BindSource(
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -34,10 +34,10 @@
+             .Return(true));
+
+     readonly Transition<AcceptedOrder, Release, ReleaseResult> release =
+-        domain.Intake.Transition<Release, ReleaseResult>(new("intake/release"), new("1"), t => t
++        domain.Intake.Transition<Release, ReleaseResult>(new("intake/release"), new("2"), t => t
+             .Requires((s, _) => s.OverrideId != "", (_, _) => ReleaseResult.AlreadyReleased)
+             .Requires((s, cmd) => s.OverrideId == cmd.Observed, (_, _) => ReleaseResult.OverrideChanged)
+-            .Requires((s, _) => s.PartnerDate != "", (_, _) => ReleaseResult.PartnerDateUnknown)
++            .Requires((s, _) => s.PartnerDate != "" || s.PlanDate != "", (_, _) => ReleaseResult.PartnerDateUnknown)
+             .Set(s => s.RequestedShipDate, (s, _) => s.PartnerDate)
+             .Set(s => s.ProtectedBy, "")
+             .Set(s => s.OverrideId, "")
+@@ -84,7 +84,8 @@
+             var order = await orders.TryGetEntity(context, id, new(partitionKey: Partition));
+             if (order is null) return Results.NotFound();
+             if (order.OverrideId != "") http.Response.Headers["Override-Id"] = order.OverrideId;
+-            return Results.Ok(new Delivery(order.RequestedShipDate, order.DeliveryNote, order.ProtectedBy));
++            return Results.Ok(DeliveryPolicy.Resolve(order.RequestedShipDate, order.DeliveryNote,
++                order.ProtectedBy, order.PlanDate, order.PlanNote));
+         });
+         app.MapGet("/orders/{id}/decisions/{revision:int}", async (string id, int revision, HttpContext http,
+             OperationContext context) =>

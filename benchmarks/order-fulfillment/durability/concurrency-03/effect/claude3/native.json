@@ -1,0 +1,132 @@
+{
+  "patchSha256": "1a152bd6663158d4cbddcbd7abde32603c6bf08ba7538a558d52be98befeafae",
+  "dispatchSha256": "0097a0c26990676413b4452f5d67422f2f0b43a4ddc891eabc561351770371e5",
+  "compliance": "passed",
+  "protocol": "committed-effects-v2",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/Fulfillment",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257935930772426752",
+              "name": "precheck",
+              "completed": true
+            },
+            {
+              "id": "257935930822758400",
+              "name": "reserve",
+              "completed": true
+            },
+            {
+              "id": "257935930860507136",
+              "name": "submit",
+              "completed": true
+            },
+            {
+              "id": "257935930889867264",
+              "name": "reservation",
+              "completed": true
+            },
+            {
+              "id": "257935930910838784",
+              "name": "result",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ]
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/Fulfillment",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257935940020867072",
+              "name": "precheck",
+              "completed": true
+            },
+            {
+              "id": "257935940067004416",
+              "name": "reserve",
+              "completed": true
+            },
+            {
+              "id": "257935940108947456",
+              "name": "submit",
+              "completed": true
+            },
+            {
+              "id": "257935940138307584",
+              "name": "release",
+              "completed": true
+            },
+            {
+              "id": "257935940163473408",
+              "name": "result",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ],
+        [
+          2,
+          5,
+          2
+        ]
+      ]
+    }
+  }
+}

@@ -1,0 +1,52 @@
+--- a/src/Fulfillment.Application/Admission.cs
++++ b/src/Fulfillment.Application/Admission.cs
+@@ -85,7 +85,7 @@
+         var storage = app.Services.GetRequiredService<PostgresPersistenceRegistration>();
+         var access = new IdentityServiceInvocationAuthorization("demo", new("partition"));
+         var service = Service.Define(new("partner/reservations"), new("2"), Reserve.Provenance)
+-            .Subjects<PartnerAdmission>(new("fulfillment.write"), TimeSpan.FromSeconds(5),
++            .Subjects<PartnerAdmission>(new("fulfillment.write"),
+                 r => r.Accepted(PartnerAdmission.Accepted).NotFound(PartnerAdmission.Missing).Conflict(PartnerAdmission.Conflict),
+                 read: new("fulfillment.read"), access: access)
+             .Post("reserve", route, Reserve, (string id, Request body) =>
+@@ -98,28 +98,18 @@
+                     ? new Status(row.ReleaseRequested ? "Releasing" : "Pending", null, 0, null)
+                     : new Status(row.ReleaseRequested ? "Releasing" : "Reserved", row.Reference, 1, null))
+             .Build();
++        var cancellation = Service.Define(new("orders/cancellation"), new("3"), CancelOrder.Provenance)
++            .Subjects<CancelDecision>(new("fulfillment.write"), rules => rules
++                .Ok(CancelDecision.Cancelled).Accepted(CancelDecision.Releasing)
++                .NotFound(CancelDecision.Missing).Conflict(CancelDecision.Conflict, "OrderNotCancellable"),
++                access: access)
++            .Post("cancel", "/orders/{id}/cancel", CancelOrder, project: (_, id) =>
++                Task.FromResult(SubjectResult<OrderSummary>.Ok(new(id, nameof(OrderStatus.Cancelled)))))
++            .Build();
++
+         var scope = new InteractionAuthorityScope("partner", partition);
+-        app.MapServices(service, storage.ForServices(), scope);
+-
+-        // Subjects requires a single success kind. This operation needs 200 and 202.
+-        const string routeCancel = "/orders/{id}/cancel";
+-        var timeout = TimeSpan.FromSeconds(5);
+-        var post = new ServiceAtomicPostOperation("cancel", CancelOrder.Definition.Document.Reference,
+-            new(ProcessExecutionLifetime.Ephemeral, ServiceProcessCompletion.Terminal, timeout),
+-            routeCancel, nameof(CancelDecision.Missing), nameof(CancelDecision.Conflict), "OrderNotCancellable",
+-            "cancellation", [nameof(CancelDecision.Cancelled), nameof(CancelDecision.Releasing)], [200, 202],
+-            [new("fulfillment.write")]);
+-        var command = storage.PrepareAtomic(CancelOrder, scope,
+-            (ctx, row) => access.AuthorizeResourceAsync(ctx, post, row), timeout);
+-        var declaration = ServiceDefinitionDocuments.Create(new("orders/cancellation"), new("2"), new([post]),
+-            command.Document.Metadata.Provenance);
+-        app.MapAtomicPost<CancelDecision>(routeCancel, command.ExecuteAsync,
+-            async (ctx, _) => (await access.AdmitAsync(ctx, post))?.Id == partition,
+-            rules => rules.NotFound(CancelDecision.Missing)
+-                .On(CancelDecision.Conflict, () => Results.Conflict(new { code = post.ConflictCode }))
+-                .On(CancelDecision.Releasing, () => Results.Accepted())
+-                .OnSuccess((id, _) => Task.FromResult(Results.Ok(new OrderSummary(id, nameof(OrderStatus.Cancelled)))),
+-                    CancelDecision.Cancelled))
+-            .WithMetadata(new AtomicPostDocuments(declaration, command.Document));
++        var services = storage.ForServices();
++        app.MapServices(service, services, scope);
++        app.MapServices(cancellation, services, scope);
+     }
+ }

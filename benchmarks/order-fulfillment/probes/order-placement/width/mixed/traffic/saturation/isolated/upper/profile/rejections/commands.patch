@@ -1,0 +1,83 @@
+--- a/PoolClock.cs
++++ b/PoolClock.cs
+@@ -3,11 +3,11 @@
+ using Microsoft.Extensions.Logging.Abstractions;
+
+-// The driver only enables the pinned Npgsql connection category. Never format SQL,
++// Observe command and transaction events only for order attempts. Never format SQL,
+ // connection strings or messages. AsyncLocal follows a call across await boundaries.
+-sealed class PoolClock : ILoggerFactory, ILogger
++sealed partial class PoolClock : ILoggerFactory, ILogger
+ {
+     static readonly AsyncLocal<Span?> Active = new();
+
+-    internal sealed class Span
++    internal sealed partial class Span
+     {
+         long opening, opened, closing, closed;
+@@ -26,5 +26,5 @@
+                 case "OpeningConnection" or "OpenedConnection" or "ClosingConnection" or "ClosedConnection":
+                     throw new InvalidDataException($"Unexpected {name} at state {state}");
+-                default: return;
++                default: Order?.Mark(name); return;
+             }
+             ++state;
+@@ -52,5 +52,18 @@
+
+     public ILogger CreateLogger(string categoryName) =>
+-        categoryName == "Npgsql.Connection" ? this : NullLogger.Instance;
++        categoryName switch
++        {
++            "Npgsql.Connection" => this,
++            "Npgsql.Command" or "Npgsql.Transaction" => new OrderLogger(),
++            _ => NullLogger.Instance
++        };
++
++    sealed class OrderLogger : ILogger
++    {
++        public bool IsEnabled(LogLevel level) => Active.Value?.Order is not null;
++        public void Log<T>(LogLevel level, EventId id, T state, Exception? error, Func<T, Exception?, string> format) =>
++            Active.Value?.Order?.Mark(id.Name);
++        public IDisposable? BeginScope<T>(T state) where T : notnull => null;
++    }
+     public bool IsEnabled(LogLevel level) => Active.Value is not null;
+     public void Log<T>(LogLevel level, EventId id, T state, Exception? error, Func<T, Exception?, string> format) =>
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -76,5 +76,5 @@
+         {
+             long sent = Stopwatch.GetTimestamp();
+-            clocks?[i].Start();
++            clocks?[i].StartOrder();
+             placed[i] = await writers[i].Place(inputs[i]);
+             ticks[i] = Stopwatch.GetTimestamp() - sent;
+@@ -150,4 +150,6 @@
+         return new
+         {
++            commands = clocks is null ? null : Enumerable.Range(0, count)
++                .Select(i => clocks[i].FinishOrder(placed[i])).ToArray(),
+             orders, stocks, horizon, stalls, scenario = mix.Name, stock = mix.Stock, arm, round, ticks, starts, elapsed, cpuNs, allocated,
+             reads = new
+@@ -188,11 +190,11 @@
+     {
+         int trial = int.Parse(args[1]);
+-        // Reverse the paired pool order across trials. Each block owns a new
++        // Alternate the logging order across trials. Each block owns a new
+         // data source, warms all stores and resets the same tables before timing.
+         (int Size, bool Trace)[][] orders =
+         [
+-            [(8,false), (12,false), (12,true), (8,true)],
+-            [(12,false), (8,false), (8,true), (12,true)],
+-            [(12,true), (8,true), (8,false), (12,false)]
++            [(12,false), (12,true)],
++            [(12,true), (12,false)],
++            [(12,false), (12,true)]
+         ];
+         try
+@@ -226,5 +228,5 @@
+         if (first) await Fixture.Create(db);
+         var stores = new Dictionary<(string, int), BasketStore>();
+-        // All point reads share the eight connections used for placements.
++        // All point reads share the twelve connections used for placements.
+         var readers = new Dictionary<string, IStore>
+         {

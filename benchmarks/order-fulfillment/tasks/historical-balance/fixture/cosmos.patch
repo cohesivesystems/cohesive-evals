@@ -1,0 +1,10 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -5,2 +5,7 @@
+ var builder = WebApplication.CreateBuilder(args);
++if (args.Contains("--document-versions"))
++{
++    await DocumentVersions.Print();
++    return;
++}
+ if (args.Contains("--import-orders"))

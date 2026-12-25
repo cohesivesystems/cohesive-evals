@@ -1,0 +1,56 @@
+{
+  "1-source": {
+    "sourceTree": "6256f2c46aea7f80f7a7f4f9f85f51ac7f218a479e864a0abcc3ce7e1761010b",
+    "exit": 1,
+    "report": {
+      "build": "passed",
+      "checks": [
+        {
+          "name": "partner",
+          "status": "failed",
+          "code": "PostgresAtomicProcessException",
+          "message": "expr.result.typeMismatch: cohesive.processes.authoring.identities/v1/body/choice-1/true/pointread-policy/node (Entity.partition): Expression result may be absent but the site requires a present value.; expr.result.typeMismatch: cohesive.processes.authoring.identities/v1/body/choice-1/true/pointread-policy/node (Entity.partition): Expression result may be null but the site requires a non-null value."
+        }
+      ]
+    }
+  },
+  "1-cli": {
+    "sourceTree": "eb2bef7b894ec2f92ac54a04908b73c154840abecfdaa767dce4b6154a31d114",
+    "exit": 1,
+    "report": {
+      "build": "passed",
+      "checks": [
+        {
+          "name": "partner",
+          "status": "failed",
+          "code": "processes.unreachableRejection",
+          "message": "Process 'partner/approve-recovery', node 'cohesive.processes.authoring.identities/v1/body/transition-approved/node' cannot receive the rejection of 'partner-recovery/approve'. Strict Transition aborts on refusal. Use TryTransition or onRejection: TransitionRejection.ReturnOutcome to handle a non-writing rejection, or remove the unreachable branch to keep rollback."
+        }
+      ]
+    }
+  },
+  "2-cli": {
+    "sourceTree": "dd6aacbcfe0a7b08f04fc793909ff43240bee65899aa285bdb79ab0b3449770c",
+    "exit": 1,
+    "report": {
+      "code": "check.build",
+      "message": "/tmp/work/src/Fulfillment.Application/PartnerRecovery.cs(99,13): error COHPC004: Process computation method 'Execute' contains a pure expression that cannot be fused into canonical IR: 'approval' is already a Boolean. Test it directly without .Outcome. Transition and TryTransition return the declared outcome itself. [/tmp/work/src/Fulfillment.Application/Fulfillment.Application.csproj]",
+      "checks": "skipped"
+    }
+  },
+  "2-source": {
+    "sourceTree": "338ff231654024ca40a66d1e0d29d4adff3cbc5b305c093345279c5e92539b23",
+    "exit": 1,
+    "report": {
+      "build": "passed",
+      "checks": [
+        {
+          "name": "partner",
+          "status": "failed",
+          "code": "processes.unreachableRejection",
+          "message": "Process 'partner/approve-recovery', node 'cohesive.processes.authoring.identities/v1/body/transition-approved/node' cannot receive the rejection of 'partner-recovery/approve'. Strict Transition aborts on refusal. Use TryTransition or onRejection: TransitionRejection.ReturnOutcome to handle a non-writing rejection, or remove the unreachable branch to keep rollback."
+        }
+      ]
+    }
+  }
+}

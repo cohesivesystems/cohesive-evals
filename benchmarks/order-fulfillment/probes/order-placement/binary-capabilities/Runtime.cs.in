@@ -1,0 +1,158 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Cohesive.Api.Execution.Services;
+using Cohesive.Execution;
+using Cohesive.Model;
+using Cohesive.Model.Serialization;
+using Cohesive.Prelude;
+using Cohesive.Processes.Authoring;
+using Cohesive.Processes.Compilation;
+using Cohesive.Processes.Execution;
+using Cohesive.Processes.IR;
+using Cohesive.Transitions.Authoring;
+using Cohesive.Transitions.Execution;
+using Cohesive.Transitions.IR;
+
+// A single successful fixture. No database, persistence or shared mutable state.
+// Preparation and inspection of the complete trace stay outside the measured loop.
+const int batch = 1024, count = 16 * batch;
+var model = new Place();
+var binding = new FixtureBinding(model);
+var executor = EphemeralProcessExecutor.BindAtomic(binding);
+var request = new Request("o0", "sku0", 2, 0);
+var input = PortableValue.Concrete(model.Definition.Definition.Input, ObservationValue.FromObject(request));
+ProcessActivationContext activation = new(binding.Scope, new(request.Id),
+    new(InteractionDurabilityDemand.ActivationLocal, InteractionVisibilityDemand.ActivationLocal), model.Provenance);
+try
+{
+    var sample = Run();
+    var operations = sample.Decision.Evidence.Trace.Count(e => e.Kind == ProcessTraceEventKind.OperationCompleted);
+    if (operations != 6 || sample.Evidence.CompletedOperations.Count != 6)
+        throw new InvalidDataException("Expected two reads and four transitions");
+
+    var bytes = new long[count / batch];
+    var ticks = new long[count / batch];
+    for (int i = -4; i < ticks.Length; i++)
+    {
+        var start = GC.GetAllocatedBytesForCurrentThread();
+        var time = Stopwatch.GetTimestamp();
+        for (int j = 0; j < batch; j++)
+            Run();
+        if (i >= 0)
+        {
+            ticks[i] = Stopwatch.GetTimestamp() - time;
+            bytes[i] = GC.GetAllocatedBytesForCurrentThread() - start;
+        }
+    }
+    var results = new { operations, batch, bytes, ticks, frequency = Stopwatch.Frequency };
+    var runtime = System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier;
+    Console.WriteLine(JsonSerializer.Serialize(new { count, runtime, version = Environment.Version.ToString(), results }));
+}
+catch (InvalidDataException error)
+{
+    Console.WriteLine(JsonSerializer.Serialize(new { failure = error.Message }));
+}
+
+EphemeralProcessResult Run()
+{
+    var next = executor.ExecuteAtomicAsync(OperationContext.Create(),
+        new(new("o0"), new("attempt-0")), input, activation, TimeSpan.FromSeconds(15));
+    if (!next.IsCompleted)
+        throw new InvalidDataException("Thread allocation counters require synchronous completion");
+    var result = next.GetAwaiter().GetResult();
+    if (result.Decision.Disposition != ProcessActivationDisposition.Completed ||
+        result.Decision.State.Terminal.RequireOutput<Outcome>() != Outcome.Placed)
+        throw new InvalidDataException("The fixture failed to place the order");
+    return result;
+}
+
+// Only the two point-read results are fixed. The generated process selects the
+// operations and the reference interpreters evaluate the expressions and updates.
+sealed class FixtureBinding : IAtomicProcessBinding, IProcessDependencyReceiver
+{
+    static readonly Stock Stock = new("sku0", "local", 384, 0);
+    readonly List<ProcessDefinitionLink> links = [];
+    readonly Dictionary<ExecutionDefinitionReference, PortableValue> reads = [];
+    readonly Dictionary<ExecutionDefinitionReference, Func<ProcessTransitionInvocation, TransitionDecision>> writes = [];
+
+    public FixtureBinding(Place model)
+    {
+        foreach (var dependency in model.Dependencies)
+            dependency.Contribute(this);
+        Plan = model.Definition.Compile(new(links, nonEmittingOperations: model.Dependencies.Select(d => d.Reference)))
+            .Plan ?? throw new InvalidOperationException("Invalid placement plan");
+    }
+
+    public CompiledProcessPlan Plan { get; }
+    public InteractionAuthorityScope Scope { get; } = new("shop", "local");
+    public ProcessIsolation Isolation => ProcessIsolation.ReadCommitted;
+    public ProcessInterpreterCapabilityProfile Capabilities { get; } = new(new("fixture/v1"), new("fixture"),
+        [.. EphemeralProcessExecutor.CapabilityProfile.Evidence,
+            new(new("fixture/rejection"), ProcessInterpreterGuarantees.TypedTransitionRejection, CapabilityRealizationKind.Native),
+            new(new("fixture/isolated"), ProcessInterpreterGuarantees.WholeDefinitionAtomicity,
+                CapabilityRealizationKind.Constrained, operatingBoundaries: [new("fixture/no-external-effects")])]);
+
+    public void PointRead<TEntity, TInput, TResult>(EntityPointRead<TEntity, TInput, TResult> read)
+        where TEntity : class where TInput : notnull where TResult : notnull
+    {
+        links.Add(read.Query.CreateProcessDefinitionLink());
+        var row = typeof(TEntity) == typeof(Stock) ? (TEntity)(object)Stock :
+            typeof(TEntity) == typeof(Order) ? null : throw new NotSupportedException();
+        reads.Add(read.Reference, PortableValue.Concrete(read.Query.ResultContract, ObservationValue.FromObject(read.Result(row))));
+    }
+
+    public void Transition<TEntity, TInput, TResult>(Transition<TEntity, TInput, TResult> transition) where TEntity : notnull
+    {
+        var plan = transition.Compile().Plan ?? throw new InvalidOperationException("Invalid transition");
+        links.Add(new(transition.Reference, ProcessDefinitionLinkKind.Transition, plan.Definition.Input, plan.Definition.Outcome));
+        if (transition.Reference == Shop.Debit.Reference)
+        {
+            var stock = PortableValue.Concrete(plan.Definition.Observation, ObservationValue.FromObject(Stock));
+            writes.Add(transition.Reference, op => TransitionReferenceInterpreter.DecideFullState(plan, op.Activation, op.Input, stock));
+        }
+        else
+            writes.Add(transition.Reference, op => TransitionReferenceInterpreter.DecideCreation(plan, op.Activation, op.Input));
+    }
+
+    public ValueTask<IAtomicProcessSession> BeginAsync(OperationContext context, ProcessActivationContext activation) =>
+        ValueTask.FromResult<IAtomicProcessSession>(new Session(this));
+
+    sealed class Session(FixtureBinding fixture) : IAtomicProcessSession
+    {
+        int step;
+        public ValueTask<ProcessOperationResult> EvaluateRelationAsync(OperationContext context, ProcessRelationEvaluation read)
+        {
+            if (step >= 2 || read.Input.Value?.GetRequiredString() != (step == 0 ? "sku0" : "o0"))
+                throw new InvalidDataException("Unexpected point read");
+            step++;
+            return ValueTask.FromResult(ProcessOperationResult.Completed(fixture.reads[read.Definition]));
+        }
+
+        public ValueTask<ProcessOperationResult> InvokeTransitionAsync(OperationContext context, ProcessTransitionInvocation op)
+        {
+            var expected = step switch
+            {
+                2 => Shop.Debit.Reference,
+                3 => Shop.Submit.Reference,
+                4 => Shop.Hold.Reference,
+                5 => Shop.Enqueue.Reference,
+                _ => throw new InvalidDataException("Unexpected transition")
+            };
+            if (op.Definition != expected || op.Subject.Value?.GetRequiredString() != (step == 2 ? "sku0" : "o0"))
+                throw new InvalidDataException("Wrong transition or subject");
+            step++;
+            var decision = fixture.writes[op.Definition](op);
+            if (decision.Kind != TransitionDecisionKind.Applied || decision.Outcome is null)
+                throw new InvalidDataException("Transition not applied");
+            return ValueTask.FromResult(ProcessOperationResult.Completed(decision.Outcome));
+        }
+
+        public ValueTask<ProcessSignalTargetResult> ResolveSignalTargetAsync(OperationContext context, ProcessSignalTargetResolution resolution) =>
+            throw new NotSupportedException("The order fixture never sends signals.");
+
+        public ValueTask CommitAsync(CancellationToken cancellationToken) =>
+            step == 6 ? ValueTask.CompletedTask : throw new InvalidDataException("Incomplete order");
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}

@@ -1,0 +1,105 @@
+--- a/dependency-manifest.json
++++ b/dependency-manifest.json
+@@ -20,8 +20,9 @@
+       "sha256": "efcdb7682d70e1fd1b2a2a46f247e43a995efc71d459aadebbe25eb88221da35"
+     },
+     {
+-      "file": "Cohesive.Adapters.DurableTask.0.1.0-eval.3fa9fad4.nupkg",
+-      "sha256": "ec0aaefc8026a1f04754bb2e6c1eec6dea608515e183c1eb0381ed345ad1c47e"
++      "file": "Cohesive.Adapters.DurableTask.0.1.0-eval.54b97c78.nupkg",
++      "sha256": "4ce742e0d1de0d6f20d737dd7e5c381ca8eb4e5781727cbac2f7a1d643b5f774",
++      "sourceRevision": "54b97c781baf5f72c3e47bebd2070127b53f0b8a"
+     },
+     {
+       "file": "Cohesive.Adapters.Postgres.0.1.0-eval.3fa9fad4.nupkg",
+--- a/src/Fulfillment.Application/AcceptedFulfillment.cs
++++ b/src/Fulfillment.Application/AcceptedFulfillment.cs
+@@ -14,16 +14,8 @@
+ {
+     public void MapFulfillment(WebApplication app)
+     {
+-        var plan = Prepared.Plan;
+-        var client = app.Services.GetRequiredService<DurableTaskClient>();
+-        var start = client.CreateCohesiveProcessStartDispatcher((_, request, invocation) =>
+-            new(invocation.Authorization.AuthorityScope, new(request.Context.CommandId.Value),
+-                new(InteractionDurabilityDemand.Durable, InteractionVisibilityDemand.AfterOriginCommit),
+-                plan.Document.Metadata.Provenance));
+-        var values = app.Services.GetRequiredService<IProcessExecutionValueRepository>();
+-        var runtime = new ServiceRuntime(api.Declaration,
+-            [new ServiceProcessBinding("fulfill", plan, "fulfillment", start),
+-             new ServiceProcessResultBinding("result", plan, "fulfillment", values)],
++        var provider = app.Services.GetRequiredService<DurableTaskServiceProcessProvider>();
++        var runtime = provider.Bind(Prepared, api.Declaration, "fulfillment",
+             new IdentityServiceInvocationAuthorization("demo", new("Partition")));
+         app.MapServiceAcceptedProcess(api, runtime, (_, request) =>
+         {
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -25,7 +25,6 @@
+     IEntityRepository<Reservation> reservations = null!;
+     PostgresQueryReader<string, OrderDetails?> details = null!;
+     public PreparedServiceProcess Prepared { get; private set; } = null!;
+-    public DurableTaskSequentialProcessPlanCatalog Catalog { get; private set; } = null!;
+     internal static readonly InteractionAuthorityScope Authority = new("fulfillment", "local");
+     ServiceAcceptedProcessApi<FulfillmentRequest, FulfillmentResult, Admission> api = null!;
+     static OperationContext Context() => OperationContext.Create().WithIdentityContext(FulfillmentDemoIdentity.Context);
+@@ -77,10 +76,6 @@
+                 .ResultFailures(500, engineFailed: new ErrorResponse("ExecutionFailed"),
+                     infrastructureError: new ErrorResponse("ResultUnavailable")));
+         Prepared = service.PrepareProcess(process.Definition, RepositoryBindings.Resolve(orders, inventory, reservations));
+-        var realization = DurableTaskProcessRealizationCompiler.CompileExecutable(Prepared.Plan);
+-        if (!realization.IsSuccessful)
+-            throw new InvalidOperationException(string.Join("; ", realization.Realization.Diagnostics.Select(d => d.Message)));
+-        Catalog = new([realization.Plan!], maximumRetainedInstances: 1000);
+     }
+     public async Task Seed(SeedData data)
+     {
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -31,20 +31,10 @@
+             var scheduler = Environment.GetEnvironmentVariable("DURABLE_TASK_CONNECTION")
+                 ?? throw new InvalidOperationException("Set DURABLE_TASK_CONNECTION to the scheduler connection string.");
+             builder.Services.AddSingleton<IInteractionAuthorityOperationContextProjector, FulfillmentDemoIdentity>();
+-            builder.Services.AddSingleton<IAsyncProcessReferenceHost>(provider =>
+-                provider.GetRequiredService<FulfillmentBackend>().Prepared.Host);
+-            builder.Services.AddDurableTaskClient(client =>
+-            {
+-                client.UseDurableTaskScheduler(scheduler);
+-                client.Configure(options => options.DataConverter = DurableTaskProcessDataConverter.Create());
+-            });
+-            builder.Services.AddDurableTaskWorker(worker =>
+-            {
+-                worker.UseDurableTaskScheduler(scheduler);
+-                worker.Configure(options => options.DataConverter = DurableTaskProcessDataConverter.Create());
+-                worker.AddCohesiveSequentialProcesses(provider => provider.GetRequiredService<FulfillmentBackend>().Catalog);
+-            });
+-            builder.Services.AddCohesiveDurableTaskProcessExecutionRepository(sp => new(sp.GetRequiredService<DurableTaskClient>()));
++            builder.Services.AddCohesiveDurableTaskServices(
++                client => client.UseDurableTaskScheduler(scheduler),
++                worker => worker.UseDurableTaskScheduler(scheduler),
++                maximumRetainedInstances: 1000);
+             configureHost?.Invoke(builder.Services);
+         }
+         HostSetup.Configure(builder.Services);
+--- a/tests/Fulfillment.TestHost/packages.lock.json
++++ b/tests/Fulfillment.TestHost/packages.lock.json
+@@ -98,8 +98,8 @@
+       },
+       "Cohesive.Adapters.DurableTask": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.3fa9fad4",
+-        "contentHash": "dp1EmIsqY1BNxj0Iju5YyqvP1jgBPUPEGX2KNUATxh70aFz7hGfk0NQySMi081u3BMwXW7p+OkVS656kICtS5g==",
++        "resolved": "0.1.0-eval.54b97c78",
++        "contentHash": "f9YqA9Sx18QvTzxa/nhmJlv1TFnW15WsSwc/OjKGCxs7+hGxpCFYQmC0UxMjC8EeKONKA6pTMHhKYfrjruZeOQ==",
+         "dependencies": {
+           "Cohesive": "0.1.0-eval.3fa9fad4",
+           "Cohesive.Adapters.AzureStorage": "0.1.0-eval.3fa9fad4",
+@@ -587,7 +587,7 @@
+         "type": "Project",
+         "dependencies": {
+           "Cohesive.Adapters.AspNet": "[0.1.0-eval.3fa9fad4, 0.1.0-eval.3fa9fad4]",
+-          "Cohesive.Adapters.DurableTask": "[0.1.0-eval.3fa9fad4, 0.1.0-eval.3fa9fad4]",
++          "Cohesive.Adapters.DurableTask": "[0.1.0-eval.54b97c78, 0.1.0-eval.54b97c78]",
+           "Cohesive.Adapters.Postgres.Services": "[0.1.0-eval.3fa9fad4, 0.1.0-eval.3fa9fad4]",
+           "Cohesive.Analyzers": "[0.1.0-eval.3fa9fad4, 0.1.0-eval.3fa9fad4]",
+           "Microsoft.DurableTask.Client.AzureManaged": "[1.25.0, 1.25.0]",

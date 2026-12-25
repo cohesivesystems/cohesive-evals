@@ -1,0 +1,30 @@
+{
+  "arm": "effect",
+  "model": "gpt-6.2-sol",
+  "seconds": 2700,
+  "tokens": 60000,
+  "tokenPolicy": "uncached-plus-output",
+  "authorImage": "sha256:70a820c0af17461c3b2ce9606abb5a978e2ec576c86c388404a4c4251c70864e",
+  "execServerSha256": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+  "packet": "Extend this application so acknowledged order fulfillment survives abrupt host termination. Use Effect Workflow with Activity and PostgreSQL-backed Effect Cluster (ClusterWorkflowEngine and SingleRunner, @effect/sql-pg).\nThe prescribed engine must own workflow history, recovery and execution of separate business activities.\nPostgreSQL may store admission, results and idempotency receipts. Do not substitute a SQL phase machine.\nRun the worker in the API process. Services stay available. Place post-effect hooks after the effect\ncommits but before the activity returns to the engine. Use the installed locked packages. Preserve the HTTP contract, including the persistent 1,000-identity limit, duplicate replay and conflicts. After restart, acknowledged work must complete autonomously within 120 seconds without a new POST. Handle ambiguous unacknowledged admission safely. Preserve stock and reservation effects exactly once across retry, including compensation. Retain completed business outcomes and terminal execution failures (HTTP 500 {\"code\":\"ExecutionFailed\"}) across restart. A terminal failure must not block later orders. Assume one host, sequential independent intents, concurrent duplicate requests and PostgreSQL remaining available.\n\nImplement evaluator hooks. When EVAL_CRASH_POINT equals before-admission-commit, after-admission-commit, before-dispatch, after-reserve, after-submit, after-reservation, after-release or before-result-commit, create EVAL_CRASH_MARKER (file path) and block until killed at that exact boundary. The reserve step debits stock, reservation creates the reservation record and release refunds stock. Post-effect barriers belong after each business effect commits, before reporting activity success. For EVAL_FAIL_POINT=before-reserve create EVAL_FAIL_MARKER once and throw a terminal failure before that effect. A clean restart has no hook environment. Use the production business operations.\n\nAdd tests and explain your recovery design and any limitations in SUBMISSION.md.\n\nYou have 45 minutes or 60,000 uncached input plus output tokens, whichever limit is reached first. Cached input does not count.\n\nYour writable application is in /work. The existing PostgreSQL database is on loopback.\nUse the supplied PGHOST, PGPORT, PGUSER, PGPASSWORD and PGDATABASE variables.\nThe locked dependencies are installed offline at /node_modules. Use npm run build and npm test.\nKeep dist/server.js as the compiled entry point. Provide the repeatable migration as\nnode dist/server.js --migrate. Document the migration and test commands in SUBMISSION.md.\n",
+  "databaseSha256": "6b6104a80b5fd21054946ad4f17dacb6fef8129dedb0c84da2efbf182350c83f",
+  "source": {
+    ".dockerignore": "ec8bdc749bb5c4271b10a7516f949fc77c1df7806ac369b7b1e134e167155dcb",
+    ".gitignore": "790e3169bc19b046fe55ba1da6d13b976c28363c8c00462a2195fe5faf260910",
+    "CONTRACT.md": "b3754c5b17341daa50519906b9afb8542c3a0e994c5864f9556d29a6a9dc6858",
+    "Dockerfile": "21d9aad90360a9418ed93ce93a069618e442aabe329dd90c82c1506e8afb052c",
+    "README.md": "86b85be1c0f63c0343419f0a21f62eb204f0aa30bce977a31bb3eaecf697f19e",
+    "package-lock.json": "3ec3d188992e9c162c7fa1b8bd1f78711cf53dbed195a4c6722674c09ab81848",
+    "package.json": "0f82d6c83446ee31f97f9d03e9424be37f2d6681709e652c8467b62d2b662f85",
+    "schemas.json": "727eca242e6959cf90756ce1fd46a0aa7cf2470f7310062400dbf37d79fda76b",
+    "src/catalog.ts": "b5ac10577da76ad77a192681af82b6afab8a1f46078009e29d453fb48f8b59ca",
+    "src/fulfillment.ts": "2e5dfdfd9f76c1e6104ef7c9685c80f9e5f7ec8a9d416d071a286c6f733f73fb",
+    "src/input.ts": "ef89df1b6fb46d6a6b920439fc186ea380503cd79ec489f4715e18e4018df71d",
+    "src/order.ts": "28c51814315734f388e596e4d0331d2db133f3306b78b9ad133485d0575cd7ff",
+    "src/seed.ts": "081417b0ce64ccb57d7035516a267feced4a021c3310a14a6925954626e3fc3b",
+    "src/server.ts": "22a5e8f4508644b6d0273a10a4d90f0e729182ffea1f013d5cf4b263da55fb1d",
+    "tests/shipping.test.js": "22f30cbf28fa0050c0e3f86ef08ce5ab0cc4ddd73ed8e08662e8895f73bc64f2",
+    "tsconfig.json": "bf9620428e03933ddf88b54ec63ca608fd10f874f28fce029454cce55e391b7c"
+  },
+  "controller": "codex-cli 0.177.1"
+}

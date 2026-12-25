@@ -1,0 +1,39 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -19,7 +19,7 @@
+ PartnerFeed.Register(builder.Services, builder.Configuration);
+ builder.Services.AddHttpContextAccessor();
+ var app = builder.Build();
+-if (app.Configuration["PartnerFeed:Url"] is not null)
++if (app.Configuration["PartnerFeed:Url"] is not null || app.Configuration["CartonFeed:Url"] is not null)
+     await PartnerSource.MigrateAsync(app.Services.GetRequiredService<NpgsqlDataSource>());
+ app.UseActivityIdentity();
+ await app.Services.GetRequiredService<PartnerOrders>().Map(app);
+--- a/src/Fulfillment.Application/PartnerSource.cs
++++ b/src/Fulfillment.Application/PartnerSource.cs
+@@ -1,11 +1,12 @@
+-using System.Net.Http.Json;
+ using Npgsql;
+ 
+ namespace Fulfillment.Application;
+ 
+ internal sealed record OrderPage(PartnerOrders.Incoming[] Orders, string? NextCursor);
+ 
+-internal sealed class PartnerSource(HttpClient client, string path, string partner, PartnerOrders orders,
++internal delegate Task<OrderPage> ReadPage(HttpClient client, string? cursor, CancellationToken ct);
++
++internal sealed class PartnerSource(HttpClient client, ReadPage readPage, string partner, PartnerOrders orders,
+     NpgsqlDataSource database, bool archive)
+ {
+     readonly string stream = archive ? "archive" : "live";
+@@ -43,9 +44,7 @@
+     {
+         if (!loaded) await ResumeAsync(ct);
+         if (complete) return 0;
+-        var url = cursor is null ? path : path + "?cursor=" + Uri.EscapeDataString(cursor);
+-        var page = await client.GetFromJsonAsync<OrderPage>(url, ct)
+-            ?? throw new InvalidDataException("Missing partner page");
++        var page = await readPage(client, cursor, ct);
+         var idle = page.Orders.Length == 0 && page.NextCursor == cursor;
+         if (idle && !archive) return 0;
+         if (!idle && (page.NextCursor is null || page.NextCursor == cursor))

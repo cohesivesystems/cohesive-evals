@@ -1,0 +1,13 @@
+--- a/tests/Fulfillment.TestHost/Program.cs
++++ b/tests/Fulfillment.TestHost/Program.cs
+@@ -10,4 +10,6 @@
+-    var registration = services.Single(s => s.ServiceType == typeof(IAsyncProcessReferenceHost));
+-    services.Remove(registration);
+-    services.AddSingleton<IAsyncProcessReferenceHost>(sp =>
+-        new EffectHooks((IAsyncProcessReferenceHost)registration.ImplementationFactory!(sp)));
++    // A single-service lookup resolves the last unkeyed registration. Leave earlier bindings intact.
++    var registration = services.Last(s => !s.IsKeyedService && s.ServiceType == typeof(IAsyncProcessReferenceHost));
++    var factory = registration.ImplementationFactory
++        ?? throw new InvalidOperationException("The observer requires a process host factory.");
++    services[services.IndexOf(registration)] = ServiceDescriptor.Describe(registration.ServiceType,
++        sp => new EffectHooks((IAsyncProcessReferenceHost)factory(sp)), registration.Lifetime);

@@ -1,0 +1,67 @@
+--- a/src/partner.ts
++++ b/src/partner.ts
+@@ -184,15 +184,19 @@
+   await db.query("CREATE TABLE IF NOT EXISTS reservation_members (id text PRIMARY KEY REFERENCES orders)");
+   await db.query("ALTER TABLE reservation_members ADD COLUMN IF NOT EXISTS revision bigint NOT NULL DEFAULT 0");
+   const { rows } = await db.query<{ id: string, revision: string }>("SELECT id, revision FROM reservation_members");
+-  void run(Effect.gen(function* () {
+-    const reservations = yield* Reservation;
+-    yield* Effect.forEach(rows, ({ id, revision }) => Effect.gen(function* () {
++  function reconcile(id: string, revision?: string) {
++    return Effect.gen(function* () {
++      const reservations = yield* Reservation;
+       yield* settle(reservations, id, (intent, original) => deliver(id, intent, original));
+-      yield* Effect.promise(() => db.query(
+-        "DELETE FROM reservation_members WHERE id=$1 AND revision=$2", [id, revision]));
+-    }).pipe(Effect.catchDefect(Effect.fail), Effect.retry(retry), Effect.orDie),
+-    { concurrency: 8, discard: true });
+-  })).catch(error => app.log.error(error));
++      if (revision !== undefined) {
++        yield* Effect.promise(() => db.query(
++          "DELETE FROM reservation_members WHERE id=$1 AND revision=$2", [id, revision]));
++      }
++    }).pipe(Effect.catchDefect(Effect.fail), Effect.retry(retry), Effect.orDie);
++  }
++
++  void run(Effect.forEach(rows, ({ id, revision }) => reconcile(id, revision),
++    { concurrency: 8, discard: true })).catch(error => app.log.error(error));
+
+   app.post<Path>(path, async ({ params: { id }, body }, reply) => {
+     if (!Schema.is(Body)(body) || !body.sku.trim()) return reply.code(400).send();
+@@ -218,4 +222,16 @@
+       ? { state: "Pending", reference: null, revision: 0 }
+       : { state: "Reserved", reference: state.reference, revision: 1 };
+   });
+-}
++
++  // A previous runner can still hold the policy inbox lease. Give normal delivery
++  // first chance, then recheck committed state once per outstanding cancellation.
++  // The durable marker above covers a crash before or during this local wakeup.
++  const pending = new Set<string>();
++  return function ensureRelease(id: string) {
++    if (pending.has(id)) return;
++    pending.add(id);
++    void run(Effect.sleep("500 millis").pipe(Effect.andThen(reconcile(id))))
++      .catch(error => app.log.error(error))
++      .finally(() => pending.delete(id));
++  };
++}
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -52,7 +52,7 @@
+ registerFulfillment(app, db);
+ registerReviews(app, db);
+ await model().context();
+-await registerPartner(app, db, effect => model().runPromise(effect),
++const ensureRelease = await registerPartner(app, db, effect => model().runPromise(effect),
+   async id => (await runOrder(db, id, "shipping")).code);
+
+ function conflict(action: string, status: string) {
+@@ -72,6 +72,7 @@
+     const { id, action } = request.params;
+     if ((request.method === "GET") !== (action === "shipping")) return reply.code(405).send();
+     const result = await runOrder(db, id, action, request.body);
++    if (action === "cancel" && result.code === 202) ensureRelease(id);
+     if (result.code !== 200)
+       return reply.code(result.code).send(result.code === 409 ? { code: conflict(action, result.order!.status) } : undefined);
+     const order = result.order!;

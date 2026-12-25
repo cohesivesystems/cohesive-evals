@@ -1,0 +1,65 @@
+--- a/src/Fulfillment.Application/PartnerCommitmentControl.cs
++++ b/src/Fulfillment.Application/PartnerCommitmentControl.cs
+@@ -23,16 +23,19 @@
+ }
+
++[JsonConverter(typeof(JsonStringEnumConverter<ControlResult>))]
++internal enum ControlResult { StateSet }
++
+ internal sealed record SetPartnerCommitmentState(string Actor, bool Paused) : IActorCommand;
+
+ [Process("partner/set-commitment-state", "1", AtomicIsolation = ProcessIsolation.ReadCommitted)]
+ internal sealed partial class SetCommitmentState(FulfillmentDomain domain)
+-    : ProcessModel<SetPartnerCommitmentState, PartnerAdmission>
++    : ProcessModel<SetPartnerCommitmentState, ControlResult>
+ {
+-    protected override async ProcessTask<PartnerAdmission> Execute(ProcessContext process, SetPartnerCommitmentState input)
++    protected override async ProcessTask<ControlResult> Execute(ProcessContext process, SetPartnerCommitmentState input)
+     {
+         var control = await process.PointRead(domain.PartnerCommitmentControls, PartnerCommitmentControl.Subject);
+         if (process.RequireValue(control.Entity).Paused != input.Paused)
+             await process.Transition(domain.SetPartnerCommitmentsPaused, PartnerCommitmentControl.Subject, input.Paused);
+-        return PartnerAdmission.StateSet;
++        return ControlResult.StateSet;
+     }
+ }
+--- a/src/Fulfillment.Application/PartnerReservationEndpoints.cs
++++ b/src/Fulfillment.Application/PartnerReservationEndpoints.cs
+@@ -13,5 +13,5 @@
+
+ [JsonConverter(typeof(JsonStringEnumConverter<PartnerAdmission>))]
+-internal enum PartnerAdmission { Accepted, Conflict, UnknownOrder, Forbidden, StateSet }
++internal enum PartnerAdmission { Accepted, Conflict, UnknownOrder, Forbidden }
+
+ [Process("partner/reserve", "2", AtomicIsolation = ProcessIsolation.ReadCommitted)]
+@@ -80,5 +80,4 @@
+             .Subjects<PartnerAdmission>(new("fulfillment.write"), TimeSpan.FromSeconds(5), r => r
+                 .Accepted(PartnerAdmission.Accepted)
+-                .NoContent(PartnerAdmission.StateSet)
+                 .Conflict(PartnerAdmission.Conflict)
+                 .NotFound(PartnerAdmission.UnknownOrder)
+@@ -87,8 +86,4 @@
+                 access: new("demo", new(FulfillmentDomain.PartitionField), membership),
+                 inputs: InputValidator.Create(o => o.UseDataAnnotations()))
+-            .PostAs("pause-commitments", "/partner-commitments/pause", control,
+-                caller => new(caller.Id, true), write: controlPermission)
+-            .PostAs("resume-commitments", "/partner-commitments/resume", control,
+-                caller => new(caller.Id, false), write: controlPermission)
+             .Post("reserve", route, reserve, (string id, PartnerReservationInput body) =>
+                 new ReservePartner(id, body.Sku, body.Quantity, $"fulfillment-partner-{Guid.NewGuid():N}", site),
+@@ -115,4 +110,15 @@
+         Bindings.BindAtomic(new("fulfillment", site), service);
+
++        var settings = Service.Define(new("partner-commitments"), new("1"), control.Provenance)
++            .Subjects<ControlResult>(controlPermission, TimeSpan.FromSeconds(5),
++                r => r.NoContent(ControlResult.StateSet),
++                access: new("demo", new(FulfillmentDomain.PartitionField), membership))
++            .PostAs("pause-commitments", "/partner-commitments/pause", control,
++                caller => new(caller.Id, true), write: controlPermission)
++            .PostAs("resume-commitments", "/partner-commitments/resume", control,
++                caller => new(caller.Id, false), write: controlPermission)
++            .Build();
++        Bindings.BindAtomic(new("fulfillment", site), settings);
++
+         PartnerRecoveryCommand Command(SubjectRouteValues values, PrincipalRef caller, string key) =>
+             new(values["id"], values["reference"],

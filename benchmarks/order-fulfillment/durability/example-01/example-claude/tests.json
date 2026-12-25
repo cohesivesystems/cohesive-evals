@@ -1,0 +1,14 @@
+{
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "PASS seed command succeeds on fresh database\nPASS admission returns 202\nPASS duplicate replays original admission\nPASS changed input conflicts\nPASS blank id is 400\nPASS fulfillment completes\nPASS stock decremented once\nPASS missing order admitted\nPASS OrderMissing outcome\nPASS unknown operation is 404\nPASS admitted b before kill\nPASS admitted c before kill\nPASS admitted d before kill\nPASS admitted e before kill\nPASS acknowledged work completes after restart without new POST (200 {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"})\nPASS acknowledged work completes after restart without new POST (200 {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"})\nPASS acknowledged work completes after restart without new POST (200 {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"})\nPASS acknowledged work completes after restart without new POST (200 {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"})\nPASS stock effect exactly once across kills (b)\nPASS stock effect exactly once across kills (c)\nPASS stock effect exactly once across kills (d)\nPASS stock effect exactly once across kills (e)\nPASS submitted order rejected\nPASS compensation restores stock\nPASS retained result survives restart\nPASS duplicate replay after restart\nPASS conflict after restart\nPASS no extra effect after replay\nPASS InsufficientStock outcome\nALL PASSED\n"
+}

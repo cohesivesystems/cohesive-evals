@@ -1,0 +1,14 @@
+{
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "PASS seed succeeds\nPASS all six admissions and the duplicate acknowledged with 202\nPASS concurrent duplicate returns the original receipt\nPASS all acknowledged operations complete after kill without a new POST\nPASS exactly 4 reserved and 2 insufficient (got 4/2)\nPASS stock debited exactly once per fitting order\nPASS four orders submitted with one reservation, two left Draft with none\nPASS result 0 retained after restart\nPASS replay 0 returns original receipt\nPASS result 1 retained after restart\nPASS replay 1 returns original receipt\nPASS result 2 retained after restart\nPASS replay 2 returns original receipt\nPASS result 3 retained after restart\nPASS replay 3 returns original receipt\nPASS result 4 retained after restart\nPASS replay 4 returns original receipt\nPASS result 5 retained after restart\nPASS replay 5 returns original receipt\nPASS changed input conflicts\nPASS stock unchanged after replays\nPASS OrderMissing outcome\nPASS unknown operation is 404\nPASS blank identifier is 400\nPASS retry of acknowledged request returns the same operation\nPASS ambiguous retry reserves exactly once\nALL PASSED\n"
+}

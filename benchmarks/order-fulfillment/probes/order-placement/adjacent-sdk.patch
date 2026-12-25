@@ -1,0 +1,45 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
+@@ -21,6 +21,16 @@
+ {
+     public static PlacementSpans? Current;
+     public static string Mode = "scalar";
++    public int Revision { get; set; }
++    public string Variant { get; set; } = "";
++    public long Dispatch { get; set; }
++    public int Submissions { get; set; }
++    public static void Submitted(long start)
++    {
++        if (Current is not { } spans) return;
++        spans.Dispatch += Now - start;
++        spans.Submissions++;
++    }
+     public long Orders { get; set; }
+     public long Reservations { get; set; }
+     public long Outbox { get; set; }
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresEntityRepository.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresEntityRepository.cs
+@@ -396,7 +396,9 @@
+             command.Transaction = transaction;
+             BindWriteParameters(command.Parameters, plan.Template, write);
+             var start = PlacementSpans.Now;
+-            var token = await command.ExecuteScalarAsync(context.CancellationToken).ConfigureAwait(false);
++            var pending = command.ExecuteScalarAsync(context.CancellationToken);
++            if (createOnly) PlacementSpans.Submitted(start);
++            var token = await pending.ConfigureAwait(false);
+             PlacementSpans.Write(start, createOnly);
+             if (token is not uint transactionId)
+             {
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresLocalTransaction.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresLocalTransaction.cs
+@@ -208,7 +208,9 @@
+                 command.Transaction = transaction;
+                 BindWriteParameters(command.Parameters, commandPlan.Template, write);
+                 var start = PlacementSpans.Now;
+-                changed = await command.ExecuteNonQueryAsync(context.CancellationToken).ConfigureAwait(false);
++                var pending = command.ExecuteNonQueryAsync(context.CancellationToken);
++                PlacementSpans.Submitted(start);
++                changed = await pending.ConfigureAwait(false);
+                 PlacementSpans.Write(start, true);
+             }
+             catch

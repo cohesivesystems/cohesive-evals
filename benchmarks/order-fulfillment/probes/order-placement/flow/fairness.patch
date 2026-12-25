@@ -1,0 +1,136 @@
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -183,7 +183,17 @@
+
++    // Separate streams keep think times paired when the basket order changes.
++    static int Draw(int trial, int cohort, int lane, string stream, int index, int bound)
++    {
++        var key = FormattableString.Invariant($"buyer-v1/{trial}/{cohort}/{lane}/{stream}/{index}");
++        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key));
++        return (int)(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(hash) % bound);
++    }
++
+     static async Task<object> Batch(NpgsqlDataSource db, PairStore store, string arm,
+-        string scenario, int trial, int round, int count)
+-    {
+-        bool continuous = scenario.StartsWith("flow-", StringComparison.Ordinal);
+-        bool clustered = scenario.EndsWith("-clustered", StringComparison.Ordinal);
++        string scenario, int trial, int cohorts, int size, bool warmup)
++    {
++        bool shuffle = scenario.StartsWith("random-", StringComparison.Ordinal);
++        bool paced = !warmup && scenario.EndsWith("-paced", StringComparison.Ordinal);
++        int count = cohorts * size;
++        int baskets = size / Clients;
+         const int capacity = Clients / 2;
+@@ -192,3 +202,3 @@
+         await Fixture.Reset(db, groups * (Clients + 1), capacity);
+-        await Fixture.SeedShared(db, groups, clustered);
++        await Fixture.SeedShared(db, groups, false);
+         var ids = Enumerable.Range(0, count).ToArray();
+@@ -207,28 +217,46 @@
+
+-        // One outstanding request per lane. Both schedules visit identical keys in lane order.
+-        async Task Lane(int lane)
+-        {
+-            for (int i = lane; i < count; i += Clients) await Place(i);
+-        }
+-
+-        var buyers = new Task[Clients];
++        var routes = new int[cohorts * Clients][];
++        var pausesMs = new int[cohorts * Clients][];
++        for (int buyer = 0; buyer < routes.Length; ++buyer)
++        {
++            int cohort = buyer / Clients, lane = buyer % Clients;
++            var route = routes[buyer] = Enumerable.Range(0, baskets).ToArray();
++            var pauses = pausesMs[buyer] = new int[baskets];
++            for (int k = baskets - 1; k > 0; --k)
++            {
++                if (shuffle)
++                {
++                    int j = Draw(trial, cohort, lane, "route", k, k + 1);
++                    (route[k], route[j]) = (route[j], route[k]);
++                }
++                if (paced) pauses[k] = 500 + Draw(trial, cohort, lane, "pause", k, 1501);
++            }
++        }
++
++        async Task Lane(int cohort, int lane)
++        {
++            int buyer = cohort * Clients + lane;
++            for (int k = 0; k < baskets; ++k)
++            {
++                if (pausesMs[buyer][k] > 0) await Task.Delay(pausesMs[buyer][k]);
++                await Place(cohort * size + routes[buyer][k] * Clients + lane);
++            }
++        }
++
++        // Disjoint inventory per cohort. Stagger launches and rotate the first buyer.
++        async Task Cohort(int cohort)
++        {
++            await Task.Delay(200 * cohort);
++            var buyers = new Task[Clients];
++            for (int j = 0; j < Clients; ++j)
++                buyers[j] = Lane(cohort, (trial + cohort + j) % Clients);
++            await Task.WhenAll(buyers);
++        }
++
+         long memory = GC.GetTotalAllocatedBytes(true), cpu = CpuClock.Now();
+         start = Stopwatch.GetTimestamp();
+-        if (continuous)
+-        {
+-            for (int j = 0; j < Clients; ++j) buyers[j] = Lane(j);
+-            await Task.WhenAll(buyers);
+-        }
+-        else
+-        {
+-            for (int offset = 0; offset < count; offset += Clients)
+-            {
+-                for (int j = 0; j < Clients; ++j) buyers[j] = Place(offset + j);
+-                await Task.WhenAll(buyers);
+-            }
+-        }
++        await Task.WhenAll(Enumerable.Range(0, cohorts).Select(Cohort));
+         long elapsed = Stopwatch.GetTimestamp()-start, cpuNs = CpuClock.Now()-cpu;
+         long allocated = GC.GetTotalAllocatedBytes(true)-memory;
+-        var stock = Enumerable.Range(0, groups)
+-            .Select(g => clustered ? (g % 8 < 4 ? Clients : 0) : capacity).ToArray();
++        var stock = Enumerable.Repeat(capacity, groups).ToArray();
+         for (int g = 0; g < groups; ++g)
+@@ -237,4 +265,4 @@
+         var winners = ids.Where(i => placed[i]).ToArray();
+-        await Fixture.VerifyPairs(db, Clients, capacity, winners, shared: true, waves: groups, clustered: clustered);
+-        return new { arm, scenario, round, capacity, stock, starts, elapsed, cpuNs, allocated, ticks, placed,
++        await Fixture.VerifyPairs(db, Clients, capacity, winners, shared: true, waves: groups);
++        return new { arm, scenario, routes, pausesMs, capacity, stock, starts, elapsed, cpuNs, allocated, ticks, placed,
+             first = requests.Select(x => x.First), second = requests.Select(x => x.Second), verified = count };
+@@ -261,3 +289,2 @@
+             ["sdk"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.PipelinedPrimaryKeyWrites),
+-            ["batched"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.PipelinedLockedUpdates),
+             ["ef"] = new EfPair(db), ["csharp"] = new RawPair(db)
+@@ -269,14 +296,15 @@
+             var samples = new List<object>();
+-            string[] scenarios = ["wave-even", "flow-even", "wave-clustered", "flow-clustered"];
++            string[] scenarios = ["fixed-now", "random-now", "fixed-paced", "random-paced"];
+             var arms = stores.Keys.ToArray();
+             const int warmups = 2;
+-            for (int round = -warmups; round < rounds; ++round)
++            for (int i = 0; i < warmups; ++i)
++                foreach (var arm in arms)
++                    await Batch(db, stores[arm], arm, scenarios[i], trial, 1, count, true);
+             for (int step = 0; step < scenarios.Length; ++step)
+             {
+-                int index = (round+scenarios.Length+trial+step)%scenarios.Length;
++                int index = (trial + step) % scenarios.Length;
+                 for (int j = 0; j < arms.Length; ++j)
+                 {
+-                    var arm = arms[(round+4+trial+index+j)%arms.Length];
+-                    var row = await Batch(db, stores[arm], arm, scenarios[index], trial, round, count);
+-                    if (round >= 0) samples.Add(row);
++                    var arm = arms[(trial + index + j) % arms.Length];
++                    samples.Add(await Batch(db, stores[arm], arm, scenarios[index], trial, rounds, count, false));
+                 }
+@@ -286,3 +314,3 @@
+                 trial, count, rounds, warmups, timeout, checks, frequency = Stopwatch.Frequency,
+-                strategies = new { sdk = "Ordered", batched = "Pipelined", ef = "EF Core", csharp = "Npgsql" }, samples
++                strategies = new { sdk = "Ordered", ef = "EF Core", csharp = "Npgsql" }, samples
+             }));

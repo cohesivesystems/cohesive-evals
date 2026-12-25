@@ -1,0 +1,60 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -2,2 +2,4 @@
+ using System.Text.Json;
++using Cohesive.Prelude;
++using Cohesive.Storage;
+ using Npgsql;
+@@ -31,2 +33,10 @@
++    var sink = new MappingSink(definition, state.Snapshot);
++    var context = OperationContext.Create();
++    var request = new EntityWriteRequest(state.Snapshot);
++    var map = MeasureBytes(() => sink.Upsert(context, item).GetAwaiter().GetResult());
++    sink.Validate = true;
++    var mapAndValidate = MeasureBytes(() => sink.Upsert(context, item).GetAwaiter().GetResult());
++    if (sink.Last != request) throw new InvalidDataException("Wrong mapped request");
++
+     Console.WriteLine(JsonSerializer.Serialize(new
+     {
+@@ -33,2 +43,14 @@
+         repetitions,
++        map,
++        mapAndValidate,
++        requestOnly = MeasureBytes(() => new EntityWriteRequest(state.Snapshot)),
++        wrapperOnly = MeasureBytes(() => new Cohesive.Transitions.Model.EntityState(state.Snapshot)),
++        enumerateFields = MeasureBytes(() =>
++        {
++            int count = 0;
++            foreach (var field in state.Observation.Fields)
++                if (field.Value.Kind != Cohesive.Model.ObservationValueKind.Undefined) count++;
++            if (count != state.Observation.Fields.Count) throw new InvalidDataException("Incomplete row");
++            return count;
++        }),
+         projectOnly = MeasureBytes(() => Cohesive.Model.ObservationValue.FromObject(item)),
+--- /dev/null
++++ b/MappingSink.cs
+@@ -0,0 +1,24 @@
++using Cohesive.Model;
++using Cohesive.Prelude;
++using Cohesive.Storage;
++using Cohesive.Transitions.Model;
++
++// Exercise the real mapping extension while excluding driver I/O and result allocation.
++sealed class MappingSink(EntityDefinition definition, EntityObservationSnapshot snapshot) : IEntityRepository
++{
++    readonly Task<EntitySnapshot> result = Task.FromResult(new EntitySnapshot(snapshot, "local", new("1")));
++    public EntityDefinition EntityDefinition => definition;
++    public string IdentityField => nameof(Stock.Id);
++    public bool Validate { get; set; }
++    public EntityWriteRequest? Last { get; private set; }
++
++    public Task<EntitySnapshot> Upsert(OperationContext context, EntityWriteRequest write)
++    {
++        if (Validate) definition.ValidateObservation(write.Entity.Observation);
++        Last = write;
++        return result;
++    }
++
++    public Task<EntitySnapshot?> TryGet(OperationContext context, string id, EntityReadOptions? options = null)
++        => throw new NotSupportedException();
++}

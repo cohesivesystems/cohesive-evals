@@ -1,0 +1,48 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -3,3 +3,45 @@
+ using Npgsql;
++
++if (args.Length == 0)
++{
++    using var offline = NpgsqlDataSource.Create("Host=localhost;Database=unused;Username=test");
++    var model = new Reads(offline);
++    var definition = model.Storage.Repository(model.Inventory).EntityDefinition;
++    var item = new Stock("a", "local", 123);
++    var projected = Cohesive.Model.ObservationValue.FromObject(item);
++    var state = definition.CreateState(item.Id, item);
++    var canonical = definition.CreateState(item.Id, projected.Fields!);
++    if (!state.Snapshot.Equals(canonical.Snapshot) ||
++        !state.Observation.GetField("Units").Equals(Cohesive.Model.ObservationValue.FromInt64(123)))
++        throw new InvalidDataException("Typed and canonical snapshots differ");
++
++    // Independent synchronous loops. Retain the last result without boxing a struct.
++    const int repetitions = 16384;
++    static long MeasureBytes<T>(Func<T> operation)
++    {
++        T last = operation();
++        for (int i = 0; i < 2048; i++) last = operation();
++        long start = GC.GetAllocatedBytesForCurrentThread();
++        for (int i = 0; i < repetitions; i++) last = operation();
++        long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
++        GC.KeepAlive(last);
++        return bytes;
++    }
++
++    Console.WriteLine(JsonSerializer.Serialize(new
++    {
++        repetitions,
++        projectOnly = MeasureBytes(() => Cohesive.Model.ObservationValue.FromObject(item)),
++        fieldsToState = MeasureBytes(() => definition.CreateState(item.Id, projected.Fields!)),
++        typedToState = MeasureBytes(() => definition.CreateState(item.Id, item)),
++        validateSnapshot = MeasureBytes(() => definition.CreateState(state.Snapshot)),
++        validateObservation = MeasureBytes(() =>
++        {
++            definition.ValidateObservation(state.Observation);
++            return state.Observation;
++        })
++    }));
++    return;
++}
+
+ int trial = int.Parse(args[1]);

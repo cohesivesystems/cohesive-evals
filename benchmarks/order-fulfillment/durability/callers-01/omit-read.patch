@@ -1,0 +1,9 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -61,5 +61,5 @@
+             .Use(new ServiceDependencies().Process(process))
+             .Operation("start").Require(new("fulfillment.write")).Run(process.Definition).ReturnAfterDurableAdmission()
+-            .Operation("result").Require(new("fulfillment.read")).ReadResultOf(process.Definition);
++            .Operation("result").ReadResultOf(process.Definition);
+         var error = new ErrorResponse("ExecutionFailed");
+         var responses = AcceptedProcessResponses.Receipt(link => new Admission(link.ResultToken, link.ResultLocation))

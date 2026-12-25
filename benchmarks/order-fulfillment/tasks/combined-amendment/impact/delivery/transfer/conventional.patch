@@ -1,0 +1,164 @@
+--- a/src/Fulfillment.Application/ActivityFixture.cs
++++ b/src/Fulfillment.Application/ActivityFixture.cs
+@@ -23,5 +23,5 @@
+             var pattern = (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText?.TrimStart('/');
+             if (pattern is null || !(pattern is "partners/{partner}/coverage" or "partner/submit-order" or "orders/{id}/origin"
+-                or "orders/{id}/warehouse" or "orders/{id}/warehouse/decisions/{revision:int}"
++                or "orders/{id}/warehouse/transfer" or "orders/{id}/warehouse" or "orders/{id}/warehouse/decisions/{revision:int}"
+                 or "orders/{id}/warehouse/decisions/{revision:int}/preview"
+                 or "orders/{id}/warehouse/decisions/{revision:int}/impact"
+--- a/src/Fulfillment.Application/MoveDelivery.cs
++++ b/src/Fulfillment.Application/MoveDelivery.cs
+@@ -9,8 +9,7 @@
+ internal sealed class MoveDelivery(NpgsqlDataSource database, ILogger<MoveDelivery> log) : BackgroundService
+ {
+-    public static async Task Enqueue(NpgsqlTransaction tx, Uri endpoint, string[] recipients,
++    public static async Task Enqueue(NpgsqlTransaction tx, string eventId, Uri endpoint, string[] recipients,
+         string orderId, string partner, string from, string to, CancellationToken ct)
+     {
+-        var eventId = Guid.NewGuid().ToString("N");
+         var body = JsonSerializer.Serialize(new { eventId, orderId, partner, from, to });
+         foreach (var recipient in recipients)
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -19,4 +19,9 @@
+     {
+         await using var schema = database.CreateCommand("""
++            CREATE TABLE IF NOT EXISTS transfers(
++                sequence bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
++                event_id text NOT NULL UNIQUE, order_id text NOT NULL, origin text NOT NULL,
++                destination text NOT NULL, provider text NOT NULL, quantity integer NOT NULL,
++                status text NOT NULL DEFAULT 'Reserving', ticket text NOT NULL DEFAULT '');
+             CREATE TABLE IF NOT EXISTS move_delivery(
+                 event_id text NOT NULL, recipient text NOT NULL, destination text NOT NULL,
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -18,4 +18,5 @@
+ builder.Services.AddSingleton<PartnerOrders>();
+ builder.Services.AddHostedService<MoveDelivery>();
++builder.Services.AddHostedService<TransferWorker>();
+ builder.Services.AddSingleton<CartonIssues>();
+ PartnerFeed.Register(builder.Services, builder.Configuration);
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -39,8 +39,35 @@
+             update.Parameters.AddWithValue(assignment.ProtectedBy);
+             await update.ExecuteNonQueryAsync(ct);
+-            if (impact.Recipients.Length > 0)
+-                await MoveDelivery.Enqueue(tx, policy.BaseUrl, impact.Recipients, id, partner, from, input.Warehouse, ct);
++            if (impact.Reservation is { } plan)
++            {
++                var eventId = Guid.NewGuid().ToString("N");
++                await MoveDelivery.Enqueue(tx, eventId, policy.BaseUrl, impact.Recipients, id, partner, from, input.Warehouse, ct);
++                await using var insert = new NpgsqlCommand("""
++                    INSERT INTO transfers(event_id, order_id, origin, destination, provider, quantity)
++                    VALUES ($1,$2,$3,$4,$5,$6)
++                    """, connection, tx);
++                insert.Parameters.AddWithValue(eventId);
++                insert.Parameters.AddWithValue(id);
++                insert.Parameters.AddWithValue(from);
++                insert.Parameters.AddWithValue(plan.Warehouse);
++                insert.Parameters.AddWithValue(plan.Provider);
++                insert.Parameters.AddWithValue(plan.Quantity);
++                await insert.ExecuteNonQueryAsync(ct);
++            }
+             await tx.CommitAsync(ct);
+             return Results.NoContent();
++        });
++        app.MapGet("/orders/{id}/warehouse/transfer", async (string id, ClaimsPrincipal user, CancellationToken ct) =>
++        {
++            if (!user.HasClaim("origin", "console")) return Results.StatusCode(403);
++            await using var query = database.CreateCommand("""
++                SELECT event_id, origin, destination, provider, quantity, status FROM transfers
++                WHERE order_id=$1 ORDER BY sequence DESC LIMIT 1
++                """);
++            query.Parameters.AddWithValue(id);
++            await using var row = await query.ExecuteReaderAsync(ct);
++            if (!await row.ReadAsync(ct)) return Results.NotFound();
++            return Results.Ok(new { eventId = row.GetString(0), from = row.GetString(1), to = row.GetString(2),
++                provider = row.GetString(3), quantity = row.GetInt32(4), status = row.GetString(5) });
+         });
+         app.MapGet("/orders/{id}/warehouse", async (string id, ClaimsPrincipal user, CancellationToken ct) =>
+--- /dev/null
++++ b/src/Fulfillment.Application/TransferWorker.cs
+@@ -0,0 +1,80 @@
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal sealed class TransferWorker(NpgsqlDataSource database, ILogger<TransferWorker> log) : BackgroundService
++{
++    sealed record Receipt(string Reference);
++    sealed record Pending(string EventId, string OrderId, string From, string To, string Provider,
++        int Quantity, string Status, string Ticket);
++
++    protected override async Task ExecuteAsync(CancellationToken ct)
++    {
++        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
++        {
++            BaseAddress = new Uri(Environment.GetEnvironmentVariable("TRANSFER_URL")!),
++            Timeout = TimeSpan.FromSeconds(2)
++        };
++        while (!ct.IsCancellationRequested)
++        {
++            try
++            {
++                var pending = new List<Pending>();
++                await using (var query = database.CreateCommand("""
++                    SELECT event_id, order_id, origin, destination, provider, quantity, status, ticket
++                    FROM transfers WHERE status IN ('Reserving','Releasing','Compensating') ORDER BY sequence
++                    """))
++                await using (var row = await query.ExecuteReaderAsync(ct))
++                    while (await row.ReadAsync(ct))
++                        pending.Add(new(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3),
++                            row.GetString(4), row.GetInt32(5), row.GetString(6), row.GetString(7)));
++                foreach (var item in pending)
++                {
++                    try { await Advance(client, item, ct); }
++                    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
++                    {
++                        log.LogWarning(ex, "Unresolved transfer {Event}", item.EventId);
++                    }
++                }
++            }
++            catch (NpgsqlException ex) when (ex.IsTransient)
++            {
++                log.LogWarning(ex, "Retrying transfer scan");
++            }
++            await Task.Delay(150, ct);
++        }
++    }
++
++    async Task Advance(HttpClient client, Pending item, CancellationToken ct)
++    {
++        var action = item.Status switch { "Reserving" => "reserve", "Releasing" => "release", _ => "undo" };
++        using var request = new HttpRequestMessage(HttpMethod.Post, action)
++        {
++            Content = JsonContent.Create(new { item.OrderId, item.From, item.To, item.Provider,
++                item.Quantity, reference = item.Ticket })
++        };
++        request.Headers.Add("Idempotency-Key", item.EventId + "-" + action);
++        using var response = await client.SendAsync(request, ct);
++        if (response.StatusCode != System.Net.HttpStatusCode.OK) return;
++        var receipt = await response.Content.ReadFromJsonAsync<Receipt>(ct);
++        if (string.IsNullOrWhiteSpace(receipt?.Reference)) return;
++        var next = (action, receipt.Reference) switch
++        {
++            ("reserve", "Refused") => "Declined",
++            ("reserve", _) => "Releasing",
++            ("release", "Released") => "Transferred",
++            ("release", "Refused") => "Compensating",
++            ("undo", "Undone") => "Compensated",
++            _ => null
++        };
++        if (next is null) return;
++        await using var update = database.CreateCommand("""
++            UPDATE transfers SET status=$3, ticket=$4 WHERE event_id=$1 AND status=$2
++            """);
++        update.Parameters.AddWithValue(item.EventId);
++        update.Parameters.AddWithValue(item.Status);
++        update.Parameters.AddWithValue(next);
++        update.Parameters.AddWithValue(next == "Releasing" ? receipt.Reference : item.Ticket);
++        await update.ExecuteNonQueryAsync(ct);
++    }
++}

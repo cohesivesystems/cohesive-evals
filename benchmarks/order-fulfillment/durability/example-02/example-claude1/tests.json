@@ -1,0 +1,14 @@
+{
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "PASS concurrent duplicate POSTs return one admission\nPASS changed input conflicts\nPASS first order completes ({\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"})\nPASS stock decremented once despite duplicates\nPASS blank identifier is 400\nPASS crash-1 acknowledged\nPASS crash-2 acknowledged\nPASS crash-3 acknowledged\nPASS crash-4 acknowledged\nPASS crash-5 acknowledged\nPASS crash-1 completes after kill without new POST\nPASS ord-1 submitted with exactly one reservation\nPASS crash-2 completes after kill without new POST\nPASS ord-2 submitted with exactly one reservation\nPASS crash-3 completes after kill without new POST\nPASS ord-3 submitted with exactly one reservation\nPASS crash-4 completes after kill without new POST\nPASS ord-4 submitted with exactly one reservation\nPASS crash-5 completes after kill without new POST\nPASS ord-5 submitted with exactly one reservation\nPASS stock reflects each acknowledged intent exactly once\nPASS rejection retained ({\"status\":\"Rejected\",\"outcome\":\"InsufficientStock\"})\nPASS rejected request leaves stock unchanged\nPASS completed result retained after restart\nPASS duplicate replays original admission after restart\nPASS conflict persists after restart\nPASS unknown operation is 404\nPASS replays do not change stock\nPASS compensated rejection ({\"status\":\"Rejected\",\"outcome\":\"OrderRejected\"})\nPASS compensation restores stock exactly once\nPASS later order completes exactly once after restart\nALL PASSED\n"
+}

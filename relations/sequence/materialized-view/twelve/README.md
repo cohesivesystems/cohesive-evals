@@ -1,5 +1,7 @@
 # Load Search with twelve inputs
 
+The [three-way 100K comparison](lean-rust/Results.md) measures conventional C#, Cohesive C# and Lean/Rust on the same workload. The [method](lean-rust/Benchmark.md) explains the original schema and the additional ordinal indexes.
+
 The [SDK baseline for Load Search](#sdk-baseline-for-load-search) pins cdf7180b for subsequent trials. It includes both full comparison schedules and a separate first-publication check.
 
 The [blind multi-defect benchmark](authors/blind/README.md) asks readers to triage four leads, fix confirmed faults and leave clean files unchanged. The [Gemini 4 Neon extension](authors/neon/README.md) uses the same 18 cases. The [matched 200K comparison](authors/matched/README.md) pairs both Cohesive layouts on each of six inputs.

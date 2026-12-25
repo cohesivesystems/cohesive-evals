@@ -1,0 +1,163 @@
+{
+  "name": "insert",
+  "writer": "sdk",
+  "count": 16384,
+  "allocated": 31289528,
+  "version": "17.10",
+  "strategies": {
+    "basket": true,
+    "detail": true,
+    "bins": true,
+    "page": true
+  },
+  "sites": [
+    {
+      "type": "AsyncStateMachineBox`1[System.Boolean,Npgsql.NpgsqlDataReader+<NextResult>d__52]",
+      "site": "Npgsql.NpgsqlDataReader+<NextResult>d__52.MoveNext()",
+      "samples": 44,
+      "weight": 4690144
+    },
+    {
+      "type": "AsyncStateMachineBox`1[Cohesive.Storage.EntitySnapshot,Cohesive.Adapters.Postgres.PostgresEntityRepository+<Upsert>d__36]",
+      "site": "Cohesive.Adapters.Postgres.PostgresEntityRepository+<Upsert>d__36.MoveNext()",
+      "samples": 42,
+      "weight": 4480096
+    },
+    {
+      "type": "AsyncStateMachineBox`1[System.Object,Npgsql.NpgsqlCommand+<ExecuteScalar>d__113]",
+      "site": "Npgsql.NpgsqlCommand+<ExecuteScalar>d__113.MoveNext()",
+      "samples": 36,
+      "weight": 3837600
+    },
+    {
+      "type": "AsyncStateMachineBox`1[Npgsql.NpgsqlDataReader,Npgsql.NpgsqlCommand+<ExecuteReader>d__122]",
+      "site": "Npgsql.NpgsqlCommand+<ExecuteReader>d__122.MoveNext()",
+      "samples": 33,
+      "weight": 3523840
+    },
+    {
+      "type": "Npgsql.NpgsqlConnection",
+      "site": "Npgsql.NpgsqlDataSource+<OpenConnectionAsync>d__63.MoveNext()",
+      "samples": 29,
+      "weight": 3091400
+    },
+    {
+      "type": "AsyncStateMachineBox`1[System.String,Writes+<Write>d__6]",
+      "site": "Cohesive.Adapters.Postgres.PostgresEntityRepository+<Upsert>d__36.MoveNext()",
+      "samples": 24,
+      "weight": 2560872
+    },
+    {
+      "type": "Cohesive.Model.ObservationValue[]",
+      "site": "Cohesive.Transitions.Model.EntityDefinition.ProjectSnapshot(class System.String,class System.Object,int64,class StateProjection)",
+      "samples": 20,
+      "weight": 2134872
+    },
+    {
+      "type": "System.String",
+      "site": "Npgsql.BackendMessages.RowDescriptionMessage.Load(class Npgsql.Internal.NpgsqlReadBuffer,class Npgsql.Internal.PgSerializerOptions)",
+      "samples": 9,
+      "weight": 963152
+    },
+    {
+      "type": "Stock",
+      "site": "Cohesive.Adapters.Postgres.PostgresEntityRepository+<Upsert>d__36.MoveNext()",
+      "samples": 9,
+      "weight": 959400
+    },
+    {
+      "type": "System.UInt32",
+      "site": "Npgsql.NpgsqlCommand+<ExecuteScalar>d__113.MoveNext()",
+      "samples": 9,
+      "weight": 959400
+    },
+    {
+      "type": "System.Int32",
+      "site": "Cohesive.Adapters.Postgres.PostgresEntityRepository.ToPostgresValue(value class Cohesive.Model.ObservationValue,class Cohesive.Adapters.Postgres.PostgresEntityRepositoryFieldBinding)",
+      "samples": 7,
+      "weight": 746200
+    },
+    {
+      "type": "Cohesive.Model.Observation",
+      "site": "Cohesive.Transitions.Model.EntityDefinition.ProjectSnapshot(class System.String,class System.Object,int64,class StateProjection)",
+      "samples": 6,
+      "weight": 639600
+    },
+    {
+      "type": "Cohesive.Storage.EntitySnapshot",
+      "site": "Cohesive.Adapters.Postgres.PostgresEntityRepository+<UpsertMapped>d__40.MoveNext()",
+      "samples": 5,
+      "weight": 533000
+    },
+    {
+      "type": "Cohesive.Model.EntityObservationSnapshot",
+      "site": "Cohesive.Transitions.Model.EntityDefinition.ProjectSnapshot(class System.String,class System.Object,int64,class StateProjection)",
+      "samples": 3,
+      "weight": 321952
+    },
+    {
+      "type": "System.String",
+      "site": "Npgsql.Internal.NpgsqlReadBuffer.ReadNullTerminatedString(class System.Text.Encoding,bool,value class System.Threading.CancellationToken)",
+      "samples": 3,
+      "weight": 319800
+    },
+    {
+      "type": "Cohesive.Model.OrdinalObservationFields",
+      "site": "Cohesive.Transitions.Model.EntityDefinition.ProjectSnapshot(class System.String,class System.Object,int64,class StateProjection)",
+      "samples": 3,
+      "weight": 319800
+    },
+    {
+      "type": "System.String",
+      "site": "Cohesive.Adapters.Postgres.PostgresEntityRepository+<Upsert>d__36.MoveNext()",
+      "samples": 3,
+      "weight": 319800
+    },
+    {
+      "type": "Cohesive.Model.Observation",
+      "site": "Cohesive.Model.Observation+CompleteProjectionAdmission.Admit(value class System.Collections.Immutable.ImmutableArray`1<value class Cohesive.Model.ObservationValue>)",
+      "samples": 2,
+      "weight": 213200
+    },
+    {
+      "type": "System.String",
+      "site": "Cohesive.Adapters.Postgres.PostgresEntityRepository+<UpsertMapped>d__40.MoveNext()",
+      "samples": 2,
+      "weight": 213200
+    },
+    {
+      "type": "System.Int64",
+      "site": "Cohesive.Adapters.Postgres.PostgresEntityRepository.BindWriteParameters(class Npgsql.NpgsqlParameterCollection,class Cohesive.Adapters.Sql.SqlCommandTemplate,class Cohesive.Storage.EntityWriteRequest)",
+      "samples": 2,
+      "weight": 213200
+    },
+    {
+      "type": "Cohesive.Storage.EntityWriteRequest",
+      "site": "Cohesive.Storage.EntityRepositoryMappingExtensions.CreateWriteRequest(class Cohesive.Storage.IEntityRepository,!!0,value class System.Nullable`1<value class Cohesive.Storage.EntityConcurrencyToken>,class System.Func`2<!!0,class System.String>,class System.Func`2<!!0,int64>)",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "Npgsql.NpgsqlConnection",
+      "site": "Npgsql.NpgsqlConnection.FromDataSource(class Npgsql.NpgsqlDataSource)",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "StateMachineBox`1[Npgsql.IBackendMessage,Npgsql.Internal.NpgsqlConnector+<ReadMessageLong>d__234]",
+      "site": "Npgsql.Internal.NpgsqlConnector+<ReadMessageLong>d__234.MoveNext()",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "Cohesive.Storage.EntityWriteRequest",
+      "site": "Cohesive.Adapters.Postgres.PostgresEntityRepository+<Upsert>d__36.MoveNext()",
+      "samples": 1,
+      "weight": 106600
+    }
+  ],
+  "sdk": "cad33ce532133a09dea8aa03f3c79c411cd0b759",
+  "patch": "781f9cd84d99b3304fee8f56fb3d7aa88ce3ac4fc611f89c406d7338569d8293",
+  "client": "2d9ea4cdaf7c07012692ccc1dfc67e020e29d19d96a7f4468c35ac8e96190556",
+  "adapter": "c34c1140b8be7b0a7da2e1591abf9dc2684af401549e0c173c1a2f5500bbc2f7"
+}

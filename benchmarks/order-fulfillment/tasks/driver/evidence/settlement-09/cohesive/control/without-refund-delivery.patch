@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/PaymentSettlementStore.cs
++++ b/src/Fulfillment.Application/PaymentSettlementStore.cs
+@@ -103,7 +103,7 @@
+                    CASE WHEN capture_reference IS NULL THEN capture_key ELSE refund_key END,
+                    COALESCE(capture_reference, authorization_reference)
+             FROM public.cohesive_payment_settlements
+-            WHERE (capture_reference IS NULL OR (refund_key IS NOT NULL AND refund_reference IS NULL))
++            WHERE capture_reference IS NULL
+                 AND next_attempt <= clock_timestamp()
+             ORDER BY next_attempt, order_id LIMIT 16
+             """);

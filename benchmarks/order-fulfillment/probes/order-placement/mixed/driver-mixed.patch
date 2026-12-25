@@ -1,0 +1,118 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -3,5 +3,4 @@
+ using Npgsql;
+
+-var versioned = new Cohesive.Storage.OptimisticWriteGate<(string Tenant, string Sku), int>();
+ var fullTrace = bool.Parse(args[4]);
+ var trial = int.Parse(args[1]);
+@@ -37,5 +36,5 @@
+     var samples = new List<object>();
+     const int warmups = 2;
+-    var scenarios = new[] { ("single", 1, 1), ("parallel", 8, 8), ("contended", 8, 1) };
++    var scenarios = new[] { ("single", 1, 16), ("parallel", 8, 16) };
+     for (int round = -warmups; round < rounds; round++)
+     for (int step = 0; step < scenarios.Length; step++)
+@@ -52,100 +51,7 @@
+         foreach (var arm in arms)
+         {
+-            var store = stores[arm];
+-            await Fixture.Reset(db, skus, count * 3);
+-            // Give all conventional implementations a preallocated semaphore for each known fixture key.
+-            var conventional = Enumerable.Range(0, skus).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+-            var requests = Enumerable.Range(0, count)
+-                .Select(i => new Request($"o{i}", $"sku{i % skus}", 1 + i % 3, -1)).ToArray();
+-            var ticks = new long[count];
+-            var retries = new int[count];
+-            var orders = new Order?[count];
+-            var previous = new int?[conventional.Length];
+-            var active = new int[conventional.Length];
+-            var stockReads = new int[count];
+-            var handed = new bool[count];
+-            // Retain both native results through the batch, with equal preallocated slots.
+-            var captures = arm is "evidence" or "sdk"
+-                ? Enumerable.Range(0, count).Select(_ => new Capture()).ToArray() : null;
+-            var startBytes = GC.GetTotalAllocatedBytes(true);
+-            var cpuStart = CpuClock.Now();
+-            var start = Stopwatch.GetTimestamp();
+-            await Task.WhenAll(Enumerable.Range(0, clients).Select(Worker));
+-            var elapsed = Stopwatch.GetTimestamp() - start;
+-            var cpuNs = CpuClock.Now() - cpuStart;
+-            var allocated = GC.GetTotalAllocatedBytes(true) - startBytes;
+-            foreach (var semaphore in conventional) semaphore.Dispose();
+-            for (int i = 0; i < count; i++)
+-                if (orders[i] != new Order($"o{i}", "local", $"sku{i % skus}", 1 + i % 3, "Submitted"))
+-                    throw new InvalidDataException($"Wrong committed order {i}");
+-            if (captures != null)
+-                Fixture.VerifyChain(captures, requests, skus);
+-            await Fixture.VerifyBatch(db, skus, count);
++            var sample = await Mixed.Run(db, stores[arm], arm, round, name, clients, skus, count);
+             if (round >= 0)
+-                samples.Add(new { name, arm, round, clients, skus, cpuNs, elapsed, ticks, retries, allocated, verified = captures?.Length ?? 0, handoff = true, stockReads, handed });
+-
+-            async Task Worker(int worker)
+-            {
+-                for (int i = worker; i < count; i += clients)
+-                {
+-                    var begin = Stopwatch.GetTimestamp();
+-                    while (true)
+-                    {
+-                        var request = requests[i];
+-                        Outcome outcome;
+-                        // No connection or transaction is held while a request waits.
+-                        var index = i % skus;
+-                        var gate = store is SdkStore ? null : conventional[index];
+-                        if (gate != null)
+-                        {
+-                            Interlocked.Increment(ref active[index]);
+-                            await gate.WaitAsync();
+-                        }
+-                        int? published = null;
+-                        try
+-                        {
+-                            using var write = gate == null
+-                                ? await versioned.AcquireAsync(("local", request.Sku)) : default;
+-                            int expected;
+-                            var hint = gate == null ? write.PreviousRevision : previous[index];
+-                            if (retries[i] == 0 && hint.HasValue)
+-                            {
+-                                expected = hint.Value;
+-                                handed[i] = true;
+-                            }
+-                            else
+-                            {
+-                                stockReads[i]++;
+-                                var stock = await store.ReadStock(request.Sku) ?? throw new InvalidDataException("Missing SKU");
+-                                expected = stock.Revision;
+-                            }
+-                            var command = request with { Expected = expected };
+-                            requests[i] = command;
+-                            outcome = await store.Commit(command, captures?[i]);
+-                            if (fullTrace && outcome == Outcome.Placed)
+-                                captures?[i].CheckPlaced(command);
+-                            if (outcome == Outcome.Placed)
+-                            {
+-                                // Both implementations advance exactly once on a successful debit.
+-                                published = checked(expected + 1);
+-                                if (gate == null) write.ReleaseCommitted(published.Value);
+-                            }
+-                        }
+-                        finally
+-                        {
+-                            if (gate != null)
+-                            {
+-                                previous[index] = Interlocked.Decrement(ref active[index]) > 0 ? published : null;
+-                                gate.Release();
+-                            }
+-                        }
+-                        if (outcome == Outcome.Stale && ++retries[i] < count) continue;
+-                        if (outcome != Outcome.Placed) throw new InvalidDataException($"Expected placement, got {outcome}");
+-                        orders[i] = await store.ReadOrder(request.Id);
+-                        break;
+-                    }
+-                    ticks[i] = Stopwatch.GetTimestamp() - begin;
+-                }
+-            }
++                samples.Add(sample);
+         }
+     }

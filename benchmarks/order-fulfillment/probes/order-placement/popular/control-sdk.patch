@@ -1,0 +1,15 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
+@@ -61,4 +61,5 @@
+ public sealed partial class PostgresPersistenceRegistration
+ {
++    public static bool DeferCreationEvaluation { get; set; }
+     /// <summary>Prepare an atomic Process over mapped entities in one trusted tenant partition.</summary>
+     /// <remarks>Bounded ProcessQuery reads require a separate explicit grant for the whole projection.
+@@ -469,5 +470,5 @@
+                 // Overlap only immutable input projections with the pending lock.
+                 // The reader stays single-owner and is always consumed before authorization.
+-                if (upcoming is not null && !read.IsCompleted)
++                if (!DeferCreationEvaluation && upcoming is not null && !read.IsCompleted)
+                     Upcoming = upcoming.TryPreview(input, partition, activation, token);
+                 await using var reader = await read.ConfigureAwait(false);

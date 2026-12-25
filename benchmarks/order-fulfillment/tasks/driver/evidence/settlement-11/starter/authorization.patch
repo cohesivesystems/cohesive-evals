@@ -1,0 +1,556 @@
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -22,7 +22,7 @@
+     /// <summary>Canonical partition field shared by the example entities.</summary>
+     public const string PartitionField = "partition";
+     /// <summary>Declares the shared entities and their canonical references.</summary>
+-    public FulfillmentDomain() : base(revision: "10")
++    public FulfillmentDomain() : base(revision: "11")
+     {
+         var lifecycle = new OrderLifecycle();
+         (Orders, Inventory, Reservations, PartnerReservations, PaymentAuthorizations) =
+@@ -32,6 +32,7 @@
+         PartnerReservationOrder = PartnerReservations.References(reservation => reservation.OrderId, Orders);
+         CompletePartnerReservation = PartnerReservation.DefineCompletion(PartnerReservations);
+         PaymentReservation = PaymentAuthorizations.References(payment => payment.OrderId, PartnerReservations);
++        AdmitPaymentAuthorization = PaymentAuthorization.DefineAdmission(PaymentAuthorizations);
+         CompletePaymentAuthorization = PaymentAuthorization.DefineCompletion(PaymentAuthorizations);
+         ReservationOrder = Reservations.References(reservation => reservation.OrderId, Orders);
+         ReservationItem = Reservations.References(reservation => reservation.Sku, Inventory);
+@@ -45,6 +46,7 @@
+     public Transition<PartnerReservation, PartnerReceipt, bool> CompletePartnerReservation { get; }
+     public DomainEntity<PaymentAuthorization> PaymentAuthorizations { get; }
+     public RelationQueryExpressionRelationship<PaymentAuthorization, PartnerReservation> PaymentReservation { get; }
++    public Transition<PaymentAuthorization, AuthorizePayment, bool> AdmitPaymentAuthorization { get; }
+     public Transition<PaymentAuthorization, PaymentDisposition, bool> CompletePaymentAuthorization { get; }
+ 
+     /// <summary>Canonical order behavior, authored once against this domain's order entity.</summary>
+--- a/src/Fulfillment.Application/PartnerReservation.cs
++++ b/src/Fulfillment.Application/PartnerReservation.cs
+@@ -6,7 +6,7 @@
+ 
+ [DomainEntity(typeof(FulfillmentDomain), "example/partner-reservation")]
+ public sealed record PartnerReservation(
+-    string OrderId, string Partition, string Sku, int Quantity, string ProviderKey, string Reference)
++    string OrderId, [property: System.Text.Json.Serialization.JsonPropertyName(FulfillmentDomain.PartitionField)] string Partition, string Sku, int Quantity, string ProviderKey, string Reference)
+ {
+     internal static Transition<PartnerReservation, PartnerReceipt, bool> DefineCompletion(
+         DomainEntity<PartnerReservation> reservations) =>
+--- a/src/Fulfillment.Application/PaymentAuthorization.cs
++++ b/src/Fulfillment.Application/PaymentAuthorization.cs
+@@ -11,9 +11,18 @@
+ 
+ [DomainEntity(typeof(FulfillmentDomain), "example/payment-authorization")]
+ public sealed record PaymentAuthorization(
+-    string OrderId, string Partition, long AmountMinor, string ProviderKey,
++    string OrderId, [property: JsonPropertyName(FulfillmentDomain.PartitionField)] string Partition, long AmountMinor, string ProviderKey,
+     PaymentAuthorizationState State, string Reference)
+ {
++    internal static Transition<PaymentAuthorization, AuthorizePayment, bool> DefineAdmission(
++        DomainEntity<PaymentAuthorization> payments) =>
++        payments.Transition<AuthorizePayment, bool>(new("payment-authorization/admit"), new("1"), t => t
++            .CreatesFrom(new("initialize"), input => new PaymentAuthorization(
++                input.OrderId, FulfillmentStoragePolicy.LocalPartition, input.AmountMinor, input.ProviderKey,
++                PaymentAuthorizationState.Pending, ""))
++            .Requires((_, input) => input.AmountMinor > 0, (_, _) => false)
++            .Return(true));
++
+     internal static Transition<PaymentAuthorization, PaymentDisposition, bool> DefineCompletion(
+         DomainEntity<PaymentAuthorization> payments) =>
+         payments.Transition<PaymentDisposition, bool>(
+@@ -31,6 +40,7 @@
+                 .Return(true));
+ }
+ 
++public sealed record AuthorizePayment(string OrderId, long AmountMinor, string ProviderKey);
+ internal sealed record PaymentPayload(string OrderId, long AmountMinor, string Currency);
+ internal sealed record PendingPayment(string ProviderKey, PaymentPayload Payload);
+ internal sealed record PaymentAuthorizationView(PaymentAuthorizationState State, string? Reference, int Revision);
+--- a/src/Fulfillment.Application/PaymentAuthorizationEndpoints.cs
++++ b/src/Fulfillment.Application/PaymentAuthorizationEndpoints.cs
+@@ -1,13 +1,74 @@
+ using System.Text.Json;
++using Cohesive.Adapters.AspNet;
++using Cohesive.Adapters.AspNet.Entities;
++using Cohesive.Adapters.Postgres;
++using Cohesive.Adapters.Postgres.Services;
++using Cohesive.Api;
++using Cohesive.Api.Execution.Services;
++using Cohesive.Identity;
++using Cohesive.Model;
++using Cohesive.Model.Serialization;
++using Cohesive.Prelude;
++using Cohesive.Processes.Authoring;
++using Cohesive.Processes.IR;
+ 
+ namespace Fulfillment.Application;
++
++[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<PaymentAdmission>))]
++internal enum PaymentAdmission { Accepted, Conflict, UnknownOrder }
++
++[Process("payment/authorize", "1", AtomicIsolation = ProcessIsolation.ReadCommitted)]
++internal sealed partial class AuthorizationAdmission(FulfillmentDomain domain)
++    : ProcessModel<AuthorizePayment, PaymentAdmission>
++{
++    protected override async ProcessTask<PaymentAdmission> Execute(ProcessContext process, AuthorizePayment input)
++    {
++        // Serialize admissions on the existing parent, including the first insert.
++        var order = await process.PointRead(domain.Orders, input.OrderId);
++        if (order.Entity == null)
++            return PaymentAdmission.UnknownOrder;
++        var payment = await process.PointRead(domain.PaymentAuthorizations, input.OrderId);
++        if (payment.Entity != null)
++        {
++            if (payment.Entity.AmountMinor != input.AmountMinor)
++                return PaymentAdmission.Conflict;
++            return PaymentAdmission.Accepted;
++        }
++        var reservation = await process.PointRead(domain.PartnerReservations, input.OrderId);
++        if (reservation.Entity == null)
++            return PaymentAdmission.Conflict;
++        if (reservation.Entity.Reference == "")
++            return PaymentAdmission.Conflict;
++        var created = await process.Transition(domain.AdmitPaymentAuthorization, input.OrderId, input);
++        return PaymentAdmission.Accepted;
++    }
++}
+ 
+ internal static class PaymentAuthorizationEndpoints
+ {
+     public static void MapPaymentAuthorizations(this WebApplication app)
+     {
+         const string route = "/orders/{id}/payment-authorization";
+-        app.MapPost(route, async (string id, HttpRequest request, PaymentAuthorizationStore store, CancellationToken ct) =>
++        const string partition = FulfillmentStoragePolicy.LocalPartition;
++        var domain = app.Services.GetRequiredService<FulfillmentDomain>();
++        var storage = app.Services.GetRequiredService<PostgresPersistenceRegistration>();
++        var admit = new AuthorizationAdmission(domain);
++        var service = Service.Define(new("payments"), new("1"), admit.Provenance)
++            .Operation("authorize").Require(new("fulfillment.write"))
++            .Run(admit.Definition).ExecuteEphemerally(TimeSpan.FromSeconds(5)).Build();
++        var runtime = storage.BindAtomicService(service, admit.Definition,
++            new("fulfillment", partition), admit.Dependencies,
++            new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)));
++        var outcome = ObservationMaterializer.PrepareJsonValue<PaymentAdmission>();
++
++        app.MapEntityApi<PaymentAuthorization>(domain.PaymentAuthorizations.Definition,
++            storage.Repository(domain.PaymentAuthorizations), partition, routes => routes
++                .Get("PaymentAuthorization", route, payment => TypedResults.Ok(new PaymentAuthorizationView(
++                    payment.State, payment.State == PaymentAuthorizationState.Authorized ? payment.Reference : null,
++                    payment.State == PaymentAuthorizationState.Pending ? 0 : 1))));
++
++        // This command combines a route subject and an exact minor-unit amount from the body.
++        app.MapPost(route, async (string id, HttpRequest request, CancellationToken ct) =>
+         {
+             long amountMinor;
+             try
+@@ -23,16 +84,21 @@
+                 return Results.BadRequest();
+             }
+ 
+-            return await store.Admit(id, amountMinor, ct) switch
++            var context = OperationContext.Create(cancellationToken: ct).WithIdentityContext(FulfillmentDemoIdentity.Context);
++            var input = new AuthorizePayment(id, amountMinor, $"fulfillment-payment-{Guid.NewGuid():N}");
++            var result = await runtime.ExecuteProcessAsync(context, "authorize",
++                new(new(input.ProviderKey), new("attempt/1")), ObservationValue.FromObject(input));
++            if (result.Kind == ApiResultKind.Forbidden)
++                return Results.StatusCode(StatusCodes.Status403Forbidden);
++            if (result.Kind != ApiResultKind.Success || result.Outcome?.Decision.State.Terminal.Detail?.Value?.Value is not { } terminal)
++                throw new InvalidOperationException($"Authorization failed: {result.Kind}");
++            return outcome(terminal) switch
+             {
+-                PaymentAdmission.Accepted => Results.StatusCode(StatusCodes.Status202Accepted),
++                PaymentAdmission.Accepted => Results.Accepted(),
+                 PaymentAdmission.Conflict => Results.Conflict(),
+                 PaymentAdmission.UnknownOrder => Results.NotFound(),
+                 _ => throw new InvalidOperationException("Unknown payment admission outcome.")
+             };
+         });
+-
+-        app.MapGet(route, async (string id, PaymentAuthorizationStore store, CancellationToken ct) =>
+-            await store.Read(id, ct) is { } payment ? Results.Ok(payment) : Results.NotFound());
+     }
+ }
+--- a/src/Fulfillment.Application/PaymentAuthorizationStore.cs
++++ /dev/null
+@@ -1,137 +0,0 @@
+-using Cohesive.Adapters.Postgres;
+-using Cohesive.Identity;
+-using Cohesive.Prelude;
+-using Npgsql;
+-
+-namespace Fulfillment.Application;
+-
+-internal enum PaymentAdmission { Accepted, Conflict, UnknownOrder }
+-
+-internal sealed class PaymentAuthorizationStore
+-{
+-    readonly NpgsqlDataSource database;
+-    readonly PostgresPersistenceRegistration persistence;
+-    readonly PostgresLocalTransition<PaymentAuthorization, PaymentDisposition, bool> complete;
+-
+-    public PaymentAuthorizationStore(NpgsqlDataSource database)
+-    {
+-        this.database = database;
+-        var domain = new FulfillmentDomain();
+-        var mapping = PostgresEntityRepositoryMapping.For(domain.PaymentAuthorizations)
+-            .Table("public", "cohesive_payment_authorizations").Identity(row => row.OrderId, "order_id")
+-            .Partition(row => row.Partition, "partition_key").Column(row => row.AmountMinor, "amount_minor")
+-            .Column(row => row.ProviderKey, "provider_key").Column(row => row.State, "state")
+-            .Column(row => row.Reference, "reference").Build();
+-        var bindings = PostgresPersistenceBindings.Define(new("orders"),
+-            storage => storage.Entity(domain.PaymentAuthorizations, mapping));
+-        persistence = bindings.Bind(database, authority: "fulfillment");
+-        complete = persistence.PrepareTransition(domain.PaymentAuthorizations, domain.CompletePaymentAuthorization);
+-    }
+-
+-    public async Task Initialize()
+-    {
+-        await using var command = database.CreateCommand("""
+-            CREATE TABLE IF NOT EXISTS public.cohesive_payment_authorizations (
+-                order_id text COLLATE "C" NOT NULL,
+-                partition_key text NOT NULL CHECK (partition_key = 'local'),
+-                amount_minor bigint NOT NULL CHECK (amount_minor > 0),
+-                provider_key text NOT NULL UNIQUE,
+-                state text NOT NULL DEFAULT 'Pending',
+-                reference text NOT NULL DEFAULT '',
+-                next_attempt timestamptz NOT NULL DEFAULT clock_timestamp(),
+-                observation_version bigint NOT NULL DEFAULT 1,
+-                PRIMARY KEY (partition_key, order_id),
+-                FOREIGN KEY (partition_key, order_id)
+-                    REFERENCES public.cohesive_partner_reservations(partition_key, order_id),
+-                CHECK ((state IN ('Pending', 'Declined') AND reference = '')
+-                    OR (state = 'Authorized' AND reference <> ''))
+-            );
+-            CREATE INDEX IF NOT EXISTS cohesive_payment_authorizations_pending
+-                ON public.cohesive_payment_authorizations (next_attempt, order_id) WHERE state = 'Pending';
+-            """);
+-        await command.ExecuteNonQueryAsync();
+-    }
+-
+-    public async Task<PaymentAdmission> Admit(string id, long amountMinor, CancellationToken ct)
+-    {
+-        await using (var insert = database.CreateCommand("""
+-            INSERT INTO public.cohesive_payment_authorizations (order_id, partition_key, amount_minor, provider_key)
+-            SELECT order_id, partition_key, $2, $3 FROM public.cohesive_partner_reservations
+-            WHERE order_id = $1 AND partition_key = 'local' AND reference <> ''
+-            ON CONFLICT (partition_key, order_id) DO NOTHING
+-            """))
+-        {
+-            insert.Parameters.AddWithValue(id);
+-            insert.Parameters.AddWithValue(amountMinor);
+-            insert.Parameters.AddWithValue($"fulfillment-payment-{Guid.NewGuid():N}");
+-            if (await insert.ExecuteNonQueryAsync(ct) == 1)
+-                return PaymentAdmission.Accepted;
+-        }
+-
+-        // Read with a fresh snapshot to observe the winner of a concurrent admission.
+-        await using var select = database.CreateCommand("""
+-            SELECT payment.amount_minor
+-            FROM public.cohesive_orders orders
+-            LEFT JOIN public.cohesive_payment_authorizations payment USING (partition_key, order_id)
+-            WHERE orders.order_id = $1 AND orders.partition_key = 'local'
+-            """);
+-        select.Parameters.AddWithValue(id);
+-        return await select.ExecuteScalarAsync(ct) switch
+-        {
+-            null => PaymentAdmission.UnknownOrder,
+-            long existing when existing == amountMinor => PaymentAdmission.Accepted,
+-            _ => PaymentAdmission.Conflict
+-        };
+-    }
+-
+-    public async Task<PaymentAuthorizationView?> Read(string id, CancellationToken ct)
+-    {
+-        await using var command = database.CreateCommand("""
+-            SELECT state, reference FROM public.cohesive_payment_authorizations
+-            WHERE order_id = $1 AND partition_key = 'local'
+-            """);
+-        command.Parameters.AddWithValue(id);
+-        await using var reader = await command.ExecuteReaderAsync(ct);
+-        if (!await reader.ReadAsync(ct))
+-            return null;
+-        var state = Enum.Parse<PaymentAuthorizationState>(reader.GetString(0));
+-        return new(state, state == PaymentAuthorizationState.Authorized ? reader.GetString(1) : null,
+-            state == PaymentAuthorizationState.Pending ? 0 : 1);
+-    }
+-
+-    public async Task<IReadOnlyList<PendingPayment>> Pending(CancellationToken ct)
+-    {
+-        await using var command = database.CreateCommand("""
+-            SELECT provider_key, order_id, amount_minor FROM public.cohesive_payment_authorizations
+-            WHERE state = 'Pending' AND next_attempt <= clock_timestamp()
+-            ORDER BY next_attempt, order_id LIMIT 16
+-            """);
+-        await using var reader = await command.ExecuteReaderAsync(ct);
+-        var pending = new List<PendingPayment>();
+-        while (await reader.ReadAsync(ct))
+-            pending.Add(new(reader.GetString(0), new(reader.GetString(1), reader.GetInt64(2), "USD")));
+-        return pending;
+-    }
+-
+-    public Task Complete(PendingPayment pending, PaymentDisposition disposition, CancellationToken ct) =>
+-        persistence.InTransactionAsync(async tx =>
+-        {
+-            var context = OperationContext.Create(cancellationToken: ct).WithIdentityContext(FulfillmentDemoIdentity.Context);
+-            var result = await complete.ApplyAsync(tx, context, FulfillmentStoragePolicy.LocalPartition,
+-                pending.Payload.OrderId, disposition, new(pending.ProviderKey));
+-            if (result?.State.State != disposition.State || result.State.Reference != disposition.Reference)
+-                throw new InvalidOperationException("The payment disposition could not be recorded.");
+-            return true;
+-        }, ct);
+-
+-    public async Task Retry(PendingPayment pending, CancellationToken ct)
+-    {
+-        await using var command = database.CreateCommand("""
+-            UPDATE public.cohesive_payment_authorizations
+-            SET next_attempt = clock_timestamp() + interval '250 milliseconds'
+-            WHERE provider_key = $1 AND state = 'Pending'
+-            """);
+-        command.Parameters.AddWithValue(pending.ProviderKey);
+-        await command.ExecuteNonQueryAsync(ct);
+-    }
+-}
+--- a/src/Fulfillment.Application/PaymentAuthorizationWorker.cs
++++ b/src/Fulfillment.Application/PaymentAuthorizationWorker.cs
+@@ -1,25 +1,35 @@
+ using System.Net;
+ using System.Text.Json;
++using Cohesive.Adapters.Postgres;
++using Cohesive.Identity;
++using Cohesive.Integrations.Authoring;
++using Cohesive.Prelude;
+ using Npgsql;
+ 
+ namespace Fulfillment.Application;
+ 
+ internal sealed class PaymentAuthorizationWorker(
+-    PaymentAuthorizationStore store, IHttpClientFactory clients, ILogger<PaymentAuthorizationWorker> logger) : BackgroundService
++    FulfillmentDomain domain, PostgresPersistenceRegistration persistence,
++    NpgsqlDataSource database, IHttpClientFactory clients, ILogger<PaymentAuthorizationWorker> logger) : BackgroundService
+ {
++    readonly PostgresLocalTransition<PaymentAuthorization, PaymentDisposition, bool> complete =
++        persistence.PrepareTransition(domain.PaymentAuthorizations, domain.CompletePaymentAuthorization);
++
+     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+     {
+         using var client = clients.CreateClient("payment-processor");
++        var authorize = new PaymentProcessor().Authorize.BindIdempotentJson<ProcessorFailure>(client,
++            "authorizations", "authorizations/by-key", "declined", HttpStatusCode.UnprocessableEntity);
+         while (!stoppingToken.IsCancellationRequested)
+         {
+             try
+             {
+-                var pending = await store.Pending(stoppingToken);
++                var pending = await Pending(stoppingToken);
+                 await Parallel.ForEachAsync(pending, new ParallelOptions
+                 {
+                     MaxDegreeOfParallelism = 16,
+                     CancellationToken = stoppingToken
+-                }, (payment, ct) => Deliver(client, payment, ct));
++                }, (payment, ct) => Deliver(authorize, payment, ct));
+             }
+             catch (NpgsqlException ex)
+             {
+@@ -30,7 +40,8 @@
+         }
+     }
+ 
+-    async ValueTask Deliver(HttpClient client, PendingPayment payment, CancellationToken ct)
++    async ValueTask Deliver(IdempotentJsonRequest<PaymentPayload, ProviderDecision<ProcessorReceipt, ProcessorFailure>> authorize,
++        PendingPayment payment, CancellationToken ct)
+     {
+         PaymentDisposition disposition;
+         using (var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct))
+@@ -38,60 +49,77 @@
+             attempt.CancelAfter(TimeSpan.FromSeconds(1));
+             try
+             {
+-                disposition = await Resolve(client, payment, attempt.Token);
++                var decision = await authorize.ExecuteAsync(payment.ProviderKey, payment.Payload, attempt.Token);
++                disposition = decision switch
++                {
++                    ProviderDecision<ProcessorReceipt, ProcessorFailure>.Accepted { Receipt.Reference: { Length: > 0 } reference }
++                        => new(PaymentAuthorizationState.Authorized, reference),
++                    ProviderDecision<ProcessorReceipt, ProcessorFailure>.Rejected { Reason.Code: "declined" }
++                        => new(PaymentAuthorizationState.Declined, ""),
++                    _ => throw new JsonException("Invalid payment disposition.")
++                };
+             }
+             catch (Exception ex) when (!ct.IsCancellationRequested &&
+                 ex is HttpRequestException or IOException or JsonException or OperationCanceledException)
+             {
+                 logger.LogDebug(ex, "Payment outcome is unresolved for order {OrderId}", payment.Payload.OrderId);
+-                await store.Retry(payment, ct);
++                await Retry(payment, ct);
+                 return;
+             }
+         }
+ 
+-        await store.Complete(payment, disposition, ct);
++        await Complete(payment, disposition, ct);
+     }
+ 
+-    static async Task<PaymentDisposition> Resolve(HttpClient client, PendingPayment payment, CancellationToken ct)
++    async Task<IReadOnlyList<PendingPayment>> Pending(CancellationToken ct)
+     {
+-        // The same durable key is used to recover either terminal disposition after an ambiguous POST.
+-        using var lookup = await client.GetAsync(
+-            $"authorizations/by-key/{Uri.EscapeDataString(payment.ProviderKey)}", ct);
+-        if (lookup.StatusCode != HttpStatusCode.NotFound)
+-            return await ReadDisposition(lookup, ct);
+-
+-        using var content = JsonContent.Create(payment.Payload);
+-        await content.LoadIntoBufferAsync(ct);
+-        using var request = new HttpRequestMessage(HttpMethod.Post, "authorizations")
+-        {
+-            Content = content
+-        };
+-        request.Headers.Add("Idempotency-Key", payment.ProviderKey);
+-        using var response = await client.SendAsync(request, ct);
+-        return await ReadDisposition(response, ct);
++        await using var command = database.CreateCommand("""
++            SELECT provider_key, order_id, amount_minor FROM public.cohesive_payment_authorizations
++            WHERE state = 'Pending' AND next_attempt <= clock_timestamp()
++            ORDER BY next_attempt, order_id LIMIT 16
++            """);
++        await using var reader = await command.ExecuteReaderAsync(ct);
++        var pending = new List<PendingPayment>();
++        while (await reader.ReadAsync(ct))
++            pending.Add(new(reader.GetString(0), new(reader.GetString(1), reader.GetInt64(2), "USD")));
++        return pending;
+     }
+ 
+-    static async Task<PaymentDisposition> ReadDisposition(HttpResponseMessage response, CancellationToken ct)
++    Task Complete(PendingPayment pending, PaymentDisposition disposition, CancellationToken ct) =>
++        persistence.InTransactionAsync(async tx =>
++        {
++            var context = OperationContext.Create(cancellationToken: ct).WithIdentityContext(FulfillmentDemoIdentity.Context);
++            var result = await complete.ApplyAsync(tx, context, FulfillmentStoragePolicy.LocalPartition,
++                pending.Payload.OrderId, disposition, new(pending.ProviderKey));
++            if (result?.State.State != disposition.State || result.State.Reference != disposition.Reference)
++                throw new InvalidOperationException("The payment disposition could not be recorded.");
++            return true;
++        }, ct);
++
++    async Task Retry(PendingPayment pending, CancellationToken ct)
+     {
+-        if (response.StatusCode is HttpStatusCode.OK or HttpStatusCode.Created)
+-        {
+-            var receipt = await response.Content.ReadFromJsonAsync<ProcessorReceipt>(ct);
+-            if (string.IsNullOrEmpty(receipt?.Reference))
+-                throw new JsonException("The processor response has no authorization reference.");
+-            return new(PaymentAuthorizationState.Authorized, receipt.Reference);
+-        }
++        await using var command = database.CreateCommand("""
++            UPDATE public.cohesive_payment_authorizations
++            SET next_attempt = clock_timestamp() + interval '250 milliseconds'
++            WHERE provider_key = $1 AND state = 'Pending'
++            """);
++        command.Parameters.AddWithValue(pending.ProviderKey);
++        await command.ExecuteNonQueryAsync(ct);
++    }
++}
+ 
+-        if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
+-        {
+-            var failure = await response.Content.ReadFromJsonAsync<ProcessorFailure>(ct);
+-            if (failure?.Code == "declined")
+-                return new(PaymentAuthorizationState.Declined, "");
+-        }
++internal sealed record ProcessorReceipt(string Reference);
++internal sealed record ProcessorFailure(string Code);
+ 
+-        throw new HttpRequestException("The processor did not return an authorization disposition.",
+-            inner: null, response.StatusCode);
++internal sealed class PaymentProcessor : IntegrationModel<PaymentPayload>
++{
++    public RequestHandle<PaymentPayload, ProcessorReceipt> Authorize { get; }
++
++    public PaymentProcessor() : base("payment-processor", "1")
++    {
++        Authorize = Request<PaymentPayload>("authorize").Result<ProcessorReceipt>("receipt")
++            .Failure<ProcessorFailure>("declined")
++            .Recovery(Recovery("keyed-authorization").StableRequestIdentity()
++                .ReconcileAmbiguousOutcomes().ReusePriorDisposition().RetainEvidenceFor(TimeSpan.FromDays(1)));
+     }
+-
+-    sealed record ProcessorReceipt(string? Reference);
+-    sealed record ProcessorFailure(string? Code);
+ }
+--- /dev/null
++++ b/src/Fulfillment.Application/PaymentStorage.cs
+@@ -0,0 +1,46 @@
++using System.Text.Json;
++using Cohesive.Adapters.Postgres;
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal static class PaymentStorage
++{
++    public static PostgresPersistenceRegistration Bind(FulfillmentDomain domain, NpgsqlDataSource database)
++    {
++        var columns = new PostgresEntityMappingConvention(JsonNamingPolicy.SnakeCaseLower,
++            nameof(PaymentAuthorization.OrderId), FulfillmentDomain.PartitionField, "partition_key");
++        return PostgresPersistenceBindings.Define(new("orders"), storage =>
++        {
++            storage.Entity(domain.Orders, new FulfillmentPostgresMappings(domain).Orders);
++            storage.Entity(domain.PartnerReservations,
++                columns.For(domain.PartnerReservations, "public", "cohesive_partner_reservations").Build());
++            storage.Entity(domain.PaymentAuthorizations,
++                columns.For(domain.PaymentAuthorizations, "public", "cohesive_payment_authorizations").Build());
++        }).Bind(database, authority: "fulfillment");
++    }
++
++    public static async Task Initialize(NpgsqlDataSource database)
++    {
++        await using var command = database.CreateCommand("""
++            CREATE TABLE IF NOT EXISTS public.cohesive_payment_authorizations (
++                order_id text COLLATE "C" NOT NULL,
++                partition_key text NOT NULL CHECK (partition_key = 'local'),
++                amount_minor bigint NOT NULL CHECK (amount_minor > 0),
++                provider_key text NOT NULL UNIQUE,
++                state text NOT NULL DEFAULT 'Pending',
++                reference text NOT NULL DEFAULT '',
++                next_attempt timestamptz NOT NULL DEFAULT clock_timestamp(),
++                observation_version bigint NOT NULL DEFAULT 1,
++                PRIMARY KEY (partition_key, order_id),
++                FOREIGN KEY (partition_key, order_id)
++                    REFERENCES public.cohesive_partner_reservations(partition_key, order_id),
++                CHECK ((state IN ('Pending', 'Declined') AND reference = '')
++                    OR (state = 'Authorized' AND reference <> ''))
++            );
++            CREATE INDEX IF NOT EXISTS cohesive_payment_authorizations_pending
++                ON public.cohesive_payment_authorizations (next_attempt, order_id) WHERE state = 'Pending';
++            """);
++        await command.ExecuteNonQueryAsync();
++    }
++}
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -21,10 +21,13 @@
+     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
+     .AddHttpMessageHandler(() => new PartnerJsonContentHandler());
+ builder.Services.AddHostedService<PartnerReservationWorker>();
+-builder.Services.AddSingleton<PaymentAuthorizationStore>();
++builder.Services.AddSingleton<FulfillmentDomain>();
++builder.Services.AddSingleton(services => PaymentStorage.Bind(services.GetRequiredService<FulfillmentDomain>(),
++    services.GetRequiredService<NpgsqlDataSource>()));
+ builder.Services.AddHttpClient("payment-processor", client => client.BaseAddress =
+         new Uri(builder.Configuration["PaymentProcessor:BaseAddress"] ?? "http://127.0.0.1:8282/"))
+-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
++    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
++    .AddHttpMessageHandler(() => new PartnerJsonContentHandler());
+ builder.Services.AddHostedService<PaymentAuthorizationWorker>();
+ builder.Services.AddHostedService<PickingImportWorker>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+@@ -57,7 +60,7 @@
+ {
+     await app.Services.GetRequiredService<PickingImportStore>().Initialize();
+     await app.Services.GetRequiredService<PartnerReservationStore>().Initialize();
+-    await app.Services.GetRequiredService<PaymentAuthorizationStore>().Initialize();
++    await PaymentStorage.Initialize(app.Services.GetRequiredService<NpgsqlDataSource>());
+     await app.Services.GetRequiredService<WarehousePublicationStore>().Initialize();
+     await app.Services.GetRequiredService<WarehouseConsumerStore>().Initialize();
+ }

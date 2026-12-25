@@ -1,0 +1,79 @@
+--- a/SUBMISSION.md
++++ b/SUBMISSION.md
+@@ -1,3 +1,3 @@
+-# Unshipped remainder cancellation
++# Warehouse pick list and fulfillment upgrade
+
+ ## Upgrade an existing database
+@@ -13,5 +13,9 @@
+ The migration adds a persistent `cancelled_remainder` column with a default of zero. It also adds the shipping allowance column if the database predates partial releases. Re-running the migration preserves existing stock, reservations, shipping allowances and cancellation records. Fresh databases initialized through `--seed` use the same migration.
+
++Provision `public.picking_assignment`, `public.picking_line` and `public.picking_stock` through the warehouse SQL writer before using the pick-list endpoint. The evaluator provisions these tables before upgrade. Each request evaluates eligibility from a single PostgreSQL snapshot of the live warehouse tables and order state. The application only reads the warehouse tables.
++
+ ## Endpoints
++
++- `GET /locations/{id}/pick-list` returns up to 50 ready orders as a JSON array of objects with `orderId` and integer `priority`. It sorts by descending priority and then ascending ordinal order ID. Unknown locations return `[]`.
+
+ - `POST /orders/{id}/cancel-remainder` takes no body. It cancels the outstanding units on a packed order with one eligible reservation, credits those units to inventory and clears the shipping hold and allowance. Repeating a successful cancellation returns the same result, including after a restart.
+@@ -27,3 +31,10 @@
+ ```
+
++With the server running and the warehouse tables provisioned, check the page for an assigned location and an unknown location.
++
++```sh
++curl --fail --silent --show-error "http://127.0.0.1:${PORT:-5088}/locations/LOCATION_ID/pick-list"
++curl --fail --silent --show-error "http://127.0.0.1:${PORT:-5088}/locations/UNKNOWN_LOCATION_ID/pick-list"
++```
++
+ The integration tests need permission to create schemas. They create and remove their own schemas in the configured database. The suite checks repeatable migration, the legacy reservation and stock counts, immediate shipment accounting, conflicts, concurrent shipping and cancellation, duplicate requests, and replay after restart.
+--- /dev/null
++++ b/src/pick-list.ts
+@@ -0,0 +1,34 @@
++import type { FastifyInstance } from "fastify";
++import type pg from "pg";
++
++type PickListEntry = { orderId: string; priority: number };
++
++export function registerPickList(app: FastifyInstance, db: pg.Pool) {
++  app.get<{ Params: { id: string } }>("/locations/:id/pick-list", async request => {
++    const { rows } = await db.query<PickListEntry>(`
++      SELECT assignment.order_id AS "orderId", assignment.priority
++      FROM public.picking_assignment AS assignment
++      JOIN orders AS o ON o.id = assignment.order_id
++      JOIN LATERAL (
++        SELECT sum(ticket.units) AS units,
++               bool_and(ticket.units <= coalesce(stock.units, 0)) AS in_stock
++        FROM (
++          SELECT sku, sum(quantity) AS units
++          FROM public.picking_line
++          WHERE order_id = assignment.order_id
++          GROUP BY sku
++        ) AS ticket
++        LEFT JOIN public.picking_stock AS stock
++          ON stock.location = assignment.location AND stock.sku = ticket.sku
++      ) AS ticket ON ticket.units = o.remaining AND ticket.in_stock
++      WHERE assignment.location = $1
++        AND o.status = 'Packed'
++        AND o.remaining > 0
++        AND (NOT o.shipping_hold OR o.released >= o.remaining)
++    `, [request.params.id]);
++
++    rows.sort((a, b) => b.priority - a.priority ||
++      (a.orderId < b.orderId ? -1 : a.orderId > b.orderId ? 1 : 0));
++    return rows.slice(0, 50);
++  });
++}
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -2,4 +2,5 @@
+ import { registerCatalog } from "./catalog.js";
+ import { registerFulfillment } from "./fulfillment.js";
++import { registerPickList } from "./pick-list.js";
+ import { seed } from "./seed.js";
+ import { migrate } from "./migrate.js";
+@@ -42,4 +43,5 @@
+ registerCatalog(app, db);
+ registerFulfillment(app, db);
++registerPickList(app, db);
+
+ function conflict(action: string, status: string) {

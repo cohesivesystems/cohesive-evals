@@ -1,0 +1,65 @@
+{
+  "original": [
+    "  File \"/tmp/work/tests/verify-payment-settlement.py\", line 176, in verify",
+    "    assert [request(path) for path in protected] == before",
+    "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+    "AssertionError"
+  ],
+  "path": "/locations/A/pick-list",
+  "restores": [
+    {
+      "run": "observed",
+      "omit": null,
+      "instrumentation": "differences only",
+      "pickListCounts": null,
+      "exitCode": 0
+    },
+    {
+      "run": "paired",
+      "omit": "export WarehousePublication__Index=warehouse-pick-pages-settlement-final-check",
+      "instrumentation": "none",
+      "pickListCounts": null,
+      "exitCode": 0
+    },
+    {
+      "run": "restore1",
+      "omit": null,
+      "instrumentation": "observe-reads.patch",
+      "pickListCounts": [
+        0,
+        0
+      ],
+      "exitCode": 0
+    },
+    {
+      "run": "restore2",
+      "omit": null,
+      "instrumentation": "observe-reads.patch",
+      "pickListCounts": [
+        0,
+        0
+      ],
+      "exitCode": 0
+    },
+    {
+      "run": "restore3",
+      "omit": null,
+      "instrumentation": "observe-reads.patch",
+      "pickListCounts": [
+        0,
+        0
+      ],
+      "exitCode": 0
+    },
+    {
+      "run": "matched",
+      "omit": "export WarehousePublication__Index=warehouse-pick-pages-settlement-final-check",
+      "instrumentation": "observe-reads.patch",
+      "pickListCounts": [
+        50,
+        50
+      ],
+      "exitCode": 0
+    }
+  ]
+}

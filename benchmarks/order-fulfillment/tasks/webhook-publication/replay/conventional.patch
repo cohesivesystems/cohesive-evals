@@ -1,0 +1,72 @@
+--- a/src/Fulfillment.Application/Subscribers.cs
++++ b/src/Fulfillment.Application/Subscribers.cs
+@@ -4,7 +4,7 @@
+
+ // Provisioned at startup. A preference can only narrow the host's grant.
+ public sealed partial record Subscriber(string Id, Uri Url, string[] Granted, string[] Requested, int PayloadVersion = 1,
+-    string ShipmentFilter = "all")
++    string ShipmentFilter = "all", string? ReplayAfter = null, string? HistoryAfter = null)
+ {
+     string? keyId;
+     byte[]? secret;
+--- a/src/Fulfillment.Application/ShipmentPublisher.cs
++++ b/src/Fulfillment.Application/ShipmentPublisher.cs
+@@ -31,12 +31,11 @@
+             foreach (var (id, notice) in page)
+             {
+                 if (!await customer.Deliver(recipient, id.ToString(), notice, ct)) continue;
+-                // Concurrent recipients serialize on this row. The last acknowledgement
+-                // removes the empty outbox entry in the same implicit transaction.
++                // Retain settled shipments for future enrollment. Only pending recipients get sends.
+                 await using var ack = database.CreateCommand("""
+                     UPDATE shipment_outbox SET pending=array_remove(pending,@recipient)
+                      WHERE event_id=@id AND @recipient=ANY(pending);
+-                    DELETE FROM shipment_outbox WHERE event_id=@id AND cardinality(pending)=0
++                    DELETE FROM shipment_outbox WHERE event_id=@id AND topic <> 'shipment' AND cardinality(pending)=0
+                     """);
+                 ack.Parameters.AddWithValue("id", id);
+                 ack.Parameters.AddWithValue("recipient", recipient.Id);
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -200,10 +200,12 @@
+                 OrderCommand.Cancel => "draft-cancelled",
+                 _ => null
+             };
+-            if (topic is not null && subscribers
+-                .Where(s => s.Accepts(topic) && (topic != "shipment" || s.IncludesShipment(next.Remaining)))
+-                .Select(s => s.Id).ToArray() is { Length: > 0 } pending)
++            if (topic is not null)
+             {
++                var pending = subscribers
++                    .Where(s => s.Accepts(topic) && (topic != "shipment" || s.IncludesShipment(next.Remaining)))
++                    .Select(s => s.Id).ToArray();
++                if (pending.Length == 0 && topic != "shipment") return new OrderDecision(next, true);
+                 await using var enqueue = new NpgsqlCommand(
+                     "INSERT INTO shipment_outbox(order_id,quantity,remaining,topic,pending) VALUES($1,$2,$3,$4,$5)", connection, transaction);
+                 enqueue.Parameters.AddWithValue(id);
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -43,6 +43,23 @@
+ HostSetup.Configure(app);
+ var customer = app.Services.GetRequiredService<ShipmentCustomer>();
+ await customer.Initialize();
++await Subscriber.Enroll(app.Services.GetRequiredService<NpgsqlDataSource>(), subscribers, async (s, db, tx) =>
++{
++    await using var anchor = new NpgsqlCommand(
++        "SELECT position FROM shipment_outbox WHERE event_id=$1 AND topic='shipment'", db, tx);
++    anchor.Parameters.AddWithValue(Guid.Parse(s.ReplayAfter!));
++    if (await anchor.ExecuteScalarAsync() is not long start)
++        throw new InvalidOperationException("Unknown shipment boundary.");
++    await using var replay = new NpgsqlCommand("""
++        UPDATE shipment_outbox SET pending=array_append(pending, $1)
++         WHERE position > $2 AND topic='shipment' AND NOT ($1=ANY(pending))
++           AND ($3='all' OR ($3='partial' AND remaining>0) OR ($3='final' AND remaining=0))
++        """, db, tx);
++    replay.Parameters.AddWithValue(s.Id);
++    replay.Parameters.AddWithValue(start);
++    replay.Parameters.AddWithValue(s.ShipmentFilter);
++    await replay.ExecuteNonQueryAsync();
++});
+ app.MapWebhookOperations(customer.History, customer.Redeliver);
+ // The local fixture has one host-provided identity/scope. It exposes no seed,
+ // reset or arbitrary SQL route, and never derives identity from request JSON.

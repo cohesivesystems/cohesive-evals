@@ -1,0 +1,11 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs
+@@ -81,5 +81,7 @@
+                     continue;
+                 var ordered = projected && orderedStarts?.Contains(first.Id) == true;
+-                var limit = ordered ? MaxOrderedCreations : MaxCreationChain;
++                // Test-only control, sampled once at registration before any timed calls.
++                var split = AppContext.TryGetSwitch("Placement.SplitWrites", out var enabled) && enabled;
++                var limit = ordered && !split ? MaxOrderedCreations : MaxCreationChain;
+                 List<Step> steps = [];
+                 HashSet<SqlQualifiedTable> tables = [];

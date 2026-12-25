@@ -1,0 +1,57 @@
+diff --git a/src/Fulfillment.Application/PaymentAuthorization.cs b/src/Fulfillment.Application/PaymentAuthorization.cs
+index 4327d60..ee86bcf 100644
+--- a/src/Fulfillment.Application/PaymentAuthorization.cs
++++ b/src/Fulfillment.Application/PaymentAuthorization.cs
+@@ -11,8 +11,7 @@ public sealed record PaymentDisposition(PaymentAuthorizationState State, string
+ 
+ [DomainEntity(typeof(FulfillmentDomain), "example/payment-authorization")]
+ public sealed record PaymentAuthorization(
+-    string OrderId, [property: JsonPropertyName(FulfillmentDomain.PartitionField)] string Partition,
+-    long AmountMinor, string ProviderKey,
++    string OrderId, string Partition, long AmountMinor, string ProviderKey,
+     PaymentAuthorizationState State, string Reference)
+ {
+     internal static Transition<PaymentAuthorization, PaymentDisposition, bool> DefineCompletion(
+diff --git a/src/Fulfillment.Application/PaymentSettlement.cs b/src/Fulfillment.Application/PaymentSettlement.cs
+index 90c7f44..0994799 100644
+--- a/src/Fulfillment.Application/PaymentSettlement.cs
++++ b/src/Fulfillment.Application/PaymentSettlement.cs
+@@ -1,4 +1,3 @@
+-using System.Text.Json.Serialization;
+ using Cohesive.Integrations.Authoring;
+ using Cohesive.Transitions.Authoring;
+ using Cohesive.Transitions.IR;
+@@ -9,7 +8,7 @@ namespace Fulfillment.Application;
+ 
+ [DomainEntity(typeof(FulfillmentDomain), "example/payment-settlement")]
+ public sealed record PaymentSettlement(
+-    string OrderId, [property: JsonPropertyName(FulfillmentDomain.PartitionField)] string Partition,
++    string OrderId, string Partition,
+     string AuthorizationReference, string CaptureKey, string RefundKey,
+     bool RefundRequested, string CaptureReference, string RefundReference);
+ 
+diff --git a/src/Fulfillment.Application/PaymentSettlementEndpoints.cs b/src/Fulfillment.Application/PaymentSettlementEndpoints.cs
+index 8c5f873..bec4755 100644
+--- a/src/Fulfillment.Application/PaymentSettlementEndpoints.cs
++++ b/src/Fulfillment.Application/PaymentSettlementEndpoints.cs
+@@ -62,6 +62,6 @@ internal sealed class SettlementApi : ApiBindingModel
+             .Build();
+ 
+         Bindings.BindAtomic(new("fulfillment", FulfillmentStoragePolicy.LocalPartition),
+-            new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)), service);
++            new IdentityServiceInvocationAuthorization("demo", new(nameof(PaymentSettlement.Partition))), service);
+     }
+ }
+diff --git a/src/Fulfillment.Application/SettlementStorage.cs b/src/Fulfillment.Application/SettlementStorage.cs
+index cee4d45..605c45e 100644
+--- a/src/Fulfillment.Application/SettlementStorage.cs
++++ b/src/Fulfillment.Application/SettlementStorage.cs
+@@ -15,7 +15,7 @@ internal sealed class SettlementStorage(NpgsqlDataSource database, FulfillmentDo
+     static PostgresPersistenceRegistration Bind(FulfillmentDomain domain, NpgsqlDataSource database)
+     {
+         var payments = new PostgresEntityMappingConvention(JsonNamingPolicy.SnakeCaseLower,
+-            nameof(PaymentSettlement.OrderId), FulfillmentDomain.PartitionField, "partition_key");
++            nameof(PaymentSettlement.OrderId), nameof(PaymentSettlement.Partition), "partition_key");
+         return PostgresPersistenceBindings.Define(new("orders"), storage =>
+         {
+             storage.Entity(domain.Orders, new FulfillmentPostgresMappings(domain).Orders);

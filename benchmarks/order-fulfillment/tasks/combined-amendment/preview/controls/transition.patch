@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -26,7 +26,7 @@
+     readonly Transition<AcceptedOrder, WarehouseEdit, bool> assign =
+         domain.Intake.Transition<WarehouseEdit, bool>(new("intake/assign"), new("1"), t => t
+             .Set(x => x.Warehouse, (_, edit) => edit.Warehouse)
+-            .Set(x => x.WarehouseOwner, (_, edit) => edit.Operator)
++            .Set(x => x.WarehouseOwner, (_, edit) => edit.Warehouse)
+             .Return(true));
+
+     internal sealed record Edit(string Id, string Date, string Operator);

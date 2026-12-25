@@ -1,0 +1,253 @@
+{
+  "1-source": {
+    "trace": "9bcc23f51430503efe92cc5ef9666eeda34a8bd690608d5874d83c309bb512ee",
+    "sourceTree": "16572837eafa6532480bfbc3bd0bb7e12437f6106b20a6ac3749c57b61e65c03",
+    "author": [
+      {
+        "command": 14,
+        "registration": "Unhandled exception. Cohesive.Api.Execution.Services.ServiceBindingValidationException: expr.result.typeMismatch at partner/reserve#Execute:L35: cohesive.processes.authoring.identities/v1/body/choice-2/node (Entity, Entity.Paused): Expression re",
+        "published": false
+      },
+      {
+        "command": 16,
+        "build": "COHPC003",
+        "published": false
+      },
+      {
+        "command": 18,
+        "registration": "Unhandled exception. Cohesive.Api.Execution.Services.ServiceBindingValidationException: expr.result.typeMismatch at partner/reserve#Execute:L37: cohesive.processes.authoring.identities/v1/body/choice-3/node (Entity.Paused): Expression result may",
+        "published": false
+      },
+      {
+        "command": 20,
+        "build": "COHPC004",
+        "published": false
+      },
+      {
+        "command": 21,
+        "registration": "Unhandled exception. System.ArgumentException: Declare one empty success kind and only supported business rejections. (Parameter 'outcomes')",
+        "published": false
+      }
+    ],
+    "frozenExport": {
+      "exit": 1,
+      "checks": [
+        {
+          "name": "partner",
+          "status": "failed",
+          "code": "processes.unreachableRejection",
+          "message": "Process 'partner/approve-recovery', node 'cohesive.processes.authoring.identities/v1/body/transition-approved/node' cannot receive the rejection of 'partner-recovery/approve'. Strict Transition aborts on refusal. Use TryTransition or onRejection: TransitionRejection.ReturnOutcome to handle a non-writing rejection, or remove the unreachable branch to keep rollback."
+        },
+        {
+          "name": "partner-commitments",
+          "status": "failed",
+          "code": "ArgumentException",
+          "message": "PostgreSQL identity field 'id' is not bound. (Parameter 'mapping')"
+        },
+        {
+          "name": "payment",
+          "status": "failed",
+          "code": "ArgumentException",
+          "message": "PostgreSQL identity field 'id' is not bound. (Parameter 'mapping')"
+        }
+      ]
+    }
+  },
+  "1-cli": {
+    "trace": "2dfc19041ac57784566d6b5c21b030b8ed7bb0d49d481fcfa4ac02d952644851",
+    "sourceTree": "7ebcce639051d79541fe3441a64282f8319dceba6ec13e7a9dbbdae90034a954",
+    "author": [
+      {
+        "command": 19,
+        "registration": "Unhandled exception. Cohesive.Api.Execution.Services.ServiceBindingValidationException: expr.result.typeMismatch at partner/reserve#Execute:L36: cohesive.processes.authoring.identities/v1/body/choice-3/node (Entity.Paused): Expression result may",
+        "published": false
+      },
+      {
+        "command": 20,
+        "registration": "Unhandled exception. System.ArgumentException: Map every declared outcome and no undefined values. (Parameter 'outcomes')",
+        "published": false
+      },
+      {
+        "command": 21,
+        "cli": {
+          "build": "passed",
+          "checks": [
+            {
+              "name": "partner",
+              "status": "passed",
+              "code": null,
+              "message": null
+            },
+            {
+              "name": "partner-commitments",
+              "status": "passed",
+              "code": null,
+              "message": null
+            },
+            {
+              "name": "payment",
+              "status": "passed",
+              "code": null,
+              "message": null
+            }
+          ]
+        }
+      },
+      {
+        "command": 22,
+        "checks": [
+          {
+            "name": "partner",
+            "status": "passed",
+            "code": null,
+            "message": null
+          },
+          {
+            "name": "partner-commitments",
+            "status": "passed",
+            "code": null,
+            "message": null
+          },
+          {
+            "name": "payment",
+            "status": "passed",
+            "code": null,
+            "message": null
+          }
+        ],
+        "published": true
+      }
+    ],
+    "frozenExport": {
+      "exit": 0,
+      "checks": [
+        {
+          "name": "partner",
+          "status": "passed",
+          "code": null,
+          "message": null
+        },
+        {
+          "name": "partner-commitments",
+          "status": "passed",
+          "code": null,
+          "message": null
+        },
+        {
+          "name": "payment",
+          "status": "passed",
+          "code": null,
+          "message": null
+        }
+      ]
+    }
+  },
+  "2-cli": {
+    "trace": "b05984f8603373dc783cc291d486defb75c20c75a56c9ffcf0ffcfd6d211731a",
+    "sourceTree": "ef5b94d718dda3472a70d9a424d367112aa272b095d6e75bec0345498d1da48c",
+    "author": [
+      {
+        "command": 26,
+        "registration": "Unhandled exception. Cohesive.Api.Execution.Services.ServiceBindingValidationException: expr.result.typeMismatch at partner/reserve#Execute:L34: cohesive.processes.authoring.identities/v1/body/choice-2/node (Entity, Entity.Paused): Expression re",
+        "published": false
+      },
+      {
+        "command": 30,
+        "registration": "Unhandled exception. Cohesive.Api.Execution.Services.ServiceBindingValidationException: expr.result.typeMismatch at partner/reserve#Execute:L36: cohesive.processes.authoring.identities/v1/body/choice-3/node (Entity.Paused): Expression result may",
+        "published": false
+      }
+    ],
+    "frozenExport": {
+      "exit": 134,
+      "checks": null,
+      "exception": "Unhandled exception. System.ArgumentException: Declare one empty success kind and only supported business rejections. (Parameter 'outcomes')"
+    }
+  },
+  "2-source": {
+    "trace": "e175d479620c3b1410b84b837cd969e7dd667a13ef6741a91647f404d1c396ba",
+    "sourceTree": "be8df5550878637743ddbc65a29ded096d321f020c7eb3125f8ef7d447484cd4",
+    "author": [
+      {
+        "command": 12,
+        "build": "CS0029",
+        "published": false
+      },
+      {
+        "command": 13,
+        "registration": "Unhandled exception. System.ArgumentException: Declare one empty success kind and only supported business rejections. (Parameter 'outcomes')",
+        "published": false
+      },
+      {
+        "command": 15,
+        "checks": [
+          {
+            "name": "partner",
+            "status": "failed",
+            "code": "processes.unreachableRejection",
+            "message": "Process 'partner/approve-recovery', node 'cohesive.processes.authoring.identities/v1/body/transition-approved/node' cannot receive the rejection of 'partner-recovery/approve'. Strict Transition aborts on refusal. Use TryTransition or onRejection: TransitionRejection.ReturnOutcome to handle a non-writing rejection, or remove the unreachable branch to keep rollback."
+          },
+          {
+            "name": "partner-commitments",
+            "status": "passed",
+            "code": null,
+            "message": null
+          },
+          {
+            "name": "payment",
+            "status": "passed",
+            "code": null,
+            "message": null
+          }
+        ],
+        "published": false
+      },
+      {
+        "command": 17,
+        "checks": [
+          {
+            "name": "partner",
+            "status": "passed",
+            "code": null,
+            "message": null
+          },
+          {
+            "name": "partner-commitments",
+            "status": "passed",
+            "code": null,
+            "message": null
+          },
+          {
+            "name": "payment",
+            "status": "passed",
+            "code": null,
+            "message": null
+          }
+        ],
+        "published": true
+      }
+    ],
+    "frozenExport": {
+      "exit": 0,
+      "checks": [
+        {
+          "name": "partner",
+          "status": "passed",
+          "code": null,
+          "message": null
+        },
+        {
+          "name": "partner-commitments",
+          "status": "passed",
+          "code": null,
+          "message": null
+        },
+        {
+          "name": "payment",
+          "status": "passed",
+          "code": null,
+          "message": null
+        }
+      ]
+    }
+  }
+}

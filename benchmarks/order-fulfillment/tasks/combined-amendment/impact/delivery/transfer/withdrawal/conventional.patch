@@ -1,0 +1,82 @@
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -33,4 +33,13 @@
+             if (impact.Status == "NoProvider") return Results.Conflict();
+
++            if (from != assignment.Warehouse)
++            {
++                await using var pending = new NpgsqlCommand("""
++                    SELECT status FROM transfers WHERE order_id=$1 ORDER BY sequence DESC LIMIT 1
++                    """, connection, tx);
++                pending.Parameters.AddWithValue(id);
++                if (await pending.ExecuteScalarAsync(ct) is string phase && phase != "Transferred")
++                    return Results.Conflict();
++            }
+             await using var update = new NpgsqlCommand(
+                 "UPDATE partner_orders SET warehouse=$2, warehouse_owner=$3 WHERE order_id=$1", connection, tx);
+@@ -58,4 +67,26 @@
+             return Results.NoContent();
+         });
++        app.MapPost("/orders/{id}/warehouse/transfer/{eventId}/cancel",
++            async (string id, string eventId, ClaimsPrincipal user, CancellationToken ct) =>
++        {
++            if (!user.HasClaim("origin", "console")) return Results.StatusCode(403);
++            await using var withdraw = database.CreateCommand("""
++                UPDATE transfers SET status = CASE WHEN event_id=$2 AND status='Reserving'
++                    THEN 'Cancelling' ELSE status END
++                WHERE sequence=(SELECT max(sequence) FROM transfers WHERE order_id=$1)
++                RETURNING event_id, status
++                """);
++            withdraw.Parameters.AddWithValue(id);
++            withdraw.Parameters.AddWithValue(eventId);
++            await using var row = await withdraw.ExecuteReaderAsync(ct);
++            if (!await row.ReadAsync(ct)) return Results.NotFound();
++            if (row.GetString(0) != eventId) return Results.Conflict();
++            return row.GetString(1) switch
++            {
++                "Cancelling" => Results.Accepted(),
++                "Cancelled" => Results.NoContent(),
++                _ => Results.Conflict()
++            };
++        });
+         app.MapGet("/orders/{id}/warehouse/transfer", async (string id, ClaimsPrincipal user, CancellationToken ct) =>
+         {
+--- a/src/Fulfillment.Application/TransferWorker.cs
++++ b/src/Fulfillment.Application/TransferWorker.cs
+@@ -23,5 +23,5 @@
+                 await using (var query = database.CreateCommand("""
+                     SELECT event_id, order_id, origin, destination, provider, quantity, status, ticket
+-                    FROM transfers WHERE status IN ('Reserving','Releasing','Compensating') ORDER BY sequence
++                    FROM transfers WHERE status IN ('Reserving','Releasing','Compensating','Cancelling') ORDER BY sequence
+                     """))
+                 await using (var row = await query.ExecuteReaderAsync(ct))
+@@ -48,5 +48,5 @@
+     async Task Advance(HttpClient client, Pending item, CancellationToken ct)
+     {
+-        var action = item.Status switch { "Reserving" => "reserve", "Releasing" => "release", _ => "undo" };
++        var action = item.Status switch { "Cancelling" when item.Ticket == "" => "reserve", "Reserving" => "reserve", "Releasing" => "release", _ => "undo" };
+         using var request = new HttpRequestMessage(HttpMethod.Post, action)
+         {
+@@ -61,4 +61,7 @@
+         var next = (action, receipt.Reference) switch
+         {
++            ("reserve", "Refused") when item.Status == "Cancelling" => "Cancelled",
++            ("reserve", _) when item.Status == "Cancelling" => "Cancelling",
++            ("undo", "Undone") when item.Status == "Cancelling" => "Cancelled",
+             ("reserve", "Refused") => "Declined",
+             ("reserve", _) => "Releasing",
+@@ -70,10 +73,12 @@
+         if (next is null) return;
+         await using var update = database.CreateCommand("""
+-            UPDATE transfers SET status=$3, ticket=$4 WHERE event_id=$1 AND status=$2
++            UPDATE transfers SET status=$3, ticket=$4 WHERE event_id=$1 AND status=$2 AND ticket=$5
+             """);
+         update.Parameters.AddWithValue(item.EventId);
+         update.Parameters.AddWithValue(item.Status);
+         update.Parameters.AddWithValue(next);
+-        update.Parameters.AddWithValue(next == "Releasing" ? receipt.Reference : item.Ticket);
++        update.Parameters.AddWithValue(action == "reserve" && receipt.Reference != "Refused"
++            ? receipt.Reference : item.Ticket);
++        update.Parameters.AddWithValue(item.Ticket);
+         await update.ExecuteNonQueryAsync(ct);
+     }

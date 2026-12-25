@@ -1,0 +1,299 @@
+--- a/src/native.mjs
++++ b/src/native.mjs
+@@ -1,4 +1,4 @@
+-import { warehouse, Cancel, CancelIfFree } from "./partner.js";
++import { warehouse, watchPartner, Reservation, Cancel, CancelAndRelease } from "./partner.js";
+ import { Effect, Schema } from "effect";
+ import { runtimeFor } from "./host.mjs";
+ import { Action, ImportOrder, Move, ReleaseQuantity, Quantity, Ship, Shipment } from "./order.js";
+@@ -44,12 +44,16 @@
+     const orders = yield* Shipment;
+     // Retrying a rolled-back projection must not re-import stale warehouse state.
+     if (pending) yield* orders.send(new ImportOrder({ id, snapshot }), { commandId: pending });
+-    const send = command?.action === "cancel"
+-      ? (yield* CancelIfFree).send(new Cancel({ id }))
++    const cancelling = command?.action === "cancel";
++    const partner = cancelling && (yield* Reservation);
++    const closed = partner && (yield* partner.get(Reservation.ref(id))).release;
++    const send = cancelling
++      ? (yield* CancelAndRelease).send(new Cancel({ id }))
+       : command && orders.send(command);
+     const denied = send && (yield* send.pipe(
+       Effect.as(false), Effect.catchTag("Denied", () => Effect.succeed(true))));
+-    return { denied, state: yield* orders.get(Shipment.ref(id)) };
++    const releasing = partner && !closed && (yield* partner.get(Reservation.ref(id))).releasing;
++    return { denied, releasing, state: yield* orders.get(Shipment.ref(id)) };
+   }));
+ }
+ 
+@@ -63,6 +67,7 @@
+ export async function runOrder(db, id, action, body) {
+   // Commit membership before sending any command so a killed mirror can be repaired.
+   await db.query("INSERT INTO native_members SELECT id FROM orders WHERE id=$1 ON CONFLICT DO NOTHING", [id]);
++  if (action === "cancel") await watchPartner(db, id);
+   const tx = await db.connect();
+   let committed = false;
+   try {
+@@ -79,7 +84,7 @@
+       command = new Move({ id, action });
+     }
+     const { native_pending, ...snapshot } = source;
+-    const { state: stored, denied } = await execute(id, native_pending, snapshot, command);
++    const { state: stored, denied, releasing } = await execute(id, native_pending, snapshot, command);
+     const state = { released: 0, ...stored };
+     if (native_pending || Object.keys(snapshot).some(k => state[k] !== snapshot[k])) {
+       await tx.query("SET LOCAL fulfillment.mirror = 'on'");
+@@ -88,7 +93,7 @@
+     }
+     await tx.query("COMMIT");
+     committed = true;
+-    return { code: denied ? 409 : 200, order: { id, ...state } };
++    return { code: denied ? 409 : releasing ? 202 : 200, order: { id, ...state } };
+   } finally {
+     try { if (!committed) await tx.query("ROLLBACK"); } finally { tx.release(); }
+   }
+--- a/src/partner.ts
++++ b/src/partner.ts
+@@ -8,7 +8,7 @@
+ 
+ const fields = { sku: Schema.String, quantity: Quantity.fields.quantity };
+ const Provider = Schema.Literals(["North", "South"]);
+-const endpoints = { North: "http://127.0.0.1:8181/reservations", South: "http://127.0.0.1:8182/reservations" };
++const endpoints = { North: "http://127.0.0.1:8181", South: "http://127.0.0.1:8182" };
+ 
+ function assignment() {
+   const index = process.argv.indexOf("--PartnerSite");
+@@ -26,7 +26,13 @@
+ 
+ export class Requested extends Domain.Event("Requested", request) {}
+ export class Confirmed extends Domain.Event("Confirmed", receipt) {}
++export class ReleaseRequested extends Domain.Event("ReleaseRequested", {}) {}
++export class Released extends Domain.Event("Released", receipt) {}
+ export class Conflict extends Domain.Rejection("ReservationConflict", {}) {}
++export class RecordRelease extends Domain.Command("RecordRelease", {
++  input: { id: Schema.String, key: Schema.String, original: Schema.String, ...receipt },
++  events: [Released], rejects: [Conflict]
++}) {}
+ export class Reserve extends Domain.Command("Reserve", {
+   input: { id: Schema.String, ...request, provider: Provider }, events: [Requested], rejects: [Conflict]
+ }) {}
+@@ -35,11 +41,18 @@
+ }) {}
+ 
+ export class Reservation extends Domain.Aggregate("Reservation", {
+-  id: Schema.String, commands: [Confirm], events: [Requested, Confirmed],
+-  state: Schema.Struct({ intent: Schema.NullOr(Intent), reference: Schema.NullOr(Schema.String) }),
++  id: Schema.String, commands: [Confirm, RecordRelease], events: [Requested, Confirmed, ReleaseRequested, Released],
++  state: Schema.Struct({ intent: Schema.NullOr(Intent), reference: Schema.NullOr(Schema.String),
++    releasing: Schema.optional(Schema.Boolean), release: Schema.optional(Schema.String) }),
+   initial: { intent: null, reference: null },
+   keyOf: command => command.id,
+   decide: {
++    RecordRelease: (state, { key, original, reference }) => {
++      if (!state.releasing || state.intent?.key !== key || state.reference !== original || !reference)
++        return new Conflict();
++      if (!state.release) return [new Released({ reference })];
++      return state.release === reference ? [] : new Conflict();
++    },
+     Confirm: (state, { key, reference }) => {
+       if (state.intent?.key !== key || !reference) return new Conflict();
+       if (state.reference === null) return [new Confirmed({ reference })];
+@@ -48,6 +61,8 @@
+   },
+   evolve: {
+     Requested: (_, { key, sku, quantity, provider }) => ({ intent: { key, sku, quantity, provider }, reference: null }),
++    ReleaseRequested: state => ({ ...state, releasing: true }),
++    Released: (state, { reference }) => ({ ...state, release: reference }),
+     Confirmed: (state, { reference }) => ({ ...state, reference })
+   }
+ }) {}
+@@ -66,25 +81,28 @@
+ }) {}
+ 
+ export class Cancel extends Domain.Command("Cancel", {
+-  input: { id: Schema.String }, events: [StatusChanged], rejects: [Denied]
+-}) {}
+-export class CancelIfFree extends Domain.Decision(Cancel, {
++  input: { id: Schema.String }, events: [StatusChanged, ReleaseRequested], rejects: [Denied]
++}) {}
++export class CancelAndRelease extends Domain.Decision(Cancel, {
+   reads, keyOf,
+   decide: ({ order, partner }) => {
+-    if (partner.state.intent) return new Denied();
+     const outcome = cancel(order.state);
+     if (outcome instanceof Denied) return outcome;
+-    return outcome.map(event => order.record(event));
++    const changes = order.state.status === "Cancelled" ? [] : outcome.map(event => order.record(event));
++    if (!partner.state.intent || partner.state.releasing) return changes;
++    return [...changes, partner.record(new ReleaseRequested({}))];
+   }
+ }) {}
+ 
+ class Inventory extends Domain.ExternalSystem("Inventory", {
++  release: { args: { orderId: Schema.String, ...request, original: Schema.String }, success: receipt },
+   reserve: { args: { orderId: Schema.String, ...request }, success: receipt }
+ }) {}
+ 
+-function reserve(orderId: string, { sku, quantity, key, provider = "North" }: typeof Intent.Type) {
++function deliver(orderId: string, intent: typeof Intent.Type, original?: string) {
++  const { sku, quantity, key, provider = "North" } = intent;
+   return Effect.promise(async () => {
+-    const url = endpoints[provider];
++    const url = endpoints[provider] + (original ? "/releases" : "/reservations");
+     const options = { signal: AbortSignal.timeout(1000), redirect: "error" as const };
+     let response = await fetch(url + "/by-key/" + encodeURIComponent(key), options);
+     const submit = response.status === 404;
+@@ -92,7 +110,7 @@
+       await response.body?.cancel();
+       response = await fetch(url, {
+         ...options, method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+-        body: JSON.stringify({ orderId, sku, quantity })
++        body: JSON.stringify(original ? { orderId, reservationReference: original } : { orderId, sku, quantity })
+       });
+     }
+     if (response.status !== 200 && !(submit && response.status === 201)) {
+@@ -106,34 +124,44 @@
+ }
+ 
+ const liveInventory = Inventory.toLayer(Effect.succeed({
+-  reserve: ({ orderId, ...intent }) => reserve(orderId, intent)
++  reserve: ({ orderId, ...intent }) => deliver(orderId, intent),
++  release: ({ orderId, original, ...intent }) => deliver(orderId, intent, original)
+ }));
+ 
+ // Both the event handler and restart path consult the authoritative intent.
+ function settle<R>(reservations: Context.Service.Shape<typeof Reservation>, id: string,
+-    submit: (intent: typeof Intent.Type) => Effect.Effect<{ reference: string }, never, R>) {
++    submit: (intent: typeof Intent.Type, original?: string) => Effect.Effect<{ reference: string }, never, R>) {
+   return Effect.gen(function* () {
+     const { intent, reference } = yield* reservations.get(Reservation.ref(id));
+-    if (!intent) return false;
++    if (!intent) return;
+     if (reference === null) {
+       const result = yield* submit(intent);
+       yield* reservations.send(new Confirm({ id, key: intent.key, ...result })).pipe(Effect.orDie);
+     }
+-    return true;
++    // A cancellation can commit while the original request is in flight.
++    const current = yield* reservations.get(Reservation.ref(id));
++    if (current.releasing && current.reference && !current.release) {
++      const result = yield* submit(intent, current.reference);
++      yield* reservations.send(new RecordRelease({
++        id, key: intent.key, original: current.reference, ...result
++      })).pipe(Effect.orDie);
++    }
+   });
+ }
+ 
+ const retry = Schedule.spaced("200 millis");
+-class Deliver extends Domain.Policy("Deliver", { from: Reservation, on: [Requested] }) {}
++class Deliver extends Domain.Policy("Deliver", { from: Reservation, on: [Requested, ReleaseRequested] }) {}
+ const delivery = Deliver.toLayer(Effect.gen(function* () {
+   const inventory = yield* Inventory;
+   const reservations = yield* Reservation;
+   return ({ source: { id } }) =>
+-    settle(reservations, id, intent => inventory.reserve({ orderId: id, ...intent })).pipe(Effect.asVoid);
++    settle(reservations, id, (intent, original) => original
++      ? inventory.release({ orderId: id, ...intent, original })
++      : inventory.reserve({ orderId: id, ...intent })).pipe(Effect.asVoid);
+ }), { retry }).pipe(Layer.provide(liveInventory));
+ 
+ class Warehouse extends Domain.Model("Fulfillment", {
+-  aggregates: [Shipment, Reservation], decisions: [Admit, CancelIfFree], policies: [Deliver]
++  aggregates: [Shipment, Reservation], decisions: [Admit, CancelAndRelease], policies: [Deliver]
+ }) {}
+ export const warehouse = Warehouse.layer(delivery);
+ 
+@@ -141,18 +169,27 @@
+ const path = "/orders/:id/partner-reservation";
+ 
+ type Run = <A>(effect: Effect.Effect<A, never, Context.Service.Identifier<typeof Reservation> | Context.Service.Identifier<typeof Admit>>) => Promise<A>;
++
++// An older sweep must not delete the recovery marker of a concurrent command.
++export async function watchPartner(db: pg.Pool, id: string) {
++  await db.query(`
++    INSERT INTO reservation_members (id) SELECT id FROM orders WHERE id=$1
++    ON CONFLICT (id) DO UPDATE SET revision = reservation_members.revision + 1`, [id]);
++}
+ 
+ export async function registerPartner(app: FastifyInstance, db: pg.Pool, run: Run, sync: (id: string) => Promise<number>) {
+   const provider = assignment();
+   // A killed policy can leave its outbox lease held for 60s. Index only IDs
+   // before admission and recover from aggregate state on this single host.
+   await db.query("CREATE TABLE IF NOT EXISTS reservation_members (id text PRIMARY KEY REFERENCES orders)");
+-  const { rows } = await db.query<{ id: string }>("SELECT id FROM reservation_members");
++  await db.query("ALTER TABLE reservation_members ADD COLUMN IF NOT EXISTS revision bigint NOT NULL DEFAULT 0");
++  const { rows } = await db.query<{ id: string, revision: string }>("SELECT id, revision FROM reservation_members");
+   void run(Effect.gen(function* () {
+     const reservations = yield* Reservation;
+-    yield* Effect.forEach(rows, ({ id }) => Effect.gen(function* () {
+-      const done = yield* settle(reservations, id, intent => reserve(id, intent));
+-      if (done) yield* Effect.promise(() => db.query("DELETE FROM reservation_members WHERE id=$1", [id]));
++    yield* Effect.forEach(rows, ({ id, revision }) => Effect.gen(function* () {
++      yield* settle(reservations, id, (intent, original) => deliver(id, intent, original));
++      yield* Effect.promise(() => db.query(
++        "DELETE FROM reservation_members WHERE id=$1 AND revision=$2", [id, revision]));
+     }).pipe(Effect.catchDefect(Effect.fail), Effect.retry(retry), Effect.orDie),
+     { concurrency: 8, discard: true });
+   })).catch(error => app.log.error(error));
+@@ -160,7 +197,7 @@
+   app.post<Path>(path, async ({ params: { id }, body }, reply) => {
+     if (!Schema.is(Body)(body) || !body.sku.trim()) return reply.code(400).send();
+     if (await sync(id) === 404) return reply.code(404).send();
+-    await db.query("INSERT INTO reservation_members VALUES ($1) ON CONFLICT DO NOTHING", [id]);
++    await watchPartner(db, id);
+     const command = new Reserve({ id, provider, key: randomUUID(), sku: body.sku, quantity: body.quantity });
+     const status = await run(Effect.gen(function* () {
+       const admit = yield* Admit;
+@@ -175,6 +212,8 @@
+       return yield* reservations.get(Reservation.ref(id));
+     }));
+     if (!state.intent) return reply.code(404).send();
++    if (state.release) return { state: "Released", reference: state.reference, revision: 2, releaseReference: state.release };
++    if (state.releasing) return { state: "Releasing", reference: state.reference, revision: state.reference ? 1 : 0 };
+     return state.reference === null
+       ? { state: "Pending", reference: null, revision: 0 }
+       : { state: "Reserved", reference: state.reference, revision: 1 };
+--- a/tests/partner.test.js
++++ b/tests/partner.test.js
+@@ -2,10 +2,10 @@
+ import * as Domain from "@alchemy.run/domain";
+ import { Story } from "@alchemy.run/domain/Story";
+ import { Effect } from "effect";
+-import { Denied, Shipment } from "../dist/order.js";
+-import { Cancel, CancelIfFree, Admit, Reservation, Reserve, Requested, Confirm, Confirmed, Conflict } from "../dist/partner.js";
++import { Shipment, StatusChanged } from "../dist/order.js";
++import { Cancel, CancelAndRelease, Admit, Reservation, Reserve, Requested, Confirm, Confirmed, Conflict, ReleaseRequested, RecordRelease, Released } from "../dist/partner.js";
+ 
+-class Decisions extends Domain.Model("Decisions", { aggregates: [Shipment, Reservation], decisions: [Admit, CancelIfFree] }) {}
++class Decisions extends Domain.Model("Decisions", { aggregates: [Shipment, Reservation], decisions: [Admit, CancelAndRelease] }) {}
+ 
+ test("a route change cannot replace a pending intent or its receipt", async () => {
+   const id = "order";
+@@ -17,9 +17,10 @@
+     Story.when(new Reserve({ id, ...first })),
+     Story.then(ref, new Requested(first)),
+     Story.when(new Cancel({ id })),
+-    Story.rejected(new Denied()),
++    Story.then(Shipment.ref(id), new StatusChanged({ status: "Cancelled" })),
++    Story.then(ref, new ReleaseRequested({})),
+     Story.when(new Reserve(retry)),
+-    Story.state(ref, { intent: first, reference: null }),
++    Story.state(ref, { intent: first, releasing: true, reference: null }),
+     Story.when(new Reserve({ ...retry, quantity: 1 })),
+     Story.rejected(new Conflict()),
+     Story.when(new Confirm({ ...confirmation, key: retry.key })),
+@@ -29,8 +30,11 @@
+     Story.when(new Confirm({ ...confirmation, reference: "changed" })),
+     Story.rejected(new Conflict()),
+     Story.when(new Cancel({ id })),
+-    Story.rejected(new Denied()),
++    Story.when(new RecordRelease({ id, key: first.key, original: "foreign", reference: "receipt" })),
++    Story.rejected(new Conflict()),
++    Story.when(new RecordRelease({ id, key: first.key, original: "original", reference: "receipt" })),
++    Story.then(ref, new Released({ reference: "receipt" })),
+     Story.when(new Reserve(retry)),
+-    Story.state(ref, { intent: first, reference: "original" })
++    Story.state(ref, { intent: first, releasing: true, reference: "original", release: "receipt" })
+   ));
+ });
