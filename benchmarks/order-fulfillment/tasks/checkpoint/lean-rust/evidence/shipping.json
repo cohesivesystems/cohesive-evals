@@ -1,0 +1,57 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "checks": [
+      "offline coverage",
+      "offline equivalence",
+      "pack",
+      "hold",
+      "ship-held",
+      "restart-held",
+      "release",
+      "ship-one",
+      "ship-final-two"
+    ],
+    "routes": [
+      "Draft-submit",
+      "Draft-cancel",
+      "Draft-pack",
+      "Draft-unpack",
+      "Submitted-submit",
+      "Submitted-cancel",
+      "Submitted-pack",
+      "Submitted-unpack",
+      "Packed-submit",
+      "Packed-cancel",
+      "Packed-pack",
+      "Packed-unpack",
+      "Cancelled-submit",
+      "Cancelled-cancel",
+      "Cancelled-pack",
+      "Cancelled-unpack",
+      "missing-submit",
+      "missing-cancel",
+      "missing-pack",
+      "missing-unpack"
+    ],
+    "offline": {
+      "paths": 130,
+      "steps": 450,
+      "differences": []
+    },
+    "traces": "1e74377c043f6536cca5902ca6097c839eb41744718c34365f2fa8b239ee2086",
+    "verifier": {
+      "full-stack/checkpoint/lean-rust/check.py": "37ebbf71c1402d2912769622daa5b12c4e31a672fd7314b5531f8015547aa3b2",
+      "full-stack/checkpoint/lean-rust/traces.py": "a7ab434a8a7e58d27b26c812ec954cdab8e574c76f41cf3752c3ac25463c4084",
+      "full-stack/checkpoint/lifecycle_checks.py": "c7f5a8d744e7957f7471c81b61ca72d66ffc5f2846fd9e40a7b2d59450480e2b",
+      "lifecycle-sequences/grade.py": "7769502d7243c5ba177cf0ed73c8190362d5cc2e9835b3bcaff988b70cfb5086",
+      "graph-v1.json": "209ca0d086adf45ad335323e92453847bff91561bd05ce7365ca7334ea061915",
+      "evolution/packed/packing_checks.py": "1fcf582c4be1318e20730725785ac7ae4ca9e929c844bffbcdbdf721cad02c95",
+      "full-stack/checkpoint/evidence-v1/conventional-invariants/report.json": "0667631249a187f2c983d14587a4064eafa7cbc48d56cf7b6739cec15f33d606",
+      "full-stack/checkpoint/evidence-v1/cohesive-invariants/report.json": "e605392832e21c07cdcb38689193fd105891398ca8196b7f1af55d318531533b"
+    },
+    "build": "1f3feb9a77f9ed5ef4a164cfdb4b7a7b1e7aca7f2d9ae6f532f84f34306812e2"
+  }
+}

@@ -9,27 +9,12 @@ import runpy
 import shutil
 import subprocess
 
+from checkpoint.lifecycle_checks import Mismatch, expect, shipping, state
 from shippable_checks import persisted_version, check_view, prove_resync
 from build import HOST_DLL, LIFECYCLE, ROOT, build, compile_suite
 from cohesive_evals.http_client import HttpClient
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture, host, kestrel_url, run
-
-
-class Mismatch(AssertionError):
-    """Name a failed observable contract separately from infrastructure errors."""
-
-    def __init__(self, name, expected, actual):
-        """Record the failed obligation and its public evidence."""
-        self.assertion = name
-        super().__init__(f'{name}: expected {expected!r}, got {actual!r}')
-
-
-def expect(name, actual, expected, checks):
-    """Record a named passing observation or fail with the actual result."""
-    if actual != expected:
-        raise Mismatch(name, expected, actual)
-    checks.append(name)
 
 
 @contextmanager
@@ -40,20 +25,6 @@ def serve(folder, output, env):
     with host(['dotnet', str(folder / HOST_DLL),
                '--urls', 'http://127.0.0.1:0'], folder, output, env) as process:
         yield HttpClient(kestrel_url(process, log, offset))
-
-
-def state(remaining, held, released=None, status='Packed'):
-    """Expected shipping observation for the one carried order, in either public schema."""
-    view = dict(id='legacy', status=status, held=held, remaining=remaining)
-    if released is not None:
-        view['released'] = released
-    return view
-
-
-def shipping(client, command='shipping', quantity=None):
-    """Call one public command or read the persisted shipping state."""
-    return client.request('GET' if command == 'shipping' else 'POST', '/orders/legacy/' + command,
-                          None if quantity is None else {'quantity': quantity})
 
 
 def problem_code(client, command, quantity):

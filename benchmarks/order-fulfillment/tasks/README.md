@@ -11,6 +11,10 @@ The [pack extension comparison](pack-extension/README.md) starts from four isola
 
 See [warehouse membership](warehouse-membership/README.md) for the three-arm authorization and recovery pilot and [two-person approval](dual-approval/README.md) for its continuation.
 
+The [standalone Lean/Rust checkpoint](checkpoint/lean-rust/README.md) qualifies
+the starting lifecycle and durable PostgreSQL deployment against the same
+public commands, offline paths and inventory invariants as the paired baseline.
+
 ## Original Cohesive development path
 
 Carry one Cohesive application and its database forward. Start from cohesive-evals `fa7d21af204308f0e4594d5fbf5bda6c78596a35` (#70), its Cohesive lifecycle reference and published SDK `0.1.0-eval.439aa6a9` (locks and package digests under `../lifecycle-sequences/replay`). The checkpoint overlay exposes and persists the existing offline shipping and hold rules. PostgreSQL image: `postgres:17.10-alpine3.24`. This is a development pass; record SDK changes and rerun the whole path on one released stack before freezing.
