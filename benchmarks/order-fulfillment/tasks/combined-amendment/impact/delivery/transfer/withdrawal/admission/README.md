@@ -19,6 +19,11 @@ are separate from the original comparison. The [routed replay](reaction/README.m
 then shares the provider lookup between assignment and activation. It retains
 the first withdrawal failure and reruns all 43 scenarios on the corrected SDK.
 
+The [named channel replay](channel/README.md) keeps the assignment as a
+transition, makes the PostgreSQL binding explicit and moves provider
+selection into one SDK policy. It passed all 43 scenarios and reproduced
+the previous replay's delivery identities and provider selections.
+
 ## What the barrier proves
 
 An order starts in west. Operator B moves it to east. While stock work

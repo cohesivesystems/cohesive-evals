@@ -2,7 +2,7 @@
 
 import unittest
 
-from replay_exclusive import HERE, REACTION, REPLAY, c2, read_json, sha
+from replay_exclusive import CHANNEL, HERE, REACTION, REPLAY, c2, read_json, sha
 import test_admission_evidence as original
 
 
@@ -60,3 +60,30 @@ class RoutedReactionEvidenceTests(ExclusiveAdmissionEvidenceTests):
         self.assertEqual(self.grade["parent"], previous["parent"])
         for key in ("sdk", "manifest", "source", "applicationPatch"):
             self.assertNotEqual(self.grade[key], previous[key], key)
+
+
+class ChannelRoutingEvidenceTests(ExclusiveAdmissionEvidenceTests):
+    """Verify the named channel and provider policy replay on the same sealed application."""
+
+    replay = CHANNEL
+
+    def test_same_parent_new_release(self):
+        """Keep the preceding reaction reference and pin distinct."""
+        previous = read_json(REACTION / "result.json")
+        self.assertEqual(self.grade["parent"], previous["parent"])
+        for key in ("sdk", "manifest", "source", "applicationPatch"):
+            self.assertNotEqual(self.grade[key], previous[key], key)
+
+    def test_event_and_provider_identity_across_replays(self):
+        """Compare deliveries independent of recipient order and provider-generated tickets."""
+        previous = read_json(REACTION / "result.json")["admissions"]
+        for label, current in self.grade["admissions"].items():
+            with self.subTest(schedule=label):
+                earlier = previous[label]
+                self.assertCountEqual(current["notifications"], earlier["notifications"])
+                self.assertEqual(self.operations(current), self.operations(earlier))
+
+    @staticmethod
+    def operations(run):
+        """Select each first provider commit with its key and chosen account label."""
+        return [(row["key"], row["body"]["provider"]) for row in run["attempts"] if row.get("fresh")]

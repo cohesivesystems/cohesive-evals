@@ -11,6 +11,7 @@ from sdk_release import upgrade
 
 REPLAY = HERE / "exclusive"
 REACTION = HERE / "reaction"
+CHANNEL = HERE / "channel"
 
 
 def prepare(previous, feed, staging, replay=REPLAY):
@@ -46,9 +47,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("root", "previous", "feed", "out"):
         parser.add_argument(name, type=Path)
-    parser.add_argument("--reaction", action="store_true", help="Use the declared route policy and its SDK pin")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--reaction", action="store_const", dest="replay", const=REACTION,
+                      help="Use the declared route policy and its SDK pin")
+    mode.add_argument("--channel", action="store_const", dest="replay", const=CHANNEL,
+                      help="Use named feeds and compiled provider routing")
+    parser.set_defaults(replay=REPLAY)
     args = parser.parse_args()
-    replay = REACTION if args.reaction else REPLAY
+    replay = args.replay
     args.out.mkdir(parents=True)
     result = dict(kind="setup")
     try:
