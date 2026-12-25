@@ -1,0 +1,69 @@
+--- a/Writes.cs
++++ b/Writes.cs
+@@ -58,2 +58,6 @@
+-    static async Task<string> Save(NpgsqlConnection connection, NpgsqlTransaction? tx, Stock item, string? fence)
++    // Match the repository's spare per SQL template while keeping each connection scoped to its write.
++    NpgsqlCommand? idleUpsert;
++    NpgsqlCommand? idleReplace;
++
++    async Task<string> Save(NpgsqlConnection connection, NpgsqlTransaction? tx, Stock item, string? fence)
+     {
+@@ -68,10 +72,43 @@
+             """;
+-        await using var cmd = new NpgsqlCommand(fence is null ? upsert : replace, connection, tx);
+-        cmd.Parameters.AddWithValue(item.Id);
+-        cmd.Parameters.AddWithValue(item.Tenant);
+-        cmd.Parameters.AddWithValue(item.Units);
+-        cmd.Parameters.AddWithValue(0L);
+-        if (fence is not null) cmd.Parameters.AddWithValue(NpgsqlDbType.Xid, uint.Parse(fence));
+-        return await cmd.ExecuteScalarAsync() is uint id ? id.ToString()
+-            : throw new ObservationConcurrencyConflictException("Stale token");
++        var sql = fence is null ? upsert : replace;
++        var cmd = (fence is null ? Interlocked.Exchange(ref idleUpsert, null)
++            : Interlocked.Exchange(ref idleReplace, null)) ?? new NpgsqlCommand(sql);
++        uint token;
++        try
++        {
++            cmd.Connection = connection;
++            cmd.Transaction = tx;
++            if (cmd.Parameters.Count == 0)
++            {
++                cmd.Parameters.AddWithValue(item.Id);
++                cmd.Parameters.AddWithValue(item.Tenant);
++                cmd.Parameters.AddWithValue(item.Units);
++                cmd.Parameters.AddWithValue(0L);
++                if (fence is not null) cmd.Parameters.AddWithValue(NpgsqlDbType.Xid, uint.Parse(fence));
++            }
++            else
++            {
++                cmd.Parameters[0].Value = item.Id;
++                cmd.Parameters[1].Value = item.Tenant;
++                cmd.Parameters[2].Value = item.Units;
++                cmd.Parameters[3].Value = 0L;
++                if (fence is not null) cmd.Parameters[4].Value = uint.Parse(fence);
++            }
++            token = await cmd.ExecuteScalarAsync() is uint id ? id
++                : throw new ObservationConcurrencyConflictException("Stale token");
++        }
++        catch
++        {
++            cmd.Dispose();
++            throw;
++        }
++        for (int index = 0; index < cmd.Parameters.Count; index++)
++            cmd.Parameters[index].Value = null;
++        cmd.Transaction = null;
++        cmd.Connection = null;
++        cmd.CommandText = sql;
++        var occupied = fence is null ? Interlocked.CompareExchange(ref idleUpsert, cmd, null)
++            : Interlocked.CompareExchange(ref idleReplace, cmd, null);
++        if (occupied is not null) cmd.Dispose();
++        return token.ToString();
+     }
+--- a/matrix.csproj
++++ b/matrix.csproj
+@@ -9,3 +9,3 @@
+   <ItemGroup>
+-    <ProjectReference Include="../sdk/src/adapters/Cohesive.Adapters.Postgres/Cohesive.Adapters.Postgres.csproj" />
++    <Reference Include="../shared/*.dll" />
+   </ItemGroup>

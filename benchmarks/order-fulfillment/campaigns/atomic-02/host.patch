@@ -1,0 +1,84 @@
+--- a/src/Fulfillment.Application/RemainderCancellation.cs
++++ b/src/Fulfillment.Application/RemainderCancellation.cs
+@@ -1,14 +1,11 @@
+ using System.Text.Json.Serialization;
+ using Cohesive.Adapters.Postgres;
+-using Cohesive.Execution;
++using Cohesive.Adapters.Postgres.Services;
+ using Cohesive.Identity;
+-using Cohesive.Model;
+ using Cohesive.Prelude;
+ using Cohesive.Processes.Authoring;
+ using Cohesive.Processes.Execution;
+-using Cohesive.Processes.IR;
+ using Cohesive.Relations.Execution;
+-using Cohesive.Storage;
+ 
+ namespace Fulfillment.Application;
+ 
+@@ -46,25 +43,23 @@
+ 
+ internal sealed class RemainderCancellation
+ {
+-    static readonly InteractionAuthorityScope Scope = new("fulfillment", FulfillmentStoragePolicy.LocalPartition);
+     readonly PostgresQueryReader<string, OrderReservationState?> balances;
+-    readonly ProcessModel<string, RemainderOutcome> model;
+-    readonly EphemeralProcessExecutor executor;
++    readonly PreparedAtomicProcess<string, RemainderOutcome> cancel;
+ 
+     public RemainderCancellation(PostgresPersistenceRegistration persistence, FulfillmentDomain domain,
+         FulfillmentQueries queries)
+     {
+         balances = persistence.Query(queries.ReservationBalance, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
+         var commands = new RemainderCommands(domain, queries);
+-        model = commands.CancelRemainder;
+         // This host uses one fixed demo identity and a single local warehouse.
+-        var binding = persistence.BindAtomic(model.Definition, Scope, model.Dependencies,
+-            (context, _) => ValueTask.FromResult(context.GetIdentityContextOrDefault() == FulfillmentDemoIdentity.Context),
+-            authorizeQuery: (context, reference, _) => ValueTask.FromResult(reference == commands.Rows.Reference &&
+-                context.GetIdentityContextOrDefault() == FulfillmentDemoIdentity.Context),
++        cancel = persistence.PrepareAtomic(commands.CancelRemainder,
++            new("fulfillment", FulfillmentStoragePolicy.LocalPartition),
++            (context, _) => ValueTask.FromResult(IsDemo(context)), timeout: TimeSpan.FromSeconds(5),
++            authorizeQuery: (context, reference, _) => ValueTask.FromResult(IsDemo(context) && reference == commands.Rows.Reference),
+             receipts: AtomicReceiptPolicy.StateOnly);
+-        executor = EphemeralProcessExecutor.BindAtomic(binding);
+     }
++
++    static bool IsDemo(OperationContext context) => context.GetIdentityContextOrDefault() == FulfillmentDemoIdentity.Context;
+ 
+     public async Task<IResult> GetBalance(string id, CancellationToken cancellationToken)
+     {
+@@ -77,28 +72,18 @@
+     public async Task<IResult> Cancel(string id, CancellationToken cancellationToken)
+     {
+         var context = OperationContext.Create(cancellationToken: cancellationToken).WithIdentityContext(FulfillmentDemoIdentity.Context);
+-        var attempt = Guid.NewGuid().ToString("N");
+-        EphemeralProcessResult result;
++        AtomicProcessExecution<RemainderOutcome> result;
+         try
+         {
+-            result = await executor.ExecuteAtomicAsync(context, new(new(attempt), new("1")),
+-                PortableValue.Concrete(model.Definition.Definition.Input, ObservationValue.FromString(id)),
+-                new(Scope, new(attempt), new(InteractionDurabilityDemand.ActivationLocal,
+-                    InteractionVisibilityDemand.ActivationLocal), model.Provenance), TimeSpan.FromSeconds(5));
++            result = await cancel.ExecuteAsync(context, id);
+         }
+         catch (EphemeralProcessExecutionException error) when (error.InnerException is PostgresNpgsqlResultRowLimitExceededException)
+         {
+             // The only bounded query projects one row per reservation. Overflow also proves a conflict.
+             return CancelConflict();
+         }
+-        if (result.Decision.Disposition != ProcessActivationDisposition.Completed)
+-        {
+-            if (result.Evidence.CompletedOperations.Values.Any(op => op.Failure?.Code == "processes.atomic.transitionRejected"))
+-                return CancelConflict();
+-            throw new InvalidOperationException(string.Join(" | ", result.Decision.Diagnostics.Select(d => d.Message)));
+-        }
+-        var outcome = result.Decision.State.Terminal!.Detail!.Value!.Value!.Value.Deserialize<RemainderOutcome>();
+-        return outcome switch
++        if (result.IsTransitionRejected) return CancelConflict();
++        return result.RequireResult() switch
+         {
+             RemainderOutcome.Missing => Results.NotFound(),
+             RemainderOutcome.Conflict => CancelConflict(),

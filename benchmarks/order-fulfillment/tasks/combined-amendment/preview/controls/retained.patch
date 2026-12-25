@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -96,7 +96,7 @@
+             var result = preview.Execute(order, edit, new("warehouse/preview"));
+             if (!result.IsAccepted || !result.Outcome) return Results.Conflict();
+
+-            var before = AssignmentOf(order);
++            var before = new Routing(skipped.Retained, skipped.ProtectedBy);
+             var after = AssignmentOf(result.State);
+             return Results.Ok(new
+             {

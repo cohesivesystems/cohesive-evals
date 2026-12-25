@@ -1,0 +1,413 @@
+{
+  "patchSha256": "83ccf8307f94ac75fe8879f6cb75725d0f619598b5c12b132e3752fd967b9c17",
+  "testPatchSha256": "18fb72d6c579a57996c65aa94e610d95dd48993c8698f1cd79cd726c19516da4",
+  "cases": [
+    {
+      "turn": 1,
+      "bucket": "shared",
+      "schedule": "overlap",
+      "restart": "yes",
+      "kind": "behavior",
+      "failures": [
+        {
+          "index": 1,
+          "status": 500,
+          "body": {
+            "code": "ExecutionFailed"
+          }
+        },
+        {
+          "index": 2,
+          "status": 500,
+          "body": {
+            "code": "ExecutionFailed"
+          }
+        },
+        {
+          "index": 3,
+          "status": 500,
+          "body": {
+            "code": "ExecutionFailed"
+          }
+        },
+        {
+          "index": 4,
+          "status": 500,
+          "body": {
+            "code": "ExecutionFailed"
+          }
+        }
+      ],
+      "conserved": true,
+      "ledger": {
+        "stock": {
+          "big": 936
+        },
+        "rows": [
+          [
+            "o0",
+            "big",
+            1
+          ],
+          [
+            "o10",
+            "big",
+            11
+          ],
+          [
+            "o11",
+            "big",
+            12
+          ],
+          [
+            "o5",
+            "big",
+            6
+          ],
+          [
+            "o6",
+            "big",
+            7
+          ],
+          [
+            "o7",
+            "big",
+            8
+          ],
+          [
+            "o8",
+            "big",
+            9
+          ],
+          [
+            "o9",
+            "big",
+            10
+          ]
+        ],
+        "submitted": [
+          "o0",
+          "o10",
+          "o11",
+          "o5",
+          "o6",
+          "o7",
+          "o8",
+          "o9"
+        ]
+      },
+      "transitionFailures": [
+        "fulfillment/reserve storage.entityTransition.operation.concurrency.conflict The entity operation could not be committed.",
+        "fulfillment/reserve storage.entityTransition.operation.concurrency.conflict The entity operation could not be committed.",
+        "fulfillment/reserve storage.entityTransition.operation.concurrency.conflict The entity operation could not be committed.",
+        "fulfillment/reserve storage.entityTransition.operation.concurrency.conflict The entity operation could not be committed."
+      ]
+    },
+    {
+      "turn": 1,
+      "bucket": "shared",
+      "schedule": "overlap",
+      "restart": "no",
+      "kind": "behavior",
+      "failures": [
+        {
+          "index": 0,
+          "status": 500,
+          "body": {
+            "code": "ExecutionFailed"
+          }
+        },
+        {
+          "index": 2,
+          "status": 500,
+          "body": {
+            "code": "ExecutionFailed"
+          }
+        },
+        {
+          "index": 3,
+          "status": 500,
+          "body": {
+            "code": "ExecutionFailed"
+          }
+        },
+        {
+          "index": 4,
+          "status": 500,
+          "body": {
+            "code": "ExecutionFailed"
+          }
+        }
+      ],
+      "conserved": true,
+      "ledger": {
+        "stock": {
+          "big": 935
+        },
+        "rows": [
+          [
+            "o1",
+            "big",
+            2
+          ],
+          [
+            "o10",
+            "big",
+            11
+          ],
+          [
+            "o11",
+            "big",
+            12
+          ],
+          [
+            "o5",
+            "big",
+            6
+          ],
+          [
+            "o6",
+            "big",
+            7
+          ],
+          [
+            "o7",
+            "big",
+            8
+          ],
+          [
+            "o8",
+            "big",
+            9
+          ],
+          [
+            "o9",
+            "big",
+            10
+          ]
+        ],
+        "submitted": [
+          "o1",
+          "o10",
+          "o11",
+          "o5",
+          "o6",
+          "o7",
+          "o8",
+          "o9"
+        ]
+      },
+      "transitionFailures": [
+        "fulfillment/reserve storage.entityTransition.operation.concurrency.conflict The entity operation could not be committed.",
+        "fulfillment/reserve storage.entityTransition.operation.concurrency.conflict The entity operation could not be committed.",
+        "fulfillment/reserve storage.entityTransition.operation.concurrency.conflict The entity operation could not be committed.",
+        "fulfillment/reserve storage.entityTransition.operation.concurrency.conflict The entity operation could not be committed."
+      ]
+    },
+    {
+      "turn": 1,
+      "bucket": "distinct",
+      "schedule": "overlap",
+      "restart": "yes",
+      "kind": "passed",
+      "failures": [],
+      "conserved": true,
+      "ledger": {
+        "stock": {
+          "item0": 999,
+          "item3": 996,
+          "item2": 997,
+          "item1": 998,
+          "item4": 995,
+          "item5": 994,
+          "item6": 993,
+          "item7": 992,
+          "item8": 991,
+          "item9": 990,
+          "item10": 989,
+          "item11": 988
+        },
+        "rows": [
+          [
+            "o0",
+            "item0",
+            1
+          ],
+          [
+            "o1",
+            "item1",
+            2
+          ],
+          [
+            "o10",
+            "item10",
+            11
+          ],
+          [
+            "o11",
+            "item11",
+            12
+          ],
+          [
+            "o2",
+            "item2",
+            3
+          ],
+          [
+            "o3",
+            "item3",
+            4
+          ],
+          [
+            "o4",
+            "item4",
+            5
+          ],
+          [
+            "o5",
+            "item5",
+            6
+          ],
+          [
+            "o6",
+            "item6",
+            7
+          ],
+          [
+            "o7",
+            "item7",
+            8
+          ],
+          [
+            "o8",
+            "item8",
+            9
+          ],
+          [
+            "o9",
+            "item9",
+            10
+          ]
+        ],
+        "submitted": [
+          "o0",
+          "o1",
+          "o10",
+          "o11",
+          "o2",
+          "o3",
+          "o4",
+          "o5",
+          "o6",
+          "o7",
+          "o8",
+          "o9"
+        ]
+      },
+      "transitionFailures": []
+    },
+    {
+      "turn": 1,
+      "bucket": "distinct",
+      "schedule": "overlap",
+      "restart": "no",
+      "kind": "passed",
+      "failures": [],
+      "conserved": true,
+      "ledger": {
+        "stock": {
+          "item3": 996,
+          "item0": 999,
+          "item1": 998,
+          "item2": 997,
+          "item4": 995,
+          "item5": 994,
+          "item6": 993,
+          "item7": 992,
+          "item8": 991,
+          "item9": 990,
+          "item10": 989,
+          "item11": 988
+        },
+        "rows": [
+          [
+            "o0",
+            "item0",
+            1
+          ],
+          [
+            "o1",
+            "item1",
+            2
+          ],
+          [
+            "o10",
+            "item10",
+            11
+          ],
+          [
+            "o11",
+            "item11",
+            12
+          ],
+          [
+            "o2",
+            "item2",
+            3
+          ],
+          [
+            "o3",
+            "item3",
+            4
+          ],
+          [
+            "o4",
+            "item4",
+            5
+          ],
+          [
+            "o5",
+            "item5",
+            6
+          ],
+          [
+            "o6",
+            "item6",
+            7
+          ],
+          [
+            "o7",
+            "item7",
+            8
+          ],
+          [
+            "o8",
+            "item8",
+            9
+          ],
+          [
+            "o9",
+            "item9",
+            10
+          ]
+        ],
+        "submitted": [
+          "o0",
+          "o1",
+          "o10",
+          "o11",
+          "o2",
+          "o3",
+          "o4",
+          "o5",
+          "o6",
+          "o7",
+          "o8",
+          "o9"
+        ]
+      },
+      "transitionFailures": []
+    }
+  ],
+  "observerSha256": "227cbd32c8e970b6e01da21437fea5aa209659f33e149add8d5ec7495cfac850"
+}

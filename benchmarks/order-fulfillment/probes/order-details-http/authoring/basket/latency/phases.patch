@@ -1,0 +1,67 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -1,3 +1,4 @@
++using Cohesive.Adapters.Postgres;
+ using System.Diagnostics;
+ using System.Text.Json;
+ using Npgsql;
+@@ -66,19 +67,28 @@
+                 var indices = order.Select(name => Array.IndexOf(names, name)).ToArray();
+                 var results = new Basket?[count * names.Length];
+                 var ticks = names.ToDictionary(name => name, _ => new long[count]);
++                var phases = names.ToDictionary(name => name, _ => new Phases[count]);
++                var marks = names.Select(name => phases[name]).ToArray();
+                 var durations = names.Select(name => ticks[name]).ToArray();
+                 for (int i = 0; i < results.Length; i++)
+                 {
+                     int index = indices[batched ? i / count : i % names.Length];
+                     int call = batched ? i % count : i / names.Length;
++                    BasketClock.Bound = BasketClock.Executed = BasketClock.Consumed = 0;
+                     var start = Stopwatch.GetTimestamp();
+                     results[i] = await readers[index]();
+-                    durations[index][call] = Stopwatch.GetTimestamp() - start;
++                    var stop = Stopwatch.GetTimestamp();
++                    durations[index][call] = stop - start;
++                    marks[index][call] = new(
++                        BasketClock.Bound - start,
++                        BasketClock.Executed - BasketClock.Bound,
++                        BasketClock.Consumed - BasketClock.Executed,
++                        stop - BasketClock.Consumed);
+                 }
+                 foreach (var value in results)
+                     Check(value, expected, "basket");
+                 if (block >= 0)
+-                    samples.Add(new { block, schedule = batched ? "batched" : "interleaved", order, ticks });
++                    samples.Add(new { block, schedule = batched ? "batched" : "interleaved", order, ticks, phases });
+             }
+         }
+         Console.WriteLine(JsonSerializer.Serialize(new
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -3,6 +3,7 @@
+ using Cohesive.Transitions.Authoring;
+ using Npgsql;
+
++readonly record struct Phases(long Setup, long Execute, long Read, long Finish);
+ record Header(string Id, string Tenant, int Number);
+ record Line(string Id, string Tenant, string OrderId, int Units);
+ record Note(string Id, string Tenant, string OrderId);
+@@ -152,7 +153,9 @@
+                 cmd.Parameters.AddWithValue("local");
+             cmd.Parameters.AddWithValue(true);
+         }
+-        await using var reader = await cmd.ExecuteReaderAsync();
++        BasketClock.MarkBound();
++        await using var reader = await cmd.ExecuteReaderAsync();
++        BasketClock.MarkExecuted();
+         var lines = new List<Item>();
+         string? key = null;
+         while (await reader.ReadAsync())
+@@ -160,6 +163,7 @@
+             key = reader.GetString(0);
+             if (!reader.IsDBNull(1)) lines.Add(new(reader.GetString(1), reader.GetInt32(2)));
+         }
++        BasketClock.MarkConsumed();
+         lines.Sort((x, y) => string.CompareOrdinal(x.Id, y.Id));
+         return key == null ? null : new(key, lines);
+     }

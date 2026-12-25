@@ -73,12 +73,12 @@ def percentile(values):
     return sorted(values)[ceil(len(values) * 0.99) - 1]
 
 
-def read_trials(source):
+def read_trials(source, names=TRIALS):
     """Read each gzip once per comparison and share its samples across all reducers."""
     if isinstance(source, Mapping):
         return source
     trials = {}
-    for trial in TRIALS:
+    for trial in names:
         with gzip.open(source / f"{trial}.json.gz", "rt") as stream:
             trials[trial] = json.load(stream)
     return trials

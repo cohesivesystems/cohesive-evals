@@ -1,0 +1,17 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -4,3 +4,5 @@
+
+-var builder = WebApplication.CreateBuilder(args);
++// Initialization prepares the schema. Migration mode exits before starting the HTTP host.
++var migrate = args is ["--migrate"];
++var builder = WebApplication.CreateBuilder(migrate ? Array.Empty<string>() : args);
+ var connection = builder.Configuration.GetConnectionString("Orders")
+@@ -19,2 +21,7 @@
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
++if (migrate)
++{
++    await app.DisposeAsync();
++    return;
++}
+ if (builder.Configuration["seed"] is { } seedFile)

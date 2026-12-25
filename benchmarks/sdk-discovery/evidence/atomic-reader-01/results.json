@@ -1,0 +1,455 @@
+{
+  "cli1": {
+    "sdk": "0.1.0-alpha.1+179d1e172f2afefa00389abbdf24b45417c600b8",
+    "arm": "cli",
+    "model": "gpt-6.2-sol",
+    "effort": null,
+    "prompt": "Use the cohesive CLI, starting with cohesive --help.\nTrace POST /orders/{id}/cancel-remainder using only the supplied discovery tool.\nDo not open files or use other tools. Return only one JSON object without markdown.\nUse these keys: service (definition ID), process (definition ID), revision (string),\npolicy (admission ID), timeoutSeconds (number), isolation (name), reads (ordered\narray of IDs on the path that invokes both transitions), transitions (ordered array\nof IDs on that path), returnsRejection (parallel array of booleans), conflictCode,\nprojection (ID), projected (sorted outcomes), statuses (sorted projection status codes),\nrollbackStatus (status on unhandled transition refusal), and provesRollback (boolean,\ndoes seeing that HTTP status alone prove rollback?).",
+    "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+    "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+    "snapshot": "033f2443ff60d260370c5b0079c93d5ed0f0a85045b1f818a1d89bd4b7d1dec0",
+    "tokenLimit": 30000,
+    "seconds": 180,
+    "toolHashes": {
+      "Cohesive.Sdk.Cli": "19e9044af4b5fe86ba2e806b73ea4d2ff29be59ed2cf952264cfdd697bdbea4b",
+      "Cohesive.Adapters.Mcp.Development": "64515e63074c8d69641f3552823f90f2bde087567c4b2c9368d15add79e5c0ad"
+    },
+    "stop": "completed",
+    "usage": {
+      "totalTokens": 48979,
+      "inputTokens": 48672,
+      "cachedInputTokens": 35750,
+      "cacheWriteInputTokens": 0,
+      "outputTokens": 307,
+      "reasoningOutputTokens": 0
+    },
+    "budget": {
+      "charged": 13229,
+      "overrun": 0,
+      "updates": 4,
+      "firstCrossing": null
+    },
+    "elapsedSeconds": 11.147,
+    "activity": {
+      "other": 2
+    },
+    "calls": [
+      "/bin/sh -lc 'cohesive --help'",
+      "/bin/sh -lc \"cohesive trace-post '/orders/{id}/cancel-remainder'\""
+    ],
+    "answer": {
+      "service": "fulfillment/cancellation",
+      "process": "fulfillment/cancel-remainder",
+      "revision": "2",
+      "policy": "fulfillment.demo",
+      "timeoutSeconds": 5,
+      "isolation": "ReadCommitted",
+      "reads": [
+        "example/order/point-read",
+        "fulfillment/cancellation-rows/process-read"
+      ],
+      "transitions": [
+        "example/order/cancel-remainder",
+        "fulfillment/release"
+      ],
+      "returnsRejection": [
+        true,
+        false
+      ],
+      "conflictCode": "OrderRemainderNotCancellable",
+      "projection": "reservation-balance",
+      "projected": [
+        "Applied",
+        "Replay"
+      ],
+      "statuses": [
+        200,
+        404,
+        409
+      ],
+      "rollbackStatus": 409,
+      "provesRollback": false
+    },
+    "wrong": [],
+    "trace": "984c39192d06d4bb9b5ae2c7d81137507b12d428e21b14b8eb35db5a9f6ee5a9",
+    "observedSnapshot": "033f2443ff60d260370c5b0079c93d5ed0f0a85045b1f818a1d89bd4b7d1dec0"
+  },
+  "mcp1": {
+    "sdk": "0.1.0-alpha.1+179d1e172f2afefa00389abbdf24b45417c600b8",
+    "arm": "mcp",
+    "model": "gpt-6.2-sol",
+    "effort": null,
+    "prompt": "Use the cohesive MCP server.\nTrace POST /orders/{id}/cancel-remainder using only the supplied discovery tool.\nDo not open files or use other tools. Return only one JSON object without markdown.\nUse these keys: service (definition ID), process (definition ID), revision (string),\npolicy (admission ID), timeoutSeconds (number), isolation (name), reads (ordered\narray of IDs on the path that invokes both transitions), transitions (ordered array\nof IDs on that path), returnsRejection (parallel array of booleans), conflictCode,\nprojection (ID), projected (sorted outcomes), statuses (sorted projection status codes),\nrollbackStatus (status on unhandled transition refusal), and provesRollback (boolean,\ndoes seeing that HTTP status alone prove rollback?).",
+    "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+    "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+    "snapshot": "033f2443ff60d260370c5b0079c93d5ed0f0a85045b1f818a1d89bd4b7d1dec0",
+    "tokenLimit": 30000,
+    "seconds": 180,
+    "toolHashes": {
+      "Cohesive.Sdk.Cli": "19e9044af4b5fe86ba2e806b73ea4d2ff29be59ed2cf952264cfdd697bdbea4b",
+      "Cohesive.Adapters.Mcp.Development": "64515e63074c8d69641f3552823f90f2bde087567c4b2c9368d15add79e5c0ad"
+    },
+    "stop": "completed",
+    "usage": {
+      "totalTokens": 59773,
+      "inputTokens": 59435,
+      "cachedInputTokens": 42983,
+      "cacheWriteInputTokens": 0,
+      "outputTokens": 338,
+      "reasoningOutputTokens": 0
+    },
+    "budget": {
+      "charged": 16790,
+      "overrun": 0,
+      "updates": 4,
+      "firstCrossing": null
+    },
+    "elapsedSeconds": 10.879,
+    "activity": {
+      "mcp.workspace": 1,
+      "mcp.trace_post": 1
+    },
+    "calls": [
+      "workspace",
+      "trace_post"
+    ],
+    "answer": {
+      "service": "fulfillment/cancellation",
+      "process": "fulfillment/cancel-remainder",
+      "revision": "2",
+      "policy": "fulfillment.demo",
+      "timeoutSeconds": 5,
+      "isolation": "ReadCommitted",
+      "reads": [
+        "example/order/point-read",
+        "fulfillment/cancellation-rows/process-read"
+      ],
+      "transitions": [
+        "example/order/cancel-remainder",
+        "fulfillment/release"
+      ],
+      "returnsRejection": [
+        true,
+        false
+      ],
+      "conflictCode": "OrderRemainderNotCancellable",
+      "projection": "reservation-balance",
+      "projected": [
+        "Applied",
+        "Replay"
+      ],
+      "statuses": [
+        200,
+        404,
+        409
+      ],
+      "rollbackStatus": 409,
+      "provesRollback": false
+    },
+    "wrong": [],
+    "trace": "984c39192d06d4bb9b5ae2c7d81137507b12d428e21b14b8eb35db5a9f6ee5a9",
+    "observedSnapshot": "033f2443ff60d260370c5b0079c93d5ed0f0a85045b1f818a1d89bd4b7d1dec0"
+  },
+  "mcp2": {
+    "sdk": "0.1.0-alpha.1+179d1e172f2afefa00389abbdf24b45417c600b8",
+    "arm": "mcp",
+    "model": "gpt-6.2-sol",
+    "effort": null,
+    "prompt": "Use the cohesive MCP server.\nTrace POST /orders/{id}/cancel-remainder using only the supplied discovery tool.\nDo not open files or use other tools. Return only one JSON object without markdown.\nUse these keys: service (definition ID), process (definition ID), revision (string),\npolicy (admission ID), timeoutSeconds (number), isolation (name), reads (ordered\narray of IDs on the path that invokes both transitions), transitions (ordered array\nof IDs on that path), returnsRejection (parallel array of booleans), conflictCode,\nprojection (ID), projected (sorted outcomes), statuses (sorted projection status codes),\nrollbackStatus (status on unhandled transition refusal), and provesRollback (boolean,\ndoes seeing that HTTP status alone prove rollback?).",
+    "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+    "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+    "snapshot": "033f2443ff60d260370c5b0079c93d5ed0f0a85045b1f818a1d89bd4b7d1dec0",
+    "tokenLimit": 30000,
+    "seconds": 180,
+    "toolHashes": {
+      "Cohesive.Sdk.Cli": "19e9044af4b5fe86ba2e806b73ea4d2ff29be59ed2cf952264cfdd697bdbea4b",
+      "Cohesive.Adapters.Mcp.Development": "64515e63074c8d69641f3552823f90f2bde087567c4b2c9368d15add79e5c0ad"
+    },
+    "stop": "completed",
+    "usage": {
+      "totalTokens": 60441,
+      "inputTokens": 60126,
+      "cachedInputTokens": 53184,
+      "cacheWriteInputTokens": 0,
+      "outputTokens": 315,
+      "reasoningOutputTokens": 0
+    },
+    "budget": {
+      "charged": 7257,
+      "overrun": 0,
+      "updates": 4,
+      "firstCrossing": null
+    },
+    "elapsedSeconds": 11.327,
+    "activity": {
+      "mcp.workspace": 1,
+      "mcp.trace_post": 1
+    },
+    "calls": [
+      "workspace",
+      "trace_post"
+    ],
+    "answer": {
+      "service": "fulfillment/cancellation",
+      "process": "fulfillment/cancel-remainder",
+      "revision": "2",
+      "policy": "fulfillment.demo",
+      "timeoutSeconds": 5,
+      "isolation": "ReadCommitted",
+      "reads": [
+        "example/order/point-read",
+        "fulfillment/cancellation-rows/process-read"
+      ],
+      "transitions": [
+        "example/order/cancel-remainder",
+        "fulfillment/release"
+      ],
+      "returnsRejection": [
+        true,
+        false
+      ],
+      "conflictCode": "OrderRemainderNotCancellable",
+      "projection": "reservation-balance",
+      "projected": [
+        "Applied",
+        "Replay"
+      ],
+      "statuses": [
+        200,
+        404,
+        409
+      ],
+      "rollbackStatus": 409,
+      "provesRollback": false
+    },
+    "wrong": [],
+    "trace": "984c39192d06d4bb9b5ae2c7d81137507b12d428e21b14b8eb35db5a9f6ee5a9",
+    "observedSnapshot": "033f2443ff60d260370c5b0079c93d5ed0f0a85045b1f818a1d89bd4b7d1dec0"
+  },
+  "cli2": {
+    "sdk": "0.1.0-alpha.1+179d1e172f2afefa00389abbdf24b45417c600b8",
+    "arm": "cli",
+    "model": "gpt-6.2-sol",
+    "effort": null,
+    "prompt": "Use the cohesive CLI, starting with cohesive --help.\nTrace POST /orders/{id}/cancel-remainder using only the supplied discovery tool.\nDo not open files or use other tools. Return only one JSON object without markdown.\nUse these keys: service (definition ID), process (definition ID), revision (string),\npolicy (admission ID), timeoutSeconds (number), isolation (name), reads (ordered\narray of IDs on the path that invokes both transitions), transitions (ordered array\nof IDs on that path), returnsRejection (parallel array of booleans), conflictCode,\nprojection (ID), projected (sorted outcomes), statuses (sorted projection status codes),\nrollbackStatus (status on unhandled transition refusal), and provesRollback (boolean,\ndoes seeing that HTTP status alone prove rollback?).",
+    "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+    "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+    "snapshot": "033f2443ff60d260370c5b0079c93d5ed0f0a85045b1f818a1d89bd4b7d1dec0",
+    "tokenLimit": 30000,
+    "seconds": 180,
+    "toolHashes": {
+      "Cohesive.Sdk.Cli": "19e9044af4b5fe86ba2e806b73ea4d2ff29be59ed2cf952264cfdd697bdbea4b",
+      "Cohesive.Adapters.Mcp.Development": "64515e63074c8d69641f3552823f90f2bde087567c4b2c9368d15add79e5c0ad"
+    },
+    "stop": "completed",
+    "usage": {
+      "totalTokens": 36836,
+      "inputTokens": 36561,
+      "cachedInputTokens": 23765,
+      "cacheWriteInputTokens": 0,
+      "outputTokens": 275,
+      "reasoningOutputTokens": 0
+    },
+    "budget": {
+      "charged": 13071,
+      "overrun": 0,
+      "updates": 3,
+      "firstCrossing": null
+    },
+    "elapsedSeconds": 9.126,
+    "activity": {
+      "other": 2
+    },
+    "calls": [
+      "/bin/sh -lc 'cohesive --help'",
+      "/bin/sh -lc \"cohesive trace-post '/orders/{id}/cancel-remainder'\""
+    ],
+    "answer": {
+      "service": "fulfillment/cancellation",
+      "process": "fulfillment/cancel-remainder",
+      "revision": "2",
+      "policy": "fulfillment.demo",
+      "timeoutSeconds": 5,
+      "isolation": "ReadCommitted",
+      "reads": [
+        "example/order/point-read",
+        "fulfillment/cancellation-rows/process-read"
+      ],
+      "transitions": [
+        "example/order/cancel-remainder",
+        "fulfillment/release"
+      ],
+      "returnsRejection": [
+        true,
+        false
+      ],
+      "conflictCode": "OrderRemainderNotCancellable",
+      "projection": "reservation-balance",
+      "projected": [
+        "Applied",
+        "Replay"
+      ],
+      "statuses": [
+        200,
+        404,
+        409
+      ],
+      "rollbackStatus": 409,
+      "provesRollback": false
+    },
+    "wrong": [],
+    "trace": "984c39192d06d4bb9b5ae2c7d81137507b12d428e21b14b8eb35db5a9f6ee5a9",
+    "observedSnapshot": "033f2443ff60d260370c5b0079c93d5ed0f0a85045b1f818a1d89bd4b7d1dec0"
+  },
+  "cli3": {
+    "sdk": "0.1.0-alpha.1+179d1e172f2afefa00389abbdf24b45417c600b8",
+    "arm": "cli",
+    "model": "gpt-6.2-sol",
+    "effort": null,
+    "prompt": "Use the cohesive CLI, starting with cohesive --help.\nTrace POST /orders/{id}/cancel-remainder using only the supplied discovery tool.\nDo not open files or use other tools. Return only one JSON object without markdown.\nUse these keys: service (definition ID), process (definition ID), revision (string),\npolicy (admission ID), timeoutSeconds (number), isolation (name), reads (ordered\narray of IDs on the path that invokes both transitions), transitions (ordered array\nof IDs on that path), returnsRejection (parallel array of booleans), conflictCode,\nprojection (ID), projected (sorted outcomes), statuses (sorted projection status codes),\nrollbackStatus (status on unhandled transition refusal), and provesRollback (boolean,\ndoes seeing that HTTP status alone prove rollback?).",
+    "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+    "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+    "snapshot": "033f2443ff60d260370c5b0079c93d5ed0f0a85045b1f818a1d89bd4b7d1dec0",
+    "tokenLimit": 30000,
+    "seconds": 180,
+    "toolHashes": {
+      "Cohesive.Sdk.Cli": "19e9044af4b5fe86ba2e806b73ea4d2ff29be59ed2cf952264cfdd697bdbea4b",
+      "Cohesive.Adapters.Mcp.Development": "64515e63074c8d69641f3552823f90f2bde087567c4b2c9368d15add79e5c0ad"
+    },
+    "stop": "completed",
+    "usage": {
+      "totalTokens": 48820,
+      "inputTokens": 48500,
+      "cachedInputTokens": 45497,
+      "cacheWriteInputTokens": 0,
+      "outputTokens": 320,
+      "reasoningOutputTokens": 8
+    },
+    "budget": {
+      "charged": 3323,
+      "overrun": 0,
+      "updates": 4,
+      "firstCrossing": null
+    },
+    "elapsedSeconds": 11.513,
+    "activity": {
+      "other": 2
+    },
+    "calls": [
+      "/bin/sh -lc 'cohesive --help'",
+      "/bin/sh -lc \"cohesive trace-post '/orders/{id}/cancel-remainder'\""
+    ],
+    "answer": {
+      "service": "fulfillment/cancellation",
+      "process": "fulfillment/cancel-remainder",
+      "revision": "2",
+      "policy": "fulfillment.demo",
+      "timeoutSeconds": 5,
+      "isolation": "ReadCommitted",
+      "reads": [
+        "example/order/point-read",
+        "fulfillment/cancellation-rows/process-read"
+      ],
+      "transitions": [
+        "example/order/cancel-remainder",
+        "fulfillment/release"
+      ],
+      "returnsRejection": [
+        true,
+        false
+      ],
+      "conflictCode": "OrderRemainderNotCancellable",
+      "projection": "reservation-balance",
+      "projected": [
+        "Applied",
+        "Replay"
+      ],
+      "statuses": [
+        200,
+        404,
+        409
+      ],
+      "rollbackStatus": 409,
+      "provesRollback": false
+    },
+    "wrong": [],
+    "trace": "984c39192d06d4bb9b5ae2c7d81137507b12d428e21b14b8eb35db5a9f6ee5a9",
+    "observedSnapshot": "033f2443ff60d260370c5b0079c93d5ed0f0a85045b1f818a1d89bd4b7d1dec0"
+  },
+  "mcp3": {
+    "sdk": "0.1.0-alpha.1+179d1e172f2afefa00389abbdf24b45417c600b8",
+    "arm": "mcp",
+    "model": "gpt-6.2-sol",
+    "effort": null,
+    "prompt": "Use the cohesive MCP server.\nTrace POST /orders/{id}/cancel-remainder using only the supplied discovery tool.\nDo not open files or use other tools. Return only one JSON object without markdown.\nUse these keys: service (definition ID), process (definition ID), revision (string),\npolicy (admission ID), timeoutSeconds (number), isolation (name), reads (ordered\narray of IDs on the path that invokes both transitions), transitions (ordered array\nof IDs on that path), returnsRejection (parallel array of booleans), conflictCode,\nprojection (ID), projected (sorted outcomes), statuses (sorted projection status codes),\nrollbackStatus (status on unhandled transition refusal), and provesRollback (boolean,\ndoes seeing that HTTP status alone prove rollback?).",
+    "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+    "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+    "snapshot": "033f2443ff60d260370c5b0079c93d5ed0f0a85045b1f818a1d89bd4b7d1dec0",
+    "tokenLimit": 30000,
+    "seconds": 180,
+    "toolHashes": {
+      "Cohesive.Sdk.Cli": "19e9044af4b5fe86ba2e806b73ea4d2ff29be59ed2cf952264cfdd697bdbea4b",
+      "Cohesive.Adapters.Mcp.Development": "64515e63074c8d69641f3552823f90f2bde087567c4b2c9368d15add79e5c0ad"
+    },
+    "stop": "completed",
+    "usage": {
+      "totalTokens": 60440,
+      "inputTokens": 60124,
+      "cachedInputTokens": 53183,
+      "cacheWriteInputTokens": 0,
+      "outputTokens": 316,
+      "reasoningOutputTokens": 0
+    },
+    "budget": {
+      "charged": 7257,
+      "overrun": 0,
+      "updates": 4,
+      "firstCrossing": null
+    },
+    "elapsedSeconds": 11.666,
+    "activity": {
+      "mcp.workspace": 1,
+      "mcp.trace_post": 1
+    },
+    "calls": [
+      "workspace",
+      "trace_post"
+    ],
+    "answer": {
+      "service": "fulfillment/cancellation",
+      "process": "fulfillment/cancel-remainder",
+      "revision": "2",
+      "policy": "fulfillment.demo",
+      "timeoutSeconds": 5,
+      "isolation": "ReadCommitted",
+      "reads": [
+        "example/order/point-read",
+        "fulfillment/cancellation-rows/process-read"
+      ],
+      "transitions": [
+        "example/order/cancel-remainder",
+        "fulfillment/release"
+      ],
+      "returnsRejection": [
+        true,
+        false
+      ],
+      "conflictCode": "OrderRemainderNotCancellable",
+      "projection": "reservation-balance",
+      "projected": [
+        "Applied",
+        "Replay"
+      ],
+      "statuses": [
+        200,
+        404,
+        409
+      ],
+      "rollbackStatus": 409,
+      "provesRollback": false
+    },
+    "wrong": [],
+    "trace": "984c39192d06d4bb9b5ae2c7d81137507b12d428e21b14b8eb35db5a9f6ee5a9",
+    "observedSnapshot": "033f2443ff60d260370c5b0079c93d5ed0f0a85045b1f818a1d89bd4b7d1dec0"
+  }
+}

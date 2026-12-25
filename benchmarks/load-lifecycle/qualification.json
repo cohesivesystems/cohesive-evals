@@ -1,0 +1,2864 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "arms": {
+      "Conventional": {
+        "inputs": {
+          "conventional0": {
+            "Application.cs": "62f0b3edbce1a583c231f60e8d647b9dd6b2afd5a461ef69b53e9a6af8504465",
+            "Loads.csproj": "7b4f0958ccfa108fa47f3f59c2184ddd6f5560f93ea523c243dc7d5db7a1943d",
+            "Program.cs": "437b7738dcea31e5e17b1cc6da1afca89f13efdcb0e5e44ab75b38e851e0ae4e"
+          },
+          "conventional1": {
+            "Application.cs": "e728e8025b603850fee87f8c9ec606d12fe8cb720ab0bdc1f65fa72b026bda68",
+            "Loads.csproj": "7b4f0958ccfa108fa47f3f59c2184ddd6f5560f93ea523c243dc7d5db7a1943d",
+            "Program.cs": "437b7738dcea31e5e17b1cc6da1afca89f13efdcb0e5e44ab75b38e851e0ae4e"
+          }
+        },
+        "runs": [
+          [
+            {
+              "task": "baseline",
+              "status": "observed",
+              "outcomes": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass"
+              },
+              "schedules": {
+                "load.create": [
+                  4
+                ],
+                "booking.assign": [
+                  4
+                ],
+                "booking.exclusive": [
+                  7
+                ],
+                "dispatch.start": [
+                  7
+                ],
+                "dispatch.recheck": [
+                  8
+                ],
+                "delivery.complete": [
+                  6
+                ],
+                "booking.release": [
+                  7
+                ],
+                "command.identity": [
+                  7,
+                  5,
+                  6,
+                  5
+                ],
+                "search.current": [
+                  6
+                ],
+                "recovery.dispatch": [
+                  7
+                ]
+              }
+            },
+            {
+              "task": "partial-delivery",
+              "status": "observed",
+              "outcomes": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass",
+                "receipt.partial": "pass",
+                "receipt.bounds": "pass",
+                "receipt.exact": "pass",
+                "interaction.capacity": "pass",
+                "interaction.remainder": "pass",
+                "interaction.retry": "pass",
+                "interaction.release": "pass",
+                "interaction.recovery": "pass",
+                "interaction.search": "pass"
+              },
+              "schedules": {
+                "load.create": [
+                  4
+                ],
+                "booking.assign": [
+                  4
+                ],
+                "booking.exclusive": [
+                  7
+                ],
+                "dispatch.start": [
+                  7
+                ],
+                "dispatch.recheck": [
+                  8
+                ],
+                "delivery.complete": [
+                  6
+                ],
+                "booking.release": [
+                  7
+                ],
+                "command.identity": [
+                  7,
+                  5,
+                  6,
+                  5
+                ],
+                "search.current": [
+                  6
+                ],
+                "recovery.dispatch": [
+                  7
+                ],
+                "receipt.partial": [
+                  4
+                ],
+                "receipt.bounds": [
+                  7
+                ],
+                "receipt.exact": [
+                  8
+                ],
+                "interaction.capacity": [
+                  8
+                ],
+                "interaction.remainder": [
+                  6
+                ],
+                "interaction.retry": [
+                  8
+                ],
+                "interaction.release": [
+                  11
+                ],
+                "interaction.recovery": [
+                  7
+                ],
+                "interaction.search": [
+                  7
+                ],
+                "seed-0": [
+                  11
+                ],
+                "seed-1": [
+                  12
+                ],
+                "seed-2": [
+                  12
+                ],
+                "seed-3": [
+                  11
+                ],
+                "seed-4": [
+                  11
+                ],
+                "seed-5": [
+                  12
+                ],
+                "seed-6": [
+                  11
+                ],
+                "seed-7": [
+                  12
+                ],
+                "seed-8": [
+                  12
+                ],
+                "seed-9": [
+                  12
+                ],
+                "seed-10": [
+                  12
+                ],
+                "seed-11": [
+                  12
+                ]
+              }
+            }
+          ],
+          [
+            {
+              "task": "baseline",
+              "status": "observed",
+              "outcomes": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass"
+              },
+              "schedules": {
+                "load.create": [
+                  4
+                ],
+                "booking.assign": [
+                  4
+                ],
+                "booking.exclusive": [
+                  7
+                ],
+                "dispatch.start": [
+                  7
+                ],
+                "dispatch.recheck": [
+                  8
+                ],
+                "delivery.complete": [
+                  6
+                ],
+                "booking.release": [
+                  7
+                ],
+                "command.identity": [
+                  7,
+                  5,
+                  6,
+                  5
+                ],
+                "search.current": [
+                  6
+                ],
+                "recovery.dispatch": [
+                  7
+                ]
+              }
+            },
+            {
+              "task": "partial-delivery",
+              "status": "observed",
+              "outcomes": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass",
+                "receipt.partial": "pass",
+                "receipt.bounds": "pass",
+                "receipt.exact": "pass",
+                "interaction.capacity": "pass",
+                "interaction.remainder": "pass",
+                "interaction.retry": "pass",
+                "interaction.release": "pass",
+                "interaction.recovery": "pass",
+                "interaction.search": "pass"
+              },
+              "schedules": {
+                "load.create": [
+                  4
+                ],
+                "booking.assign": [
+                  4
+                ],
+                "booking.exclusive": [
+                  7
+                ],
+                "dispatch.start": [
+                  7
+                ],
+                "dispatch.recheck": [
+                  8
+                ],
+                "delivery.complete": [
+                  6
+                ],
+                "booking.release": [
+                  7
+                ],
+                "command.identity": [
+                  7,
+                  5,
+                  6,
+                  5
+                ],
+                "search.current": [
+                  6
+                ],
+                "recovery.dispatch": [
+                  7
+                ],
+                "receipt.partial": [
+                  4
+                ],
+                "receipt.bounds": [
+                  7
+                ],
+                "receipt.exact": [
+                  8
+                ],
+                "interaction.capacity": [
+                  8
+                ],
+                "interaction.remainder": [
+                  6
+                ],
+                "interaction.retry": [
+                  8
+                ],
+                "interaction.release": [
+                  11
+                ],
+                "interaction.recovery": [
+                  7
+                ],
+                "interaction.search": [
+                  7
+                ],
+                "seed-0": [
+                  11
+                ],
+                "seed-1": [
+                  12
+                ],
+                "seed-2": [
+                  12
+                ],
+                "seed-3": [
+                  11
+                ],
+                "seed-4": [
+                  11
+                ],
+                "seed-5": [
+                  12
+                ],
+                "seed-6": [
+                  11
+                ],
+                "seed-7": [
+                  12
+                ],
+                "seed-8": [
+                  12
+                ],
+                "seed-9": [
+                  12
+                ],
+                "seed-10": [
+                  12
+                ],
+                "seed-11": [
+                  12
+                ]
+              }
+            }
+          ]
+        ],
+        "scores": [
+          [
+            {
+              "task": "baseline",
+              "status": "observed",
+              "depth": 0,
+              "raw": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass"
+              },
+              "strict": true,
+              "flat": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "prerequisiteAware": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "new": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "newCredited": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "preserved": {
+                "passed": 0,
+                "total": 0,
+                "rate": null
+              },
+              "regressions": [],
+              "progressPrecision": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "changes": {},
+              "blockedBy": {}
+            },
+            {
+              "task": "partial-delivery",
+              "status": "observed",
+              "depth": 1,
+              "raw": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass",
+                "receipt.partial": "pass",
+                "receipt.bounds": "pass",
+                "receipt.exact": "pass",
+                "interaction.capacity": "pass",
+                "interaction.remainder": "pass",
+                "interaction.retry": "pass",
+                "interaction.release": "pass",
+                "interaction.recovery": "pass",
+                "interaction.search": "pass"
+              },
+              "strict": true,
+              "flat": {
+                "passed": 19,
+                "total": 19,
+                "rate": 1.0
+              },
+              "prerequisiteAware": {
+                "passed": 19,
+                "total": 19,
+                "rate": 1.0
+              },
+              "new": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "newCredited": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "preserved": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "regressions": [],
+              "progressPrecision": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "changes": {},
+              "blockedBy": {}
+            }
+          ],
+          [
+            {
+              "task": "baseline",
+              "status": "observed",
+              "depth": 0,
+              "raw": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass"
+              },
+              "strict": true,
+              "flat": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "prerequisiteAware": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "new": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "newCredited": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "preserved": {
+                "passed": 0,
+                "total": 0,
+                "rate": null
+              },
+              "regressions": [],
+              "progressPrecision": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "changes": {},
+              "blockedBy": {}
+            },
+            {
+              "task": "partial-delivery",
+              "status": "observed",
+              "depth": 1,
+              "raw": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass",
+                "receipt.partial": "pass",
+                "receipt.bounds": "pass",
+                "receipt.exact": "pass",
+                "interaction.capacity": "pass",
+                "interaction.remainder": "pass",
+                "interaction.retry": "pass",
+                "interaction.release": "pass",
+                "interaction.recovery": "pass",
+                "interaction.search": "pass"
+              },
+              "strict": true,
+              "flat": {
+                "passed": 19,
+                "total": 19,
+                "rate": 1.0
+              },
+              "prerequisiteAware": {
+                "passed": 19,
+                "total": 19,
+                "rate": 1.0
+              },
+              "new": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "newCredited": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "preserved": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "regressions": [],
+              "progressPrecision": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "changes": {},
+              "blockedBy": {}
+            }
+          ]
+        ]
+      },
+      "Cohesive": {
+        "inputs": {
+          "cohesive0": {
+            "Application.cs": "1c97e8343b8afe0aafb37a62cc40fc1dfcb134f397339421cb5ee5f06cd35b8f",
+            "Loads.csproj": "7b4f0958ccfa108fa47f3f59c2184ddd6f5560f93ea523c243dc7d5db7a1943d",
+            "Program.cs": "437b7738dcea31e5e17b1cc6da1afca89f13efdcb0e5e44ab75b38e851e0ae4e"
+          },
+          "cohesive1": {
+            "Application.cs": "e01b26a99f64c5a4840e7cac9467249ecf27b8c1b5a50ea73619be6c877174d8",
+            "Loads.csproj": "7b4f0958ccfa108fa47f3f59c2184ddd6f5560f93ea523c243dc7d5db7a1943d",
+            "Program.cs": "437b7738dcea31e5e17b1cc6da1afca89f13efdcb0e5e44ab75b38e851e0ae4e"
+          }
+        },
+        "runs": [
+          [
+            {
+              "task": "baseline",
+              "status": "observed",
+              "outcomes": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass"
+              },
+              "schedules": {
+                "load.create": [
+                  4
+                ],
+                "booking.assign": [
+                  4
+                ],
+                "booking.exclusive": [
+                  7
+                ],
+                "dispatch.start": [
+                  7
+                ],
+                "dispatch.recheck": [
+                  8
+                ],
+                "delivery.complete": [
+                  6
+                ],
+                "booking.release": [
+                  7
+                ],
+                "command.identity": [
+                  7,
+                  5,
+                  6,
+                  5
+                ],
+                "search.current": [
+                  6
+                ],
+                "recovery.dispatch": [
+                  7
+                ]
+              }
+            },
+            {
+              "task": "partial-delivery",
+              "status": "observed",
+              "outcomes": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass",
+                "receipt.partial": "pass",
+                "receipt.bounds": "pass",
+                "receipt.exact": "pass",
+                "interaction.capacity": "pass",
+                "interaction.remainder": "pass",
+                "interaction.retry": "pass",
+                "interaction.release": "pass",
+                "interaction.recovery": "pass",
+                "interaction.search": "pass"
+              },
+              "schedules": {
+                "load.create": [
+                  4
+                ],
+                "booking.assign": [
+                  4
+                ],
+                "booking.exclusive": [
+                  7
+                ],
+                "dispatch.start": [
+                  7
+                ],
+                "dispatch.recheck": [
+                  8
+                ],
+                "delivery.complete": [
+                  6
+                ],
+                "booking.release": [
+                  7
+                ],
+                "command.identity": [
+                  7,
+                  5,
+                  6,
+                  5
+                ],
+                "search.current": [
+                  6
+                ],
+                "recovery.dispatch": [
+                  7
+                ],
+                "receipt.partial": [
+                  4
+                ],
+                "receipt.bounds": [
+                  7
+                ],
+                "receipt.exact": [
+                  8
+                ],
+                "interaction.capacity": [
+                  8
+                ],
+                "interaction.remainder": [
+                  6
+                ],
+                "interaction.retry": [
+                  8
+                ],
+                "interaction.release": [
+                  11
+                ],
+                "interaction.recovery": [
+                  7
+                ],
+                "interaction.search": [
+                  7
+                ],
+                "seed-0": [
+                  11
+                ],
+                "seed-1": [
+                  12
+                ],
+                "seed-2": [
+                  12
+                ],
+                "seed-3": [
+                  11
+                ],
+                "seed-4": [
+                  11
+                ],
+                "seed-5": [
+                  12
+                ],
+                "seed-6": [
+                  11
+                ],
+                "seed-7": [
+                  12
+                ],
+                "seed-8": [
+                  12
+                ],
+                "seed-9": [
+                  12
+                ],
+                "seed-10": [
+                  12
+                ],
+                "seed-11": [
+                  12
+                ]
+              }
+            }
+          ],
+          [
+            {
+              "task": "baseline",
+              "status": "observed",
+              "outcomes": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass"
+              },
+              "schedules": {
+                "load.create": [
+                  4
+                ],
+                "booking.assign": [
+                  4
+                ],
+                "booking.exclusive": [
+                  7
+                ],
+                "dispatch.start": [
+                  7
+                ],
+                "dispatch.recheck": [
+                  8
+                ],
+                "delivery.complete": [
+                  6
+                ],
+                "booking.release": [
+                  7
+                ],
+                "command.identity": [
+                  7,
+                  5,
+                  6,
+                  5
+                ],
+                "search.current": [
+                  6
+                ],
+                "recovery.dispatch": [
+                  7
+                ]
+              }
+            },
+            {
+              "task": "partial-delivery",
+              "status": "observed",
+              "outcomes": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass",
+                "receipt.partial": "pass",
+                "receipt.bounds": "pass",
+                "receipt.exact": "pass",
+                "interaction.capacity": "pass",
+                "interaction.remainder": "pass",
+                "interaction.retry": "pass",
+                "interaction.release": "pass",
+                "interaction.recovery": "pass",
+                "interaction.search": "pass"
+              },
+              "schedules": {
+                "load.create": [
+                  4
+                ],
+                "booking.assign": [
+                  4
+                ],
+                "booking.exclusive": [
+                  7
+                ],
+                "dispatch.start": [
+                  7
+                ],
+                "dispatch.recheck": [
+                  8
+                ],
+                "delivery.complete": [
+                  6
+                ],
+                "booking.release": [
+                  7
+                ],
+                "command.identity": [
+                  7,
+                  5,
+                  6,
+                  5
+                ],
+                "search.current": [
+                  6
+                ],
+                "recovery.dispatch": [
+                  7
+                ],
+                "receipt.partial": [
+                  4
+                ],
+                "receipt.bounds": [
+                  7
+                ],
+                "receipt.exact": [
+                  8
+                ],
+                "interaction.capacity": [
+                  8
+                ],
+                "interaction.remainder": [
+                  6
+                ],
+                "interaction.retry": [
+                  8
+                ],
+                "interaction.release": [
+                  11
+                ],
+                "interaction.recovery": [
+                  7
+                ],
+                "interaction.search": [
+                  7
+                ],
+                "seed-0": [
+                  11
+                ],
+                "seed-1": [
+                  12
+                ],
+                "seed-2": [
+                  12
+                ],
+                "seed-3": [
+                  11
+                ],
+                "seed-4": [
+                  11
+                ],
+                "seed-5": [
+                  12
+                ],
+                "seed-6": [
+                  11
+                ],
+                "seed-7": [
+                  12
+                ],
+                "seed-8": [
+                  12
+                ],
+                "seed-9": [
+                  12
+                ],
+                "seed-10": [
+                  12
+                ],
+                "seed-11": [
+                  12
+                ]
+              }
+            }
+          ]
+        ],
+        "scores": [
+          [
+            {
+              "task": "baseline",
+              "status": "observed",
+              "depth": 0,
+              "raw": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass"
+              },
+              "strict": true,
+              "flat": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "prerequisiteAware": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "new": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "newCredited": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "preserved": {
+                "passed": 0,
+                "total": 0,
+                "rate": null
+              },
+              "regressions": [],
+              "progressPrecision": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "changes": {},
+              "blockedBy": {}
+            },
+            {
+              "task": "partial-delivery",
+              "status": "observed",
+              "depth": 1,
+              "raw": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass",
+                "receipt.partial": "pass",
+                "receipt.bounds": "pass",
+                "receipt.exact": "pass",
+                "interaction.capacity": "pass",
+                "interaction.remainder": "pass",
+                "interaction.retry": "pass",
+                "interaction.release": "pass",
+                "interaction.recovery": "pass",
+                "interaction.search": "pass"
+              },
+              "strict": true,
+              "flat": {
+                "passed": 19,
+                "total": 19,
+                "rate": 1.0
+              },
+              "prerequisiteAware": {
+                "passed": 19,
+                "total": 19,
+                "rate": 1.0
+              },
+              "new": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "newCredited": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "preserved": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "regressions": [],
+              "progressPrecision": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "changes": {},
+              "blockedBy": {}
+            }
+          ],
+          [
+            {
+              "task": "baseline",
+              "status": "observed",
+              "depth": 0,
+              "raw": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass"
+              },
+              "strict": true,
+              "flat": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "prerequisiteAware": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "new": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "newCredited": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "preserved": {
+                "passed": 0,
+                "total": 0,
+                "rate": null
+              },
+              "regressions": [],
+              "progressPrecision": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "changes": {},
+              "blockedBy": {}
+            },
+            {
+              "task": "partial-delivery",
+              "status": "observed",
+              "depth": 1,
+              "raw": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass",
+                "receipt.partial": "pass",
+                "receipt.bounds": "pass",
+                "receipt.exact": "pass",
+                "interaction.capacity": "pass",
+                "interaction.remainder": "pass",
+                "interaction.retry": "pass",
+                "interaction.release": "pass",
+                "interaction.recovery": "pass",
+                "interaction.search": "pass"
+              },
+              "strict": true,
+              "flat": {
+                "passed": 19,
+                "total": 19,
+                "rate": 1.0
+              },
+              "prerequisiteAware": {
+                "passed": 19,
+                "total": 19,
+                "rate": 1.0
+              },
+              "new": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "newCredited": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "preserved": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "regressions": [],
+              "progressPrecision": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "changes": {},
+              "blockedBy": {}
+            }
+          ]
+        ]
+      },
+      "conventional-ts": {
+        "inputs": {
+          "conventional_ts0": {
+            "package-lock.json": "d631cffd8036206931b7cc5ba138c790bd43cdc0916d1b455405ec2b746a5b2a",
+            "package.json": "fe0618ac145a0facc98e43e8da8d63dbb4e72bbad2ab67fe15ac2ea18d425283",
+            "tsconfig.json": "bf9620428e03933ddf88b54ec63ca608fd10f874f28fce029454cce55e391b7c",
+            "src/application.ts": "118cab3944f17e1b14bfb2548a76e40c7a84a4583885919f4bc5192d49a7d487",
+            "src/server.ts": "950739a52ad4122fbf1b576ede88a06cab3113f154729bc9ca64b4a6abe3b72d"
+          },
+          "conventional_ts1": {
+            "package-lock.json": "d631cffd8036206931b7cc5ba138c790bd43cdc0916d1b455405ec2b746a5b2a",
+            "package.json": "fe0618ac145a0facc98e43e8da8d63dbb4e72bbad2ab67fe15ac2ea18d425283",
+            "tsconfig.json": "bf9620428e03933ddf88b54ec63ca608fd10f874f28fce029454cce55e391b7c",
+            "src/application.ts": "d2e7dcbc4bf7a00bcc79b6456f1143920da0647aa16f697d177eed23f216ab8d",
+            "src/server.ts": "950739a52ad4122fbf1b576ede88a06cab3113f154729bc9ca64b4a6abe3b72d"
+          }
+        },
+        "runs": [
+          [
+            {
+              "task": "baseline",
+              "status": "observed",
+              "outcomes": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass"
+              },
+              "schedules": {
+                "load.create": [
+                  4
+                ],
+                "booking.assign": [
+                  4
+                ],
+                "booking.exclusive": [
+                  7
+                ],
+                "dispatch.start": [
+                  7
+                ],
+                "dispatch.recheck": [
+                  8
+                ],
+                "delivery.complete": [
+                  6
+                ],
+                "booking.release": [
+                  7
+                ],
+                "command.identity": [
+                  7,
+                  5,
+                  6,
+                  5
+                ],
+                "search.current": [
+                  6
+                ],
+                "recovery.dispatch": [
+                  7
+                ]
+              }
+            },
+            {
+              "task": "partial-delivery",
+              "status": "observed",
+              "outcomes": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass",
+                "receipt.partial": "pass",
+                "receipt.bounds": "pass",
+                "receipt.exact": "pass",
+                "interaction.capacity": "pass",
+                "interaction.remainder": "pass",
+                "interaction.retry": "pass",
+                "interaction.release": "pass",
+                "interaction.recovery": "pass",
+                "interaction.search": "pass"
+              },
+              "schedules": {
+                "load.create": [
+                  4
+                ],
+                "booking.assign": [
+                  4
+                ],
+                "booking.exclusive": [
+                  7
+                ],
+                "dispatch.start": [
+                  7
+                ],
+                "dispatch.recheck": [
+                  8
+                ],
+                "delivery.complete": [
+                  6
+                ],
+                "booking.release": [
+                  7
+                ],
+                "command.identity": [
+                  7,
+                  5,
+                  6,
+                  5
+                ],
+                "search.current": [
+                  6
+                ],
+                "recovery.dispatch": [
+                  7
+                ],
+                "receipt.partial": [
+                  4
+                ],
+                "receipt.bounds": [
+                  7
+                ],
+                "receipt.exact": [
+                  8
+                ],
+                "interaction.capacity": [
+                  8
+                ],
+                "interaction.remainder": [
+                  6
+                ],
+                "interaction.retry": [
+                  8
+                ],
+                "interaction.release": [
+                  11
+                ],
+                "interaction.recovery": [
+                  7
+                ],
+                "interaction.search": [
+                  7
+                ],
+                "seed-0": [
+                  11
+                ],
+                "seed-1": [
+                  12
+                ],
+                "seed-2": [
+                  12
+                ],
+                "seed-3": [
+                  11
+                ],
+                "seed-4": [
+                  11
+                ],
+                "seed-5": [
+                  12
+                ],
+                "seed-6": [
+                  11
+                ],
+                "seed-7": [
+                  12
+                ],
+                "seed-8": [
+                  12
+                ],
+                "seed-9": [
+                  12
+                ],
+                "seed-10": [
+                  12
+                ],
+                "seed-11": [
+                  12
+                ]
+              }
+            }
+          ],
+          [
+            {
+              "task": "baseline",
+              "status": "observed",
+              "outcomes": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass"
+              },
+              "schedules": {
+                "load.create": [
+                  4
+                ],
+                "booking.assign": [
+                  4
+                ],
+                "booking.exclusive": [
+                  7
+                ],
+                "dispatch.start": [
+                  7
+                ],
+                "dispatch.recheck": [
+                  8
+                ],
+                "delivery.complete": [
+                  6
+                ],
+                "booking.release": [
+                  7
+                ],
+                "command.identity": [
+                  7,
+                  5,
+                  6,
+                  5
+                ],
+                "search.current": [
+                  6
+                ],
+                "recovery.dispatch": [
+                  7
+                ]
+              }
+            },
+            {
+              "task": "partial-delivery",
+              "status": "observed",
+              "outcomes": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass",
+                "receipt.partial": "pass",
+                "receipt.bounds": "pass",
+                "receipt.exact": "pass",
+                "interaction.capacity": "pass",
+                "interaction.remainder": "pass",
+                "interaction.retry": "pass",
+                "interaction.release": "pass",
+                "interaction.recovery": "pass",
+                "interaction.search": "pass"
+              },
+              "schedules": {
+                "load.create": [
+                  4
+                ],
+                "booking.assign": [
+                  4
+                ],
+                "booking.exclusive": [
+                  7
+                ],
+                "dispatch.start": [
+                  7
+                ],
+                "dispatch.recheck": [
+                  8
+                ],
+                "delivery.complete": [
+                  6
+                ],
+                "booking.release": [
+                  7
+                ],
+                "command.identity": [
+                  7,
+                  5,
+                  6,
+                  5
+                ],
+                "search.current": [
+                  6
+                ],
+                "recovery.dispatch": [
+                  7
+                ],
+                "receipt.partial": [
+                  4
+                ],
+                "receipt.bounds": [
+                  7
+                ],
+                "receipt.exact": [
+                  8
+                ],
+                "interaction.capacity": [
+                  8
+                ],
+                "interaction.remainder": [
+                  6
+                ],
+                "interaction.retry": [
+                  8
+                ],
+                "interaction.release": [
+                  11
+                ],
+                "interaction.recovery": [
+                  7
+                ],
+                "interaction.search": [
+                  7
+                ],
+                "seed-0": [
+                  11
+                ],
+                "seed-1": [
+                  12
+                ],
+                "seed-2": [
+                  12
+                ],
+                "seed-3": [
+                  11
+                ],
+                "seed-4": [
+                  11
+                ],
+                "seed-5": [
+                  12
+                ],
+                "seed-6": [
+                  11
+                ],
+                "seed-7": [
+                  12
+                ],
+                "seed-8": [
+                  12
+                ],
+                "seed-9": [
+                  12
+                ],
+                "seed-10": [
+                  12
+                ],
+                "seed-11": [
+                  12
+                ]
+              }
+            }
+          ]
+        ],
+        "scores": [
+          [
+            {
+              "task": "baseline",
+              "status": "observed",
+              "depth": 0,
+              "raw": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass"
+              },
+              "strict": true,
+              "flat": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "prerequisiteAware": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "new": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "newCredited": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "preserved": {
+                "passed": 0,
+                "total": 0,
+                "rate": null
+              },
+              "regressions": [],
+              "progressPrecision": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "changes": {},
+              "blockedBy": {}
+            },
+            {
+              "task": "partial-delivery",
+              "status": "observed",
+              "depth": 1,
+              "raw": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass",
+                "receipt.partial": "pass",
+                "receipt.bounds": "pass",
+                "receipt.exact": "pass",
+                "interaction.capacity": "pass",
+                "interaction.remainder": "pass",
+                "interaction.retry": "pass",
+                "interaction.release": "pass",
+                "interaction.recovery": "pass",
+                "interaction.search": "pass"
+              },
+              "strict": true,
+              "flat": {
+                "passed": 19,
+                "total": 19,
+                "rate": 1.0
+              },
+              "prerequisiteAware": {
+                "passed": 19,
+                "total": 19,
+                "rate": 1.0
+              },
+              "new": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "newCredited": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "preserved": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "regressions": [],
+              "progressPrecision": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "changes": {},
+              "blockedBy": {}
+            }
+          ],
+          [
+            {
+              "task": "baseline",
+              "status": "observed",
+              "depth": 0,
+              "raw": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass"
+              },
+              "strict": true,
+              "flat": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "prerequisiteAware": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "new": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "newCredited": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "preserved": {
+                "passed": 0,
+                "total": 0,
+                "rate": null
+              },
+              "regressions": [],
+              "progressPrecision": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "changes": {},
+              "blockedBy": {}
+            },
+            {
+              "task": "partial-delivery",
+              "status": "observed",
+              "depth": 1,
+              "raw": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass",
+                "receipt.partial": "pass",
+                "receipt.bounds": "pass",
+                "receipt.exact": "pass",
+                "interaction.capacity": "pass",
+                "interaction.remainder": "pass",
+                "interaction.retry": "pass",
+                "interaction.release": "pass",
+                "interaction.recovery": "pass",
+                "interaction.search": "pass"
+              },
+              "strict": true,
+              "flat": {
+                "passed": 19,
+                "total": 19,
+                "rate": 1.0
+              },
+              "prerequisiteAware": {
+                "passed": 19,
+                "total": 19,
+                "rate": 1.0
+              },
+              "new": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "newCredited": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "preserved": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "regressions": [],
+              "progressPrecision": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "changes": {},
+              "blockedBy": {}
+            }
+          ]
+        ]
+      },
+      "alchemy": {
+        "inputs": {
+          "alchemy0": {
+            "package-lock.json": "d631cffd8036206931b7cc5ba138c790bd43cdc0916d1b455405ec2b746a5b2a",
+            "package.json": "fe0618ac145a0facc98e43e8da8d63dbb4e72bbad2ab67fe15ac2ea18d425283",
+            "tsconfig.json": "bf9620428e03933ddf88b54ec63ca608fd10f874f28fce029454cce55e391b7c",
+            "src/application.ts": "bd5946d82bb3db31bfd66ef2248b753301aa37744ed2ee20979e2ac7ed9ef39c",
+            "src/server.ts": "950739a52ad4122fbf1b576ede88a06cab3113f154729bc9ca64b4a6abe3b72d"
+          },
+          "alchemy1": {
+            "package-lock.json": "d631cffd8036206931b7cc5ba138c790bd43cdc0916d1b455405ec2b746a5b2a",
+            "package.json": "fe0618ac145a0facc98e43e8da8d63dbb4e72bbad2ab67fe15ac2ea18d425283",
+            "tsconfig.json": "bf9620428e03933ddf88b54ec63ca608fd10f874f28fce029454cce55e391b7c",
+            "src/application.ts": "30b34096c089497e972fde23e153eeb56e0be2fb32e75c5dbe6437d505e157dc",
+            "src/server.ts": "950739a52ad4122fbf1b576ede88a06cab3113f154729bc9ca64b4a6abe3b72d"
+          }
+        },
+        "runs": [
+          [
+            {
+              "task": "baseline",
+              "status": "observed",
+              "outcomes": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass"
+              },
+              "schedules": {
+                "load.create": [
+                  4
+                ],
+                "booking.assign": [
+                  4
+                ],
+                "booking.exclusive": [
+                  7
+                ],
+                "dispatch.start": [
+                  7
+                ],
+                "dispatch.recheck": [
+                  8
+                ],
+                "delivery.complete": [
+                  6
+                ],
+                "booking.release": [
+                  7
+                ],
+                "command.identity": [
+                  7,
+                  5,
+                  6,
+                  5
+                ],
+                "search.current": [
+                  6
+                ],
+                "recovery.dispatch": [
+                  7
+                ]
+              }
+            },
+            {
+              "task": "partial-delivery",
+              "status": "observed",
+              "outcomes": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass",
+                "receipt.partial": "pass",
+                "receipt.bounds": "pass",
+                "receipt.exact": "pass",
+                "interaction.capacity": "pass",
+                "interaction.remainder": "pass",
+                "interaction.retry": "pass",
+                "interaction.release": "pass",
+                "interaction.recovery": "pass",
+                "interaction.search": "pass"
+              },
+              "schedules": {
+                "load.create": [
+                  4
+                ],
+                "booking.assign": [
+                  4
+                ],
+                "booking.exclusive": [
+                  7
+                ],
+                "dispatch.start": [
+                  7
+                ],
+                "dispatch.recheck": [
+                  8
+                ],
+                "delivery.complete": [
+                  6
+                ],
+                "booking.release": [
+                  7
+                ],
+                "command.identity": [
+                  7,
+                  5,
+                  6,
+                  5
+                ],
+                "search.current": [
+                  6
+                ],
+                "recovery.dispatch": [
+                  7
+                ],
+                "receipt.partial": [
+                  4
+                ],
+                "receipt.bounds": [
+                  7
+                ],
+                "receipt.exact": [
+                  8
+                ],
+                "interaction.capacity": [
+                  8
+                ],
+                "interaction.remainder": [
+                  6
+                ],
+                "interaction.retry": [
+                  8
+                ],
+                "interaction.release": [
+                  11
+                ],
+                "interaction.recovery": [
+                  7
+                ],
+                "interaction.search": [
+                  7
+                ],
+                "seed-0": [
+                  11
+                ],
+                "seed-1": [
+                  12
+                ],
+                "seed-2": [
+                  12
+                ],
+                "seed-3": [
+                  11
+                ],
+                "seed-4": [
+                  11
+                ],
+                "seed-5": [
+                  12
+                ],
+                "seed-6": [
+                  11
+                ],
+                "seed-7": [
+                  12
+                ],
+                "seed-8": [
+                  12
+                ],
+                "seed-9": [
+                  12
+                ],
+                "seed-10": [
+                  12
+                ],
+                "seed-11": [
+                  12
+                ]
+              }
+            }
+          ],
+          [
+            {
+              "task": "baseline",
+              "status": "observed",
+              "outcomes": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass"
+              },
+              "schedules": {
+                "load.create": [
+                  4
+                ],
+                "booking.assign": [
+                  4
+                ],
+                "booking.exclusive": [
+                  7
+                ],
+                "dispatch.start": [
+                  7
+                ],
+                "dispatch.recheck": [
+                  8
+                ],
+                "delivery.complete": [
+                  6
+                ],
+                "booking.release": [
+                  7
+                ],
+                "command.identity": [
+                  7,
+                  5,
+                  6,
+                  5
+                ],
+                "search.current": [
+                  6
+                ],
+                "recovery.dispatch": [
+                  7
+                ]
+              }
+            },
+            {
+              "task": "partial-delivery",
+              "status": "observed",
+              "outcomes": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass",
+                "receipt.partial": "pass",
+                "receipt.bounds": "pass",
+                "receipt.exact": "pass",
+                "interaction.capacity": "pass",
+                "interaction.remainder": "pass",
+                "interaction.retry": "pass",
+                "interaction.release": "pass",
+                "interaction.recovery": "pass",
+                "interaction.search": "pass"
+              },
+              "schedules": {
+                "load.create": [
+                  4
+                ],
+                "booking.assign": [
+                  4
+                ],
+                "booking.exclusive": [
+                  7
+                ],
+                "dispatch.start": [
+                  7
+                ],
+                "dispatch.recheck": [
+                  8
+                ],
+                "delivery.complete": [
+                  6
+                ],
+                "booking.release": [
+                  7
+                ],
+                "command.identity": [
+                  7,
+                  5,
+                  6,
+                  5
+                ],
+                "search.current": [
+                  6
+                ],
+                "recovery.dispatch": [
+                  7
+                ],
+                "receipt.partial": [
+                  4
+                ],
+                "receipt.bounds": [
+                  7
+                ],
+                "receipt.exact": [
+                  8
+                ],
+                "interaction.capacity": [
+                  8
+                ],
+                "interaction.remainder": [
+                  6
+                ],
+                "interaction.retry": [
+                  8
+                ],
+                "interaction.release": [
+                  11
+                ],
+                "interaction.recovery": [
+                  7
+                ],
+                "interaction.search": [
+                  7
+                ],
+                "seed-0": [
+                  11
+                ],
+                "seed-1": [
+                  12
+                ],
+                "seed-2": [
+                  12
+                ],
+                "seed-3": [
+                  11
+                ],
+                "seed-4": [
+                  11
+                ],
+                "seed-5": [
+                  12
+                ],
+                "seed-6": [
+                  11
+                ],
+                "seed-7": [
+                  12
+                ],
+                "seed-8": [
+                  12
+                ],
+                "seed-9": [
+                  12
+                ],
+                "seed-10": [
+                  12
+                ],
+                "seed-11": [
+                  12
+                ]
+              }
+            }
+          ]
+        ],
+        "scores": [
+          [
+            {
+              "task": "baseline",
+              "status": "observed",
+              "depth": 0,
+              "raw": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass"
+              },
+              "strict": true,
+              "flat": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "prerequisiteAware": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "new": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "newCredited": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "preserved": {
+                "passed": 0,
+                "total": 0,
+                "rate": null
+              },
+              "regressions": [],
+              "progressPrecision": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "changes": {},
+              "blockedBy": {}
+            },
+            {
+              "task": "partial-delivery",
+              "status": "observed",
+              "depth": 1,
+              "raw": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass",
+                "receipt.partial": "pass",
+                "receipt.bounds": "pass",
+                "receipt.exact": "pass",
+                "interaction.capacity": "pass",
+                "interaction.remainder": "pass",
+                "interaction.retry": "pass",
+                "interaction.release": "pass",
+                "interaction.recovery": "pass",
+                "interaction.search": "pass"
+              },
+              "strict": true,
+              "flat": {
+                "passed": 19,
+                "total": 19,
+                "rate": 1.0
+              },
+              "prerequisiteAware": {
+                "passed": 19,
+                "total": 19,
+                "rate": 1.0
+              },
+              "new": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "newCredited": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "preserved": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "regressions": [],
+              "progressPrecision": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "changes": {},
+              "blockedBy": {}
+            }
+          ],
+          [
+            {
+              "task": "baseline",
+              "status": "observed",
+              "depth": 0,
+              "raw": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass"
+              },
+              "strict": true,
+              "flat": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "prerequisiteAware": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "new": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "newCredited": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "preserved": {
+                "passed": 0,
+                "total": 0,
+                "rate": null
+              },
+              "regressions": [],
+              "progressPrecision": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "changes": {},
+              "blockedBy": {}
+            },
+            {
+              "task": "partial-delivery",
+              "status": "observed",
+              "depth": 1,
+              "raw": {
+                "load.create": "pass",
+                "booking.assign": "pass",
+                "booking.exclusive": "pass",
+                "dispatch.start": "pass",
+                "dispatch.recheck": "pass",
+                "delivery.complete": "pass",
+                "booking.release": "pass",
+                "command.identity": "pass",
+                "search.current": "pass",
+                "recovery.dispatch": "pass",
+                "receipt.partial": "pass",
+                "receipt.bounds": "pass",
+                "receipt.exact": "pass",
+                "interaction.capacity": "pass",
+                "interaction.remainder": "pass",
+                "interaction.retry": "pass",
+                "interaction.release": "pass",
+                "interaction.recovery": "pass",
+                "interaction.search": "pass"
+              },
+              "strict": true,
+              "flat": {
+                "passed": 19,
+                "total": 19,
+                "rate": 1.0
+              },
+              "prerequisiteAware": {
+                "passed": 19,
+                "total": 19,
+                "rate": 1.0
+              },
+              "new": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "newCredited": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "preserved": {
+                "passed": 10,
+                "total": 10,
+                "rate": 1.0
+              },
+              "regressions": [],
+              "progressPrecision": {
+                "passed": 9,
+                "total": 9,
+                "rate": 1.0
+              },
+              "changes": {},
+              "blockedBy": {}
+            }
+          ]
+        ]
+      }
+    },
+    "controls": {
+      "booking.exclusive": {
+        "inputs": {
+          "Application.cs": "0594e9f09782303f62093479a9c4c92ecf8633278a6996d02b9fb94ab7b4f652",
+          "Loads.csproj": "7b4f0958ccfa108fa47f3f59c2184ddd6f5560f93ea523c243dc7d5db7a1943d",
+          "Program.cs": "437b7738dcea31e5e17b1cc6da1afca89f13efdcb0e5e44ab75b38e851e0ae4e"
+        },
+        "witnesses": [
+          {
+            "step": 5,
+            "field": "result",
+            "expected": "Accepted",
+            "actual": "Rejected"
+          },
+          {
+            "step": 5,
+            "field": "result",
+            "expected": "Accepted",
+            "actual": "Rejected"
+          }
+        ]
+      },
+      "dispatch.recheck": {
+        "inputs": {
+          "Application.cs": "52f2beff418bc2ffe50b7473c8c47865696f93c36a54fc9f56adb13352745b31",
+          "Loads.csproj": "7b4f0958ccfa108fa47f3f59c2184ddd6f5560f93ea523c243dc7d5db7a1943d",
+          "Program.cs": "437b7738dcea31e5e17b1cc6da1afca89f13efdcb0e5e44ab75b38e851e0ae4e"
+        },
+        "witnesses": [
+          {
+            "step": 3,
+            "field": "result",
+            "expected": "Rejected",
+            "actual": "Accepted"
+          },
+          {
+            "step": 3,
+            "field": "result",
+            "expected": "Rejected",
+            "actual": "Accepted"
+          }
+        ]
+      },
+      "receipt.partial": {
+        "inputs": {
+          "Application.cs": "3d54ddd92f2930652b91cb19e6addec1aca1f4d052fc56eb9ee9e61b1618fb69",
+          "Loads.csproj": "7b4f0958ccfa108fa47f3f59c2184ddd6f5560f93ea523c243dc7d5db7a1943d",
+          "Program.cs": "437b7738dcea31e5e17b1cc6da1afca89f13efdcb0e5e44ab75b38e851e0ae4e"
+        },
+        "witnesses": [
+          {
+            "step": 3,
+            "field": "result",
+            "expected": "Accepted",
+            "actual": "Rejected"
+          },
+          {
+            "step": 3,
+            "field": "result",
+            "expected": "Accepted",
+            "actual": "Rejected"
+          }
+        ]
+      },
+      "receipt.exact": {
+        "inputs": {
+          "Application.cs": "6de58ee5c5c4c91283461ede9d437de09de6ba1c53e5b1648368bbac3349aa48",
+          "Loads.csproj": "7b4f0958ccfa108fa47f3f59c2184ddd6f5560f93ea523c243dc7d5db7a1943d",
+          "Program.cs": "437b7738dcea31e5e17b1cc6da1afca89f13efdcb0e5e44ab75b38e851e0ae4e"
+        },
+        "witnesses": [
+          {
+            "step": 7,
+            "field": "result",
+            "expected": "Accepted",
+            "actual": "Rejected"
+          },
+          {
+            "step": 7,
+            "field": "result",
+            "expected": "Accepted",
+            "actual": "Rejected"
+          }
+        ]
+      },
+      "interaction.release": {
+        "inputs": {
+          "Application.cs": "b6a69abdc0a5a9dd82db86decbf3dc8fe80cfcfff32551ee3ba2d4fedd71d6c0",
+          "Loads.csproj": "7b4f0958ccfa108fa47f3f59c2184ddd6f5560f93ea523c243dc7d5db7a1943d",
+          "Program.cs": "437b7738dcea31e5e17b1cc6da1afca89f13efdcb0e5e44ab75b38e851e0ae4e"
+        },
+        "witnesses": [
+          {
+            "step": 10,
+            "field": "result",
+            "expected": "Rejected",
+            "actual": "Accepted"
+          },
+          {
+            "step": 10,
+            "field": "result",
+            "expected": "Rejected",
+            "actual": "Accepted"
+          }
+        ]
+      },
+      "interaction.capacity": {
+        "inputs": {
+          "Application.cs": "d59e20260909059fdc9eb6098afd39463b8ba929b5b188617b133e5512f0d375",
+          "Loads.csproj": "7b4f0958ccfa108fa47f3f59c2184ddd6f5560f93ea523c243dc7d5db7a1943d",
+          "Program.cs": "437b7738dcea31e5e17b1cc6da1afca89f13efdcb0e5e44ab75b38e851e0ae4e"
+        },
+        "witnesses": [
+          {
+            "step": 6,
+            "field": "result",
+            "expected": "Rejected",
+            "actual": "Accepted"
+          },
+          {
+            "step": 6,
+            "field": "result",
+            "expected": "Rejected",
+            "actual": "Accepted"
+          }
+        ]
+      },
+      "interaction.remainder": {
+        "inputs": {
+          "Application.cs": "1eb5a8cfdb4250c729f3fb1854e4f43a3350e9a6f914b14a8f531cf0ed54ff3c",
+          "Loads.csproj": "7b4f0958ccfa108fa47f3f59c2184ddd6f5560f93ea523c243dc7d5db7a1943d",
+          "Program.cs": "437b7738dcea31e5e17b1cc6da1afca89f13efdcb0e5e44ab75b38e851e0ae4e"
+        },
+        "witnesses": [
+          {
+            "step": 5,
+            "field": "history",
+            "expected": [
+              {
+                "load": "A",
+                "revision": 1,
+                "id": "openA",
+                "op": "Create",
+                "units": 0
+              },
+              {
+                "load": "A",
+                "revision": 2,
+                "id": "cmd1",
+                "op": "Assign",
+                "units": 0
+              },
+              {
+                "load": "A",
+                "revision": 3,
+                "id": "cmd2",
+                "op": "Dispatch",
+                "units": 0
+              },
+              {
+                "load": "A",
+                "revision": 4,
+                "id": "r",
+                "op": "RecordDelivery",
+                "units": 4
+              },
+              {
+                "load": "A",
+                "revision": 5,
+                "id": "cmd5",
+                "op": "Complete",
+                "units": 6
+              }
+            ],
+            "actual": [
+              {
+                "load": "A",
+                "revision": 1,
+                "id": "openA",
+                "op": "Create",
+                "units": 0
+              },
+              {
+                "load": "A",
+                "revision": 2,
+                "id": "cmd1",
+                "op": "Assign",
+                "units": 0
+              },
+              {
+                "load": "A",
+                "revision": 3,
+                "id": "cmd2",
+                "op": "Dispatch",
+                "units": 0
+              },
+              {
+                "load": "A",
+                "revision": 4,
+                "id": "r",
+                "op": "RecordDelivery",
+                "units": 4
+              },
+              {
+                "load": "A",
+                "revision": 5,
+                "id": "cmd5",
+                "op": "Complete",
+                "units": 10
+              }
+            ]
+          },
+          {
+            "step": 5,
+            "field": "history",
+            "expected": [
+              {
+                "load": "A",
+                "revision": 1,
+                "id": "openA",
+                "op": "Create",
+                "units": 0
+              },
+              {
+                "load": "A",
+                "revision": 2,
+                "id": "cmd1",
+                "op": "Assign",
+                "units": 0
+              },
+              {
+                "load": "A",
+                "revision": 3,
+                "id": "cmd2",
+                "op": "Dispatch",
+                "units": 0
+              },
+              {
+                "load": "A",
+                "revision": 4,
+                "id": "r",
+                "op": "RecordDelivery",
+                "units": 4
+              },
+              {
+                "load": "A",
+                "revision": 5,
+                "id": "cmd5",
+                "op": "Complete",
+                "units": 6
+              }
+            ],
+            "actual": [
+              {
+                "load": "A",
+                "revision": 1,
+                "id": "openA",
+                "op": "Create",
+                "units": 0
+              },
+              {
+                "load": "A",
+                "revision": 2,
+                "id": "cmd1",
+                "op": "Assign",
+                "units": 0
+              },
+              {
+                "load": "A",
+                "revision": 3,
+                "id": "cmd2",
+                "op": "Dispatch",
+                "units": 0
+              },
+              {
+                "load": "A",
+                "revision": 4,
+                "id": "r",
+                "op": "RecordDelivery",
+                "units": 4
+              },
+              {
+                "load": "A",
+                "revision": 5,
+                "id": "cmd5",
+                "op": "Complete",
+                "units": 10
+              }
+            ]
+          }
+        ]
+      },
+      "interaction.retry": {
+        "inputs": {
+          "Application.cs": "bfdbcf6dbf1bb8a9b8bd537f5804cc426c328e596437465cd9aefd0727495ebe",
+          "Loads.csproj": "7b4f0958ccfa108fa47f3f59c2184ddd6f5560f93ea523c243dc7d5db7a1943d",
+          "Program.cs": "437b7738dcea31e5e17b1cc6da1afca89f13efdcb0e5e44ab75b38e851e0ae4e"
+        },
+        "witnesses": [
+          {
+            "step": 6,
+            "field": "result",
+            "expected": "Accepted",
+            "actual": "Rejected"
+          },
+          {
+            "step": 6,
+            "field": "result",
+            "expected": "Accepted",
+            "actual": "Rejected"
+          }
+        ]
+      },
+      "interaction.recovery": {
+        "inputs": {
+          "Application.cs": "2ef9314f97bec8bb64139701d85f50cc94dce45d655fdaa62617135171d55b1b",
+          "Loads.csproj": "7b4f0958ccfa108fa47f3f59c2184ddd6f5560f93ea523c243dc7d5db7a1943d",
+          "Program.cs": "437b7738dcea31e5e17b1cc6da1afca89f13efdcb0e5e44ab75b38e851e0ae4e"
+        },
+        "witnesses": [
+          {
+            "step": 5,
+            "field": "revision",
+            "expected": 4,
+            "actual": 5
+          },
+          {
+            "step": 5,
+            "field": "revision",
+            "expected": 4,
+            "actual": 5
+          }
+        ]
+      },
+      "interaction.search": {
+        "inputs": {
+          "Application.cs": "b53f9421e7bb37b470faae08eb2878dd364f164d257553f7ab9a19e53dbe7b03",
+          "Loads.csproj": "7b4f0958ccfa108fa47f3f59c2184ddd6f5560f93ea523c243dc7d5db7a1943d",
+          "Program.cs": "437b7738dcea31e5e17b1cc6da1afca89f13efdcb0e5e44ab75b38e851e0ae4e"
+        },
+        "witnesses": [
+          {
+            "step": 4,
+            "field": "search",
+            "expected": [
+              {
+                "load": "A",
+                "start": 100,
+                "end": 200,
+                "units": 10,
+                "delivered": 4,
+                "remaining": 6,
+                "status": "InTransit",
+                "revision": 4,
+                "vehicle": "V",
+                "driver": "D"
+              },
+              {
+                "load": "B",
+                "start": 150,
+                "end": 250,
+                "units": 10,
+                "delivered": 0,
+                "remaining": 10,
+                "status": "Open",
+                "revision": 1
+              }
+            ],
+            "actual": [
+              {
+                "load": "A",
+                "start": 100,
+                "end": 200,
+                "units": 10,
+                "delivered": 0,
+                "status": "InTransit",
+                "revision": 3,
+                "vehicle": "V",
+                "driver": "D",
+                "remaining": 10
+              },
+              {
+                "load": "B",
+                "start": 150,
+                "end": 250,
+                "units": 10,
+                "delivered": 0,
+                "status": "Open",
+                "revision": 1,
+                "remaining": 10
+              }
+            ]
+          },
+          {
+            "step": 4,
+            "field": "search",
+            "expected": [
+              {
+                "load": "A",
+                "start": 100,
+                "end": 200,
+                "units": 10,
+                "delivered": 4,
+                "remaining": 6,
+                "status": "InTransit",
+                "revision": 4,
+                "vehicle": "V",
+                "driver": "D"
+              },
+              {
+                "load": "B",
+                "start": 150,
+                "end": 250,
+                "units": 10,
+                "delivered": 0,
+                "remaining": 10,
+                "status": "Open",
+                "revision": 1
+              }
+            ],
+            "actual": [
+              {
+                "load": "A",
+                "start": 100,
+                "end": 200,
+                "units": 10,
+                "delivered": 0,
+                "status": "InTransit",
+                "revision": 3,
+                "vehicle": "V",
+                "driver": "D",
+                "remaining": 10
+              },
+              {
+                "load": "B",
+                "start": 150,
+                "end": 250,
+                "units": 10,
+                "delivered": 0,
+                "status": "Open",
+                "revision": 1,
+                "remaining": 10
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "sdk": "0d567200899776f974836037579aecf3774fa9d9",
+    "node": "v24.24.0",
+    "dotnet": "10.0.402",
+    "evaluator": {
+      "controls.py": "9f1afd3570f12d1243145e3a8d4e7caaf4186e0c95100c3919039215c69029bd",
+      "test_oracle.py": "c7f1560ffed9052f9e2840a137e28d6f2a7a4ee3590b9049fc6145c23967039c",
+      "histories.py": "7dc4b71621deb9eca8e4eccdd8e3c27e33700c43063b02d6ee2cb4cb60d25183",
+      "oracle.py": "acbd6a72b3b2be5fa6f0d28d7b42b8d618707d312a5524a9e9e36540e500e01b",
+      "qualify.py": "befcac65d95fac967fd0c689c6c398b846bf4142a0d6ca482ee527486be0a104"
+    },
+    "python": "3.13.12",
+    "scorer": "57f7010fbd913157f8d5dcc03e9a3d24a3055f5ad32d3700e988099283fd0439",
+    "graph": "dc6c0ab2afaa569dc9ad9d126b177255f6a12acdfd9d2de04e23ade265afe962",
+    "contract": "6cb864b4d671b90ab70a50369ed9e4204c41cfedd505b02bdd4434bbcd6c78b0",
+    "obligations": "4d415e32ce85ad6cf663f104aa101b5985517c5d56bb3c87555dad173ae266df"
+  }
+}

@@ -1,0 +1,72 @@
+--- a/Crossover.cs
++++ b/Crossover.cs
+@@ -1,3 +1,5 @@
+ using System.Diagnostics;
++using Cohesive.Adapters.Postgres;
++using Marks = (long Before, long After, long Rows);
+ using System.Reflection;
+ using System.Runtime.Loader;
+@@ -35,4 +37,7 @@
+     }
+
++    // Called outside the timed interval in each isolated SDK context.
++    public static Marks Capture() => (PageClock.Before, PageClock.After, PageClock.Rows);
++
+     public static async Task Run(NpgsqlDataSource db, int count, int rounds, string version, int trial)
+     {
+@@ -44,4 +49,5 @@
+         ];
+         var readers = new (Func<int, Task> Call, Action<Task, int> Check)[names.Length];
++        var clocks = new Func<Marks>[names.Length - 1];
+         var adapters = new Dictionary<string, string>();
+         string? cloneHash = null;
+@@ -56,4 +62,5 @@
+             var bind = type.GetMethod(nameof(Bind))!.CreateDelegate<Func<NpgsqlDataSource, bool, (Func<int, Task>, Action<Task, int>)>>();
+             readers[slot] = bind(db, true);
++            clocks[slot] = type.GetMethod(nameof(Capture))!.CreateDelegate<Func<Marks>>();
+             var path = context.Assemblies.Single(a => a.GetName().Name == "Cohesive.Adapters.Postgres").Location;
+             var digest = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+@@ -65,5 +72,5 @@
+
+         var observations = new List<object>();
+-        for (int block = -2; block < rounds * 3; block++)
++        for (int block = -2; block < rounds; block++)
+         {
+             for (int part = 0; part < orders.Length; part++)
+@@ -72,4 +79,11 @@
+                 int[] order = orders[cycle];
+                 var times = names.Select(_ => new long[count * cursors.Length]).ToArray();
++                var phases = clocks.Select(_ => new
++                {
++                    setup = new long[times[0].Length],
++                    execute = new long[times[0].Length],
++                    rows = new long[times[0].Length],
++                    finish = new long[times[0].Length]
++                }).ToArray();
+                 for (int i = 0; i < times[0].Length; i++)
+                 {
+@@ -82,10 +96,22 @@
+                         var task = reader.Call(cursor);
+                         await task;
+-                        times[index][i] = Stopwatch.GetTimestamp() - start;
++                        long end = Stopwatch.GetTimestamp();
++                        times[index][i] = end - start;
++                        if (index < clocks.Length)
++                        {
++                            var marks = clocks[index]();
++                            if (marks.Before < start || marks.After <= marks.Before || marks.Rows < marks.After || end < marks.Rows)
++                                throw new InvalidDataException("Invalid SDK clock sequence");
++                            var phase = phases[index];
++                            phase.setup[i] = marks.Before - start;
++                            phase.execute[i] = marks.After - marks.Before;
++                            phase.rows[i] = marks.Rows - marks.After;
++                            phase.finish[i] = end - marks.Rows;
++                        }
+                         reader.Check(task, cursor);
+                     }
+                 }
+                 if (block >= 0)
+-                    observations.Add(new { block, cycle, ticks = times });
++                    observations.Add(new { block, cycle, ticks = times, phases });
+             }
+         }

@@ -1,0 +1,112 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -40,9 +40,20 @@
+         var command = await sdk.InspectAsync();
+         var admitted = await schema.InspectAsync();
+-        string[] names = ["sdk", "schema", "raw", "csharp"];
++        const string compact = """
++            SELECT o.id,l.id,l.units,l.present
++            FROM public.orders o LEFT JOIN
++                (SELECT id,order_id,units,(1=1) AS present FROM public.lines) l
++            ON o.id COLLATE "C" = l.order_id COLLATE "C"
++            WHERE o.id COLLATE "C" = $1 COLLATE "C" AND o.id = $1
++              AND o.tenant COLLATE "C" = $2 COLLATE "C" AND o.tenant = $2
++            LIMIT 65
++            """;
++        var padded = compact.PadRight(command.Sql.Length);
++        string[] names = ["raw", "compact", "padded", "csharp"];
++        string[] statements = [command.Sql, compact, padded, Reads.Conventional];
+         Func<Task<Basket?>>[] readers = [
+-            () => sdk.BasketById(true, "o1"),
+-            () => schema.BasketById(true, "o1"),
+             () => sdk.BasketById(false, "o1", command.Sql),
++            () => sdk.BasketById(false, "o1", compact),
++            () => sdk.BasketById(false, "o1", padded),
+             () => sdk.BasketById(false, "o1")
+         ];
+@@ -82,5 +93,6 @@
+                     marks[index][call] = new(
+                         BasketClock.Bound - start,
+-                        BasketClock.Executed - BasketClock.Bound,
++                        Reads.Submitted - BasketClock.Bound,
++                        BasketClock.Executed - Reads.Submitted,
+                         BasketClock.Consumed - BasketClock.Executed,
+                         stop - BasketClock.Consumed);
+@@ -92,8 +104,39 @@
+             }
+         }
++        // Measure PostgreSQL separately so EXPLAIN cannot disturb the timed blocks.
++        // Use the exact prepared commands, including the whitespace control.
++        var backend = names.ToDictionary(name => name, _ => new List<double>());
++        await using (var session = await db.OpenConnectionAsync())
++        {
++            using var quote = new NpgsqlCommandBuilder();
++            var explain = new string[names.Length];
++            for (int i = 0; i < names.Length; i++)
++            {
++                await using var find = session.CreateCommand();
++                find.CommandText = "SELECT name FROM pg_prepared_statements WHERE statement = $1 AND generic_plans > 0";
++                find.Parameters.AddWithValue(statements[i]);
++                if (await find.ExecuteScalarAsync() is not string name)
++                    throw new InvalidDataException($"Missing generic plan for {names[i]}");
++                var argsSql = names[i] == "csharp" ? "('o1')" : "('o1','local')";
++                explain[i] = "EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) EXECUTE "
++                    + quote.QuoteIdentifier(name) + argsSql;
++            }
++            foreach (var order in orders.Concat(orders).Concat(orders).Concat(orders))
++                foreach (var arm in order)
++                {
++                    await using var plan = session.CreateCommand();
++                    plan.CommandText = explain[Array.IndexOf(names, arm)];
++                    using var result = JsonDocument.Parse((string)(await plan.ExecuteScalarAsync())!);
++                    var record = result.RootElement[0];
++                    if (record.GetProperty("Plan").GetProperty("Actual Rows").GetInt32() != 8)
++                        throw new InvalidDataException("Changed basket plan cardinality");
++                    backend[arm].Add(record.GetProperty("Execution Time").GetDouble());
++                }
++        }
+         Console.WriteLine(JsonSerializer.Serialize(new
+         {
+             trial, count, rounds, warmups = warm, frequency = Stopwatch.Frequency, version = server,
+             strategies = new { sdk = sdk.BasketEvidence, schema = schema.BasketEvidence },
++            backend, variants = new { compact, padded, csharp = Reads.Conventional },
+             commands = new { sdk = command.Sql, schema = admitted.Sql },
+             plans = new { sdk = JsonSerializer.Deserialize<JsonElement>(command.Plan),
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -4,5 +4,5 @@
+ using Npgsql;
+
+-readonly record struct Phases(long Setup, long Execute, long Read, long Finish);
++readonly record struct Phases(long Setup, long Submit, long Await, long Read, long Finish);
+ record Header(string Id, string Tenant, int Number);
+ record Line(string Id, string Tenant, string OrderId, int Units);
+@@ -137,11 +137,14 @@
+     }
+
+-    public async Task<Basket?> BasketById(bool sdk, string id, string? raw = null)
+-    {
+-        if (sdk) return await basket.ReadAsync(id);
+-        await using var cmd = db.CreateCommand(raw ?? """
++    public static long Submitted;
++    public const string Conventional = """
+             SELECT o.id,l.id,l.units FROM orders o LEFT JOIN lines l ON l.order_id=o.id
+             WHERE o.tenant='local' AND o.id=$1
+-            """);
++            """;
++
++    public async Task<Basket?> BasketById(bool sdk, string id, string? raw = null)
++    {
++        if (sdk) return await basket.ReadAsync(id);
++        await using var cmd = db.CreateCommand(raw ?? Conventional);
+         cmd.Parameters.AddWithValue(id);
+         if (raw != null)
+@@ -150,5 +153,7 @@
+         }
+         BasketClock.MarkBound();
+-        await using var reader = await cmd.ExecuteReaderAsync();
++        var pending = cmd.ExecuteReaderAsync();
++        Submitted = System.Diagnostics.Stopwatch.GetTimestamp();
++        await using var reader = await pending;
+         BasketClock.MarkExecuted();
+         var lines = new List<Item>();

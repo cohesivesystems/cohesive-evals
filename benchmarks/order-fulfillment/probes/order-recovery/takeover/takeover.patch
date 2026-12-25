@@ -1,0 +1,230 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -1 +1,4 @@
++using Cohesive.Prelude;
++using Cohesive.Adapters.Postgres;
++using Npgsql;
+ using System.Diagnostics;
+@@ -24,3 +27,5 @@
+ HashSet<string> effects = [];
+-Dictionary<string, List<string>> history = [];
++Dictionary<string, List<string>> history = [], actors = [];
++TaskCompletionSource decided = null!;
++TaskCompletionSource release = null!;
+ const int delayMs = 10;
+@@ -31,2 +36,3 @@
+     string id = $"{order}/{action}";
++    bool hold, absent;
+     lock (keys)
+@@ -37,2 +43,4 @@
+         if (!history.TryGetValue(order, out var calls)) history[order] = calls = [];
++        if (!actors.TryGetValue(order, out var workers)) actors[order] = workers = [];
++        workers.Add(request.Headers["X-Worker"].ToString());
+         if (request.Method == "GET")
+@@ -43,9 +51,12 @@
+         calls.Add(action);
+-        if (first && action == "authorize" && order.StartsWith("retry-"))
+-            return Results.StatusCode(504);
+-        if (effects.Add(id)) calls.Add("applied-" + action);
+-        if (first && action == "authorize" && order.StartsWith("lost-"))
+-            return Results.StatusCode(504);
+-        return Results.Text(id);
++        hold = first && action == "authorize";
++        absent = hold && order == "absent";
++        if (!absent && effects.Add(id)) calls.Add("applied-" + action);
+     }
++    if (hold)
++    {
++        decided.SetResult();
++        await release.Task.WaitAsync(TimeSpan.FromSeconds(60));
++    }
++    return absent ? Results.StatusCode(504) : Results.Text(id);
+ });
+@@ -54,3 +65,14 @@
+ long accepted = DateTimeOffset.UtcNow.Ticks;
+-async Task<string> Launch(string mode)
++// Linux only. Pause our own child after the provider decides whether to charge, before
++// its response leaves this server. The database and the provider keep running.
++[System.Runtime.InteropServices.DllImport("libc", SetLastError = true)]
++static extern int kill(int pid, int signal);
++
++void Signal(Process child, int signal)
++{
++    if (child.HasExited || kill(child.Id, signal) != 0)
++        throw new InvalidOperationException($"Cannot send {signal} to worker {child.Id}");
++}
++
++Process Launch(string order)
+ {
+@@ -58,6 +80,10 @@
+     foreach (var arg in new[] { typeof(Shipping).Assembly.Location, "worker", host, app.Urls.Single(),
+-        mode, accepted.ToString(), trial.ToString(), count.ToString() })
++        order, accepted.ToString(), trial.ToString(), count.ToString() })
+         info.ArgumentList.Add(arg);
+-    using var child = Process.Start(info)!;
+-    string data = await child.StandardOutput.ReadToEndAsync();
++    return Process.Start(info)!;
++}
++
++async Task<JsonElement> Finish(Process child)
++{
++    var data = await child.StandardOutput.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(45));
+     await child.WaitForExitAsync();
+@@ -68,10 +94,70 @@
+     }
+-    if (child.ExitCode != (mode == "crash" ? 77 : 0))
+-        throw new InvalidDataException($"{mode} worker exited with {child.ExitCode}");
+-    return data;
++    if (child.ExitCode != 0) throw new InvalidOperationException($"Worker exited with {child.ExitCode}");
++    return JsonSerializer.Deserialize<JsonElement>(data);
+ }
+-await Launch("crash");
+-await Task.Delay(TimeSpan.FromSeconds(4));
+-var restart = JsonSerializer.Deserialize<JsonElement>(await Launch("resume"));
+-var batches = JsonSerializer.Deserialize<JsonElement>(await Launch("measure"));
++
++var context = OperationContext.Create();
++await using var db = NpgsqlDataSource.Create($"Host={host};Database=postgres;Username=postgres;Password=fixture-only");
++var observer = new PostgresProcessDurableStore(db, new("orders"));
++async Task<object> Inspect(string order)
++{
++    var state = await observer.LoadAsync(context, new(order)) ?? throw new InvalidDataException("Missing order");
++    var lease = state.WorkerLease ?? throw new InvalidDataException("Missing worker");
++    var payment = state.Checkpoint.DurableOperations.Single(op =>
++        op.Request.Contract.Definition.DefinitionId.Value == "authorize");
++    return new
++    {
++        revision = state.Revision.Ordinal, owner = lease.Owner, fence = lease.Fence.Ordinal,
++        renewed = lease.RenewedAtUtc.Ticks, expires = lease.ExpiresAtUtc.Ticks,
++        payment = payment.Status.ToString(), terminal = state.Checkpoint.Continuation.Terminal.Kind.ToString()
++    };
++}
++
++async Task<object> Challenge(string order)
++{
++    var pause = order != "live";
++    decided = new(TaskCreationOptions.RunContinuationsAsynchronously);
++    release = new(TaskCreationOptions.RunContinuationsAsynchronously);
++    using var original = Launch(order);
++    var stopped = false;
++    try
++    {
++        await decided.Task.WaitAsync(TimeSpan.FromSeconds(30));
++        if (pause)
++        {
++            Signal(original, 19); // SIGSTOP
++            stopped = true;
++        }
++        var before = await Inspect(order);
++        // The live worker must renew while blocked on HTTP. A stopped one cannot.
++        long start = Stopwatch.GetTimestamp();
++        await Task.Delay(TimeSpan.FromSeconds(4));
++        long waitTicks = Stopwatch.GetElapsedTime(start).Ticks;
++        var held = await Inspect(order);
++        using var contender = Launch(order);
++        var replacement = await Finish(contender);
++        var contested = await Inspect(order);
++        release.SetResult();
++        if (stopped)
++        {
++            Signal(original, 18); // SIGCONT
++            stopped = false;
++        }
++        var late = await Finish(original);
++        var final = await Inspect(order);
++        using var fresh = Launch(order);
++        var replay = await Finish(fresh);
++        var after = await Inspect(order);
++        return new { order, waitTicks, before, held, replacement, contested, late, final, replay, after };
++    }
++    finally
++    {
++        release.TrySetResult();
++        if (stopped) Signal(original, 18);
++    }
++}
++
++string[] schedule = ["live", "paused", "absent"];
++List<object> races = [];
++for (int i = 0; i < schedule.Length; ++i) races.Add(await Challenge(schedule[(trial + i) % schedule.Length]));
+ await app.StopAsync();
+@@ -79,4 +165,3 @@
+ {
+-    trial, count, delayMs, frequency = Stopwatch.Frequency, strategies = new[] { "postgres", "memory" },
+-    restart, batches, history, effects = effects.Count
++    trial, count, delayMs, strategies = schedule.Order().ToArray(), races, history, actors, effects = effects.Count
+ }));
+--- a/Worker.cs
++++ b/Worker.cs
+@@ -15,3 +15,3 @@
+         var model = new Shipping();
+-        using var client = new HttpClient { BaseAddress = new Uri(endpoint), Timeout = TimeSpan.FromSeconds(10) };
++        using var client = new HttpClient { BaseAddress = new Uri(endpoint), Timeout = TimeSpan.FromSeconds(60) };
+         var remote = new Remote(model.Plan, client, mode == "crash");
+@@ -50,11 +50,4 @@
+                 throw new InvalidDataException($"{order} {result.Disposition} {string.Join(", ", result.Diagnostics)}");
++            CheckEvidence(checkpoint);
+             var operations = checkpoint.DurableOperations;
+-            if (operations.Length != 3 || operations.Any(op => op.Status != DurableOperationStatus.Dispositioned ||
+-                    op.Admission?.Disposition != DurableOperationAdmissionDisposition.Accepted)
+-                || checkpoint.Inbox.Length != 3 || checkpoint.Inbox.Any(r => r.Receipt is null))
+-                throw new InvalidDataException("Missing durable operation or reply");
+-            if (checkpoint.Activations.Length != 4 ||
+-                checkpoint.Activations[^1].Evidence.Trace[^1].Kind != ProcessTraceEventKind.TerminalReached ||
+-                checkpoint.Activations.Any(a => a.Evidence.Definition != model.Plan.DefinitionReference))
+-                throw new InvalidDataException("Missing or unbound activation evidence");
+             var payment = operations.Single(op => op.Request.Contract.Definition.DefinitionId.Value == "authorize");
+@@ -71,2 +64,47 @@
+                 reconciliations = payment.Reconciliations.Length, replay };
++        }
++
++        void CheckEvidence(ProcessDurableCheckpoint checkpoint)
++        {
++            var operations = checkpoint.DurableOperations;
++            if (operations.Length != 3 || operations.Any(op => op.Status != DurableOperationStatus.Dispositioned ||
++                    op.Admission?.Disposition != DurableOperationAdmissionDisposition.Accepted)
++                || checkpoint.Inbox.Length != 3 || checkpoint.Inbox.Any(r => r.Receipt is null))
++                throw new InvalidDataException("Missing durable operation or reply");
++            if (checkpoint.Activations.Length != 4 ||
++                checkpoint.Activations[^1].Evidence.Trace[^1].Kind != ProcessTraceEventKind.TerminalReached ||
++                checkpoint.Activations.Any(a => a.Evidence.Definition != model.Plan.DefinitionReference))
++                throw new InvalidDataException("Missing or unbound activation evidence");
++        }
++
++        if (mode is "live" or "paused" or "absent")
++        {
++            var runtime = Bind(postgres);
++            var start = model.Start(mode, new DateTimeOffset(accepted, TimeSpan.Zero));
++            var result = await runtime.RunRequestsAsync(context, model.Plan, start);
++            List<string> steps = [result.Disposition.ToString()];
++            // Only the takeover path may need an explicit reconciliation pass.
++            while (result.Disposition == ProcessDurableRuntimeDisposition.Unsupported && steps.Count < 5)
++            {
++                var status = result.Snapshot?.Checkpoint.DurableOperations.Single(op =>
++                    op.Request.Contract.Definition.DefinitionId.Value == "authorize").Status;
++                if (status is not (DurableOperationStatus.ReconciliationRequired or DurableOperationStatus.RetryEligible))
++                    break;
++                steps.Add(status.Value.ToString());
++                result = await runtime.RunRequestsAsync(context, model.Plan, start);
++                steps.Add(result.Disposition.ToString());
++            }
++            var checkpoint = result.Snapshot?.Checkpoint;
++            if (checkpoint?.Continuation.Terminal.Kind == ExecutionTerminalOutcomeKind.Completed)
++                CheckEvidence(checkpoint);
++            var operations = checkpoint?.DurableOperations;
++            var payment = operations?.Single(op => op.Request.Contract.Definition.DefinitionId.Value == "authorize");
++            Console.WriteLine(JsonSerializer.Serialize(new
++            {
++                worker = $"worker-{Environment.ProcessId}", steps,
++                terminal = checkpoint?.Continuation.Terminal.Kind.ToString(), http = remote.HttpTicks,
++                activations = checkpoint?.Activations.Length, replies = checkpoint?.Inbox.Length,
++                attempts = payment?.Attempts.Length, reconciliations = payment?.Reconciliations.Length
++            }));
++            return;
+         }
+--- a/Remote.cs
++++ b/Remote.cs
+@@ -25,2 +25,3 @@
+         using var message = new HttpRequestMessage(method, $"{order}/{action}");
++        message.Headers.Add("X-Worker", $"worker-{Environment.ProcessId}");
+         message.Headers.Add("Idempotency-Key", key.IdempotencyKey.Value);

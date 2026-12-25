@@ -1,0 +1,7 @@
+      System.InvalidOperationException: Durable Task Process-start admission 'cohesive-process-start-admission:v1:411c5dfa5a8f422c88c248204f415050' completed with provider status 'Failed': Process-start observation cannot precede trusted request issuance. (Parameter 'observedAtUtc').
+         at Cohesive.Adapters.DurableTask.DurableTaskProcessStartAdmissionClientExtensions.AdmitCohesiveProcessAsync(DurableTaskClient client, DurableTaskProcessStartAdmission admission, CancellationToken cancellationToken)
+         at Cohesive.Adapters.DurableTask.DurableTaskProcessStartAdmissionClientExtensions.<>c__DisplayClass0_0.<<CreateCohesiveProcessStartDispatcher>g__DispatchAsync|0>d.MoveNext()
+      --- End of stack trace from previous location ---
+         at Cohesive.Api.Execution.Services.ServiceRuntime.StartCoreAsync(OperationContext context, String operationId, ProcessControlCommandId commandId, ProcessControlIdempotencyKey idempotencyKey, ProcessContinuationIdentity initialContinuation, PortableValue suppliedInput, Nullable`1 domainInput, ExecutionDefinitionReference suppliedDefinition)
+         at Cohesive.Adapters.AspNet.Services.ServiceEndpointRouteBuilderExtensions.<>c__DisplayClass0_0`3.<<MapServiceAcceptedProcess>b__0>d.MoveNext()
+      --- End of stack trace from previous location ---

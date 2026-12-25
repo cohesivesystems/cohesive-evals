@@ -1,0 +1,34 @@
+--- a/src/Fulfillment.Application/Subscribers.cs
++++ b/src/Fulfillment.Application/Subscribers.cs
+@@ -3,7 +3,7 @@
+ namespace Fulfillment.Application;
+
+ // Provisioned at startup. A preference can only narrow the host's grant.
+-public sealed record Subscriber(string Id, Uri Url, string[] Granted, string[] Requested)
++public sealed partial record Subscriber(string Id, Uri Url, string[] Granted, string[] Requested, int PayloadVersion = 1)
+ {
+     string? keyId;
+     byte[]? secret;
+@@ -27,7 +27,8 @@
+                 ?? throw new InvalidOperationException("Missing shipment customer.")), ["shipment"], ["shipment"])];
+         var ids = new HashSet<string>(StringComparer.Ordinal);
+         foreach (var subscriber in subscribers)
+-            if (string.IsNullOrWhiteSpace(subscriber.Id) || !ids.Add(subscriber.Id) ||
++            if (subscriber.PayloadVersion is not (1 or 2) ||
++                string.IsNullOrWhiteSpace(subscriber.Id) || !ids.Add(subscriber.Id) ||
+                 subscriber.Url.Scheme is not ("http" or "https") ||
+                 subscriber.Granted is null || subscriber.Requested is null)
+                 throw new InvalidOperationException("Invalid webhook subscription.");
+--- a/src/Fulfillment.Application/ShipmentCustomer.cs
++++ b/src/Fulfillment.Application/ShipmentCustomer.cs
+@@ -72,8 +72,8 @@
+         if (!target.Accepts(shipment.Topic)) return false;
+         object body = shipment.Topic switch
+         {
+-            "shipment" => new { eventId, shipment.OrderId, shipment.Quantity, shipment.Remaining },
+-            "draft-cancelled" => new { eventId, shipment.OrderId, status = "Cancelled" },
++            "shipment" => target.Shipment(eventId, shipment),
++            "draft-cancelled" => target.Cancellation(eventId, shipment.OrderId),
+             _ => throw new InvalidOperationException("Unexpected event type.")
+         };
+         var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(body, System.Text.Json.JsonSerializerOptions.Web);

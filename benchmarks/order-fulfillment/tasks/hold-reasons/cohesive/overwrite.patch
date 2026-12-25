@@ -1,0 +1,9 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -39,5 +39,5 @@
+         var changes = domain.OrderTransitions;
+         var orderRuntime = EntityRuntime.For(domain.Orders).EventSourced()
+-            .Record(changes.Hold, (_, input) => new HoldPlaced(input.Reason), changes.Held)
++            .Record(changes.Hold, (_, input) => new HoldPlaced("Address"), changes.Held)
+             .Record(changes.Ship, (_, input) => new OrderQuantity(input.Quantity), changes.UnitsShipped)
+             .Record(changes.CancelRemainder, (order, _) => new OrderQuantity(order.Remaining), changes.RemainderCancelled)

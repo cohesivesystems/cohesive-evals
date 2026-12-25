@@ -1,0 +1,59 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -38,11 +38,16 @@
+             for (int i = 0; i < 32; i++) Check(await reader.BasketById(true, "o1"), expected, "basket");
+         var command = await sdk.InspectAsync();
+         var admitted = await schema.InspectAsync();
+-        string[] names = ["sdk", "schema", "raw", "csharp"];
++        // InspectAsync checked the tenant constants and Boolean witness.
++        if (sdk.BasketParameterCount != 4) throw new InvalidDataException("Expected four basket parameters");
++        // These substitutions apply only to the pinned fixture, before timing.
++        var two = command.Sql.Replace("$3", "$2").Replace("$4", "TRUE");
++        var one = two.Replace("$2", "'local'::text");
++        string[] names = ["four", "two", "one", "csharp"];
+         Func<Task<Basket?>>[] readers = [
+-            () => sdk.BasketById(true, "o1"),
+-            () => schema.BasketById(true, "o1"),
+-            () => sdk.BasketById(false, "o1", command.Sql),
++            () => sdk.BasketById(false, "o1", command.Sql, 4),
++            () => sdk.BasketById(false, "o1", two, 2),
++            () => sdk.BasketById(false, "o1", one, 1),
+             () => sdk.BasketById(false, "o1")
+         ];
+         var orders = (from a in names from b in names where b != a
+@@ -85,6 +90,7 @@
+         {
+             trial, count, rounds, warmups = warm, frequency = Stopwatch.Frequency, version = server,
+             strategies = new { sdk = sdk.BasketEvidence, schema = schema.BasketEvidence },
++            variants = new { two, one },
+             commands = new { sdk = command.Sql, schema = admitted.Sql },
+             plans = new { sdk = JsonSerializer.Deserialize<JsonElement>(command.Plan),
+                           schema = JsonSerializer.Deserialize<JsonElement>(admitted.Plan) }, samples
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -138,7 +138,9 @@
+         return (sql, (string)(await plan.ExecuteScalarAsync())!);
+     }
+
+-    public async Task<Basket?> BasketById(bool sdk, string id, string? raw = null)
++    public int BasketParameterCount => basket.Artifact.Statement.Parameters.Length;
++
++    public async Task<Basket?> BasketById(bool sdk, string id, string? raw = null, int parameters = 1)
+     {
+         if (sdk) return await basket.ReadAsync(id);
+         await using var cmd = db.CreateCommand(raw ?? """
+@@ -146,10 +148,10 @@
+             WHERE o.tenant='local' AND o.id=$1
+             """);
+         cmd.Parameters.AddWithValue(id);
+-        if (raw != null)
+-        {
+-            for (int i = 1; i < basket.Artifact.Statement.Parameters.Length - 1; i++)
+-                cmd.Parameters.AddWithValue("local");
++        if (parameters >= 2) cmd.Parameters.AddWithValue("local");
++        if (parameters == 4)
++        {
++            cmd.Parameters.AddWithValue("local");
+             cmd.Parameters.AddWithValue(true);
+         }
+         await using var reader = await cmd.ExecuteReaderAsync();

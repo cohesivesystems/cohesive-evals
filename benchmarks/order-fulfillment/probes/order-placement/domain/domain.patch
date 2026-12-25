@@ -1,0 +1,138 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -18,5 +18,5 @@
+ {
+     ["sdk"] = new SdkStore(db, primaryKeys: true, fullTrace),
+-    ["guarded"] = new SdkStore(db, primaryKeys: false, fullTrace),
++    ["domain"] = new EfStore(db, domain: true),
+     ["ef"] = new EfStore(db),
+     ["csharp"] = new ConventionalStore(db)
+@@ -25,4 +25,7 @@
+ {
+     foreach (var store in stores.Values) await Fixture.CheckBehavior(db, store);
++    var rules = new Dictionary<string, Dictionary<string, string>>();
++    foreach (var (arm, store) in stores)
++        rules.Add(arm, await Fixture.CheckRules(db, store, arm));
+     var samples = new List<object>();
+     const int warmups = 2;
+@@ -35,8 +38,8 @@
+         var arms = ((round + trial + 4) % 4) switch
+         {
+-            0 => new[] { "sdk", "guarded", "csharp", "ef" },
+-            1 => new[] { "guarded", "ef", "sdk", "csharp" },
+-            2 => new[] { "ef", "csharp", "guarded", "sdk" },
+-            _ => new[] { "csharp", "sdk", "ef", "guarded" }
++            0 => new[] { "sdk", "domain", "csharp", "ef" },
++            1 => new[] { "domain", "ef", "sdk", "csharp" },
++            2 => new[] { "ef", "csharp", "domain", "sdk" },
++            _ => new[] { "csharp", "sdk", "ef", "domain" }
+         };
+         foreach (var arm in arms)
+@@ -44,5 +47,5 @@
+             var store = stores[arm];
+             await Fixture.Reset(db, skus, count * 3);
+-            // Give both conventional implementations a preallocated semaphore for each known fixture key.
++            // Give all conventional implementations a preallocated semaphore for each known fixture key.
+             var conventional = Enumerable.Range(0, skus).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+             var requests = Enumerable.Range(0, count)
+@@ -155,6 +158,6 @@
+     Console.WriteLine(JsonSerializer.Serialize(new
+     {
+-        trial, count, rounds, warmups, fullTrace, commands, frequency = Stopwatch.Frequency,
+-        strategies = new { sdk = "LockedUpdateAndPrimaryKeyCreations", guarded = "LockedUpdateAndCreations", csharp = "Npgsql", ef = "EF Core" },
++        trial, count, rounds, warmups, fullTrace, commands, rules, frequency = Stopwatch.Frequency,
++        strategies = new { sdk = "LockedUpdateAndPrimaryKeyCreations", domain = "EF Core domain model", csharp = "Npgsql", ef = "EF Core" },
+         checks = new[] { "missing", "invalid", "insufficient", "stale", "replay", "conflict", "rollback", "last-unit", "duplicate" },
+         samples
+--- a/EfStore.cs
++++ b/EfStore.cs
+@@ -3,5 +3,5 @@
+ using Npgsql;
+
+-sealed class InventoryRow
++sealed partial class InventoryRow
+ {
+     public required string Id { get; set; }
+@@ -34,5 +34,5 @@
+ }
+
+-sealed class EfStore(NpgsqlDataSource db) : IStore
++sealed class EfStore(NpgsqlDataSource db, bool domain = false) : IStore
+ {
+     readonly PooledDbContextFactory<PlacementContext> contexts = new(
+@@ -51,5 +51,8 @@
+     {
+         await using var ctx = contexts.CreateDbContext();
+-        return await StockQuery(ctx, sku);
++        var stock = await StockQuery(ctx, sku);
++        if (domain && stock != null)
++            PlacementPolicy.Authorize(stock.Tenant, stock.Id, sku);
++        return stock;
+     }
+
+@@ -57,9 +60,13 @@
+     {
+         await using var ctx = contexts.CreateDbContext();
+-        return await OrderQuery(ctx, id);
++        var order = await OrderQuery(ctx, id);
++        if (domain && order != null)
++            PlacementPolicy.ValidateOrder(order, id);
++        return order;
+     }
+
+     public async Task<Outcome> Commit(Request input)
+     {
++        if (domain) PlacementPolicy.ValidateRequest(input);
+         await using var ctx = contexts.CreateDbContext();
+         // Every failed save rolls back the entire explicit transaction.
+@@ -77,17 +84,31 @@
+                 .FirstOrDefaultAsync();
+             if (stock == null) return Outcome.Missing;
++            if (domain) PlacementPolicy.Authorize(stock.Tenant, stock.Id, input.Sku);
+             var prior = await ctx.Set<Order>()
+                 .FromSql($"SELECT * FROM orders WHERE tenant='local' AND id={input.Id} FOR UPDATE")
+                 .AsNoTracking().FirstOrDefaultAsync();
+-            if (prior != null)
+-                return prior.Sku == input.Sku && prior.Quantity == input.Quantity ? Outcome.Replay : Outcome.Conflict;
+-            if (input.Quantity <= 0 || stock.Available < input.Quantity) return Outcome.Rejected;
+-            if (stock.Revision != input.Expected) return Outcome.Stale;
+-            stock.Available -= input.Quantity;
+-            stock.Revision++;
+-            stock.ObservationVersion++;
+-            ctx.Add(new Order(input.Id, "local", input.Sku, input.Quantity, "Submitted"));
+-            ctx.Add(new Reservation(input.Id, "local", input.Sku, input.Quantity));
+-            ctx.Add(new PlacedEvent(input.Id, "local", input.Sku, input.Quantity, "OrderPlaced"));
++            if (domain)
++            {
++                if (prior != null) return PlacementPolicy.ExistingOrder(prior, input);
++                var debit = stock.TryDebit(input);
++                if (debit != Outcome.Placed) return debit;
++                var submission = Submission.Create(input);
++                ctx.Add(submission.Order);
++                ctx.Add(submission.Hold);
++                ctx.Add(submission.Event);
++            }
++            else
++            {
++                if (prior != null)
++                    return prior.Sku == input.Sku && prior.Quantity == input.Quantity ? Outcome.Replay : Outcome.Conflict;
++                if (input.Quantity <= 0 || stock.Available < input.Quantity) return Outcome.Rejected;
++                if (stock.Revision != input.Expected) return Outcome.Stale;
++                stock.Available -= input.Quantity;
++                stock.Revision++;
++                stock.ObservationVersion++;
++                ctx.Add(new Order(input.Id, "local", input.Sku, input.Quantity, "Submitted"));
++                ctx.Add(new Reservation(input.Id, "local", input.Sku, input.Quantity));
++                ctx.Add(new PlacedEvent(input.Id, "local", input.Sku, input.Quantity, "OrderPlaced"));
++            }
+             try
+             {
+--- a/Fixture.cs
++++ b/Fixture.cs
+@@ -1,5 +1,5 @@
+ using Npgsql;
+
+-static class Fixture
++static partial class Fixture
+ {
+     public static Task Create(NpgsqlDataSource db) => Execute(db, """

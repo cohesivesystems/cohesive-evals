@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -19,6 +19,6 @@
+         app.MapGet("/orders/{id}/reservation-balance", (string id) => BalanceResponse(store.ReservationBalance(id), "ReservationBalanceUnavailable"));
+         app.MapPost("/orders/{id}/cancel-remainder", (string id) => BalanceResponse(store.CancelRemainder(id), "OrderRemainderNotCancellable"));
+-        app.MapGet("/orders/{id}/shipping", async (string id) =>
+-            await store.Order(id) is { } order ? Results.Ok(ShippingState.From(order)) : Results.NotFound());
++        app.MapGet("/orders/{id}/shipping", (string id, CancellationToken ct) =>
++            ShippingRead.FromStream(database, id, ct));
+         app.MapPost("/orders/{id}/hold", (string id) => Shipping(id, OrderCommand.Hold));
+         app.MapPost("/orders/{id}/release", (string id) => Shipping(id, OrderCommand.Release));

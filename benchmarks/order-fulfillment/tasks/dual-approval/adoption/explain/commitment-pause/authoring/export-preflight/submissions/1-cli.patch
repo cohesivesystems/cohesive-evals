@@ -1,0 +1,278 @@
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -22,14 +22,16 @@
+     /// <summary>Canonical partition field shared by the example entities.</summary>
+     public const string PartitionField = "partition";
+     /// <summary>Declares the shared entities and their canonical references.</summary>
+-    public FulfillmentDomain() : base(revision: "12")
++    public FulfillmentDomain() : base(revision: "13")
+     {
+         var lifecycle = new OrderLifecycle();
+-        (Orders, Inventory, Reservations, PartnerReservations, PaymentAuthorizations, PartnerRecoveryIncidents) =
++        (Orders, Inventory, Reservations, PartnerReservations, PaymentAuthorizations, PartnerRecoveryIncidents,
++            PartnerCommitmentPolicies) =
+             Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding), entities =>
+                 (entities.Entity<Order>(), entities.Entity<InventoryItem>(), entities.Entity<Reservation>(),
+                     entities.Entity<PartnerReservation>(), entities.Entity<PaymentAuthorization>(),
+-                    entities.Entity<PartnerRecoveryIncident>()));
++                    entities.Entity<PartnerRecoveryIncident>(), entities.Entity<PartnerCommitmentPolicy>()));
++        SetPartnerCommitmentPolicy = PartnerCommitmentPolicy.DefineSetting(PartnerCommitmentPolicies);
+         PartnerReservationOrder = PartnerReservations.References(reservation => reservation.OrderId, Orders);
+         AdmitPartnerReservation = PartnerReservation.DefineAdmission(PartnerReservations);
+         CompletePartnerReservation = PartnerReservation.DefineCompletion(PartnerReservations);
+@@ -57,6 +59,8 @@
+     public Transition<PartnerReservation, ReplacementDisposition, bool> CompletePartnerReplacement { get; }
+     public Transition<PartnerReservation, RecoverPartner, bool> StartPartnerRecovery { get; }
+     public Transition<PartnerReservation, PartnerReceipt, bool> CompletePartnerRecovery { get; }
++    internal DomainEntity<PartnerCommitmentPolicy> PartnerCommitmentPolicies { get; }
++    internal Transition<PartnerCommitmentPolicy, PartnerCommitmentSetting, bool> SetPartnerCommitmentPolicy { get; }
+     internal DomainEntity<PartnerRecoveryIncident> PartnerRecoveryIncidents { get; }
+     internal Transition<PartnerRecoveryIncident, PartnerRecoveryCommand, bool> ProposePartnerRecovery { get; }
+     internal Transition<PartnerRecoveryIncident, PartnerRecoveryCommand, bool> ApprovePartnerRecovery { get; }
+--- a/src/Fulfillment.Application/FulfillmentStorage.cs
++++ b/src/Fulfillment.Application/FulfillmentStorage.cs
+@@ -26,6 +26,9 @@
+             MapCore(storage);
+             storage.Entity(domain.PartnerReservations,
+                 columns.For(domain.PartnerReservations, "public", "cohesive_partner_reservations").Build());
++            storage.Entity(domain.PartnerCommitmentPolicies,
++                new PostgresEntityMappingConvention(JsonNamingPolicy.SnakeCaseLower, partitionColumn: "partition_key")
++                    .For(domain.PartnerCommitmentPolicies, "public", "cohesive_partner_commitment_policies").Build());
+             storage.Entity(domain.PartnerRecoveryIncidents,
+                 new PostgresEntityMappingConvention(JsonNamingPolicy.SnakeCaseLower, partitionColumn: "partition_key")
+                     .For(domain.PartnerRecoveryIncidents, "public", "cohesive_partner_recovery_incidents").Build());
+@@ -58,9 +61,19 @@
+             });
+         }).PrepareSchemaAsync(database);
+
+-    public async Task PrepareDeliverySchema(PostgresDeliveryWorker partner, PostgresDeliveryWorker payment)
++    public async Task PrepareDeliverySchema(PostgresDeliveryWorker partner, PostgresDeliveryWorker payment, string site)
+     {
+         await using var command = database.CreateCommand("""
++            CREATE TABLE IF NOT EXISTS public.cohesive_partner_commitment_policies (
++                id text COLLATE "C" NOT NULL,
++                partition_key text COLLATE "C" NOT NULL,
++                paused boolean NOT NULL,
++                observation_version bigint NOT NULL DEFAULT 1,
++                PRIMARY KEY (partition_key, id)
++            );
++            INSERT INTO public.cohesive_partner_commitment_policies (partition_key, id, paused)
++                VALUES ($1, $2, false) ON CONFLICT (partition_key, id) DO NOTHING;
++
+             CREATE TABLE IF NOT EXISTS public.cohesive_partner_reservations (
+                 order_id text COLLATE "C" NOT NULL,
+                 partition_key text NOT NULL CHECK (partition_key = 'local'),
+@@ -128,6 +141,8 @@
+             CREATE INDEX IF NOT EXISTS cohesive_payment_authorizations_pending
+                 ON public.cohesive_payment_authorizations (next_attempt, order_id) WHERE state = 'Pending';
+             """);
++        command.Parameters.AddWithValue(site);
++        command.Parameters.AddWithValue(PartnerCommitmentPolicy.PolicyId);
+         await command.ExecuteNonQueryAsync();
+
+         // The original route selectors still pick their old keys. The replacement route
+--- /dev/null
++++ b/src/Fulfillment.Application/PartnerCommitments.cs
+@@ -0,0 +1,67 @@
++using System.Text.Json.Serialization;
++using Cohesive.Adapters.AspNet.Services;
++using Cohesive.Api.Execution.Services;
++using Cohesive.Api.Services;
++using Cohesive.Identity;
++using Cohesive.Processes.Authoring;
++using Cohesive.Processes.IR;
++using Cohesive.Transitions.Authoring;
++using Cohesive.Transitions.Model;
++
++namespace Fulfillment.Application;
++
++[DomainEntity(typeof(FulfillmentDomain), "example/partner-commitment-policy")]
++internal sealed record PartnerCommitmentPolicy(
++    [property: JsonPropertyName("id")] string Id,
++    [property: JsonPropertyName(FulfillmentDomain.PartitionField)] string Partition,
++    bool Paused)
++{
++    public const string PolicyId = "commitments";
++
++    internal static Transition<PartnerCommitmentPolicy, PartnerCommitmentSetting, bool> DefineSetting(
++        DomainEntity<PartnerCommitmentPolicy> policies) =>
++        policies.Transition<PartnerCommitmentSetting, bool>(new("partner-commitments/set"), new("1"), t => t
++            .Set(new("partner-commitments/paused"), row => row.Paused, (_, input) => input.Paused)
++            .Return(true));
++}
++
++internal sealed record PartnerCommitmentSetting(bool Paused, string Actor) : IActorCommand;
++
++[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
++internal sealed record PartnerCommitmentBody;
++
++[JsonConverter(typeof(JsonStringEnumConverter<PartnerCommitmentResult>))]
++internal enum PartnerCommitmentResult { Effective }
++
++[Process("partner/set-commitments", "1", AtomicIsolation = ProcessIsolation.ReadCommitted)]
++internal sealed partial class SetPartnerCommitments(FulfillmentDomain domain)
++    : ProcessModel<PartnerCommitmentSetting, PartnerCommitmentResult>
++{
++    protected override async ProcessTask<PartnerCommitmentResult> Execute(ProcessContext process, PartnerCommitmentSetting input)
++    {
++        var policy = await process.PointRead(domain.PartnerCommitmentPolicies, PartnerCommitmentPolicy.PolicyId);
++        if (policy.Entity == null)
++            return process.Unreachable<PartnerCommitmentResult>();
++        if (policy.Entity.Paused != input.Paused)
++            await process.Transition(domain.SetPartnerCommitmentPolicy, PartnerCommitmentPolicy.PolicyId, input);
++        return PartnerCommitmentResult.Effective;
++    }
++}
++
++internal sealed class PartnerCommitmentApi : ApiBindingModel
++{
++    public PartnerCommitmentApi(FulfillmentDomain domain, string site, ICurrentMembershipDirectory membership)
++    {
++        var setting = new SetPartnerCommitments(domain);
++        var service = Service.Define(new("partner-commitments"), new("1"), setting.Provenance)
++            .Subjects<PartnerCommitmentResult>(new("fulfillment.control"), TimeSpan.FromSeconds(5),
++                outcomes => outcomes.NoContent(PartnerCommitmentResult.Effective),
++                access: new("demo", new(FulfillmentDomain.PartitionField), membership))
++            .PostAs("pause", "/partner-commitments/pause", setting, [],
++                (SubjectRouteValues _, PrincipalRef caller, PartnerCommitmentBody _) => new PartnerCommitmentSetting(true, caller.Id))
++            .PostAs("resume", "/partner-commitments/resume", setting, [],
++                (SubjectRouteValues _, PrincipalRef caller, PartnerCommitmentBody _) => new PartnerCommitmentSetting(false, caller.Id))
++            .Build();
++        Bindings.BindAtomic(new("fulfillment", site), service);
++    }
++}
+--- a/src/Fulfillment.Application/PartnerRecovery.cs
++++ b/src/Fulfillment.Application/PartnerRecovery.cs
+@@ -25,14 +25,15 @@
+
+     internal static Transition<PartnerRecoveryIncident, PartnerRecoveryCommand, bool> DefineApproval(
+         DomainEntity<PartnerRecoveryIncident> incidents) =>
+-        incidents.Transition<PartnerRecoveryCommand, bool>(new("partner-recovery/approve"), new("1"), t => t
++        incidents.Transition<PartnerRecoveryCommand, bool>(new("partner-recovery/approve"), new("2"), t => t
+             .Requires((row, input) => row.ApprovedBy == "" && row.ProposedBy != input.Actor, (_, _) => false)
++            .Requires((_, input) => !input.Paused, (_, _) => false)
+             .Set(new("partner-recovery/record-approver"), row => row.ApprovedBy, (_, input) => input.Actor)
+             .Return(true));
+ }
+
+ internal sealed record PartnerRecoveryCommand(
+-    string OrderId, string Reference, string IncidentId, string Site, string Actor, string Key) : IActorCommand;
++    string OrderId, string Reference, string IncidentId, string Site, string Actor, string Key, bool Paused = false) : IActorCommand;
+
+ internal sealed record PartnerRecoveryEvidence(string ProposedBy, string? ApprovedBy);
+
+@@ -62,7 +63,7 @@
+     }
+ }
+
+-[Process("partner/approve-recovery", "1", AtomicIsolation = ProcessIsolation.ReadCommitted)]
++[Process("partner/approve-recovery", "2", AtomicIsolation = ProcessIsolation.ReadCommitted)]
+ internal sealed partial class ApproveRecovery(FulfillmentDomain domain)
+     : ProcessModel<PartnerRecoveryCommand, PartnerAdmission>
+ {
+@@ -86,8 +87,16 @@
+             reservation.Entity.RecoveryState != PartnerRecoveryState.NeedsReview)
+             return PartnerAdmission.Conflict;
+
+-        // The binding checks the stored proposer here, within the admission transaction.
+-        await process.Transition(domain.ApprovePartnerRecovery, input.IncidentId, input);
++        var policy = await process.PointRead(domain.PartnerCommitmentPolicies, PartnerCommitmentPolicy.PolicyId);
++        if (policy.Entity == null)
++            return process.Unreachable<PartnerAdmission>();
++
++        // The transition binding checks the stored proposer's grant before evaluating its guard.
++        var approved = await process.TryTransition(domain.ApprovePartnerRecovery, input.IncidentId,
++            new PartnerRecoveryCommand(input.OrderId, input.Reference, input.IncidentId,
++                input.Site, input.Actor, input.Key, policy.Entity.Paused == true));
++        if (!approved)
++            return PartnerAdmission.Conflict;
+         await process.Transition(domain.StartPartnerRecovery, input.OrderId, new RecoverPartner(input.Reference, input.Key));
+         return PartnerAdmission.Accepted;
+     }
+--- a/src/Fulfillment.Application/PartnerReservationEndpoints.cs
++++ b/src/Fulfillment.Application/PartnerReservationEndpoints.cs
+@@ -14,7 +14,7 @@
+ [JsonConverter(typeof(JsonStringEnumConverter<PartnerAdmission>))]
+ internal enum PartnerAdmission { Accepted, Conflict, UnknownOrder, Forbidden }
+
+-[Process("partner/reserve", "1", AtomicIsolation = ProcessIsolation.ReadCommitted)]
++[Process("partner/reserve", "2", AtomicIsolation = ProcessIsolation.ReadCommitted)]
+ internal sealed partial class Reserve(FulfillmentDomain domain) : ProcessModel<ReservePartner, PartnerAdmission>
+ {
+     protected override async ProcessTask<PartnerAdmission> Execute(ProcessContext process, ReservePartner input)
+@@ -30,12 +30,17 @@
+                 return PartnerAdmission.Conflict;
+             return PartnerAdmission.Accepted;
+         }
+-        var created = await process.Transition(domain.AdmitPartnerReservation, input.OrderId, input);
++        var policy = await process.PointRead(domain.PartnerCommitmentPolicies, PartnerCommitmentPolicy.PolicyId);
++        if (policy.Entity == null)
++            return process.Unreachable<PartnerAdmission>();
++        if (policy.Entity.Paused == true)
++            return PartnerAdmission.Conflict;
++        await process.Transition(domain.AdmitPartnerReservation, input.OrderId, input);
+         return PartnerAdmission.Accepted;
+     }
+ }
+
+-[Process("partner/expire", "1", AtomicIsolation = ProcessIsolation.ReadCommitted)]
++[Process("partner/expire", "2", AtomicIsolation = ProcessIsolation.ReadCommitted)]
+ internal sealed partial class ReceivePartnerExpiry(FulfillmentDomain domain) : ProcessModel<ExpirePartner, PartnerAdmission>
+ {
+     protected override async ProcessTask<PartnerAdmission> Execute(ProcessContext process, ExpirePartner input)
+@@ -47,7 +52,14 @@
+         var reservation = await process.PointRead(domain.PartnerReservations, input.OrderId);
+         if (reservation.Entity != null && reservation.Entity.RecoveryState == PartnerRecoveryState.None &&
+             reservation.Entity.Reference == input.Reference)
++        {
++            var policy = await process.PointRead(domain.PartnerCommitmentPolicies, PartnerCommitmentPolicy.PolicyId);
++            if (policy.Entity == null)
++                return process.Unreachable<PartnerAdmission>();
++            if (policy.Entity.Paused == true)
++                return PartnerAdmission.Conflict;
+             await process.Transition(domain.ExpirePartnerReservation, input.OrderId, input);
++        }
+         return PartnerAdmission.Accepted;
+     }
+ }
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -26,9 +26,12 @@
+ builder.Services.AddSingleton<PickingImportStore>();
+ var domain = new FulfillmentDomain();
+ builder.Services.AddSingleton(domain);
++var membership = new PostgresMembershipDirectory(database);
+ builder.Services.AddCohesiveServices(
+-    new PartnerApi(domain, site, new PostgresMembershipDirectory(database)), (sp, _) =>
++    new PartnerApi(domain, site, membership), (sp, _) =>
+         new(sp.GetRequiredService<PostgresPersistenceRegistration>().ForServices()));
++builder.Services.AddCohesiveServices(new PartnerCommitmentApi(domain, site, membership), (sp, _) =>
++    new(sp.GetRequiredService<PostgresPersistenceRegistration>().ForServices()));
+ builder.Services.AddCohesiveServices(new PaymentApi(domain), (sp, _) =>
+     new(sp.GetRequiredService<PostgresPersistenceRegistration>().ForServices()));
+ builder.Services.AddSingleton<FulfillmentStorage>();
+@@ -66,6 +69,7 @@
+ var app = builder.Build();
+ if (await app.RunPreflightAsync(args, checks => checks
+         .Service<PartnerApi>("partner")
++        .Service<PartnerCommitmentApi>("partner-commitments")
+         .Service<PaymentApi>("payment")))
+     return;
+
+@@ -90,7 +94,7 @@
+     await app.Services.GetRequiredService<PickingImportStore>().Initialize();
+     await app.Services.GetRequiredService<FulfillmentStorage>().PrepareDeliverySchema(
+         app.Services.GetRequiredKeyedService<PostgresDeliveryWorker>(PartnerDelivery.ClientName),
+-        app.Services.GetRequiredKeyedService<PostgresDeliveryWorker>(PaymentDelivery.ClientName));
++        app.Services.GetRequiredKeyedService<PostgresDeliveryWorker>(PaymentDelivery.ClientName), site);
+     await app.Services.GetRequiredService<WarehousePublicationStore>().Initialize();
+     await app.Services.GetRequiredService<WarehouseConsumerStore>().Initialize();
+ }
+@@ -136,6 +140,7 @@
+     warehouse.IsActive ? Results.Ok(await index.ReadItems(id, ct)) : Results.Ok(await backend.GetPickList(id, ct)));
+ app.MapPickingImports();
+ await app.MapServicesAsync<PartnerApi>();
++await app.MapServicesAsync<PartnerCommitmentApi>();
+ await app.MapServicesAsync<PaymentApi>();
+ app.MapWarehouseConsumers();
+ app.MapPost("/fulfillment", (FulfillmentRequest request, OperationQueue queue) => queue.Admit(request));

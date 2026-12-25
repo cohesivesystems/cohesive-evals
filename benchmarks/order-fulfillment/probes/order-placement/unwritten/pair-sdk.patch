@@ -1,0 +1,55 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -17,5 +17,6 @@
+ {
+     ["sdk"] = new SdkStore(db, primaryKeys: true),
+-    ["domain"] = new EfStore(db, domain: true),
++    ["commit"] = new SdkStore(db, primaryKeys: true,
++        completion: Cohesive.Adapters.Postgres.PostgresAtomicCompletionMode.Commit),
+     ["evidence"] = new EfStore(db, domain: true),
+     ["csharp"] = new ConventionalStore(db)
+@@ -29,6 +30,6 @@
+     {
+         var cases = new Dictionary<string, Example>();
+-        if (arm is "sdk" or "evidence") examples.Add(arm, cases);
+-        rules.Add(arm, await Fixture.CheckRules(db, store, arm, cases));
++        if (arm is "sdk" or "evidence" or "commit") examples.Add(arm, cases);
++        rules.Add(arm, await Fixture.CheckRules(db, store, arm == "commit" ? "sdk" : arm, cases));
+     }
+     if (JsonSerializer.Serialize(examples["sdk"]) != JsonSerializer.Serialize(examples["evidence"]))
+@@ -44,8 +45,8 @@
+         var arms = ((round + trial + 4) % 4) switch
+         {
+-            0 => new[] { "sdk", "evidence", "csharp", "domain" },
+-            1 => new[] { "evidence", "domain", "sdk", "csharp" },
+-            2 => new[] { "domain", "csharp", "evidence", "sdk" },
+-            _ => new[] { "csharp", "sdk", "domain", "evidence" }
++            0 => new[] { "sdk", "evidence", "csharp", "commit" },
++            1 => new[] { "evidence", "commit", "sdk", "csharp" },
++            2 => new[] { "commit", "csharp", "evidence", "sdk" },
++            _ => new[] { "csharp", "sdk", "commit", "evidence" }
+         };
+         foreach (var arm in arms)
+@@ -73,5 +74,5 @@
+         await Fixture.Reset(db, 1, 3);
+         statements.Clear();
+-        var probe = arm is "sdk" or "evidence" ? new Capture() : null;
++        var probe = arm is "sdk" or "evidence" or "commit" ? new Capture() : null;
+         var input = new Request("o0", "sku0", 1, 0);
+         if (await store.Commit(input, probe) != Outcome.Placed)
+@@ -84,5 +85,5 @@
+     {
+         trial, count, rounds, warmups, fullTrace, commands, rules, examples, frequency = Stopwatch.Frequency,
+-        strategies = new { sdk = "LockedUpdateAndPrimaryKeyCreations", domain = "EF Core domain model", csharp = "Npgsql", evidence = "EF Core domain with evidence" },
++        strategies = new { sdk = "RollbackIfUnwritten", commit = "Commit", csharp = "Npgsql", evidence = "EF Core domain with evidence" },
+         checks = new[] { "missing", "invalid", "insufficient", "stale", "replay", "conflict", "rollback", "last-unit", "duplicate" },
+         samples
+--- a/Mixed.cs
++++ b/Mixed.cs
+@@ -52,5 +52,5 @@
+         var attempts = new Outcome[count + skus];
+         var refreshed = new Request[skus];
+-        var captures = arm is "sdk" or "evidence"
++        var captures = arm is "sdk" or "evidence" or "commit"
+             ? Enumerable.Range(0, attempts.Length).Select(_ => new Capture()).ToArray() : null;
+         var startBytes = GC.GetTotalAllocatedBytes(true);

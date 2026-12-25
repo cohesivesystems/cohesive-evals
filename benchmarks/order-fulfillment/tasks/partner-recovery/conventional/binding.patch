@@ -1,0 +1,31 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -19,6 +19,8 @@
+ PartnerFeed.Register(builder.Services, builder.Configuration);
+ builder.Services.AddHttpContextAccessor();
+ var app = builder.Build();
++if (app.Configuration["PartnerFeed:Url"] is not null)
++    await PartnerSource.MigrateAsync(app.Services.GetRequiredService<NpgsqlDataSource>());
+ app.UseActivityIdentity();
+ await app.Services.GetRequiredService<PartnerOrders>().Map(app);
+ app.MapGet("/orders/{id}/activity", Audit.OrderActivity);
+--- a/src/Fulfillment.Application/PartnerFeed.cs
++++ b/src/Fulfillment.Application/PartnerFeed.cs
+@@ -9,14 +9,14 @@
+         var partner = feed["Partner"] ?? throw new InvalidOperationException("Missing feed partner");
+         services.AddHttpClient("orders", http => http.BaseAddress = new Uri(url));
+ 
+-        PartnerSource Bind(IServiceProvider sp, string path) =>
++        PartnerSource Bind(IServiceProvider sp, string path, bool archive = false) =>
+             new(sp.GetRequiredService<IHttpClientFactory>().CreateClient("orders"), path, partner,
+-                sp.GetRequiredService<PartnerOrders>());
++                sp.GetRequiredService<PartnerOrders>(), sp.GetRequiredService<Npgsql.NpgsqlDataSource>(), archive);
+ 
+         services.AddHostedService(sp => new Live(Bind(sp, "/orders"),
+             TimeSpan.FromMilliseconds(feed.GetValue<int>("IntervalMs")), sp.GetRequiredService<ILogger<Live>>()));
+         if (feed["ArchivePath"] is { } archive)
+-            services.AddHostedService(sp => new Archive(Bind(sp, archive)));
++            services.AddHostedService(sp => new Archive(Bind(sp, archive, archive: true)));
+     }
+ 
+     sealed class Live(PartnerSource pages, TimeSpan interval, ILogger<Live> logger) : BackgroundService

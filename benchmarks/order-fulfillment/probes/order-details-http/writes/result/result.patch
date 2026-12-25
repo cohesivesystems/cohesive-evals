@@ -1,0 +1,30 @@
+--- a/Writes.cs
++++ b/Writes.cs
+@@ -10,2 +10,3 @@
+     string token = "";
++    EntitySnapshot? retained;
+
+@@ -29,2 +30,3 @@
+             var result = await repository.Upsert(context, item, fence == null ? null : new EntityConcurrencyToken(fence));
++            retained = result;
+             token = result.ConcurrencyToken.Value;
+@@ -35,2 +37,5 @@
+             token = await Save(connection, null, item, fence);
++            // Retain the same immutable result as the repository for this control.
++            retained = new(repository.EntityDefinition.CreateSnapshot(item.Id, item),
++                item.Tenant, new(token));
+         }
+@@ -135,2 +140,13 @@
+     {
++        if (name != "transaction")
++        {
++            string expectedId = name == "insert" ? $"sku-{count}" : "a";
++            if (retained is not { PartitionKey: "local", LoadedFields: null } ||
++                retained.ConcurrencyToken.Value != last || retained.Entity.Version != 0 ||
++                retained.Entity.EntityId.Value != expectedId ||
++                retained.Entity.Observation.GetField("Id").GetRequiredString() != expectedId ||
++                retained.Entity.Observation.GetField("Tenant").GetRequiredString() != "local" ||
++                retained.Entity.Observation.GetField("Units").GetInt32() != count)
++                throw new InvalidDataException($"Wrong {name} result snapshot");
++        }
+         await using var cmd = db.CreateCommand("SELECT id,tenant,units,observation_version,xmin FROM stock");

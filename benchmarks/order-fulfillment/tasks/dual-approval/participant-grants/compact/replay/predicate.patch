@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/PartnerReservation.cs
++++ b/src/Fulfillment.Application/PartnerReservation.cs
+@@ -72,6 +72,6 @@
+         DomainEntity<PartnerReservation> reservations) =>
+         reservations.Transition<PartnerReceipt, bool>(new("partner-reservation/complete-recovery"), new("1"), t => t
+-            .Requires((row, _) => row.RecoveryKey != "", (_, _) => false)
+-            .Requires((row, _) => row.RecoveryReceipt == "", (_, _) => false)
++            .Requires((row, _) => row.RecoveryState == PartnerRecoveryState.NeedsReview && row.RecoveryKey != "" &&
++                row.RecoveryReceipt == "", (_, _) => false)
+             .Requires((row, receipt) => receipt.Reference != null && receipt.Reference != "" &&
+                 receipt.Reference != row.Reference, (_, _) => false)

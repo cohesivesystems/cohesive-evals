@@ -1,0 +1,149 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -2,9 +2,9 @@
+ using System.Text.Json.Serialization;
+ namespace Fulfillment.Application;
+
+-public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillmentBackend
++public sealed class FulfillmentBackend(NpgsqlDataSource database, Subscriber[] subscribers) : IFulfillmentBackend
+ {
+-    readonly OrderStore store = new(database);
++    readonly OrderStore store = new(database, subscribers);
+     public Task Seed(SeedData data) => Seeding.Write(database, data);
+     public Task Initialize() => store.Initialize();
+     public Task<OrderCreated> CreateOrder() => store.Create();
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -3,7 +3,7 @@
+
+ namespace Fulfillment.Application;
+
+-public sealed class OrderStore(NpgsqlDataSource database)
++public sealed class OrderStore(NpgsqlDataSource database, Subscriber[] subscribers)
+ {
+     public async Task Initialize()
+     {
+@@ -30,6 +30,9 @@
+             CREATE TABLE IF NOT EXISTS shipment_outbox(
+                 position bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, event_id uuid UNIQUE NOT NULL DEFAULT gen_random_uuid(),
+                 order_id text NOT NULL, quantity integer NOT NULL, remaining integer NOT NULL);
++            ALTER TABLE shipment_outbox
++                ADD COLUMN IF NOT EXISTS topic text NOT NULL DEFAULT 'shipment',
++                ADD COLUMN IF NOT EXISTS pending text[] NOT NULL DEFAULT ARRAY['customer'];
+             CREATE TABLE IF NOT EXISTS operation_receipts(operation_key text COLLATE "C" PRIMARY KEY, input text NOT NULL, result jsonb NOT NULL);
+             """);
+         await command.ExecuteNonQueryAsync();
+@@ -191,13 +194,21 @@
+             write.Parameters.AddWithValue(next.Remaining);
+             write.Parameters.AddWithValue(next.Released);
+             await write.ExecuteNonQueryAsync();
+-            if (trigger == OrderCommand.Ship)
++            var topic = trigger switch
++            {
++                OrderCommand.Ship => "shipment",
++                OrderCommand.Cancel => "draft-cancelled",
++                _ => null
++            };
++            if (topic is not null && subscribers.Where(s => s.Accepts(topic)).Select(s => s.Id).ToArray() is { Length: > 0 } pending)
+             {
+                 await using var enqueue = new NpgsqlCommand(
+-                    "INSERT INTO shipment_outbox(order_id,quantity,remaining) VALUES($1,$2,$3)", connection, transaction);
++                    "INSERT INTO shipment_outbox(order_id,quantity,remaining,topic,pending) VALUES($1,$2,$3,$4,$5)", connection, transaction);
+                 enqueue.Parameters.AddWithValue(id);
+                 enqueue.Parameters.AddWithValue(quantity);
+                 enqueue.Parameters.AddWithValue(next.Remaining);
++                enqueue.Parameters.AddWithValue(topic);
++                enqueue.Parameters.AddWithValue(pending);
+                 await enqueue.ExecuteNonQueryAsync();
+             }
+         }
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -15,6 +15,7 @@
+ builder.Services.AddSingleton<OperationQueue>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ HostSetup.Configure(builder.Services);
++builder.Services.AddSingleton(Subscriber.Load(builder.Configuration));
+ builder.Services.AddSingleton<ShipmentCustomer>();
+ builder.Services.AddHostedService<ShipmentPublisher>();
+ var app = builder.Build();
+--- a/src/Fulfillment.Application/ShipmentCustomer.cs
++++ b/src/Fulfillment.Application/ShipmentCustomer.cs
+@@ -2,21 +2,26 @@
+
+ namespace Fulfillment.Application;
+
+-public sealed record ShipmentNotice(string OrderId, int Quantity, int Remaining);
++public sealed record ShipmentNotice(string OrderId, int Quantity, int Remaining, string Topic, string[] Pending);
+
+-public sealed class ShipmentCustomer(IConfiguration configuration) : IDisposable
++public sealed class ShipmentCustomer(Subscriber[] subscribers) : IDisposable
+ {
+-    readonly HttpClient client = new() { Timeout = TimeSpan.FromSeconds(2) };
+-    readonly string address = configuration["SHIPMENT_WEBHOOK"] ?? throw new InvalidOperationException("Missing shipment customer");
++    readonly HttpClient client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
++        { Timeout = TimeSpan.FromSeconds(2) };
++    readonly Dictionary<string, Subscriber> recipients = subscribers.ToDictionary(s => s.Id);
+
+-    public async Task<bool> Deliver(string eventId, ShipmentNotice shipment, CancellationToken ct)
++    public async Task<bool> Deliver(string subscriber, string eventId, ShipmentNotice shipment, CancellationToken ct)
+     {
+-        using var request = new HttpRequestMessage(HttpMethod.Post, address);
++        if (!recipients.TryGetValue(subscriber, out var target) || !target.Accepts(shipment.Topic)) return false;
++        using var request = new HttpRequestMessage(HttpMethod.Post, target.Url);
+         request.Headers.Add("Idempotency-Key", eventId);
+-        var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
++        object body = shipment.Topic switch
+         {
+-            eventId, orderId = shipment.OrderId, quantity = shipment.Quantity, remaining = shipment.Remaining
+-        });
++            "shipment" => new { eventId, shipment.OrderId, shipment.Quantity, shipment.Remaining },
++            "draft-cancelled" => new { eventId, shipment.OrderId, status = "Cancelled" },
++            _ => throw new InvalidOperationException("Unexpected event type.")
++        };
++        var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(body, System.Text.Json.JsonSerializerOptions.Web);
+         request.Content = new ByteArrayContent(bytes);
+         request.Content.Headers.ContentType = new("application/json");
+         try
+--- a/src/Fulfillment.Application/ShipmentPublisher.cs
++++ b/src/Fulfillment.Application/ShipmentPublisher.cs
+@@ -2,7 +2,7 @@
+
+ namespace Fulfillment.Application;
+
+-// One sender for this customer. Remove work only after the remote acknowledgement.
++// Only the acknowledging customer leaves the pending set.
+ public sealed class ShipmentPublisher(NpgsqlDataSource database, ShipmentCustomer customer) : BackgroundService
+ {
+     protected override async Task ExecuteAsync(CancellationToken ct)
+@@ -11,17 +11,24 @@
+         {
+             var page = new List<(Guid Id, ShipmentNotice Notice)>();
+             await using (var read = database.CreateCommand("""
+-                SELECT event_id, order_id, quantity, remaining FROM shipment_outbox ORDER BY position LIMIT 64
++                SELECT event_id, order_id, quantity, remaining, topic, pending FROM shipment_outbox ORDER BY position LIMIT 64
+                 """))
+             await using (var rows = await read.ExecuteReaderAsync(ct))
+                 while (await rows.ReadAsync(ct))
+-                    page.Add((rows.GetGuid(0), new(rows.GetString(1), rows.GetInt32(2), rows.GetInt32(3))));
++                    page.Add((rows.GetGuid(0), new(rows.GetString(1), rows.GetInt32(2), rows.GetInt32(3), rows.GetString(4), rows.GetFieldValue<string[]>(5))));
+             foreach (var (id, notice) in page)
+             {
+-                if (!await customer.Deliver(id.ToString(), notice, ct)) continue;
+-                await using var ack = database.CreateCommand("DELETE FROM shipment_outbox WHERE event_id=$1");
+-                ack.Parameters.AddWithValue(id);
+-                await ack.ExecuteNonQueryAsync(ct);
++                var outstanding = notice.Pending.Length;
++                foreach (var recipient in notice.Pending)
++                {
++                    if (!await customer.Deliver(recipient, id.ToString(), notice, ct)) continue;
++                    await using var ack = database.CreateCommand(--outstanding == 0
++                        ? "DELETE FROM shipment_outbox WHERE event_id=$1"
++                        : "UPDATE shipment_outbox SET pending=array_remove(pending,$2) WHERE event_id=$1");
++                    ack.Parameters.AddWithValue(id);
++                    if (outstanding > 0) ack.Parameters.AddWithValue(recipient);
++                    await ack.ExecuteNonQueryAsync(ct);
++                }
+             }
+             await Task.Delay(200, ct);
+         }

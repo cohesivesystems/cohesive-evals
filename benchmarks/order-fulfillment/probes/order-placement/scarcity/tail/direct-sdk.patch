@@ -1,0 +1,132 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs
+@@ -17,4 +17,5 @@
+ public sealed partial class PostgresPersistenceRegistration
+ {
++    public static bool Legacy;
+     static ProcessOperationResult CreationConflict(ExecutionNodeId node) =>
+         ProcessOperationResult.Failed(new("processes.atomic.conflict", DiagnosticSeverity.Error,
+@@ -116,4 +117,40 @@
+         readonly ConcurrentDictionary<PostgresEntityRepository, PostgresCommandPool> combined = new();
+         readonly int parameterCount = steps.Sum(step => step.Creation.Writer.Mapping.Fields.Length);
++
++        readonly ConcurrentDictionary<PostgresEntityRepository, Writes> batches = new();
++
++        sealed class Writes(PostgresEntityRepository repo, Step[] steps)
++        {
++            readonly PostgresIdlePool<NpgsqlBatch> idle = new();
++            readonly string[] texts = [
++                $"WITH w0 AS ({repo.LocalReplace.Text}) SELECT 1 / count(*) FROM w0",
++                ..steps.Select(step => {
++                    var m = step.Creation.Writer.Mapping;
++                    var dialect = PostgresSqlDialect.Instance;
++                    var columns = m.Fields.Select(f => f.Column.ToSql(dialect)).Append(m.VersionColumn.ToSql(dialect));
++                    var values = m.Fields.Select((_, i) => "$" + (i+1)).Append("0::bigint");
++                    return $"INSERT INTO {m.Table.ToSql(dialect)} ({string.Join(", ", columns)}) VALUES ({string.Join(", ", values)})";
++                })
++            ];
++            internal NpgsqlBatch Take()
++            {
++                if (idle.Take() is { } batch) return batch;
++                var fresh = new NpgsqlBatch();
++                foreach (var text in texts) fresh.BatchCommands.Add(new(text));
++                return fresh;
++            }
++            internal void Return(NpgsqlBatch batch)
++            {
++                batch.Transaction = null;
++                batch.Connection = null;
++                for (var i = 0; i < texts.Length; i++)
++                {
++                    var command = batch.BatchCommands[i];
++                    for (int j = 0; j < command.Parameters.Count; j++) command.Parameters[j].Value = null;
++                    command.CommandText = texts[i];
++                }
++                idle.Return(batch);
++            }
++        }
+
+         bool CanCombine(PostgresEntityRepository repository)
+@@ -272,8 +309,11 @@
+                 await session.FlushUpdate(context).ConfigureAwait(false);
+             var update = session.Update;
+-            var commands = update is null ? inserts : combined.GetOrAdd(update.Repository,
++            var writes = update is not null && Projected && !Legacy
++                ? batches.GetOrAdd(update.Repository, static (repo, steps) => new Writes(repo, steps), Steps) : null;
++            var commands = writes is not null ? null : update is null ? inserts : combined.GetOrAdd(update.Repository,
+                 static (repo, args) => new PostgresCommandPool(BuildSql(args.Steps, args.validateKeys,
+                     args.UseCommandTag, repo.LocalReplace)), (Steps, validateKeys, UseCommandTag));
+-            var command = commands.Take();
++            var command = commands?.Take();
++            var batch = writes?.Take();
+             var results = new ProcessOperationResult[Steps.Length];
+             try
+@@ -282,5 +322,5 @@
+                 if (update is not null)
+                 {
+-                    update.Repository.BindLocalReplace(command.Parameters, update.Write);
++                    update.Repository.BindLocalReplace(command?.Parameters ?? batch!.BatchCommands[0].Parameters, update.Write);
+                     offset = update.Repository.LocalReplace.Parameters.Length;
+                 }
+@@ -295,8 +335,9 @@
+                         if (candidate is null)
+                         {
+-                            command.Dispose();
++                            command?.Dispose(); batch?.Dispose();
+                             return null;
+                         }
+-                        creation.Writer.Bind(command.Parameters, offset, candidate);
++                        if (batch is null) creation.Writer.Bind(command!.Parameters, offset, candidate);
++                        else creation.Writer.Bind(batch.BatchCommands[i+1].Parameters, 0, candidate);
+                         offset += creation.Writer.Mapping.Fields.Length;
+                         results[i] = ProjectAtomicTransition(decision, true, false, node.Id.Value);
+@@ -311,5 +352,5 @@
+                         // Execute the prefix ordinarily so an earlier conflict still wins.
+                         // Never retry a failed authorization or report it against the first node.
+-                        command.Dispose();
++                        command?.Dispose(); batch?.Dispose();
+                         session.DeferredFault = (node.Id, ExceptionDispatchInfo.Capture(error));
+                         return null;
+@@ -319,5 +360,15 @@
+                 if (validateKeys && constraintNames is null)
+                     await ValidateKeysAsync(transaction, context.CancellationToken).ConfigureAwait(false);
+-                command.Connection = transaction.Connection;
++                if (batch is not null)
++                {
++                    batch.Connection = transaction.Connection;
++                    batch.Transaction = transaction;
++                    if (await batch.ExecuteNonQueryAsync(context.CancellationToken).ConfigureAwait(false) != Steps.Length)
++                        throw new InvalidOperationException("Short batch");
++                    session.Update = null;
++                    writes!.Return(batch);
++                    return new(this, invocation, id, arguments, results, Steps.Length);
++                }
++                command!.Connection = transaction.Connection;
+                 command.Transaction = transaction;
+                 var length = Steps.Length + (update is null ? 0 : 1);
+@@ -347,9 +398,9 @@
+                     count--;
+                 }
+-                commands.Return(command);
++                commands!.Return(command);
+                 return new(this, invocation, id, arguments, results, (int)count);
+             }
+             catch (PostgresException error) when (validateKeys && error.SqlState == PostgresErrorCodes.UniqueViolation && error.Where is null
+-                && command.Transaction is not null && constraintNames is { } names
++                && command?.Transaction is not null && constraintNames is { } names
+                 && ConflictIndex(error, names) is var index && index >= 0)
+             {
+@@ -357,5 +408,5 @@
+                 // RETURNING produced a row. Deliver that provisional prefix to the reducer.
+                 // PostgreSQL aborted the transaction and Pending blocks any commit.
+-                command.Dispose();
++                command?.Dispose(); batch?.Dispose();
+                 session.Update = null;
+                 return new(this, invocation, id, arguments, results, index);
+@@ -363,5 +414,5 @@
+             catch
+             {
+-                command.Dispose();
++                command?.Dispose(); batch?.Dispose();
+                 throw;
+             }

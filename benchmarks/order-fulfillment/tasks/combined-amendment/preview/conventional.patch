@@ -1,0 +1,67 @@
+--- a/src/Fulfillment.Application/ActivityFixture.cs
++++ b/src/Fulfillment.Application/ActivityFixture.cs
+@@ -23,6 +23,7 @@
+             var pattern = (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText?.TrimStart('/');
+             if (pattern is null || !(pattern is "partners/{partner}/coverage" or "partner/submit-order" or "orders/{id}/origin"
+                 or "orders/{id}/warehouse" or "orders/{id}/warehouse/decisions/{revision:int}"
++                or "orders/{id}/warehouse/decisions/{revision:int}/preview"
+                 or "orders/{id}/delivery" or "orders/{id}/decisions/{revision:int}" or CartonReview.Route
+                 || pattern.EndsWith("/activity", StringComparison.Ordinal)
+                 || (HttpMethods.IsPost(http.Request.Method) && pattern.StartsWith("orders/{id}/", StringComparison.Ordinal))))
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -5,6 +5,9 @@
+
+ internal sealed partial class PartnerOrders
+ {
++    static Routing AssignTo(string warehouse, ClaimsPrincipal user) =>
++        new(warehouse, user.FindFirstValue(ClaimTypes.NameIdentifier)!);
++
+     void MapDelivery(WebApplication app)
+     {
+         app.MapPost("/orders/{id}/warehouse", async (string id, Assignment input, ClaimsPrincipal user, CancellationToken ct) =>
+@@ -14,8 +17,9 @@
+             await using var update = database.CreateCommand(
+                 "UPDATE partner_orders SET warehouse=$2, warehouse_owner=$3 WHERE order_id=$1");
+             update.Parameters.AddWithValue(id);
+-            update.Parameters.AddWithValue(input.Warehouse);
+-            update.Parameters.AddWithValue(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
++            var assignment = AssignTo(input.Warehouse, user);
++            update.Parameters.AddWithValue(assignment.Warehouse);
++            update.Parameters.AddWithValue(assignment.ProtectedBy);
+             return await update.ExecuteNonQueryAsync(ct) == 1 ? Results.NoContent() : Results.NotFound();
+         });
+         app.MapGet("/orders/{id}/warehouse", async (string id, ClaimsPrincipal user, CancellationToken ct) =>
+@@ -37,6 +41,32 @@
+             await using var row = await query.ExecuteReaderAsync(ct);
+             return await row.ReadAsync(ct)
+                 ? Results.Ok(new BlockedWarehouse(row.GetString(0), row.GetString(1), row.GetString(2))) : Results.NotFound();
++        });
++        app.MapGet("/orders/{id}/warehouse/decisions/{revision:int}/preview",
++            async (string id, int revision, ClaimsPrincipal user, CancellationToken ct) =>
++        {
++            if (!user.HasClaim("origin", "console")) return Results.StatusCode(403);
++            await using var query = database.CreateCommand("""
++                SELECT p.partner, p.external_id, p.current_revision, p.warehouse, p.warehouse_owner,
++                       d.requested, d.retained, d.protected_by
++                FROM partner_orders p JOIN skipped_warehouses d USING (order_id)
++                WHERE p.order_id=$1 AND d.revision=$2
++                """);
++            query.Parameters.AddWithValue(id);
++            query.Parameters.AddWithValue(revision);
++            await using var row = await query.ExecuteReaderAsync(ct);
++            if (!await row.ReadAsync(ct)) return Results.NotFound();
++
++            var decision = new BlockedWarehouse(row.GetString(5), row.GetString(6), row.GetString(7));
++            var before = new Routing(row.GetString(3), row.GetString(4));
++            var after = AssignTo(decision.Requested, user);
++            return Results.Ok(new
++            {
++                orderId = id, partner = row.GetString(0), externalId = row.GetString(1),
++                decisionRevision = revision, currentRevision = row.GetInt32(2), decision, before, after,
++                warehouseChanged = before.Warehouse != after.Warehouse,
++                ownerChanged = before.ProtectedBy != after.ProtectedBy
++            });
+         });
+         app.MapPost("/orders/{id}/delivery", async (string id, Reschedule input, ClaimsPrincipal user, CancellationToken ct) =>
+         {

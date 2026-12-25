@@ -1,0 +1,236 @@
+diff --git a/src/Cohesive.Tests/Postgres/PostgresSqlConstructionTests.cs b/src/Cohesive.Tests/Postgres/PostgresSqlConstructionTests.cs
+index 6e9dc00b..f248c482 100644
+--- a/src/Cohesive.Tests/Postgres/PostgresSqlConstructionTests.cs
++++ b/src/Cohesive.Tests/Postgres/PostgresSqlConstructionTests.cs
+@@ -103,6 +103,78 @@ public sealed class PostgresSqlConstructionTests
+             Assert.Null(Lookup(filter).WithoutBoundLeadingText("order", new("C")));
+     }
+ 
++    static SqlSelectQuery SiblingLookup(string secondParent = "p", string collation = "C",
++        bool filterChild = false, bool nullSafe = false)
++    {
++        static SqlExpression Text(SqlExpression key, string name = "C") => SqlExpression.Collate(key, name);
++        var parent = SqlExpression.Column("p", "id");
++        var query = new SqlSelectBuilder(new SqlQualifiedTable("parents"), "p")
++            .Select(parent, "id")
++            .Join(new SqlQualifiedTable("lines"), "l", SqlJoinKind.Left,
++                SqlExpression.Binary(SqlBinaryOperator.Equal, Text(parent), Text(SqlExpression.Column("l", "owner"))))
++            .Join(new SqlQualifiedTable("notes"), "n", SqlJoinKind.Left,
++                SqlExpression.Binary(nullSafe ? SqlBinaryOperator.IsNotDistinctFrom : SqlBinaryOperator.Equal,
++                    Text(SqlExpression.Column("n", "owner"), collation), Text(SqlExpression.Column(secondParent, "id"), collation)))
++            .Select(SqlExpression.Column("l", "id"), "line")
++            .Select(SqlExpression.Column("n", "value"), "note")
++            .Where(SqlExpression.Binary(SqlBinaryOperator.Equal, Text(parent), Text(SqlExpression.RuntimeParameter("id"))));
++        if (filterChild) query.Where(SqlExpression.IsNotNull(SqlExpression.Column("n", "other")));
++        return query.BuildQuery();
++    }
++
++    [Fact]
++    public void Sibling_filters_require_direct_strict_joins_to_the_same_bound_key()
++    {
++        static SqlCommandTemplate Render(SqlSelectQuery query, bool filter) =>
++            query.WithoutBoundLeadingText("id", new("C"), filter)!.ToCommandTemplate(PostgresSqlDialect.Instance);
++
++        var query = SiblingLookup();
++        var statement = Render(query, true);
++        Assert.Equal("id", Assert.Single(statement.Parameters).Binding);
++        Assert.Contains("\"l\".\"owner\" = $1", statement.Text);
++        Assert.Contains("\"n\".\"owner\" = $1", statement.Text);
++        Assert.Contains("AS MATERIALIZED", statement.Text);
++        Assert.DoesNotContain("AS MATERIALIZED", Render(query, false).Text);
++        foreach (var other in new[] { SiblingLookup("l"), SiblingLookup(collation: "default"),
++            SiblingLookup(filterChild: true), SiblingLookup(nullSafe: true) })
++            Assert.Equal(Render(other, false).Text, Render(other, true).Text);
++    }
++
++    [PostgresRelationQueryCompilerTests.NativePostgresFact]
++    public async Task Bound_siblings_preserve_duplicates_misses_and_ordinal_equality()
++    {
++        await using var db = new Npgsql.NpgsqlConnection(
++            Environment.GetEnvironmentVariable("COHESIVE_POSTGRES_TEST_CONNECTION_STRING"));
++        await db.OpenAsync();
++        await using var setup = new Npgsql.NpgsqlCommand("""
++            CREATE TEMP TABLE parents(id text);
++            CREATE TEMP TABLE lines(id text, owner text);
++            CREATE TEMP TABLE notes(value text, owner text);
++            INSERT INTO parents VALUES ('a'), ('b'), ('c'), ('d');
++            INSERT INTO lines VALUES ('1','a'), ('1','a'), ('2','b'), ('bad','A'), ('bad',NULL);
++            INSERT INTO notes VALUES ('x','a'), ('y','a'), ('z','c'), ('bad','A'), ('bad',NULL);
++            """, db);
++        await setup.ExecuteNonQueryAsync();
++
++        foreach (var filter in new[] { false, true })
++        {
++            var query = SiblingLookup().WithoutBoundLeadingText("id", new("C"), filter)!;
++            await using var command = new Npgsql.NpgsqlCommand(query.ToCommandTemplate(PostgresSqlDialect.Instance).Text, db);
++            var id = command.Parameters.AddWithValue("a");
++            foreach (var (key, expected) in new (string, string[])[]
++            {
++                ("a", ["1:x", "1:x", "1:y", "1:y"]), ("b", ["2:"]), ("c", [":z"]), ("d", [":"]), ("missing", [])
++            })
++            {
++                id.Value = key;
++                await using var rows = await command.ExecuteReaderAsync();
++                var actual = new List<string>();
++                while (await rows.ReadAsync()) actual.Add($"{rows[0]}:{rows[1]}");
++                Assert.Equal(expected, actual.Order(StringComparer.Ordinal));
++            }
++        }
++    }
++
+     [Fact]
+     public void Folding_keeps_the_original_join_without_a_strict_right_key()
+     {
+diff --git a/src/adapters/Cohesive.Adapters.Postgres/PostgresQueryRowsReader.cs b/src/adapters/Cohesive.Adapters.Postgres/PostgresQueryRowsReader.cs
+index 630eab90..783da8a9 100644
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresQueryRowsReader.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresQueryRowsReader.cs
+@@ -141,7 +141,7 @@ public sealed class PostgresQueryRowsReader : IRelationQueryRowsReader
+             || artifact.Parameters is not [{ Encoding: PostgresRelationQueryValueEncoding.Text } input]
+             || artifact.Statement.Parameters[input.Position - 1].Binding is not { } binding
+             || lookup.FoldResultProjections().FoldLookupJoins()
+-                .WithoutBoundLeadingText(binding, new("C")) is not { } reduced) return null;
++                .WithoutBoundLeadingText(binding, new("C"), prefilterSiblings: true) is not { } reduced) return null;
+         var template = reduced.ToCommandTemplate(PostgresSqlDialect.Instance);
+         if (!artifact.Statement.Parameters.SequenceEqual(template.Parameters)) return null;
+         return scalarTemplate with { Text = FormattableString.Invariant($"{template.Text} LIMIT {checked(maximumRows + 1)}") };
+diff --git a/src/adapters/Cohesive.Adapters.Postgres/README.md b/src/adapters/Cohesive.Adapters.Postgres/README.md
+index b1105cd9..0d8c87e3 100644
+--- a/src/adapters/Cohesive.Adapters.Postgres/README.md
++++ b/src/adapters/Cohesive.Adapters.Postgres/README.md
+@@ -159,6 +159,15 @@ original scope, and stops at computed expressions, DISTINCT, grouping, ordering,
+ locking. In particular, a presence marker stays inside the nullable side of a left join.
+ Intermediate SQL aliases may disappear. Use the artifact's result field bindings for decoding.
+ 
++For a typed lookup with a bound parent text key and multiple direct left-joined
++children, each child can use its own column index. For example, an order with lines
++and notes retains exact ordinal equality even when an ordinary index matches
++additional strings. Later child lookups use materialized common table expressions
++to avoid rescanning an unindexed table for each earlier match. Only referenced
++columns and the join key enter that buffer. PostgreSQL may use temporary storage
++for large results. The reader's row and byte limits still apply to the returned
++rows. Other join shapes use the original predicates.
++
+ Keep the returned `PostgresQueryReader<TInput,TResult>` for the host lifetime. HTTP code consumes its
+ `IRelationQueryReader<TInput,TResult>` contract and exact `Definition`, while native composition can inspect
+ its PostgreSQL artifact. `ReadAsync` performs no
+diff --git a/src/adapters/Cohesive.Adapters.Sql/SqlDialect.cs b/src/adapters/Cohesive.Adapters.Sql/SqlDialect.cs
+index fb8ea4d1..10650950 100644
+--- a/src/adapters/Cohesive.Adapters.Sql/SqlDialect.cs
++++ b/src/adapters/Cohesive.Adapters.Sql/SqlDialect.cs
+@@ -30,7 +30,9 @@ public enum SqlFeature
+     /// <summary>Ordered row numbering within an optional partition using ROW_NUMBER() OVER.</summary>
+     RowNumber,
+     /// <summary>Exclusive row locks retained until the surrounding transaction completes.</summary>
+-    SelectForUpdate
++    SelectForUpdate,
++    /// <summary>Explicit materialization of a nonrecursive common table expression.</summary>
++    MaterializedCommonTableExpression
+ }
+ 
+ /// <summary>Adapter-owned policy for rendering and binding shared SQL construction artifacts.</summary>
+diff --git a/src/adapters/Cohesive.Adapters.Sql/SqlJoinProjection.cs b/src/adapters/Cohesive.Adapters.Sql/SqlJoinProjection.cs
+index 0a6c6982..de69edca 100644
+--- a/src/adapters/Cohesive.Adapters.Sql/SqlJoinProjection.cs
++++ b/src/adapters/Cohesive.Adapters.Sql/SqlJoinProjection.cs
+@@ -56,6 +56,23 @@ public abstract partial record SqlExpression
+             column == field && value is RuntimeParameterExpression parameter && parameter.Binding == binding;
+     }
+ 
++    // Match only a strict, direct equality to the already proven parent key.
++    internal ColumnExpression? BoundChildKey(ColumnExpression parent, SqlIdentifier child, SqlIdentifier collation)
++    {
++        if (this is not BinaryExpression { Operator: SqlBinaryOperator.Equal,
++                Left: CollateExpression left, Right: CollateExpression right }
++            || left.Collation != collation || right.Collation != collation) return null;
++        var other = left.Operand == parent ? right.Operand : right.Operand == parent ? left.Operand : null;
++        return other is ColumnExpression column && column.SourceAlias == child ? column : null;
++    }
++
++    internal ColumnExpression? LookupColumn => this switch
++    {
++        ColumnExpression column => column,
++        MatchExpression marker => marker.Key,
++        _ => null
++    };
++
+     // Only direct columns and the compiler's constant outer-presence markers
+     // may cross projection boundaries. An absent expression denotes a marker.
+     internal bool IsPresenceConstant => this is PresenceExpression
+@@ -82,7 +99,17 @@ public sealed partial class SqlSelectQuery
+     /// <param name="binding">Runtime parameter name in the SQL tree.</param>
+     /// <param name="collation">Required collation on both operands.</param>
+     /// <returns>The reduced projection or null when the equality cannot be proven.</returns>
+-    public SqlSelectQuery? WithoutBoundLeadingText(string binding, SqlIdentifier collation)
++    public SqlSelectQuery? WithoutBoundLeadingText(string binding, SqlIdentifier collation) =>
++        WithoutBoundLeadingText(binding, collation, prefilterSiblings: false);
++
++    /// <summary>Omit a proven bound key and optionally narrow direct sibling inputs by that key.</summary>
++    /// <param name="binding">Runtime text parameter supplying the leading column.</param>
++    /// <param name="collation">Exact text collation required on the parent filter and joins.</param>
++    /// <param name="prefilterSiblings">Allow native column equality as a necessary condition of
++    /// exact equality. Requires materialized common table expressions and a dialect that reuses slots.</param>
++    /// <returns>The reduced lookup, or null if the parent key cannot be restored from the input.</returns>
++    /// <remarks>Recheck parameter order after rendering. The caller must restore the omitted key.</remarks>
++    public SqlSelectQuery? WithoutBoundLeadingText(string binding, SqlIdentifier collation, bool prefilterSiblings)
+     {
+         if (!IsPlainSelect || selections.Length < 2 || from is not SqlTableFromItem table
+             || joins.Any(join => join.Kind is not (SqlJoinKind.Inner or SqlJoinKind.Left))
+@@ -90,7 +117,56 @@ public sealed partial class SqlSelectQuery
+             || first.SourceAlias != table.Alias
+             || !predicates.Any(filter => filter.RequiresTextParameter(first, binding, collation)))
+             return null;
+-        return new(from, selections.RemoveAt(0), joins, predicates, groupings, orderings, distinct, limit, offset, forUpdate);
++        var inputs = prefilterSiblings ? BoundSiblings(first, binding, collation) : joins;
++        return new(from, selections.RemoveAt(0), inputs, predicates, groupings, orderings, distinct, limit, offset, forUpdate);
++    }
++
++    ImmutableArray<SqlJoinItem> BoundSiblings(SqlExpression.ColumnExpression parent, string binding, SqlIdentifier collation)
++    {
++        // No predicate outside the join may depend on an unprojected child column.
++        if (joins.Length < 2 || selections.Any(item => item.Expression.LookupColumn?.SourceAlias is null)
++            || predicates.Any(filter => filter.RebindLookup(column =>
++                column.SourceAlias == parent.SourceAlias ? column : null) is null)) return joins;
++        var parameter = SqlExpression.RuntimeParameter(binding);
++        var result = ImmutableArray.CreateBuilder<SqlJoinItem>(joins.Length);
++        foreach (var join in joins)
++        {
++            if (join.Kind != SqlJoinKind.Left || join.Source is not SqlTableFromItem table
++                || table.Alias == parent.SourceAlias
++                || join.Predicate?.BoundChildKey(parent, table.Alias, collation) is not { } key) return joins;
++
++            // The column's own equality exposes its ordinary index. It may be
++            // coarser than ordinal equality, so keep an exact test in every arm.
++            var candidate = SqlExpression.Binary(SqlBinaryOperator.Equal, key, parameter);
++            if (result.Count == 0)
++            {
++                result.Add(join with { Predicate = SqlExpression.Binary(SqlBinaryOperator.And, join.Predicate, candidate) });
++                continue;
++            }
++
++            // Estimating both equalities independently can make each sibling
++            // look unique. Scan later inputs once even if the first fans out.
++            var exact = SqlExpression.Binary(SqlBinaryOperator.Equal,
++                SqlExpression.Collate(key, collation.Value), SqlExpression.Collate(parameter, collation.Value));
++            var input = new SqlSelectBuilder(table.Table, table.Alias.Value);
++            foreach (var column in selections.Select(item => item.Expression.LookupColumn!).Append(key).Distinct())
++                if (column.SourceAlias == table.Alias) input.Select(column, column.ColumnName.Value);
++            input.Where(SqlExpression.Binary(SqlBinaryOperator.And, candidate, exact));
++            result.Add(new(new MaterializedInput(input.BuildQuery(), table.Alias), join.Kind, SqlExpression.JoinPresence));
++        }
++        return result.MoveToImmutable();
++    }
++
++    sealed record MaterializedInput(SqlSelectQuery Query, SqlIdentifier Name) : SqlFromItem(Name)
++    {
++        public override void WriteTo(SqlRenderContext context, System.Text.StringBuilder builder)
++        {
++            context.Dialect.Require(SqlFeature.MaterializedCommonTableExpression);
++            builder.Append("(WITH matched AS MATERIALIZED (");
++            context.WriteNestedQuery(Query, builder);
++            builder.Append(") SELECT * FROM matched) AS ");
++            Alias.WriteQuoted(context, builder);
++        }
+     }
+ 
+     /// <summary>Flattens a left-deep lookup whose trailing presence markers the caller can reconstruct.</summary>

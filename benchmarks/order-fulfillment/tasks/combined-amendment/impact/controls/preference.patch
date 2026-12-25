@@ -1,0 +1,10 @@
+--- a/src/Fulfillment.Application/Impact.cs
++++ b/src/Fulfillment.Application/Impact.cs
+@@ -89,6 +89,6 @@
+         if (!move.IsAccepted) return new(preview, "NoMove", [], null, []);
+
+         var account = policy.Accounts[order.Partner];
+-        var choice = routes[after.Warehouse].Choose(account.Required, account.Preferred);
++        var choice = routes[after.Warehouse].Choose(account.Required);
+         var choices = choice.Candidates.Select(c => new Candidate(c.Destination.Provider, [.. c.Missing])).ToArray();
+         if (choice.Destination is null) return new(preview, "NoProvider", choices, null, []);

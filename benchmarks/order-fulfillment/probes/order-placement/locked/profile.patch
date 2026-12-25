@@ -1,0 +1,59 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -27,5 +27,21 @@
+     var samples = new List<object>();
+     const int warmups = 2;
+-    var scenarios = new[] { ("single", 1, 1), ("parallel", 8, 8), ("contended", 8, 1) };
++    var scenarios = new[] { ("contended", 8, 1) };
++    var current = new AsyncLocal<Interval?>();
++    using var timer = new ActivityListener
++    {
++        ShouldListenTo = source => source.Name == "Npgsql",
++        Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
++        ActivityStarted = activity =>
++        {
++            if (current.Value is { } item) item.Start = Stopwatch.GetTimestamp();
++        },
++        ActivityStopped = activity =>
++        {
++            if (current.Value is { } item && activity.GetTagItem("db.query.text") is string)
++                item.Commands.Add(Stopwatch.GetTimestamp() - item.Start);
++        }
++    };
++    ActivitySource.AddActivityListener(timer);
+     for (int round = -warmups; round < rounds; round++)
+     for (int step = 0; step < scenarios.Length; step++)
+@@ -55,4 +71,5 @@
+             var stockReads = new int[count];
+             var handed = new bool[count];
++            var intervals = new Interval[count];
+             var startBytes = GC.GetTotalAllocatedBytes(true);
+             var cpuStart = CpuClock.Now();
+@@ -68,5 +85,5 @@
+             await Fixture.VerifyBatch(db, skus, count);
+             if (round >= 0)
+-                samples.Add(new { name, arm, round, clients, skus, cpuNs, elapsed, ticks, retries, allocated, handoff = true, stockReads, handed });
++                samples.Add(new { intervals, name, arm, round, clients, skus, cpuNs, elapsed, ticks, retries, allocated, handoff = true, stockReads, handed });
+
+             async Task Worker(int worker)
+@@ -105,5 +122,10 @@
+                                 expected = stock.Revision;
+                             }
++                            var interval = intervals[i] = new();
++                            current.Value = interval;
++                            var startCommit = Stopwatch.GetTimestamp();
+                             outcome = await store.Commit(request with { Expected = expected });
++                            interval.Transaction = Stopwatch.GetTimestamp() - startCommit;
++                            current.Value = null;
+                             if (outcome == Outcome.Placed)
+                             {
+@@ -184,2 +206,9 @@
+     }
+ }
++
++sealed class Interval
++{
++    internal long Start;
++    public long Transaction { get; set; }
++    public List<long> Commands { get; } = [];
++}

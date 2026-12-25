@@ -1,0 +1,58 @@
+--- a/src/Fulfillment.Application/PartnerReservationStore.cs
++++ b/src/Fulfillment.Application/PartnerReservationStore.cs
+@@ -21,14 +21,15 @@
+                 SELECT id FROM orders WHERE id=$1 AND status <> 'Cancelled' FOR UPDATE
+             )
+             INSERT INTO partner_reservations (order_id, sku, quantity, provider_key, provider)
+-            SELECT id, $2, $3, $4, $5 FROM eligible
++            SELECT id, $2, $3, $4, $5 FROM eligible WHERE $5::text IS NOT NULL
+             ON CONFLICT (order_id) DO NOTHING
+             """);
+         insert.Parameters.AddWithValue(intent.OrderId);
+         insert.Parameters.AddWithValue(sku);
+         insert.Parameters.AddWithValue(intent.Quantity);
+         insert.Parameters.AddWithValue(Guid.NewGuid().ToString("D"));
+-        insert.Parameters.AddWithValue(route.ForOrder(intent.OrderId));
++        insert.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text,
++            (object?)route.ForOrder(intent.OrderId) ?? DBNull.Value);
+         if (await insert.ExecuteNonQueryAsync() == 1) return StatusCodes.Status202Accepted;
+
+         // A separate statement gets a fresh snapshot if the insert waited on concurrent admission.
+--- a/src/Fulfillment.Application/ReservationRoute.cs
++++ b/src/Fulfillment.Application/ReservationRoute.cs
+@@ -2,9 +2,9 @@
+
+ namespace Fulfillment.Application;
+
+-internal sealed record ReservationRoute(string Default, FrozenDictionary<string, string> Overrides)
++internal sealed record ReservationRoute(string Default, FrozenDictionary<string, string?> Overrides)
+ {
+-    public string ForOrder(string orderId) => Overrides.GetValueOrDefault(orderId, Default);
++    public string? ForOrder(string orderId) => Overrides.GetValueOrDefault(orderId, Default);
+
+     public static ReservationRoute Register(WebApplicationBuilder builder)
+     {
+@@ -20,9 +20,20 @@
+             throw new InvalidOperationException("Unknown alternate provider.");
+         var preferences = builder.Configuration.GetSection("CustomerPreferences").Get<Dictionary<string, string>>() ?? [];
+         var customers = builder.Configuration.GetSection("OrderCustomers").Get<Dictionary<string, string>>() ?? [];
+-        var overrides = customers.Where(order => preferences.TryGetValue(order.Value, out var choice)
+-                && allowed.Contains(choice))
+-            .ToFrozenDictionary(order => order.Key, order => preferences[order.Value], StringComparer.Ordinal);
++        var needs = builder.Configuration.GetSection("OrderRequirements").Get<Dictionary<string, string[]>>() ?? [];
++        var offers = builder.Configuration.GetSection("PartnerCapabilities").Get<Dictionary<string, string[]>>() ?? [];
++        var permitted = allowed.Prepend(provider).Distinct(StringComparer.Ordinal).ToArray();
++
++        string? Select(string id)
++        {
++            var required = needs.GetValueOrDefault(id) ?? [];
++            var eligible = permitted.Where(name => required.All(service =>
++                (offers.GetValueOrDefault(name) ?? []).Contains(service, StringComparer.Ordinal)));
++            var preferred = customers.TryGetValue(id, out var customer) ? preferences.GetValueOrDefault(customer) : null;
++            return eligible.OrderByDescending(name => name == preferred).FirstOrDefault();
++        }
++
++        var overrides = customers.Keys.Union(needs.Keys).ToFrozenDictionary(id => id, Select, StringComparer.Ordinal);
+         return new(provider, overrides);
+
+         void RegisterClient(string name, int port) =>

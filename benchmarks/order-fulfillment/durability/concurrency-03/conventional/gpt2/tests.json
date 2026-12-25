@@ -1,0 +1,14 @@
+{
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "Recovering before-admission-commit.\nRecovering after-admission-commit.\nRecovering before-dispatch.\nRecovering after-reserve.\nRecovering after-submit.\nRecovering after-reservation.\nRecovering after-release.\nRecovering before-result-commit.\nChecking terminal failure and a later order in the same host.\nChecking six concurrent admissions for one scarce SKU.\nChecking the 1,000-identity limit and replay at capacity after restart.\nAll fulfillment recovery assertions passed.\n"
+}

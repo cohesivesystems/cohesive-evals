@@ -1,0 +1,40 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -53,2 +53,28 @@
+         await writes.CheckRollback(sdk);
++    }
++
++    if (args.Length == 5)
++    {
++        var (name, writer) = args[4].Split('-') switch
++        {
++            [var operation, var arm] when operation is "insert" or "update" or "optimistic" or "transaction"
++                && arm is "sdk" or "csharp" => (operation, arm),
++            _ => throw new ArgumentException("Unknown write profile")
++        };
++        bool sdk = writer == "sdk";
++        var probe = new Boundaries();
++        await writes.Reset();
++        for (int i = 1; i <= 2048; i++) await writes.Write(sdk, name, i);
++        await writes.Reset();
++        var tokens = new string[count];
++        long before = GC.GetTotalAllocatedBytes(true);
++        probe.Mark();
++        for (int i = 0; i < count; i++) tokens[i] = await writes.Write(sdk, name, i + 1);
++        probe.Mark();
++        long allocated = GC.GetTotalAllocatedBytes(true) - before;
++        if (tokens.Distinct().Count() != count || tokens.Any(t => !uint.TryParse(t, out _)))
++            throw new InvalidDataException($"Invalid {name} concurrency tokens");
++        await writes.Verify(name, count, tokens[^1]);
++        Console.WriteLine(JsonSerializer.Serialize(new { name, writer, count, allocated, version, strategies = reads.Strategies }));
++        return;
+     }
+@@ -126 +152,8 @@
+ }
++
++[System.Diagnostics.Tracing.EventSource(Name = "ReaderProbe")]
++sealed class Boundaries : System.Diagnostics.Tracing.EventSource
++{
++    [System.Diagnostics.Tracing.Event(1)]
++    public void Mark() => WriteEvent(1);
++}

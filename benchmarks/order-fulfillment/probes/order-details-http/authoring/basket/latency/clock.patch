@@ -1,0 +1,39 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
+@@ -11,6 +11,16 @@
+ using NpgsqlTypes;
+
+ namespace Cohesive.Adapters.Postgres;
++
++// Only one invocation is in flight in the diagnostic client.
++public static class BasketClock
++{
++    public static long Bound, Executed, Consumed;
++
++    public static void MarkBound() => Bound = System.Diagnostics.Stopwatch.GetTimestamp();
++    public static void MarkExecuted() => Executed = System.Diagnostics.Stopwatch.GetTimestamp();
++    public static void MarkConsumed() => Consumed = System.Diagnostics.Stopwatch.GetTimestamp();
++}
+
+ internal readonly record struct PostgresNpgsqlParameter(
+     object Value,
+@@ -383,9 +393,11 @@
+         BindParameters(command.Parameters, sourceCommand.Parameters, sourceCommand.ResultTypes,
+             sourceCommand.PermitTemporalValues, command.Parameters.Count != 0, invocation.Argument);
+
++        BasketClock.MarkBound();
+         await using var reader = await command
+             .ExecuteReaderAsync(behavior, cancellationToken)
+             .ConfigureAwait(false);
++        BasketClock.MarkExecuted();
+         var expected = physicalWidth ?? sourceCommand.ResultTypes.Length;
+         if (reader.FieldCount != expected)
+         {
+@@ -402,6 +414,7 @@
+             await consume(reader, budget, cancellationToken).ConfigureAwait(false);
+             count++;
+         }
++        BasketClock.MarkConsumed();
+     }
+
+     static void RequireActiveTransaction(

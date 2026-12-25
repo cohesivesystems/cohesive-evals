@@ -1,0 +1,334 @@
+--- /dev/null
++++ b/src/Fulfillment.Application/FixtureAuthentication.cs
+@@ -0,0 +1,44 @@
++using System.Security.Claims;
++using System.Text.Encodings.Web;
++using Microsoft.AspNetCore.Authentication;
++using Microsoft.Extensions.Options;
++
++namespace Fulfillment.Application;
++
++// Isolated benchmark only. The controller supplies fresh opaque credentials for each host.
++// A production host would supply the principal through its own authentication scheme.
++internal sealed class FixtureAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options,
++    ILoggerFactory logger, UrlEncoder encoder, IConfiguration configuration)
++    : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
++{
++    protected override Task<AuthenticateResult> HandleAuthenticateAsync()
++    {
++        var headers = Request.Headers.Authorization;
++        if (headers.Count == 0)
++            return Task.FromResult(AuthenticateResult.NoResult());
++        if (headers.Count != 1 || headers[0] is not { } value)
++            return Task.FromResult(AuthenticateResult.Fail("Expected one credential."));
++
++        foreach (var role in new[] { "operator", "reviewer", "lead", "visitor", "remote" })
++        {
++            var token = configuration[$"FixtureKeys:{role}"];
++            if (string.IsNullOrEmpty(token) || value != $"Bearer {token}")
++                continue;
++
++            var identity = new ClaimsIdentity(Scheme.Name);
++            identity.AddClaim(new(ClaimTypes.NameIdentifier, role));
++            identity.AddClaim(new("site", role switch
++            {
++                "remote" => "other",
++                "lead" => configuration["PartnerSite"] ?? "local",
++                _ => "local"
++            }));
++            if (role is "reviewer" or "lead" or "remote")
++                identity.AddClaim(new("permission", "fulfillment.read"));
++            if (role is "operator" or "lead" or "remote")
++                identity.AddClaim(new("permission", "fulfillment.write"));
++            return Task.FromResult(AuthenticateResult.Success(new(new ClaimsPrincipal(identity), Scheme.Name)));
++        }
++        return Task.FromResult(AuthenticateResult.Fail("Unknown fixture credential."));
++    }
++}
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -34,10 +34,15 @@
+                 provider_key uuid NOT NULL UNIQUE,
+                 reference text
+             );
++            ALTER TABLE partner_reservations
++                ADD COLUMN IF NOT EXISTS partition_key text NOT NULL DEFAULT 'local',
++                ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 1,
++                ADD COLUMN IF NOT EXISTS replacement_key text NOT NULL DEFAULT '',
++                ADD COLUMN IF NOT EXISTS recovery_state text NOT NULL DEFAULT 'None';
+             CREATE INDEX IF NOT EXISTS partner_reservations_pending_idx
+                 ON partner_reservations(order_id) WHERE reference IS NULL;
+             CREATE TABLE IF NOT EXISTS payment_authorizations (
+-                order_id text COLLATE "C" PRIMARY KEY REFERENCES partner_reservations(order_id),
++                order_id text COLLATE "C" PRIMARY KEY,
+                 amount_minor bigint NOT NULL CHECK (amount_minor > 0),
+                 processor_key uuid NOT NULL UNIQUE,
+                 state text NOT NULL DEFAULT 'Pending',
+@@ -52,6 +57,19 @@
+             CREATE TABLE IF NOT EXISTS public.warehouse_publication_request (
+                 singleton boolean PRIMARY KEY CHECK (singleton)
+             );
++            DO $site$
++            BEGIN
++                IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='payment_authorizations'::regclass
++                               AND conname='local_partner') THEN
++                    ALTER TABLE payment_authorizations DROP CONSTRAINT IF EXISTS payment_authorizations_order_id_fkey;
++                    ALTER TABLE partner_reservations DROP CONSTRAINT partner_reservations_pkey,
++                        ADD PRIMARY KEY (partition_key,order_id);
++                    ALTER TABLE payment_authorizations ADD COLUMN partner_site text NOT NULL DEFAULT 'local',
++                        ADD CONSTRAINT local_partner FOREIGN KEY (partner_site,order_id)
++                        REFERENCES partner_reservations(partition_key,order_id);
++                END IF;
++            END $site$;
++
+             CREATE TABLE IF NOT EXISTS public.warehouse_publication_page (
+                 location text COLLATE "C" PRIMARY KEY,
+                 fingerprint text
+--- a/src/Fulfillment.Application/PartnerReservations.cs
++++ b/src/Fulfillment.Application/PartnerReservations.cs
+@@ -5,7 +5,11 @@
+
+ namespace Fulfillment.Application;
+
+-internal sealed class PartnerReservations(
++internal sealed record PartnerSite(string Id);
++internal sealed record ExpiryNotice(string Reference);
++internal sealed record PendingReplacement(string Id, string Key, string Reference);
++
++internal sealed class PartnerReservations(PartnerSite site,
+     NpgsqlDataSource database, IHttpClientFactory clients, ILogger<PartnerReservations> logger)
+     : BackgroundService
+ {
+@@ -15,33 +19,39 @@
+     public static void MapEndpoints(WebApplication app)
+     {
+         app.MapPost(Route, (string id, Intent intent, PartnerReservations reservations, CancellationToken cancellationToken) =>
+-            reservations.Admit(id, intent, cancellationToken));
++            reservations.Admit(id, intent, cancellationToken)).RequireAuthorization("write");
+         app.MapGet(Route, (string id, PartnerReservations reservations, CancellationToken cancellationToken) =>
+-            reservations.Get(id, cancellationToken));
++            reservations.Get(id, cancellationToken)).RequireAuthorization("read");
++        app.MapPost("/orders/{id}/partner-expiries", (string id, ExpiryNotice body, PartnerReservations store, CancellationToken ct) =>
++            store.Expire(id, body, ct)).RequireAuthorization("write");
++        app.MapGet("/partner-recovery-reviews", (PartnerReservations store, CancellationToken ct) =>
++            store.Reviews(ct)).RequireAuthorization("read");
+     }
+
+     private async Task<IResult> Admit(string id, Intent intent, CancellationToken cancellationToken)
+     {
+-        if (string.IsNullOrWhiteSpace(intent.Sku) || intent.Quantity <= 0)
++        if (string.IsNullOrWhiteSpace(intent.Sku) || intent.Quantity <= 0 || intent.Sku.Contains('\0'))
+             return Results.BadRequest();
+
+         await using var insert = database.CreateCommand("""
+-            INSERT INTO partner_reservations(order_id, sku, quantity, provider_key)
+-            SELECT id, $2, $3, $4 FROM orders WHERE id = $1
+-            ON CONFLICT (order_id) DO NOTHING
++            INSERT INTO partner_reservations(order_id, sku, quantity, provider_key, partition_key)
++            SELECT id, $2, $3, $4, $5 FROM orders WHERE id = $1
++            ON CONFLICT (partition_key,order_id) DO NOTHING
+             """);
+         insert.Parameters.AddWithValue(id);
+         insert.Parameters.AddWithValue(intent.Sku);
+         insert.Parameters.AddWithValue(intent.Quantity);
+         insert.Parameters.AddWithValue(Guid.NewGuid());
++        insert.Parameters.AddWithValue(site.Id);
+         if (await insert.ExecuteNonQueryAsync(cancellationToken) == 1)
+             return Results.StatusCode(StatusCodes.Status202Accepted);
+
+         // A fresh statement can see the winner of a concurrent insert.
+         await using var lookup = database.CreateCommand("""
+-            SELECT sku, quantity FROM partner_reservations WHERE order_id = $1
++            SELECT sku, quantity FROM partner_reservations WHERE order_id = $1 AND partition_key = $2
+             """);
+         lookup.Parameters.AddWithValue(id);
++        lookup.Parameters.AddWithValue(site.Id);
+         await using var reader = await lookup.ExecuteReaderAsync(cancellationToken);
+         if (!await reader.ReadAsync(cancellationToken))
+             return Results.NotFound();
+@@ -54,16 +64,87 @@
+     private async Task<IResult> Get(string id, CancellationToken cancellationToken)
+     {
+         await using var command = database.CreateCommand("""
+-            SELECT reference FROM partner_reservations WHERE order_id = $1
++            SELECT reference, revision, recovery_state FROM partner_reservations WHERE order_id=$1 AND partition_key=$2
+             """);
+         command.Parameters.AddWithValue(id);
+-        return await command.ExecuteScalarAsync(cancellationToken) switch
+-        {
+-            null => Results.NotFound(),
+-            DBNull => Results.Ok(new ReservationView("Pending", null, 0)),
+-            string reference => Results.Ok(new ReservationView("Reserved", reference, 1)),
+-            _ => throw new InvalidOperationException("Unexpected partner reservation reference type.")
+-        };
++        command.Parameters.AddWithValue(site.Id);
++        await using var r = await command.ExecuteReaderAsync(cancellationToken);
++        if (!await r.ReadAsync(cancellationToken)) return Results.NotFound();
++        if (r.IsDBNull(0)) return Results.Ok(new ReservationView("Pending", null, 0));
++        var state = r.GetString(2);
++        return Results.Ok(new ReservationView(state == "None" ? "Reserved" : state, r.GetString(0), r.GetInt32(1)));
++    }
++
++    private async Task<IResult> Expire(string id, ExpiryNotice body, CancellationToken ct)
++    {
++        if (string.IsNullOrWhiteSpace(body.Reference)) return Results.BadRequest();
++        await using var expire = database.CreateCommand("""
++            WITH expired AS (
++                UPDATE partner_reservations SET recovery_state='Replacing',replacement_key=$4
++                WHERE partition_key=$1 AND order_id=$2 AND reference=$3 AND recovery_state='None'
++            ) SELECT EXISTS(SELECT FROM orders WHERE id=$2)
++            """);
++        expire.Parameters.AddWithValue(site.Id);
++        expire.Parameters.AddWithValue(id);
++        expire.Parameters.AddWithValue(body.Reference);
++        expire.Parameters.AddWithValue(Guid.NewGuid().ToString("N"));
++        return await expire.ExecuteScalarAsync(ct) is true ? Results.StatusCode(202) : Results.NotFound();
++    }
++
++    private async Task<List<Review>> Reviews(CancellationToken ct)
++    {
++        await using var cmd = database.CreateCommand("""
++            SELECT order_id,reference FROM partner_reservations
++            WHERE partition_key=$1 AND recovery_state='NeedsReview' ORDER BY order_id
++            """);
++        cmd.Parameters.AddWithValue(site.Id);
++        await using var r = await cmd.ExecuteReaderAsync(ct);
++        var results = new List<Review>();
++        while (await r.ReadAsync(ct)) results.Add(new(r.GetString(0), r.GetString(1), "NoStock"));
++        return results;
++    }
++
++    private sealed record Review(string OrderId, string Reference, string Reason);
++
++    private async Task ReplacePending(CancellationToken ct)
++    {
++        var jobs = new List<PendingReplacement>();
++        await using (var cmd = database.CreateCommand("""
++            SELECT order_id,replacement_key,reference FROM partner_reservations
++            WHERE partition_key=$1 AND recovery_state='Replacing' ORDER BY order_id
++            """))
++        {
++            cmd.Parameters.AddWithValue(site.Id);
++            await using var r = await cmd.ExecuteReaderAsync(ct);
++            while (await r.ReadAsync(ct)) jobs.Add(new(r.GetString(0), r.GetString(1), r.GetString(2)));
++        }
++        await Parallel.ForEachAsync(jobs, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct },
++            async (job, token) =>
++            {
++                try
++                {
++                    using var http = clients.CreateClient(ProviderClient);
++                    var reference = await new ReplacementClient(http).Replace(job, token);
++                    await using var cmd = database.CreateCommand("""
++                        UPDATE partner_reservations SET reference=coalesce($5,reference),
++                            recovery_state=CASE WHEN $5 IS NULL THEN 'NeedsReview' ELSE 'None' END,
++                            revision=revision+1, replacement_key=''
++                        WHERE partition_key=$1 AND order_id=$2 AND reference=$3 AND replacement_key=$4
++                            AND recovery_state='Replacing'
++                        """);
++                    cmd.Parameters.AddWithValue(site.Id);
++                    cmd.Parameters.AddWithValue(job.Id);
++                    cmd.Parameters.AddWithValue(job.Reference);
++                    cmd.Parameters.AddWithValue(job.Key);
++                    cmd.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text, (object?)reference ?? DBNull.Value);
++                    await cmd.ExecuteNonQueryAsync(token);
++                }
++                catch (Exception e) when (!token.IsCancellationRequested &&
++                    e is HttpRequestException or JsonException or OperationCanceledException or IOException)
++                {
++                    logger.LogDebug(e, "Will retry replacement for {Order}", job.Id);
++                }
++            });
+     }
+
+     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+@@ -73,6 +154,7 @@
+         {
+             try
+             {
++                await ReplacePending(stoppingToken);
+                 var pending = await LoadPending(stoppingToken);
+                 await Parallel.ForEachAsync(pending, new ParallelOptions
+                 {
+@@ -91,8 +173,9 @@
+     {
+         await using var command = database.CreateCommand("""
+             SELECT order_id, sku, quantity, provider_key
+-            FROM partner_reservations WHERE reference IS NULL ORDER BY order_id
+-            """);
++            FROM partner_reservations WHERE partition_key=$1 AND reference IS NULL ORDER BY order_id
++            """);
++        command.Parameters.AddWithValue(site.Id);
+         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+         var pending = new List<PendingReservation>();
+         while (await reader.ReadAsync(cancellationToken))
+@@ -112,10 +195,11 @@
+
+             await using var command = database.CreateCommand("""
+                 UPDATE partner_reservations SET reference = $2
+-                WHERE order_id = $1 AND reference IS NULL
++                WHERE order_id = $1 AND partition_key=$3 AND reference IS NULL
+                 """);
+             command.Parameters.AddWithValue(pending.OrderId);
+             command.Parameters.AddWithValue(reference);
++            command.Parameters.AddWithValue(site.Id);
+             await command.ExecuteNonQueryAsync(cancellationToken);
+         }
+         catch (Exception exception) when (!cancellationToken.IsCancellationRequested &&
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -16,6 +16,14 @@
+     client.BaseAddress = new Uri(builder.Configuration["PartnerReservations:Url"] ?? "http://127.0.0.1:8181");
+     client.Timeout = TimeSpan.FromSeconds(1);
+ }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
++builder.Services.AddSingleton(new PartnerSite(builder.Configuration["PartnerSite"] ?? "local"));
++builder.Services.AddAuthentication("Fixture")
++    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, FixtureAuthentication>("Fixture", _ => { });
++builder.Services.AddAuthorizationBuilder()
++    .AddPolicy("write", policy => policy.RequireAuthenticatedUser().RequireClaim("site", builder.Configuration["PartnerSite"] ?? "local")
++        .RequireClaim("permission", "fulfillment.write"))
++    .AddPolicy("read", policy => policy.RequireAuthenticatedUser().RequireClaim("site", builder.Configuration["PartnerSite"] ?? "local")
++        .RequireClaim("permission", "fulfillment.read"));
+ builder.Services.AddSingleton<PartnerReservations>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<PartnerReservations>());
+ builder.Services.AddHttpClient(PaymentAuthorizations.ProcessorClient, client =>
+@@ -72,6 +80,8 @@
+     await setupBackend.Initialize();
+
+ HostSetup.Configure(app);
++app.UseAuthentication();
++app.UseAuthorization();
+ WarehousePublication.MapEndpoints(app);
+ WarehouseConsumers.MapEndpoints(app);
+ FulfillmentReviews.MapEndpoints(app);
+--- /dev/null
++++ b/src/Fulfillment.Application/ReplacementClient.cs
+@@ -0,0 +1,28 @@
++using System.Net;
++using System.Net.Http.Json;
++using System.Text.Json;
++
++namespace Fulfillment.Application;
++
++internal sealed class ReplacementClient(HttpClient client)
++{
++    public async Task<string?> Replace(PendingReplacement intent, CancellationToken ct)
++    {
++        using var send = new HttpRequestMessage(HttpMethod.Post, "replacements")
++        {
++            Content = JsonContent.Create(new ExpiryNotice(intent.Reference))
++        };
++        send.Headers.Add("Idempotency-Key", intent.Key);
++        using var response = await client.SendAsync(send, ct);
++        if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
++        {
++            var stream = await response.Content.ReadAsStreamAsync(ct);
++            if (await stream.ReadAsync(new byte[1], ct) != 0) throw new JsonException("Expected empty no-stock response");
++            return null;
++        }
++        if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.Created))
++            throw new HttpRequestException("Unexpected partner response", null, response.StatusCode);
++        var receipt = await response.Content.ReadFromJsonAsync<ExpiryNotice>(ct);
++        return !string.IsNullOrWhiteSpace(receipt?.Reference) ? receipt.Reference : throw new JsonException("Missing reference");
++    }
++}

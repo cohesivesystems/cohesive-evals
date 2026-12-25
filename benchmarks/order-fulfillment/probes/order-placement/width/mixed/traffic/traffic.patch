@@ -1,0 +1,135 @@
+--- a/BasketMix.cs
++++ b/BasketMix.cs
+@@ -2,8 +2,8 @@
+
+ // Sizes and deadlines use distinct reproducible streams. All implementations
+-// and both lock positions receive identical draws, even across window sizes.
+-readonly record struct BasketMix(bool First, int WindowMs, int[] Sizes, long[] TargetNs, int[] Needs)
++// and both lock positions receive identical draws, even across read loads.
++readonly record struct BasketMix(bool First, int ReadsPerOrder, int[] Sizes, long[] TargetNs, int[] Needs)
+ {
+-    static readonly int[] Windows = [0, 8, 40, 200];
++    static readonly int[] ReadCounts = [0, 1, 4, 9];
+
+     static int Draw(int trial, int round, int group, string stream, int index, int bound)
+@@ -16,5 +16,5 @@
+     internal static BasketMix For(int index, int trial, int round, int count)
+     {
+-        int window = Windows[index / 2];
++        const int window = 8;
+         var sizes = new int[count];
+         var needs = new int[count];
+@@ -45,9 +45,25 @@
+             }
+         }
+-        return new(index % 2 == 0, window, sizes, targets, needs);
++        return new(index % 2 == 0, ReadCounts[index / 2], sizes, targets, needs);
++    }
++
++    // Each extra block adds four checks per scarce SKU without shifting any
++    // previous deadline. The last four ms also sample stock after the burst.
++    internal (string Sku, long Target)[] Reads(int trial, int round)
++    {
++        int count = Sizes.Length;
++        var reads = new (string, long)[count * ReadsPerOrder];
++        for (int i = 0; i < reads.Length; ++i)
++        {
++            int group = i % count / RunPairs.Clients;
++            int step = i / count * RunPairs.Clients + i % RunPairs.Clients;
++            int key = 14 * count + 2 * group + i % 2;
++            reads[i] = ($"sku{key}", group * 12_000_000L + Draw(trial, round, group, "read", step, 12_000_000));
++        }
++        return reads;
+     }
+
+     internal int Stock => 2;
+-    internal string Name => $"{WindowMs}ms-{(First ? "first" : "last")}";
++    internal string Name => $"8ms-{ReadsPerOrder}r-{(First ? "first" : "last")}";
+ }
+
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -54,5 +54,5 @@
+
+     static async Task<object> Batch(NpgsqlDataSource db, Dictionary<(string, int), BasketStore> stores,
+-        string arm, BasketMix mix, int count, int round)
++        string arm, BasketMix mix, int count, int round, IStore reader, int trial)
+     {
+         await Fixture.SeedMix(db, count, mix.Stock);
+@@ -63,7 +63,12 @@
+         var ticks = new long[count];
+         var starts = new long[count];
+-        var tasks = new Task[count];
+-        // Stable ordering breaks simultaneous deadlines by buyer index.
+-        var launches = Enumerable.Range(0, count).OrderBy(i => mix.TargetNs[i]).ToArray();
++        var reads = mix.Reads(trial, round);
++        var readStarts = new long[reads.Length];
++        var readTicks = new long[reads.Length];
++        var results = new Stock?[reads.Length];
++        var deadlines = mix.TargetNs.Concat(reads.Select(r => r.Target)).ToArray();
++        var tasks = new Task[deadlines.Length];
++        // Stable ties favor writes, then lower input index.
++        var launches = Enumerable.Range(0, deadlines.Length).OrderBy(i => deadlines[i]).ToArray();
+         long start = 0;
+         async Task Place(int i)
+@@ -75,4 +80,12 @@
+         }
+
++        async Task CheckStock(int i)
++        {
++            long sent = Stopwatch.GetTimestamp();
++            results[i] = await reader.ReadStock(reads[i].Sku);
++            readTicks[i] = Stopwatch.GetTimestamp() - sent;
++            readStarts[i] = sent - start;
++        }
++
+         long memory = GC.GetTotalAllocatedBytes(true), cpu = CpuClock.Now();
+         start = Stopwatch.GetTimestamp();
+@@ -81,7 +94,7 @@
+         {
+             long remaining;
+-            while ((remaining = mix.TargetNs[i] - (Stopwatch.GetTimestamp() - start)) > 0)
++            while ((remaining = deadlines[i] - (Stopwatch.GetTimestamp() - start)) > 0)
+                 await Task.Delay((int)((remaining + 999_999) / 1_000_000));
+-            tasks[i] = Place(i);
++            tasks[i] = i < count ? Place(i) : CheckStock(i - count);
+         }
+         await Task.WhenAll(tasks);
+@@ -89,7 +102,18 @@
+         long allocated = GC.GetTotalAllocatedBytes(true) - memory;
+         await Fixture.VerifyMix(db, mix, placed);
++        for (int i = 0; i < reads.Length; ++i)
++        {
++            if (results[i] is not { } stock || stock.Id != reads[i].Sku || stock.Tenant != "local" ||
++                stock.Revision < 0 || stock.Revision > mix.Stock || stock.Available != mix.Stock - stock.Revision)
++                throw new InvalidDataException("Inconsistent inventory point read");
++        }
+         return new
+         {
+             scenario = mix.Name, stock = mix.Stock, arm, round, ticks, starts, elapsed, cpuNs, allocated,
++            reads = new
++            {
++                starts = readStarts, ticks = readTicks, targets = reads.Select(r => r.Target),
++                rows = results
++            },
+             targets = mix.TargetNs, verified = count, placed, keys = inputs.Select(x => x.Lines.Select(line => line.Sku))
+         };
+@@ -133,4 +157,11 @@
+         await Fixture.Create(db);
+         var stores = new Dictionary<(string, int), BasketStore>();
++        // All point reads share the eight connections used for placements.
++        var readers = new Dictionary<string, IStore>
++        {
++            ["sdk"] = new SdkStore(db, primaryKeys: true),
++            ["ef"] = new EfStore(db, domain: true),
++            ["csharp"] = new ConventionalStore(db)
++        };
+         var conflicts = new List<object>();
+         var checks = new List<object>();
+@@ -165,5 +196,5 @@
+                     int direction = round % 2 == 0 ? 1 : -1;
+                     string arm = Arms[(round + trial + index + direction * j + 6) % Arms.Length];
+-                    var row = await Batch(db, stores, arm, mix, count, round);
++                    var row = await Batch(db, stores, arm, mix, count, round, readers[arm], trial);
+                     if (round >= 0) samples.Add(row);
+                 }

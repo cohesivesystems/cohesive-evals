@@ -1,0 +1,40 @@
+name: Order performance budgets
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/order-performance.yml"
+      - "cohesive_evals/**"
+      - "benchmarks/order-fulfillment/probes/order-details-http/**"
+      - "cross-layer/order-fulfillment/probes/order-details-http/**"
+      - "benchmarks/order-fulfillment/probes/order-placement/**"
+      - "benchmarks/order-fulfillment/probes/order-recovery/**"
+      - "tests/test_order_placement.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Recompute paired ratios from the archived native trials
+        env:
+          PYTHONPATH: .
+        run: |
+          python -B benchmarks/order-fulfillment/probes/order-details-http/order/test_prepared.py \
+            -k native_matrix -k relative_regressions -k transaction_allocations \
+            -k transaction_mapping -k write_result_controls -k sibling_index_replay
+          python -B -m unittest tests.test_order_placement
+          for study in traversal traversal-repeat rollback-success; do
+            python -B -m cohesive_evals.order_batching \
+              benchmarks/order-fulfillment/probes/order-placement --study "$study" --check-budgets
+          done

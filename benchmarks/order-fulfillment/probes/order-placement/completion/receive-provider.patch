@@ -1,0 +1,36 @@
+--- a/src/Npgsql/Internal/NpgsqlReadBuffer.cs
++++ b/src/Npgsql/Internal/NpgsqlReadBuffer.cs
+@@ -291,7 +291,16 @@
+                 {
+                     var toRead = buffer.Size - buffer.FilledBytes;
+-                    var read = async
+-                        ? await buffer.Underlying.ReadAsync(buffer.Buffer.AsMemory(buffer.FilledBytes, toRead), finalCt).ConfigureAwait(false)
+-                        : buffer.Underlying.Read(buffer.Buffer, buffer.FilledBytes, toRead);
++                    int read;
++                    if (async)
++                    {
++                        var command = buffer.Connector?.DispatchedCommand;
++                        if (command != null) NpgsqlCommand.Probe?.Invoke(command, "Receive");
++                        var pending = buffer.Underlying.ReadAsync(buffer.Buffer.AsMemory(buffer.FilledBytes, toRead), finalCt);
++                        if (command != null) NpgsqlCommand.Probe?.Invoke(command, pending.IsCompleted ? "Ready" : "Posted");
++                        read = await pending.ConfigureAwait(false);
++                        if (command != null) NpgsqlCommand.Probe?.Invoke(command, "Received");
++                    }
++                    else
++                        read = buffer.Underlying.Read(buffer.Buffer, buffer.FilledBytes, toRead);
+
+                     if (read == 0)
+--- a/src/Npgsql/NpgsqlCommand.cs
++++ b/src/Npgsql/NpgsqlCommand.cs
+@@ -1281,4 +1281,5 @@
+         try
+         {
++            Probe?.Invoke(this, "Result");
+             while (async ? await reader.NextResultAsync(cancellationToken).ConfigureAwait(false) : reader.NextResult()) ;
+
+@@ -1291,4 +1292,5 @@
+             else
+                 reader.Dispose();
++            Probe?.Invoke(this, "Disposed");
+         }
+     }

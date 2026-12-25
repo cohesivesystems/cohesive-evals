@@ -1,0 +1,159 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -71,83 +71,83 @@
+                       select new[] { a, b, c, d }).ToArray();
+         var expected = new Detail("o1", Enumerable.Range(1, 8).Select(i => new Item($"l{i}", i * 3)).ToArray(),
+             [new("n1"), new("n2"), new("n3")]);
+-        var samples = new List<object>();
+-        string server;
+-        await using (var connectionCheck = await db.OpenConnectionAsync())
+-            server = connectionCheck.PostgreSqlVersion.ToString();
+-
+-        // The first two blocks warm both schedules. Rotate the initial permutation
+-        // and alternate schedules so each arm occupies every slot equally often.
+-        const int warm = 2;
+-        for (int block = -warm; block < rounds; block++)
+-        {
+-            bool batched = (block + trial) % 2 == 0;
+-            for (int step = 0; step < orders.Length; step++)
+-            {
+-                var order = orders[(step + trial + block + warm) % orders.Length];
+-                var indices = order.Select(name => Array.IndexOf(names, name)).ToArray();
+-                var phases = names.ToDictionary(name => name, _ => new Stages[count]);
+-                var clocks = names.Select(name => phases[name]).ToArray();
+-                var results = new Detail?[count * names.Length];
+-                var ticks = names.ToDictionary(name => name, _ => new long[count]);
+-                var durations = names.Select(name => ticks[name]).ToArray();
+-                for (int i = 0; i < results.Length; i++)
+-                {
+-                    int index = indices[batched ? i / count : i % names.Length];
+-                    int call = batched ? i % count : i / names.Length;
+-                    BasketClock.Bound = BasketClock.Executed = BasketClock.Consumed = 0;
+-                    SiblingClock.Begin = SiblingClock.Ready = SiblingClock.End = 0;
+-                    var start = Stopwatch.GetTimestamp();
+-                    results[i] = await readers[index]();
+-                    var stop = Stopwatch.GetTimestamp();
+-                    durations[index][call] = stop - start;
+-                    clocks[index][call] = Stages.Measure(start, stop);
+-                }
+-                foreach (var value in results)
++        var commands = new Dictionary<string,string> { ["raw"] = raw, ["filtered"] = filtered, ["csharp"] = Reads.DetailSql };
++        // Keep the measured order unchanged while populating the other orders.
++        await using (var fill = db.CreateCommand("""
++            INSERT INTO lines
++            SELECT 'l'||n||'-'||i,'local','o'||n,i*3 FROM generate_series(2,1024) n, generate_series(1,8) i;
++            INSERT INTO notes
++            SELECT 'n'||n||'-'||i,'local','o'||n FROM generate_series(2,1024) n, generate_series(1,3) i;
++            """))
++            await fill.ExecuteNonQueryAsync();
++        string[] layouts = ["heap", "native", "ordinal"];
++        var evidence = new Dictionary<string, object>();
++        for (int step = 0; step < layouts.Length; step++)
++        {
++            var layout = layouts[(step + trial) % layouts.Length];
++            string ddl = layout switch
++            {
++                "heap" => "",
++                "native" => "CREATE INDEX line_ref ON lines(order_id); CREATE INDEX note_ref ON notes(order_id);",
++                _ => """CREATE INDEX line_ref ON lines(order_id COLLATE "C"); CREATE INDEX note_ref ON notes(order_id COLLATE "C");"""
++            };
++            await using var change = db.CreateCommand("DROP INDEX IF EXISTS line_ref, note_ref; " + ddl + " ANALYZE;");
++            await change.ExecuteNonQueryAsync();
++            // Warm re-planned statements, verifying every result after each layout change.
++            for (int pass = 0; pass < 32; pass++)
++                foreach (var read in readers)
++                {
++                    var value = await read();
+                     if (value?.Id != expected.Id || !value.Lines.SequenceEqual(expected.Lines)
+                         || !value.Notes.SequenceEqual(expected.Notes))
+-                        throw new InvalidDataException("Incorrect sibling result");
+-                if (block >= 0)
+-                    samples.Add(new { block, schedule = batched ? "batched" : "interleaved", order, ticks, phases });
++                        throw new InvalidDataException("Incorrect scaled sibling result");
++                }
++            evidence.Add(layout, await Inspect());
++        }
++        Console.WriteLine(JsonSerializer.Serialize(new { trial, strategies = fixture.Strategies, commands, evidence }));
++
++        async Task<object> Inspect()
++        {
++            await using var sizes = db.CreateCommand("SELECT (SELECT count(*) FROM lines), (SELECT count(*) FROM notes)");
++            long lineCount, noteCount;
++            await using (var totals = await sizes.ExecuteReaderAsync())
++            {
++                await totals.ReadAsync();
++                lineCount = totals.GetInt64(0);
++                noteCount = totals.GetInt64(1);
+             }
+-        }
+-        // Collect plans only after timing, with the exact prepared statements.
+-        var commands = new Dictionary<string,string> { ["raw"] = raw, ["filtered"] = filtered, ["csharp"] = Reads.DetailSql };
+-        var plans = new Dictionary<string, JsonElement>();
+-        var backend = commands.Keys.ToDictionary(key => key, _ => new List<double>());
+-        await using (var session = await db.OpenConnectionAsync())
+-        {
+-            using var quote = new NpgsqlCommandBuilder();
+-            var explain = new Dictionary<string,string>();
+-            foreach (var (arm, sql) in commands)
+-            {
+-                await using var find = session.CreateCommand();
+-                find.CommandText = "SELECT name FROM pg_prepared_statements WHERE statement = $1 AND generic_plans > 0";
+-                find.Parameters.AddWithValue(sql);
+-                if (await find.ExecuteScalarAsync() is not string name)
+-                    throw new InvalidDataException($"Missing prepared statement for {arm}");
+-                var values = arm == "csharp" ? "('o1')" : "('o1','local')";
+-                explain[arm] = "EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) EXECUTE " + quote.QuoteIdentifier(name) + values;
++            var plans = new Dictionary<string, JsonElement>();
++            var backend = commands.Keys.ToDictionary(key => key, _ => new List<double>());
++            await using (var session = await db.OpenConnectionAsync())
++            {
++                using var quote = new NpgsqlCommandBuilder();
++                var explain = new Dictionary<string,string>();
++                foreach (var (arm, sql) in commands)
++                {
++                    await using var find = session.CreateCommand();
++                    find.CommandText = "SELECT name FROM pg_prepared_statements WHERE statement = $1 AND generic_plans > 0";
++                    find.Parameters.AddWithValue(sql);
++                    if (await find.ExecuteScalarAsync() is not string name)
++                        throw new InvalidDataException($"Missing prepared statement for {arm}");
++                    var values = arm == "csharp" ? "('o1')" : "('o1','local')";
++                    explain[arm] = "EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) EXECUTE " + quote.QuoteIdentifier(name) + values;
++                }
++                for (int repeat = 0; repeat < 4; repeat++)
++                    foreach (var order in orders)
++                        foreach (var arm in order.Where(commands.ContainsKey))
++                        {
++                            await using var plan = session.CreateCommand();
++                            plan.CommandText = explain[arm];
++                            using var json = JsonDocument.Parse((string)(await plan.ExecuteScalarAsync())!);
++                            var item = json.RootElement[0];
++                            if (item.GetProperty("Plan").GetProperty("Actual Rows").GetInt32() != 24)
++                                throw new InvalidDataException("Changed sibling plan cardinality");
++                            if (!plans.ContainsKey(arm)) plans[arm] = item.GetProperty("Plan").Clone();
++                            backend[arm].Add(item.GetProperty("Execution Time").GetDouble());
++                        }
+             }
+-            for (int repeat = 0; repeat < 4; repeat++)
+-                foreach (var order in orders)
+-                    foreach (var arm in order.Where(commands.ContainsKey))
+-                    {
+-                        await using var plan = session.CreateCommand();
+-                        plan.CommandText = explain[arm];
+-                        using var json = JsonDocument.Parse((string)(await plan.ExecuteScalarAsync())!);
+-                        var item = json.RootElement[0];
+-                        if (item.GetProperty("Plan").GetProperty("Actual Rows").GetInt32() != 24)
+-                            throw new InvalidDataException("Changed sibling plan cardinality");
+-                        if (!plans.ContainsKey(arm)) plans[arm] = item.GetProperty("Plan").Clone();
+-                        backend[arm].Add(item.GetProperty("Execution Time").GetDouble());
+-                    }
+-        }
+-        Console.WriteLine(JsonSerializer.Serialize(new
+-        {
+-            trial, count, rounds, warmups = warm, frequency = Stopwatch.Frequency, version = server,
+-            strategies = fixture.Strategies, samples, commands, backend, plans
+-        }));
++            return new { lineCount, noteCount, plans, backend };
++        }
+         return;
+     }
+     var reads = new Reads(db);

@@ -1,0 +1,156 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -33,12 +33,37 @@
+     if (args is [_, _, _, _, "siblings"])
+     {
+         var fixture = new Reads(db);
+-        string[] names = ["sdk", "csharp", "staged", "sequential"];
++        // Only the compiled lookup runs before capturing its prepared SQL.
++        for (int i = 0; i < 32; i++)
++            if (await fixture.Details(true, "o1") is null) throw new InvalidDataException("Missing detail");
++        string raw;
++        await using (var find = db.CreateCommand("""
++            SELECT statement FROM pg_prepared_statements
++            WHERE parameter_types = ARRAY['text'::regtype,'text'::regtype] AND generic_plans > 0
++            """))
++        await using (var rows = await find.ExecuteReaderAsync())
++        {
++            if (!await rows.ReadAsync()) throw new InvalidDataException("Expected prepared sibling lookup");
++            raw = rows.GetString(0);
++            if (await rows.ReadAsync()) throw new InvalidDataException("Ambiguous sibling lookup");
++        }
++
++        // Keep the original joins and add a redundant bound-key filter on each
++        // child. Only the fixture's strict text key equality permits this control.
++        var filtered = raw;
++        foreach (var child in new[] { "lines", "notes" })
++        {
++            var key = $"\"{child}\".\"order_id\"";
++            var join = $"((\"orders\".\"id\" COLLATE \"C\") = ({key} COLLATE \"C\"))";
++            if (!filtered.Contains(join)) throw new InvalidDataException("Changed sibling join");
++            filtered = filtered.Replace(join, $"({join} AND {key} = $1)");
++        }
++        string[] names = ["sdk", "csharp", "raw", "filtered"];
+         Func<Task<Detail?>>[] readers = [
+             () => fixture.Details(true, "o1"),
+             () => fixture.Details(false, "o1"),
+-            () => fixture.Staged(System.Data.CommandBehavior.Default),
+-            () => fixture.Staged(System.Data.CommandBehavior.SequentialAccess)
++            () => fixture.GeneratedSql(raw),
++            () => fixture.GeneratedSql(filtered)
+         ];
+         var orders = (from a in names from b in names where b != a
+                       from c in names where c != a && c != b
+@@ -86,10 +111,42 @@
+                     samples.Add(new { block, schedule = batched ? "batched" : "interleaved", order, ticks, phases });
+             }
+         }
++        // Collect plans only after timing, with the exact prepared statements.
++        var commands = new Dictionary<string,string> { ["raw"] = raw, ["filtered"] = filtered, ["csharp"] = Reads.DetailSql };
++        var plans = new Dictionary<string, JsonElement>();
++        var backend = commands.Keys.ToDictionary(key => key, _ => new List<double>());
++        await using (var session = await db.OpenConnectionAsync())
++        {
++            using var quote = new NpgsqlCommandBuilder();
++            var explain = new Dictionary<string,string>();
++            foreach (var (arm, sql) in commands)
++            {
++                await using var find = session.CreateCommand();
++                find.CommandText = "SELECT name FROM pg_prepared_statements WHERE statement = $1 AND generic_plans > 0";
++                find.Parameters.AddWithValue(sql);
++                if (await find.ExecuteScalarAsync() is not string name)
++                    throw new InvalidDataException($"Missing prepared statement for {arm}");
++                var values = arm == "csharp" ? "('o1')" : "('o1','local')";
++                explain[arm] = "EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) EXECUTE " + quote.QuoteIdentifier(name) + values;
++            }
++            for (int repeat = 0; repeat < 4; repeat++)
++                foreach (var order in orders)
++                    foreach (var arm in order.Where(commands.ContainsKey))
++                    {
++                        await using var plan = session.CreateCommand();
++                        plan.CommandText = explain[arm];
++                        using var json = JsonDocument.Parse((string)(await plan.ExecuteScalarAsync())!);
++                        var item = json.RootElement[0];
++                        if (item.GetProperty("Plan").GetProperty("Actual Rows").GetInt32() != 24)
++                            throw new InvalidDataException("Changed sibling plan cardinality");
++                        if (!plans.ContainsKey(arm)) plans[arm] = item.GetProperty("Plan").Clone();
++                        backend[arm].Add(item.GetProperty("Execution Time").GetDouble());
++                    }
++        }
+         Console.WriteLine(JsonSerializer.Serialize(new
+         {
+             trial, count, rounds, warmups = warm, frequency = Stopwatch.Frequency, version = server,
+-            strategies = fixture.Strategies, samples
++            strategies = fixture.Strategies, samples, commands, backend, plans
+         }));
+         return;
+     }
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -156,45 +156,39 @@
+         return Finish(key, lines, comments);
+     }
+
+-    const string DetailSql = """
++    public const string DetailSql = """
+             SELECT o.id,l.id,l.units,n.id FROM orders o
+             LEFT JOIN lines l ON l.order_id=o.id
+             LEFT JOIN notes n ON n.order_id=o.id
+             WHERE o.tenant='local' AND o.id=$1
+             """;
+
+-    // Move dictionary work out of decoding and vary only Npgsql's access mode.
+-    public async Task<Detail?> Staged(System.Data.CommandBehavior behavior)
+-    {
+-        await using var cmd = db.CreateCommand(DetailSql);
++    public async Task<Detail?> GeneratedSql(string sql)
++    {
++        await using var cmd = db.CreateCommand(sql);
+         cmd.Parameters.AddWithValue("o1");
++        cmd.Parameters.AddWithValue("local");
+         BasketClock.MarkBound();
+-        await using var reader = await cmd.ExecuteReaderAsync(behavior);
++        await using var reader = await cmd.ExecuteReaderAsync();
+         BasketClock.MarkExecuted();
+-        var rows = new (string Id, string Line, int Units, string Note)[24];
+-        var count = 0;
+-        while (await reader.ReadAsync())
+-        {
+-            if (count >= rows.Length) throw new InvalidDataException("Extra sibling row");
+-            var id = await reader.GetFieldValueAsync<string>(0);
+-            if (await reader.IsDBNullAsync(1)) throw new InvalidDataException("Missing line");
+-            var line = await reader.GetFieldValueAsync<string>(1);
+-            var units = await reader.GetFieldValueAsync<int>(2);
+-            if (await reader.IsDBNullAsync(3)) throw new InvalidDataException("Missing note");
+-            rows[count++] = (id, line, units, await reader.GetFieldValueAsync<string>(3));
++        var lines = new Dictionary<string, Item>();
++        var comments = new Dictionary<string, Comment>();
++        int count = 0;
++        while (await reader.ReadAsync())
++        {
++            var line = reader.GetString(0);
++            var units = reader.GetInt32(1);
++            var note = reader.GetString(2);
++            if (!reader.GetBoolean(3) || !reader.GetBoolean(4))
++                throw new InvalidDataException("Missing sibling");
++            lines.TryAdd(line, new(line, units));
++            comments.TryAdd(note, new(note));
++            count++;
+         }
+         BasketClock.MarkConsumed();
+         SiblingClock.Start();
+-        if (count != rows.Length) throw new InvalidDataException("Missing sibling row");
+-        var lines = new Dictionary<string, Item>();
+-        var comments = new Dictionary<string, Comment>();
+-        foreach (var row in rows)
+-        {
+-            if (row.Id != "o1") throw new InvalidDataException("Wrong parent");
+-            lines.TryAdd(row.Line, new(row.Line, row.Units));
+-            comments.TryAdd(row.Note, new(row.Note));
+-        }
+-        return Finish(rows[0].Id, lines, comments);
++        if (count != 24) throw new InvalidDataException("Incorrect joined row count");
++        return Finish("o1", lines, comments);
+     }
+
+     static Detail? Finish(string? key, Dictionary<string, Item> lines, Dictionary<string, Comment> comments)

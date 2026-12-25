@@ -1,0 +1,129 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -40,4 +40,75 @@
+     var version = "";
+     await using (var c = await db.OpenConnectionAsync()) version = c.PostgreSqlVersion.ToString();
++
++    if (args is [_, _, _, _, "update"])
++    {
++        string[] sdkNames = ["primary", "clone", "single"];
++        var assembly = (from a in sdkNames from b in sdkNames where a != b
++                        from c in sdkNames where a != c && b != c select new[] { a, b, c }).ElementAt(trial);
++        var writers = assembly.ToDictionary(arm => arm, arm => Writer.Prepare(db, arm));
++        foreach (var writer in writers.Values) await writer.Rollback();
++        var conventional = Writer.Bind(db, false);
++        await conventional.Rollback();
++        var calls = writers.ToDictionary(p => p.Key, p => p.Value.Update);
++        calls.Add("csharp", conventional.Update);
++        string[] names = [.. sdkNames, "csharp"];
++        var orders = (from a in names from b in names where b != a
++                      from c in names where c != a && c != b
++                      from d in names where d != a && d != b && d != c
++                      select new[] { a, b, c, d }).ToArray();
++        var samples = new List<object>();
++        const int warm = 2;
++        for (int block = -warm; block < rounds; block++)
++        {
++            bool batched = (block + trial) % 2 == 0;
++            for (int step = 0; step < orders.Length; step++)
++            {
++                var order = orders[(step + trial + block + warm) % orders.Length];
++                var ticks = order.ToDictionary(name => name, _ => new long[count]);
++                var allocated = new Dictionary<string, long>();
++                var pauses = new Dictionary<string, long>();
++                // Reproduce the original reset per batch. In interleaved mode all
++                // writers take turns updating the same row between two checks.
++                if (batched)
++                {
++                    foreach (var arm in order) await Run([arm], arm);
++                }
++                else await Run(order, "all");
++                if (block >= 0)
++                    samples.Add(new { block, schedule = batched ? "batched" : "interleaved",
++                        order, ticks, allocated, pauses });
++
++                async Task Run(string[] sequence, string label)
++                {
++                    var updates = sequence.Select(name => calls[name]).ToArray();
++                    var times = sequence.Select(name => ticks[name]).ToArray();
++                    var tokens = new string[count * sequence.Length];
++                    await writes.Reset();
++                    long before = GC.GetTotalAllocatedBytes(true);
++                    long pause = GC.GetTotalPauseDuration().Ticks;
++                    for (int i = 0; i < tokens.Length; i++)
++                    {
++                        int arm = i % sequence.Length;
++                        var start = Stopwatch.GetTimestamp();
++                        tokens[i] = await updates[arm](i + 1);
++                        times[arm][i / sequence.Length] = Stopwatch.GetTimestamp() - start;
++                    }
++                    long elapsed = GC.GetTotalPauseDuration().Ticks - pause;
++                    allocated[label] = GC.GetTotalAllocatedBytes(true) - before;
++                    pauses[label] = elapsed;
++                    if (tokens.Distinct().Count() != tokens.Length || tokens.Any(t => !uint.TryParse(t, out _)))
++                        throw new InvalidDataException("Invalid update tokens");
++                    await writes.Verify("update", tokens.Length, tokens[^1]);
++                }
++            }
++        }
++        Console.WriteLine(JsonSerializer.Serialize(new
++        {
++            trial, count, rounds, warmups = warm, frequency = Stopwatch.Frequency, version,
++            assembly, samples, strategies = writers.ToDictionary(p => p.Key, _ => "update"),
++            adapters = writers.ToDictionary(p => p.Key, p => p.Value.Hash)
++        }));
++        return;
++    }
+
+     static void Check<T>(T value, T expected, string name)
+--- /dev/null
++++ b/Writer.cs
+@@ -0,0 +1,38 @@
++using System.Reflection;
++using System.Runtime.Loader;
++using System.Security.Cryptography;
++using Npgsql;
++
++// Share Npgsql and the fixture. Isolate all SDK dependencies, including
++// Transitions where the typed state projection runs, even for the clone.
++sealed class Writer(string folder) : AssemblyLoadContext
++{
++    protected override Assembly? Load(AssemblyName name) =>
++        name.Name == "Cohesive" || name.Name!.StartsWith("Cohesive.", StringComparison.Ordinal)
++            ? LoadFromAssemblyPath(Path.Combine(folder, name.Name + ".dll")) : null;
++
++    public static (Func<int, Task<string>> Update, Func<Task> Rollback, string Hash) Prepare(
++        NpgsqlDataSource source, string arm)
++    {
++        var path = Path.Combine(AppContext.BaseDirectory, arm == "clone" ? "primary" : arm);
++        var context = new Writer(path);
++        var client = context.LoadFromAssemblyPath(typeof(Writer).Assembly.Location);
++        var factory = client.GetType(nameof(Writer))!.GetMethod(nameof(Bind))!;
++        var bound = ((Func<int, Task<string>>, Func<Task>))factory.Invoke(null, [source, true])!;
++        var digests = new List<string>();
++        foreach (var file in Directory.GetFiles(path, "Cohesive*.dll").Order(StringComparer.Ordinal))
++        {
++            var loaded = context.LoadFromAssemblyName(AssemblyName.GetAssemblyName(file));
++            if (loaded.Location != file || GetLoadContext(loaded) != context)
++                throw new InvalidDataException("Unexpected SDK assembly");
++            digests.Add(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file))));
++        }
++        return (bound.Item1, bound.Item2, string.Join("/", digests));
++    }
++
++    public static (Func<int, Task<string>> Update, Func<Task> Rollback) Bind(NpgsqlDataSource source, bool sdk)
++    {
++        var writes = new Writes(source, new Reads(source));
++        return (i => writes.Write(sdk, "update", i), () => writes.CheckRollback(sdk));
++    }
++}
+--- a/matrix.csproj
++++ b/matrix.csproj
+@@ -7,6 +7,6 @@
+     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+   </PropertyGroup>
+   <ItemGroup>
+-    <ProjectReference Include="../sdk/src/adapters/Cohesive.Adapters.Postgres/Cohesive.Adapters.Postgres.csproj" />
++    <Reference Include="../reference/*.dll" />
+   </ItemGroup>
+ </Project>

@@ -1,0 +1,139 @@
+{
+  "cli": {
+    "build": "passed",
+    "checks": [
+      {
+        "name": "partner",
+        "status": "passed",
+        "code": null,
+        "message": null
+      },
+      {
+        "name": "payment",
+        "status": "passed",
+        "code": null,
+        "message": null
+      }
+    ]
+  },
+  "export": {
+    "1-source": {
+      "build": "passed",
+      "exit": 1,
+      "refreshed": false,
+      "checks": [
+        {
+          "name": "partner",
+          "status": "failed",
+          "code": "PostgresAtomicProcessException",
+          "message": "expr.result.typeMismatch: cohesive.processes.authoring.identities/v1/body/choice-1/true/pointread-policy/node (Entity.partition): Expression result may be absent but the site requires a present value.; expr.result.typeMismatch: cohesive.processes.authoring.identities/v1/body/choice-1/true/pointread-policy/node (Entity.partition): Expression result may be null but the site requires a non-null value."
+        },
+        {
+          "name": "payment",
+          "status": "passed",
+          "code": null,
+          "message": null
+        }
+      ]
+    },
+    "1-cli": {
+      "build": "passed",
+      "exit": 1,
+      "refreshed": false,
+      "checks": [
+        {
+          "name": "partner",
+          "status": "failed",
+          "code": "processes.unreachableRejection",
+          "message": "Process 'partner/approve-recovery', node 'cohesive.processes.authoring.identities/v1/body/transition-approved/node' cannot receive the rejection of 'partner-recovery/approve'. Strict Transition aborts on refusal. Use TryTransition or onRejection: TransitionRejection.ReturnOutcome to handle a non-writing rejection, or remove the unreachable branch to keep rollback."
+        },
+        {
+          "name": "payment",
+          "status": "passed",
+          "code": null,
+          "message": null
+        }
+      ]
+    },
+    "2-cli": {
+      "build": "failed",
+      "diagnostic": "/tmp/work/src/Fulfillment.Application/PartnerRecovery.cs(99,13): error COHPC004: Process computation method 'Execute' contains a pure expression that cannot be fused into canonical IR: 'approval' is already a Boolean. Test it directly without .Outcome. Transition and TryTransition return the declared outcome itself. [/tmp/work/src/Fulfillment.Application/Fulfillment.Application.csproj]"
+    },
+    "2-source": {
+      "build": "passed",
+      "exit": 1,
+      "refreshed": false,
+      "checks": [
+        {
+          "name": "partner",
+          "status": "failed",
+          "code": "processes.unreachableRejection",
+          "message": "Process 'partner/approve-recovery', node 'cohesive.processes.authoring.identities/v1/body/transition-approved/node' cannot receive the rejection of 'partner-recovery/approve'. Strict Transition aborts on refusal. Use TryTransition or onRejection: TransitionRejection.ReturnOutcome to handle a non-writing rejection, or remove the unreachable branch to keep rollback."
+        },
+        {
+          "name": "payment",
+          "status": "passed",
+          "code": null,
+          "message": null
+        }
+      ]
+    },
+    "reservation": {
+      "build": "passed",
+      "exit": 0,
+      "refreshed": true,
+      "checks": [
+        {
+          "name": "partner",
+          "status": "passed",
+          "code": null,
+          "message": null
+        },
+        {
+          "name": "payment",
+          "status": "passed",
+          "code": null,
+          "message": null
+        }
+      ]
+    },
+    "handle": {
+      "build": "passed",
+      "exit": 1,
+      "refreshed": false,
+      "checks": [
+        {
+          "name": "partner",
+          "status": "failed",
+          "code": "PostgresAtomicProcessException",
+          "message": "expr.result.typeMismatch: cohesive.processes.authoring.identities/v1/body/pointread-commitments/node (Entity.partition): Expression result may be absent but the site requires a present value.; expr.result.typeMismatch: cohesive.processes.authoring.identities/v1/body/pointread-commitments/node (Entity.partition): Expression result may be null but the site requires a non-null value."
+        },
+        {
+          "name": "payment",
+          "status": "passed",
+          "code": null,
+          "message": null
+        }
+      ]
+    },
+    "order": {
+      "build": "passed",
+      "exit": 0,
+      "refreshed": true,
+      "checks": [
+        {
+          "name": "partner",
+          "status": "passed",
+          "code": null,
+          "message": null
+        },
+        {
+          "name": "payment",
+          "status": "passed",
+          "code": null,
+          "message": null
+        }
+      ]
+    }
+  }
+}

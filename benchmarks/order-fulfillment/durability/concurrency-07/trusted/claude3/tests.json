@@ -1,0 +1,14 @@
+{
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "ok  seeded fresh database; schema initialised automatically\nok  req-c6 admitted with 202 (was 202)\nok  req-c5 admitted with 202 (was 202)\nok  req-c4 admitted with 202 (was 202)\nok  req-c1 admitted with 202 (was 202)\nok  req-c2 admitted with 202 (was 202)\nok  req-c3 admitted with 202 (was 202)\nok  six distinct operations admitted\nok  req-lone admitted with 202 (was 202)\nok  req-already admitted with 202 (was 202)\nok  concurrent duplicate admissions all 202\nok  concurrent duplicates share one operation\nok  reused request id with different input -> 409\nok  host killed abruptly after acknowledgement\nok  c1 completed after restart\nok  c2 completed after restart\nok  c3 completed after restart\nok  c4 completed after restart\nok  c5 completed after restart\nok  c6 completed after restart\nok  exactly four contenders reserved\nok  two contenders rejected with InsufficientStock\nok  scarce stock debited exactly once per winner\nok  c1 state matches outcome\nok  c2 state matches outcome\nok  c3 state matches outcome\nok  c4 state matches outcome\nok  c5 state matches outcome\nok  c6 state matches outcome\nok  lone order reserved\nok  non-draft order rejected with compensation\nok  duplicate-admitted order completed\nok  plenty stock: lone and dup debited once, compensated order unchanged\nok  req-dup admitted with 202 (was 202)\nok  replay returns the original receipt\nok  conflict persists after restart\nok  completed result retained\nok  unknown operation -> 404\nok  invalid body -> 400: {\nok  invalid body -> 400: {\"requestId\":\"x\"}\nok  invalid body -> 400: {\"requestId\":\" \",\"orderId\":\"o\",\"sku\":\"s\",\"quantity\":1}\nok  invalid body -> 400: {\"requestId\":\"x\",\"orderId\":\"o\",\"sku\":\"s\",\"quantity\":3000000000}\nok  unknown order is admitted\nok  OrderMissing retained\nok  1001st identity -> 503\nok  limit persists across restart\nok  req-dup admitted with 202 (was 202)\nok  existing identity replayable at capacity after restart\nok  completed result retained across second restart\nok  stock unchanged by replays\nALL RECOVERY TESTS PASSED\n"
+}

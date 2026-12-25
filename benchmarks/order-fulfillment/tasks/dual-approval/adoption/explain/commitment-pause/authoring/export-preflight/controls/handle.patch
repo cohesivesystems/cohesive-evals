@@ -1,0 +1,9 @@
+--- a/src/Fulfillment.Application/PartnerRecovery.cs
++++ b/src/Fulfillment.Application/PartnerRecovery.cs
+@@ -94,5 +94,5 @@
+             return process.Unreachable<PartnerAdmission>();
+         // The binding checks the stored proposer's live grant before the transition's pause guard.
+-        var approved = await process.Transition(domain.ApprovePartnerRecovery, input.IncidentId,
++        var approved = await process.TryTransition(domain.ApprovePartnerRecovery, input.IncidentId,
+             new RecordRecoveryApproval(input.Actor, commitments.Entity.Paused == true));
+         if (!approved)
