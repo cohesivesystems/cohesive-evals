@@ -1,0 +1,13 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -18,4 +18,10 @@
+ var app = builder.Build();
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
++if (args is ["repair", .. var ids])
++{
++    var backend = (FulfillmentBackend)app.Services.GetRequiredService<IFulfillmentBackend>();
++    Console.WriteLine(await backend.Recovery.RestoreAsync(FulfillmentStoragePolicy.LocalPartition, ids));
++    return;
++}
+ if (builder.Configuration["seed"] is { } seedFile)
+ {

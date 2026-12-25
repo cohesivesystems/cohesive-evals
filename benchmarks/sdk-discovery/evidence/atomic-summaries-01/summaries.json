@@ -1,0 +1,65 @@
+{
+  "Cohesive.Processes": [
+    {
+      "member": "M:Cohesive.Processes.Authoring.Process.Atomic``2(System.String,System.Func{Cohesive.Processes.Authoring.ProcessContext,``0,Cohesive.Processes.Authoring.ProcessTask{``1}},System.String,System.String,Cohesive.Processes.IR.ProcessIsolation)",
+      "old": "Generates a cached ProcessModel property on the enclosing partial class. Place this statement in a private parameterless declaration method. Never call that method.",
+      "new": "Declare in a private parameterless method on a partial class. Use the generated cached ProcessModel property, never call the declaration method. The generator lowers the lambda to one atomic process. Normal completion commits staged writes. A strict transition refusal rolls them back."
+    },
+    {
+      "member": "M:Cohesive.Processes.Authoring.ProcessContext.Transition``1(Cohesive.Execution.ExecutionDefinitionReference,System.Object,System.Object,System.Nullable{Cohesive.Execution.ExecutionNodeId},System.String,System.String)",
+      "old": "Declares invocation of an exact aggregate Transition and binds its outcome.",
+      "new": "Bind the outcome of an exact transition. In an atomic process, rejection stops execution and rolls back prior writes. Check IsTransitionRejected before RequireResult(). Use a typed TryTransition to handle a non-writing refusal as data."
+    },
+    {
+      "member": "M:Cohesive.Processes.Authoring.ProcessContext.Transition``3(Cohesive.Transitions.Authoring.Transition{``0,``1,``2},System.Object,``1,System.Nullable{Cohesive.Execution.ExecutionNodeId},System.String,System.String)",
+      "old": "Declares invocation of a typed exact aggregate Transition and binds its typed outcome.",
+      "new": "Apply the typed transition and bind its outcome. In an atomic process, rejection stops execution and rolls back prior writes. Check IsTransitionRejected before RequireResult(). Use TryTransition when a non-writing rejection should return an outcome."
+    },
+    {
+      "member": "M:Cohesive.Processes.Authoring.ProcessContext.Transition``2(Cohesive.Transitions.Authoring.Transition{``0,Cohesive.Prelude.Unit,``1},System.Object,System.Nullable{Cohesive.Execution.ExecutionNodeId},System.String,System.String)",
+      "old": "Invokes a typed no-input transition on the selected subject.",
+      "new": "Apply a typed no-input transition. In an atomic process, rejection stops execution and rolls back prior writes. Check IsTransitionRejected before RequireResult(). Use TryTransition to handle a non-writing rejection as data."
+    },
+    {
+      "member": "M:Cohesive.Processes.Authoring.ProcessContext.TryTransition``3(Cohesive.Transitions.Authoring.Transition{``0,``1,``2},System.Object,``1,System.Nullable{Cohesive.Execution.ExecutionNodeId},System.String,System.String)",
+      "old": "In an atomic Process, return the declared outcome for a non-writing admission or domain rejection.",
+      "new": "In an atomic process, a non-writing admission or domain rejection returns its declared outcome and execution continues. Returning normally commits earlier writes, even for a conflict result. Use Transition if refusal must roll back the transaction. Execution faults still fail the attempt."
+    },
+    {
+      "member": "M:Cohesive.Processes.Authoring.ProcessContext.TryTransition``2(Cohesive.Transitions.Authoring.Transition{``0,Cohesive.Prelude.Unit,``1},System.Object,System.Nullable{Cohesive.Execution.ExecutionNodeId},System.String,System.String)",
+      "old": "In an atomic Process, return the no-input transition outcome for a non-writing rejection.",
+      "new": "Invoke a no-input transition in an atomic process. A non-writing rejection returns its declared outcome and execution continues. Returning normally commits earlier writes. Use Transition if refusal must roll back the transaction. Execution faults still fail the attempt."
+    },
+    {
+      "member": "M:Cohesive.Processes.Authoring.ProcessContext.Transition(Cohesive.Execution.ExecutionDefinitionReference,System.Object,System.Object,System.Nullable{Cohesive.Execution.ExecutionNodeId},System.String)",
+      "old": "Declares an exact aggregate Transition whose outcome is not retained.",
+      "new": "Invoke an exact transition and discard its outcome. In an atomic process, a rejection still stops execution and rolls back prior writes."
+    },
+    {
+      "member": "M:Cohesive.Processes.Authoring.ProcessQuery.ExactlyOne``2(Cohesive.Relations.Authoring.RelationQuery{``0,``1[]},Cohesive.Execution.ExecutionRevisionId,System.Int64)",
+      "old": "Read exactly one flat row. A missing or duplicate match aborts atomic execution.",
+      "new": "Require one flat row from a direct array query. Zero or multiple matches roll back the atomic process and set IsCardinalityMismatch. Authorization and byte-limit failures remain faults. Use a collection to distinguish absence from ambiguity."
+    }
+  ],
+  "Cohesive.Relations": [
+    {
+      "member": "M:Cohesive.Relations.Authoring.RelationQuery`2.ExactlyOne(Cohesive.Relations.Authoring.RelationQuery{`0,`1[]})",
+      "old": "Project one canonical row without selecting an arbitrary first match.",
+      "new": "Project a direct row array to one scalar row. Assembly rejects both zero and multiple matches. Use an array result when the caller needs to distinguish missing from duplicate rows."
+    }
+  ],
+  "Cohesive.Api.Execution": [
+    {
+      "member": "P:Cohesive.Api.Execution.Services.AtomicProcessExecution`1.IsCardinalityMismatch",
+      "old": "True only when a declared singleton read aborted this transaction.",
+      "new": "True when an atomic singleton read found zero or multiple rows and rolled back the transaction. Check before RequireResult(). Authorization and byte-limit failures are separate faults."
+    }
+  ],
+  "Cohesive.Adapters.Postgres.Services": [
+    {
+      "member": "M:Cohesive.Adapters.Postgres.Services.AtomicProcessExtensions.PrepareAtomic``2(Cohesive.Adapters.Postgres.PostgresPersistenceRegistration,Cohesive.Processes.Authoring.ProcessModel{``0,``1},Cohesive.Execution.InteractionAuthorityScope,System.Func{Cohesive.Prelude.OperationContext,Cohesive.Storage.EntitySnapshot,System.Threading.Tasks.ValueTask{System.Boolean}},System.TimeSpan,System.Func{Cohesive.Prelude.OperationContext,Cohesive.Execution.ExecutionDefinitionReference,Cohesive.Execution.PortableValue,System.Threading.Tasks.ValueTask{System.Boolean}},Cohesive.Adapters.Postgres.AtomicReceiptPolicy)",
+      "old": "Bind the model's typed dependencies once. The caller owns admission and request identity.",
+      "new": "Bind the generated model once for a trusted authority and partition. Each ExecuteAsync uses its own atomic attempt. The caller supplies admission and identity. Grant locked rows with authorizeResource and native queries with authorizeQuery. StateOnly opts out of transition receipts."
+    }
+  ]
+}

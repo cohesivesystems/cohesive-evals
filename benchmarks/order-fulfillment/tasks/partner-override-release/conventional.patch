@@ -1,0 +1,130 @@
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -26,11 +26,23 @@
+                 ADD COLUMN IF NOT EXISTS current_revision integer NOT NULL DEFAULT 1,
+                 ADD COLUMN IF NOT EXISTS requested_ship_date text NOT NULL DEFAULT '',
+                 ADD COLUMN IF NOT EXISTS delivery_note text NOT NULL DEFAULT '',
+-                ADD COLUMN IF NOT EXISTS protected_by text NOT NULL DEFAULT '';
++                ADD COLUMN IF NOT EXISTS protected_by text NOT NULL DEFAULT '',
++                ADD COLUMN IF NOT EXISTS override_id text NOT NULL DEFAULT '',
++                ADD COLUMN IF NOT EXISTS partner_date text NOT NULL DEFAULT '',
++                ADD COLUMN IF NOT EXISTS partner_date_revision integer NOT NULL DEFAULT 0;
+             CREATE TABLE IF NOT EXISTS skipped_dates(
+                 order_id text NOT NULL REFERENCES partner_orders(order_id), revision integer NOT NULL,
+                 requested text NOT NULL, retained text NOT NULL, protected_by text NOT NULL,
+                 PRIMARY KEY(order_id,revision));
++            -- I7 only proves the effective date came from the partner when unprotected.
++            UPDATE partner_orders SET partner_date=requested_ship_date
++              WHERE protected_by='' AND requested_ship_date<>'' AND partner_date='';
++            UPDATE partner_orders SET override_id=gen_random_uuid()::text
++              WHERE protected_by<>'' AND override_id='';
++            UPDATE partner_orders p SET partner_date=d.requested, partner_date_revision=d.revision
++              FROM skipped_dates d
++              WHERE p.protected_by<>'' AND p.partner_date='' AND d.order_id=p.order_id
++                AND d.revision=p.current_revision;
+             """);
+         await schema.ExecuteNonQueryAsync();
+         MapDelivery(app);
+@@ -77,8 +89,9 @@
+         await using var tx = await db.BeginTransactionAsync(ct);
+         // Concurrent retries wait for the first publication. A rollback leaves the key free.
+         await using var insert = new NpgsqlCommand("""
+-            INSERT INTO partner_orders(partner,external_id,revision,sku,quantity,order_id,requested_ship_date,delivery_note)
+-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (partner,external_id,revision) DO NOTHING
++            INSERT INTO partner_orders(partner,external_id,revision,sku,quantity,order_id,
++                                       requested_ship_date,delivery_note,partner_date,partner_date_revision)
++            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$7,CASE WHEN $7='' THEN 0 ELSE $3 END) ON CONFLICT (partner,external_id,revision) DO NOTHING
+             """, db, tx);
+         insert.Parameters.AddWithValue(partner);
+         insert.Parameters.AddWithValue(input.ExternalId);
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -11,23 +11,32 @@
+         {
+             if (!user.HasClaim("origin", "console")) return Results.StatusCode(403);
+             await using var update = database.CreateCommand("""
+-                UPDATE partner_orders SET requested_ship_date=$2, protected_by=$3 WHERE order_id=$1
++                UPDATE partner_orders SET requested_ship_date=$2, protected_by=$3,
++                    override_id=gen_random_uuid()::text WHERE order_id=$1
+                 """);
+             update.Parameters.AddWithValue(id);
+             update.Parameters.AddWithValue(input.RequestedShipDate);
+             update.Parameters.AddWithValue(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+             return await update.ExecuteNonQueryAsync(ct) == 1 ? Results.NoContent() : Results.NotFound();
+         });
+-        app.MapGet("/orders/{id}/delivery", async (string id, ClaimsPrincipal user, CancellationToken ct) =>
++        app.MapPost("/orders/{id}/delivery/release", async (string id, HttpRequest request, ClaimsPrincipal user, CancellationToken ct) =>
++        {
++            if (!user.HasClaim("origin", "console")) return Results.StatusCode(403);
++            var observed = request.Headers["Override-Id"].ToString();
++            if (string.IsNullOrWhiteSpace(observed)) return Results.BadRequest();
++            return await ReleaseAsync(id, observed, ct);
++        });
++        app.MapGet("/orders/{id}/delivery", async (string id, ClaimsPrincipal user, HttpResponse response, CancellationToken ct) =>
+         {
+             if (!user.HasClaim("origin", "console")) return Results.StatusCode(403);
+             await using var read = database.CreateCommand("""
+-                SELECT requested_ship_date, delivery_note, protected_by FROM partner_orders WHERE order_id=$1
++                SELECT requested_ship_date, delivery_note, protected_by, override_id FROM partner_orders WHERE order_id=$1
+                 """);
+             read.Parameters.AddWithValue(id);
+             await using var row = await read.ExecuteReaderAsync(ct);
+-            return await row.ReadAsync(ct)
+-                ? Results.Ok(new Delivery(row.GetString(0), row.GetString(1), row.GetString(2))) : Results.NotFound();
++            if (!await row.ReadAsync(ct)) return Results.NotFound();
++            if (row.GetString(3) != "") response.Headers["Override-Id"] = row.GetString(3);
++            return Results.Ok(new Delivery(row.GetString(0), row.GetString(1), row.GetString(2)));
+         });
+         app.MapGet("/orders/{id}/decisions/{revision:int}", async (string id, int revision,
+             ClaimsPrincipal user, CancellationToken ct) =>
+@@ -42,6 +51,32 @@
+             return await row.ReadAsync(ct)
+                 ? Results.Ok(new DateDecision(row.GetString(0), row.GetString(1), row.GetString(2), app.Configuration["DeliveryLabel"] ?? "Ship date")) : Results.NotFound();
+         });
++    }
++
++    async Task<IResult> ReleaseAsync(string id, string observed, CancellationToken ct)
++    {
++        await using var db = await database.OpenConnectionAsync(ct);
++        await using var tx = await db.BeginTransactionAsync(ct);
++        await using var read = new NpgsqlCommand("""
++            SELECT override_id, partner_date FROM partner_orders WHERE order_id=$1 FOR UPDATE
++            """, db, tx);
++        read.Parameters.AddWithValue(id);
++        await using (var row = await read.ExecuteReaderAsync(ct))
++        {
++            if (!await row.ReadAsync(ct)) return Results.NotFound();
++            var current = row.GetString(0);
++            if (current == "") return Results.NoContent();
++            if (current != observed) return Results.Conflict(new { code = "OverrideChanged" });
++            if (row.GetString(1) == "") return Results.Conflict(new { code = "PartnerDateUnknown" });
++        }
++        await using var release = new NpgsqlCommand("""
++            UPDATE partner_orders SET requested_ship_date=partner_date, protected_by='', override_id=''
++            WHERE order_id=$1
++            """, db, tx);
++        release.Parameters.AddWithValue(id);
++        await release.ExecuteNonQueryAsync(ct);
++        await tx.CommitAsync(ct);
++        return Results.NoContent();
+     }
+
+     // Use the row already locked by ApplyAsync. Decisions and stock changes share its transaction.
+@@ -67,12 +102,16 @@
+         }
+
+         var update = new NpgsqlBatchCommand("""
+-            UPDATE partner_orders SET current_revision=$2,requested_ship_date=$3,delivery_note=$4 WHERE order_id=$1
++            UPDATE partner_orders SET current_revision=$2, requested_ship_date=$3, delivery_note=$4,
++                partner_date=CASE WHEN $5<>'' THEN $5 ELSE partner_date END,
++                partner_date_revision=CASE WHEN $5<>'' THEN $2 ELSE partner_date_revision END
++            WHERE order_id=$1
+             """);
+         update.Parameters.AddWithValue(id);
+         update.Parameters.AddWithValue(input.Revision);
+         update.Parameters.AddWithValue(date);
+         update.Parameters.AddWithValue(input.DeliveryNote == "" ? current.DeliveryNote : input.DeliveryNote);
++        update.Parameters.AddWithValue(input.RequestedShipDate);
+         batch.BatchCommands.Add(update);
+     }
+ }

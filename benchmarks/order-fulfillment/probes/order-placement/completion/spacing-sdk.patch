@@ -1,0 +1,47 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
+@@ -45,4 +45,9 @@
+     public Sample[] Samples { get; } = [new(), new(), new()];
+     public long Last { get; set; }
++    public long Entered { get; set; }
++    public long Decided { get; set; }
++    public long Projected { get; set; }
++    public long Authorized { get; set; }
++    public long Released { get; set; }
+     static NpgsqlCommand? measuring;
+     static Sample? active;
+@@ -239,4 +244,6 @@
+             Writes.Add(transition.Reference, async (session, context, invocation) =>
+             {
++                if (creation is not null && PlacementSpans.Current is { } timing)
++                    timing.Entered += PlacementSpans.Now - timing.Last;
+                 using var operation = session.Enter();
+                 var tx = session.Transaction;
+@@ -249,4 +256,6 @@
+                     decision = await creation.ExecuteAsync(tx, context, partition, id, plan,
+                         invocation.Input, invocation.Activation, authorize).ConfigureAwait(false);
++                    if (PlacementSpans.Current is { } end)
++                        end.Released += PlacementSpans.Now - end.Last;
+                     if (decision is null)
+                         return Failure("processes.atomic.conflict", "The subject already exists in the admitted partition.");
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresLocalTransaction.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresLocalTransaction.cs
+@@ -195,5 +195,7 @@
+                 return decision;
+
++            var decided = PlacementSpans.Now;
+             var candidate = TransitionStateProjector.ApplyToEntity(repository.EntityDefinition, id, decision).Snapshot;
++            var projected = PlacementSpans.Now;
+             // ApplyToEntity creates absent subjects at version zero. Never discard
+             // a different version if that contract changes.
+@@ -206,4 +208,10 @@
+                 throw new UnauthorizedAccessException("Access to the proposed entity was denied.");
+
++            if (PlacementSpans.Current is { } timing)
++            {
++                timing.Decided += decided - timing.Last;
++                timing.Projected += projected - decided;
++                timing.Authorized += PlacementSpans.Now - projected;
++            }
+             var setup = PlacementSpans.Now;
+             var command = insert.Take();

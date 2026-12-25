@@ -1,0 +1,14 @@
+{
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "PASS crash:before-admission-commit (4.4s)\nPASS crash:after-admission-commit (1.1s)\nPASS crash:before-dispatch (1.1s)\nPASS crash:after-reserve (19.3s)\nPASS crash:after-submit (20.2s)\nPASS crash:after-reservation (20.1s)\nPASS crash:after-release (19.9s)\nPASS crash:before-result-commit (9.4s)\nPASS fail-before-reserve (1.6s)\nPASS concurrent-scarce-stock-with-restarts (19.2s)\nPASS capacity-1000-persists (2.4s)\nALL PASSED\n"
+}

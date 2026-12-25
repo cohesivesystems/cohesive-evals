@@ -1,0 +1,14 @@
+--- a/MeasuredStore.cs
++++ b/MeasuredStore.cs
+@@ -28,8 +28,10 @@
+             long bytes = GC.GetTotalAllocatedBytes(true);
+             long start = Stopwatch.GetTimestamp();
++            if (kind == "commit") CommitClock.Start();
+             var result = await action();
++            CommitClock.Mark("finish");
+             long elapsed = Stopwatch.GetTimestamp() - start;
+             long allocated = GC.GetTotalAllocatedBytes(true) - bytes;
+-            calls.Add(new { kind, elapsed, allocated });
++            calls.Add(new { kind, elapsed, allocated, phases = CommitClock.Take() });
+             return result;
+         }

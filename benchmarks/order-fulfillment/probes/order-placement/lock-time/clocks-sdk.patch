@@ -1,0 +1,78 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresLocalTransaction.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresLocalTransaction.cs
+@@ -194,4 +194,5 @@
+     {
+         var command = lockByPartition.Take();
++        command.CommandText = MeasuredLock;
+         EntitySnapshot? snapshot;
+         try
+@@ -225,5 +226,5 @@
+                 {
+                     new NpgsqlBatchCommand(repository.replace.Template.Text),
+-                    new NpgsqlBatchCommand(repository.lockByPartition.Template.Text)
++                    new NpgsqlBatchCommand(repository.MeasuredLock)
+                 }
+             };
+@@ -252,9 +253,11 @@
+                 for (var j = 0; j < command.Parameters.Count; j++)
+                     command.Parameters[j].Value = null;
+-                command.CommandText = i == 0 ? repository.replace.Template.Text : repository.lockByPartition.Template.Text;
++                command.CommandText = i == 0 ? repository.replace.Template.Text : repository.MeasuredLock;
+             }
+             idle.Return(batch);
+         }
+     }
++
++    string MeasuredLock => $"SELECT locked.* FROM ({lockByPartition.Template.Text}) AS locked WHERE set_config('probe.' || CASE WHEN right(locked.id,1)::int%2=0 THEN 'first' ELSE 'second' END, clock_timestamp()::text, true) IS NOT NULL";
+
+     internal LocalCreation PrepareLocalCreation()
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs
+@@ -272,4 +272,5 @@
+                 var length = Steps.Length + (update is null ? 0 : 1);
+                 long count;
++                LockClock.Mark(2);
+                 if (PrimaryKeys)
+                 {
+@@ -288,4 +289,5 @@
+                 else
+                     throw new InvalidOperationException("Invalid atomic write prefix.");
++                LockClock.Mark(3);
+                 if (update is not null)
+                 {
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
+@@ -17,4 +17,14 @@
+
+ namespace Cohesive.Adapters.Postgres;
++
++public static class LockClock
++{
++    public static readonly AsyncLocal<long[]?> Current = new();
++    public static void Mark(int index)
++    {
++        if (Current.Value is { } times) times[index] = System.Diagnostics.Stopwatch.GetTimestamp();
++    }
++}
++
+
+ /// <summary>Policy for local commands on a registration shared with receipt-backed operations.</summary>
+@@ -529,5 +539,5 @@
+         }
+
+-        public ValueTask CommitAsync(CancellationToken cancellationToken)
++        public async ValueTask CommitAsync(CancellationToken cancellationToken)
+         {
+             if (Interlocked.CompareExchange(ref state, Closed, Idle) != Idle)
+@@ -535,7 +545,8 @@
+             lastLock = default;
+             RequireDrained();
+-            return new(mayRollback
+-                ? transaction.RollbackAsync(cancellationToken)
+-                : transaction.CommitAsync(cancellationToken));
++            LockClock.Mark(4);
++            await (mayRollback ? transaction.RollbackAsync(cancellationToken)
++                : transaction.CommitAsync(cancellationToken)).ConfigureAwait(false);
++            LockClock.Mark(5);
+         }
+

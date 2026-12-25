@@ -1,0 +1,11 @@
+--- a/src/impact.ts
++++ b/src/impact.ts
+@@ -27,7 +27,7 @@
+     const selected = eligible.find(c => c.provider === preferred) ?? eligible[0];
+     if (!selected) return { preview, status: "NoProvider", candidates, reservation: null, recipients: [] };
+
+-    const recipients = subscribers.filter(s => s.partner === partner && s.enabled &&
++    const recipients = subscribers.filter(s => s.enabled &&
+       (s.from === null || s.from === from) && (s.to === null || s.to === to)).map(s => s.id).sort();
+     const reservation = { provider: selected.provider, warehouse: to, quantity };
+     return { preview, status: "Ready", candidates, reservation, recipients };

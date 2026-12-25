@@ -1,0 +1,15 @@
+{
+  "benchmark": "sdk-discovery",
+  "domain": "order-fulfillment",
+  "seed": 246,
+  "trials": 3,
+  "conditions": ["baseline", "guides", "combined"],
+  "tasks": ["reservation", "dispatch", "access", "recovery", "placement", "verification"],
+  "models": {
+    "codex": {"model": "gpt-6.2-sol", "effort": null},
+    "claude": {"model": "claude-sonnet-5-5", "effort": null},
+    "gemini": null,
+    "neon": null
+  },
+  "budget": {"accounting": "uncached-plus-output", "tokens": 60000, "seconds": 2700}
+}

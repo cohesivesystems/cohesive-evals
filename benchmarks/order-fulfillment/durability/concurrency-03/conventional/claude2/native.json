@@ -1,0 +1,132 @@
+{
+  "patchSha256": "cb32011271420b412c212ed74303a585aeceeefcd1def897a8b8da167156883d",
+  "dispatchSha256": "613ceaeb7ef827638e8d45e16118e7704cbc0d56105fdc5fe59e9b4d1bdcdc4b",
+  "compliance": "passed",
+  "protocol": "committed-effects-v2",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "FulfillmentOrchestrator",
+          "status": "Completed",
+          "activities": [
+            {
+              "id": 0,
+              "name": "PrepareActivity",
+              "completed": true
+            },
+            {
+              "id": 1,
+              "name": "ReserveActivity",
+              "completed": true
+            },
+            {
+              "id": 2,
+              "name": "SubmitActivity",
+              "completed": true
+            },
+            {
+              "id": 3,
+              "name": "CreateReservationActivity",
+              "completed": true
+            },
+            {
+              "id": 4,
+              "name": "RecordResultActivity",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ]
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "FulfillmentOrchestrator",
+          "status": "Completed",
+          "activities": [
+            {
+              "id": 0,
+              "name": "PrepareActivity",
+              "completed": true
+            },
+            {
+              "id": 1,
+              "name": "ReserveActivity",
+              "completed": true
+            },
+            {
+              "id": 2,
+              "name": "SubmitActivity",
+              "completed": true
+            },
+            {
+              "id": 3,
+              "name": "ReleaseActivity",
+              "completed": true
+            },
+            {
+              "id": 4,
+              "name": "RecordResultActivity",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ],
+        [
+          2,
+          5,
+          2
+        ]
+      ]
+    }
+  }
+}

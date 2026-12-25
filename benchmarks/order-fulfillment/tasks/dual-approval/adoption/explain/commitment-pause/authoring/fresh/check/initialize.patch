@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -60,6 +60,8 @@
+ builder.Services.AddSingleton<WarehousePublication>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<WarehousePublication>());
+ HostSetup.Configure(builder.Services, site);
++builder.Services.AddPostgresPartition(site, p => p.Ensure(domain.PartnerCommitmentPolicies,
++    new PartnerCommitmentPolicy(PartnerCommitmentPolicy.Key, p.Key, Paused: false)));
+ var app = builder.Build();
+ if (await app.RunPreflightAsync(args, plan =>
+ {

@@ -1,0 +1,41 @@
+--- a/src/Cohesive.Transitions/Authoring/EntityStateInterpreter.cs
++++ b/src/Cohesive.Transitions/Authoring/EntityStateInterpreter.cs
+@@ -420,10 +420,19 @@
+             this.ordinalByFieldName = Guard.RequireNotNull(ordinalByFieldName);
+
+             var count = this.fieldsByOrdinal.Count;
++            ValidationTraffic.Calls++;
++            var start = GC.GetAllocatedBytesForCurrentThread();
+             originalByOrdinal = new ObservationValue[count];
++            var original = GC.GetAllocatedBytesForCurrentThread();
+             hasOriginalByOrdinal = new bool[count];
++            var presence = GC.GetAllocatedBytesForCurrentThread();
+             dirtyByOrdinal = new ObservationValue[count];
++            var dirty = GC.GetAllocatedBytesForCurrentThread();
+             hasDirtyByOrdinal = new bool[count];
++            var end = GC.GetAllocatedBytesForCurrentThread();
++            ValidationTraffic.Original += original - start;
++            ValidationTraffic.Dirty += dirty - presence;
++            ValidationTraffic.Flags += presence - original + end - dirty;
+
+             foreach (var (name, value) in values)
+             {
+@@ -463,6 +472,7 @@
+             if (!ordinalByFieldName.TryGetValue(fieldName, out var ordinal))
+                 throw new KeyNotFoundException($"State does not contain field '{fieldName}'.");
+
++            ValidationTraffic.Writes++;
+             dirtyByOrdinal[ordinal] = value;
+             hasDirtyByOrdinal[ordinal] = true;
+         }
+@@ -502,3 +512,10 @@
+         );
+
+ }
++
++// Single-threaded baseline diagnostic only. No instrumentation in timed binaries.
++public static class ValidationTraffic
++{
++    public static long Calls, Original, Dirty, Flags, Writes;
++    public static void Reset() => Calls = Original = Dirty = Flags = Writes = 0;
++}

@@ -1,0 +1,42 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -19,4 +19,5 @@
+ var app = builder.Build();
+ app.UseActivityIdentity();
++app.MapPost("/orders/{id}/revisions/{revision}/preview", Audit.Preview);
+ app.MapGet("/orders/{id}/activity", Audit.OrderActivity);
+ app.MapGet("/orders/{id}/revisions/{revision}", Audit.Revision);
+--- a/src/Fulfillment.Application/OrderRevisions.cs
++++ b/src/Fulfillment.Application/OrderRevisions.cs
+@@ -10,5 +10,16 @@
+     {
+         if (!user.HasClaim("origin", "console")) return Results.StatusCode(403);
+-        if (revision < 0) return Results.NotFound();
++        var (state, quantity) = await AtRevision(id, revision, database, ct);
++        if (state is null) return Results.NotFound();
++        if (quantity is null) return Results.Conflict();
++        var shipped = quantity.Value - state.Remaining - state.Cancelled;
++        return Results.Ok(new { id, revision, state.Status, state.Held, state.Remaining,
++            state.Released, shipped, state.Cancelled });
++    }
++
++    static async Task<(Snapshot? State, int? Quantity)> AtRevision(string id, int revision,
++        NpgsqlDataSource database, CancellationToken ct)
++    {
++        if (revision < 0) return default;
+-
++
+         // Position is global. The ordinal within this order includes its opening row.
+@@ -23,10 +34,6 @@
+         query.Parameters.AddWithValue(revision);
+         await using var row = await query.ExecuteReaderAsync(ct);
+-        if (!await row.ReadAsync(ct)) return Results.NotFound();
+-        if (row.IsDBNull(5)) return Results.Conflict();
+-        var state = Read(row);
+-        var shipped = row.GetInt32(5) - state.Remaining - state.Cancelled;
+-        return Results.Ok(new { id, revision, state.Status, state.Held, state.Remaining,
+-            state.Released, shipped, state.Cancelled });
++        if (!await row.ReadAsync(ct)) return default;
++        return (Read(row), row.IsDBNull(5) ? null : row.GetInt32(5));
+     }
+ }

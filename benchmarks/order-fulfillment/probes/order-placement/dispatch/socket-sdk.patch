@@ -1,0 +1,72 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
+@@ -27,5 +27,5 @@
+     {
+         ["Entry"] = 0, ["Bind"] = 0, ["Sql"] = 0, ["Prepare"] = 0,
+-        ["BeforeWrite"] = 0, ["Encode"] = 0, ["Flush"] = 0, ["Reader"] = 0
++        ["BeforeWrite"] = 0, ["Encode"] = 0, ["FlushSetup"] = 0, ["Socket"] = 0, ["Flush"] = 0, ["Reader"] = 0
+     };
+     public int Marks { get; set; }
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresLocalTransaction.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresLocalTransaction.cs
+@@ -181,4 +181,6 @@
+         readonly PostgresEntityCommand insert = new(PostgresEntityRepositorySql.CreateLocalInsert(repository.mapping));
+
++        readonly PostgresEntityCommand initial = new(PostgresEntityRepositorySql.CreateInitial(repository.mapping));
++
+         // A null decision means another creation won the identity fence. There is no
+         // operation receipt in this binding, so identical input alone cannot prove replay.
+@@ -206,5 +208,6 @@
+             var fresh = mode is "fresh" or "boxed" or "three" or "nonnullable" or "short";
+             var setup = PlacementSpans.Now;
+-            var command = fresh ? new NpgsqlCommand(insert.Template.Text) : insert.Take();
++            var pool = mode == "initial" ? initial : insert;
++            var command = fresh ? new NpgsqlCommand(insert.Template.Text) : pool.Take();
+             int affected;
+             try
+@@ -212,5 +215,6 @@
+                 command.Connection = transaction.Connection;
+                 command.Transaction = transaction;
+-                repository.BindWriteParameters(command.Parameters, insert.Template, write);
++                if (mode == "initial" && write.Entity.Version != 0) throw new InvalidDataException();
++                repository.BindWriteParameters(command.Parameters, pool.Template, write);
+                 // Only diagnostic modes change the fixture SQL, parameter representation or deadline.
+                 if (mode is "boxed" or "three" or "nonnullable" or "short")
+@@ -261,5 +265,5 @@
+             }
+             if (fresh) command.Dispose();
+-            else insert.Return(command);
++            else pool.Return(command);
+             return affected switch
+             {
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresEntityRepository.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresEntityRepository.cs
+@@ -765,5 +765,8 @@
+             .BuildTemplate(PostgresSqlDialect.Instance);
+
+-    static SqlInsertBuilder Insert(PostgresEntityRepositoryMapping mapping, bool createOnly)
++    internal static SqlCommandTemplate CreateInitial(PostgresEntityRepositoryMapping mapping) =>
++        Insert(mapping, true, true).BuildTemplate(PostgresSqlDialect.Instance);
++
++    static SqlInsertBuilder Insert(PostgresEntityRepositoryMapping mapping, bool createOnly, bool initial = false)
+     {
+         var identity = mapping.FieldByName[mapping.IdentityField];
+@@ -778,5 +781,5 @@
+         insert.Value(
+             columnName: mapping.VersionColumn.Value,
+-            value: SqlExpression.RuntimeParameter(ObservationVersionBinding));
++            value: initial ? SqlExpression.Intrinsic("postgres.initial") : SqlExpression.RuntimeParameter(ObservationVersionBinding));
+         var conflictColumns = partition.Column == identity.Column
+             ? new[] { partition.Column.Value }
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresSqlDialect.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresSqlDialect.cs
+@@ -67,4 +67,9 @@
+         SqlExpressionWriter writer)
+     {
++        if (intrinsic == "postgres.initial" && arguments.IsEmpty)
++        {
++            writer.WriteSyntax("0::bigint");
++            return;
++        }
+         if (intrinsic is Int32Cast or Int64Cast or NumericCast)
+         {

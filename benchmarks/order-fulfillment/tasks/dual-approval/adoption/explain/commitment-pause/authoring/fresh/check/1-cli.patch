@@ -1,0 +1,17 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -61,6 +61,14 @@
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<WarehousePublication>());
+ HostSetup.Configure(builder.Services, site);
+ var app = builder.Build();
++if (await app.RunPreflightAsync(args, plan =>
++{
++    plan.Service<PartnerApi>("partner");
++    foreach (var key in new[] { "local", "other" })
++        plan.Validate<PostgresPersistenceRegistration>($"policy-{key}", (store, ct) =>
++            store.ValidatePartitionRowAsync(domain.PartnerCommitmentPolicies, key, PartnerCommitmentPolicy.Key, ct));
++}))
++    return;
+ var migrate = args.Contains("--migrate-only", StringComparer.Ordinal);
+ var seedFile = builder.Configuration["seed"];
+ var publication = app.Services.GetRequiredService<WarehousePublication>();

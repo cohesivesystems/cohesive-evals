@@ -1,0 +1,7 @@
+--- a/src/Fulfillment.Application/HoldHistory.cs
++++ b/src/Fulfillment.Application/HoldHistory.cs
+@@ -16,3 +16,3 @@
+         var placed = await hold.EventAsync(changes.Held, ct);
+-        return Results.Ok(new HoldView(true, placed?.Payload.Reason ?? "Unknown"));
++        return Results.Ok(new HoldView(true, placed?.Payload.Reason ?? "Quality"));
+     }

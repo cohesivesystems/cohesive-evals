@@ -1,0 +1,188 @@
+{
+  "sources": {
+    "base": "06d781866cc52400cc22f946cb5eb1e91853abfe",
+    "sdk": "bb2f8e534d77407a2228d20f229f5f0193aaf1d6",
+    "docs": "494680f2bdc0e8cf7e969a7328d9afd71ce7623e",
+    "wire": "b18fe1952bd87a4d915c9c7f446826cf72fc02e0"
+  },
+  "manifestSha256": "19fded8a5b287f81bcb45131a139fa18763d43359d52defdda3948daa002569d",
+  "locks": {
+    "baseline": "6892d7faf357df20f326571835feabceaa3342cf5553f119ca3e48d10d4a421e",
+    "guides": "e790ddec1617cba478eccc65f44376ed38a425acff5304e37ba74c00442f75da"
+  },
+  "cases": {
+    "access": {
+      "reference": {
+        "status": "passed",
+        "checks": [
+          "holder",
+          "different-user",
+          "selection-only",
+          "different-tenant",
+          "expired",
+          "different-permission"
+        ],
+        "failed": []
+      },
+      "mutant": {
+        "status": "failed",
+        "checks": [
+          "holder",
+          "different-user",
+          "selection-only",
+          "different-tenant",
+          "expired",
+          "different-permission"
+        ],
+        "failed": [
+          "different-user",
+          "selection-only",
+          "different-tenant",
+          "expired",
+          "different-permission"
+        ]
+      }
+    },
+    "dispatch": {
+      "reference": {
+        "status": "passed",
+        "checks": [
+          "roots",
+          "order",
+          "ownership",
+          "move"
+        ],
+        "failed": []
+      },
+      "mutant": {
+        "status": "failed",
+        "checks": [
+          "roots",
+          "order",
+          "ownership",
+          "move"
+        ],
+        "failed": [
+          "order",
+          "move"
+        ]
+      }
+    },
+    "manual": {
+      "reference": {
+        "status": "passed",
+        "checks": [
+          "partial",
+          "exact",
+          "over",
+          "zero",
+          "negative"
+        ],
+        "failed": []
+      }
+    },
+    "placement": {
+      "reference": {
+        "status": "passed",
+        "checks": [
+          "supported",
+          "atomic"
+        ],
+        "failed": []
+      },
+      "mutant": {
+        "status": "failed",
+        "checks": [
+          "supported",
+          "atomic"
+        ],
+        "failed": [
+          "atomic"
+        ]
+      }
+    },
+    "recovery": {
+      "reference": {
+        "status": "passed",
+        "checks": [
+          "existing",
+          "refusal",
+          "fresh-refusal",
+          "fresh",
+          "lost",
+          "resume",
+          "lookup-first"
+        ],
+        "failed": []
+      },
+      "mutant": {
+        "status": "failed",
+        "checks": [
+          "existing",
+          "refusal",
+          "fresh-refusal",
+          "fresh",
+          "lost",
+          "resume",
+          "lookup-first"
+        ],
+        "failed": [
+          "resume"
+        ]
+      }
+    },
+    "reservation": {
+      "reference": {
+        "status": "passed",
+        "checks": [
+          "partial",
+          "exact",
+          "over",
+          "zero",
+          "negative"
+        ],
+        "failed": []
+      },
+      "mutant": {
+        "status": "failed",
+        "checks": [
+          "partial",
+          "exact",
+          "over",
+          "zero",
+          "negative"
+        ],
+        "failed": [
+          "exact"
+        ]
+      }
+    },
+    "verification": {
+      "reference": {
+        "status": "passed",
+        "checks": [
+          "exact",
+          "partial",
+          "negative",
+          "zero",
+          "over"
+        ],
+        "failed": []
+      },
+      "mutant": {
+        "status": "failed",
+        "checks": [
+          "exact",
+          "partial",
+          "negative",
+          "zero",
+          "over"
+        ],
+        "failed": [
+          "exact",
+          "partial"
+        ]
+      }
+    }
+  }
+}

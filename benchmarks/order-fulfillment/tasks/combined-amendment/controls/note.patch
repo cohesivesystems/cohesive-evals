@@ -1,0 +1,11 @@
+--- a/src/intake.ts
++++ b/src/intake.ts
+@@ -34,7 +34,7 @@
+   return {
+     ...prior, partner, externalId, revision, quantity, original: prior.original || quantity,
+     requestedShipDate: protectedBy ? prior.requestedShipDate : requestedShipDate || prior.requestedShipDate,
+-    deliveryNote: deliveryNote || prior.deliveryNote,
++    deliveryNote: denied ? prior.deliveryNote : deliveryNote || prior.deliveryNote,
+     warehouse: warehouseOwner ? warehouse : event.warehouse || warehouse,
+     conflicts: denied ? { ...conflicts, [revision]: {
+       requested: event.warehouse!, retained: warehouse, protectedBy: warehouseOwner

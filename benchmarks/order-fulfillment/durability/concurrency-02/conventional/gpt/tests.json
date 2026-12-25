@@ -1,0 +1,14 @@
+{
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "Passed before-admission-commit.\nPassed after-admission-commit.\nPassed before-dispatch, concurrent duplicates, scarce stock and replay after completion.\nPassed after-reserve.\nPassed after-submit.\nPassed after-reservation.\nPassed after-release.\nPassed before-result-commit.\nPassed one-shot before-reserve failure, a second order in the same host, and terminal replay.\nPassed the persistent 1,000-identity limit and recovery of the pending admissions at capacity.\nFulfillment recovery tests passed.\n"
+}

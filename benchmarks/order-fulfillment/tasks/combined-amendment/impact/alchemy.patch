@@ -1,0 +1,79 @@
+--- a/src/feeds.ts
++++ b/src/feeds.ts
+@@ -1,6 +1,7 @@
++import { planner } from "./impact.js";
+ import { createHash } from "node:crypto";
+ import { type Context, DateTime, Effect } from "effect";
+-import type { FastifyInstance, FastifyRequest } from "fastify";
++import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+ import type pg from "pg";
+ import { Assign, Import, Intake, Reschedule } from "./intake.js";
+
+@@ -179,7 +180,11 @@
+     api.get<Path>("/orders/:id/warehouse/decisions/:revision", async ({ params }, reply) => {
+       return blocked(await state(params.id), params.revision) ?? reply.code(404).send();
+     });
+-    api.get<Path>("/orders/:id/warehouse/decisions/:revision/preview", async (req, reply) => {
++    const plan = planner(env.AMENDMENT_POLICY!);
++    api.get<Path>("/orders/:id/warehouse/decisions/:revision/preview", (req, reply) => review(req, reply, false));
++    api.get<Path>("/orders/:id/warehouse/decisions/:revision/impact", (req, reply) => review(req, reply, true));
++
++    async function review(req: FastifyRequest<Path>, reply: FastifyReply, includeImpact: boolean) {
+       const { id, revision } = req.params;
+       const order = await state(id);
+       const decision = blocked(order, revision);
+@@ -193,13 +198,14 @@
+
+       const before = routing(order);
+       const after = routing(prediction.state);
+-      return {
++      const preview = {
+         orderId: id, partner: order.partner, externalId: order.externalId,
+         decisionRevision: Number(revision), currentRevision: order.revision, decision, before, after,
+         warehouseChanged: before.warehouse !== after.warehouse,
+         ownerChanged: before.protectedBy !== after.protectedBy
+       };
+-    });
++      return includeImpact ? plan(preview, prediction.state.quantity) : preview;
++    }
+     api.post<Path & { Body: { warehouse: string } }>("/orders/:id/warehouse", async (req, reply) => {
+       const id = req.params.id;
+       const { warehouse } = req.body;
+--- /dev/null
++++ b/src/impact.ts
+@@ -0,0 +1,35 @@
++import { z } from "zod";
++
++const names = z.array(z.string());
++const policy = z.object({
++  accounts: z.record(z.string(), z.object({ required: names, preferred: z.string() })),
++  capabilities: z.record(z.string(), names),
++  routes: z.record(z.string(), names),
++  subscribers: z.array(z.object({
++    id: z.string(), enabled: z.boolean(), partner: z.string(),
++    from: z.string().nullable(), to: z.string().nullable()
++  }))
++});
++
++type Preview = { partner: string; before: { warehouse: string }; after: { warehouse: string } };
++
++export function planner(config: string) {
++  const { accounts, capabilities, routes, subscribers } = policy.parse(JSON.parse(config));
++  return (preview: Preview, quantity: number) => {
++    const { partner, before: { warehouse: from }, after: { warehouse: to } } = preview;
++    if (from === to) return { preview, status: "NoMove", candidates: [], reservation: null, recipients: [] };
++
++    const { required, preferred } = accounts[partner];
++    const candidates = routes[to].map(provider => ({
++      provider, missing: [...new Set(required)].filter(s => !capabilities[provider].includes(s)).sort()
++    }));
++    const eligible = candidates.filter(c => !c.missing.length);
++    const selected = eligible.find(c => c.provider === preferred) ?? eligible[0];
++    if (!selected) return { preview, status: "NoProvider", candidates, reservation: null, recipients: [] };
++
++    const recipients = subscribers.filter(s => s.partner === partner && s.enabled &&
++      (s.from === null || s.from === from) && (s.to === null || s.to === to)).map(s => s.id).sort();
++    const reservation = { provider: selected.provider, warehouse: to, quantity };
++    return { preview, status: "Ready", candidates, reservation, recipients };
++  };
++}

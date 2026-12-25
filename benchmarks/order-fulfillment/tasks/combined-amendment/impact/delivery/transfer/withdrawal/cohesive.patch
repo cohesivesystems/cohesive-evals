@@ -1,0 +1,98 @@
+--- a/src/Fulfillment.Application/Transfers.cs
++++ b/src/Fulfillment.Application/Transfers.cs
+@@ -2,4 +2,5 @@
+ using Cohesive.Integrations.Authoring;
+ using Cohesive.Prelude;
++using Cohesive.Storage;
+ using Cohesive.Processes.Authoring;
+ using ActionProtocol = Cohesive.Execution.RequestProtocol<Fulfillment.Application.MoveStock,
+@@ -10,13 +11,14 @@
+ internal sealed record MoveStock(string OrderId, string From, string To, string Provider, int Quantity, string Reference);
+
+-[Process("stock/transfer", revision: "1")]
++[Process("stock/transfer", revision: "2")]
+ internal sealed partial class TransferReservation(StockGateway stock) : ProcessModel<MoveStock, string>
+ {
+     protected override async ProcessTask<string> Execute(ProcessContext process, MoveStock move)
+     {
+-        var scope = process.Scope("transfer", stock.Requests.Bindings, "Intervention").CompensateOnFailure();
++        var scope = process.Scope("transfer", stock.Requests.Bindings, "Intervention").CompensateOnFailure()
++            .CompensateOnCancellation("Cancelled");
+         var ticket = await scope.Effect(stock.Reserve, move, compensate: stock.Undo,
+             onRefused: "Declined", id: new("reserve"));
+-        await scope.Effect(stock.Release, ticket, onRefused: "Compensated", id: new("release"));
++        await scope.Finish(stock.Release, ticket, onRefused: "Compensated", id: new("release"));
+         return "Transferred";
+     }
+@@ -62,8 +64,23 @@
+     }
+
+-    static void MapTransfer(WebApplication app)
++    static PostgresProcessMonitor<MoveStock, string> MapTransfer(WebApplication app)
+     {
+         var monitor = app.Services.GetRequiredKeyedService<PostgresProcessMonitor<MoveStock, string>>(Transfer);
+         var stock = app.Services.GetRequiredService<StockGateway>();
++        app.MapPost("/orders/{id}/warehouse/transfer/{eventId}/cancel",
++            async (string id, string eventId, OperationContext context) =>
++        {
++            if (context.GetAuditAttribution() is not { Source: "console" } actor) return Results.StatusCode(403);
++            var outcome = await monitor.CancelIfPendingAsync(context, id, eventId,
++                stock.Reserve.Request, actor.Actor, "warehouse.console");
++            return outcome switch
++            {
++                ReactionCancellation.Missing => Results.NotFound(),
++                ReactionCancellation.Conflict => Results.Conflict(),
++                ReactionCancellation.Pending => Results.Accepted(),
++                ReactionCancellation.Cancelled => Results.NoContent(),
++                _ => Results.StatusCode(503)
++            };
++        });
+         app.MapGet("/orders/{id}/warehouse/transfer", async (string id, HttpContext http, OperationContext context) =>
+         {
+@@ -71,9 +88,10 @@
+             var row = await monitor.ReadAsync(context, id);
+             if (row is null) return Results.NotFound();
+-            var status = row.Result ?? (row.Pending == stock.Undo.Request ? "Compensating"
++            var status = row.Cancelling ? "Cancelling" : row.Result ?? (row.Pending == stock.Undo.Request ? "Compensating"
+                 : row.Pending == stock.Release.Request ? "Releasing" : "Reserving");
+             var move = row.Input;
+             return Results.Ok(new { eventId = row.Emission.Value, move.From, move.To, move.Provider, move.Quantity, status });
+         });
++        return monitor;
+     }
+ }
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -55,5 +55,5 @@
+     void MapDelivery(WebApplication app, PostgresPersistenceRegistration persistence)
+     {
+-        MapTransfer(app);
++        var transfers = MapTransfer(app);
+         var orders = persistence.Repository(domain.Intake);
+         var decisions = persistence.Repository(domain.Decisions);
+@@ -74,4 +74,7 @@
+             var order = await orders.TryGetEntity(context, id, new(partitionKey: Partition));
+             if (order is null) return Results.NotFound();
++            if (order.Warehouse != input.Warehouse &&
++                await transfers.ReadAsync(context, id) is { Result: not "Transferred" })
++                return Results.Conflict();
+             var eligible = planner.Choose(order.Partner, input.Warehouse).Destination is not null;
+             var result = await set.ExecuteAsync(context, new WarehouseEdit(id, input.Warehouse, actor.Actor, eligible));
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -39,5 +39,5 @@
+     policy => policy.RequireAuthenticatedUser().RequireClaim("origin", "console"));
+ PartnerFeed.Register(builder.Services, builder.Configuration);
+-builder.Services.AddSingleton<TimeProvider>(builder.Configuration.GetValue<long?>("Coverage:Now") is { } time
++builder.Services.AddKeyedSingleton<TimeProvider>("coverage", builder.Configuration.GetValue<long?>("Coverage:Now") is { } time
+     ? new FixtureClock(time) : TimeProvider.System);
+ var app = builder.Build();
+--- a/src/Fulfillment.Application/DispatchManifest.cs
++++ b/src/Fulfillment.Application/DispatchManifest.cs
+@@ -9,5 +9,5 @@
+         if (app.Configuration["Coverage:Manifest"] is null) return;
+         app.MapGet("/partners/{partner}/coverage", async (string partner, HttpContext http,
+-            ICursorCoverageReader reader, TimeProvider clock, CancellationToken ct) =>
++            ICursorCoverageReader reader, [FromKeyedServices("coverage")] TimeProvider clock, CancellationToken ct) =>
+         {
+             var manifest = http.RequestServices.GetKeyedService<CursorCoverage>(partner);

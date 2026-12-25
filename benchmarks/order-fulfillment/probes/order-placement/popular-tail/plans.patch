@@ -1,0 +1,95 @@
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -174,9 +174,52 @@
+
+     static async Task<object> Batch(NpgsqlDataSource db, PairStore store, string arm,
+-        string scenario, int trial, int round, int count)
+-    {
++        string reset, int trial, int round, int count)
++    {
++        const string scenario = "hot-last";
+         bool shared = scenario != "ordered";
+         int pairs = shared ? Clients : Clients/2;
+-        await Fixture.Reset(db, shared ? Clients+1 : pairs*2, count);
++        if (reset == "truncate")
++            await Fixture.Reset(db, Clients+1, count);
++        else
++        {
++            await using var clean = db.CreateCommand($"""
++                DELETE FROM reservations; DELETE FROM outbox; DELETE FROM orders; DELETE FROM stock;
++                INSERT INTO stock SELECT 'sku'||n, 'local', {count}, 0, 0 FROM generate_series(0, {Clients}) n;
++                INSERT INTO stock VALUES ('sku0','other',99,0,0);
++                """);
++            await clean.ExecuteNonQueryAsync();
++        }
++        // Touch all eight connectors in every treatment. Only the command differs.
++        var leases = new List<NpgsqlConnection>();
++        try
++        {
++            for (int i = 0; i < Clients; i++)
++            {
++                var lease = await db.OpenConnectionAsync();
++                leases.Add(lease);
++                await using var discard = new NpgsqlCommand(reset == "discard" ? "DISCARD PLANS" : "SELECT 1", lease);
++                await discard.ExecuteNonQueryAsync();
++            }
++        }
++        finally
++        {
++            foreach (var lease in leases) await lease.DisposeAsync();
++        }
++        await using (var clear = db.CreateCommand("SELECT pg_stat_statements_reset()"))
++            await clear.ExecuteNonQueryAsync();
++        async Task<List<object>> Stats()
++        {
++            var stats = new List<object>();
++            await using var query = db.CreateCommand("""
++                SELECT query, calls, rows, plans, total_plan_time, total_exec_time FROM pg_stat_statements
++                WHERE query ~* '^(INSERT INTO |UPDATE |WITH w0 AS )' ORDER BY query
++                """);
++            await using var reader = await query.ExecuteReaderAsync();
++            while (await reader.ReadAsync())
++                stats.Add(new { sql = reader.GetString(0), calls = reader.GetInt64(1), rows = reader.GetInt64(2),
++                    plans = reader.GetInt64(3), planningMs = reader.GetDouble(4), executionMs = reader.GetDouble(5) });
++            return stats;
++        }
++        List<object>? initial = null;
+         var ids = Enumerable.Range(0, count).ToArray();
+         var requests = ids.Select(i => Input(i, pairs, scenario == "hot-last", shared)).ToArray();
+@@ -201,9 +244,10 @@
+             for (int j = 0; j < Clients; ++j) wave[j] = Place(offset+j);
+             await Task.WhenAll(wave);
++            if (offset == 0) initial = await Stats();
+         }
+         long elapsed = Stopwatch.GetTimestamp()-start, cpuNs = CpuClock.Now()-cpu;
+         long allocated = GC.GetTotalAllocatedBytes(true)-memory;
+         await Fixture.VerifyPairs(db, pairs, count, ids, shared: shared);
+-        return new { arm, scenario, round, pairs, elapsed, cpuNs, allocated, ticks, states, retries, retryErrors,
++        return new { initial, statements = await Stats(), reset, arm, scenario, round, pairs, elapsed, cpuNs, allocated, ticks, states, retries, retryErrors,
+             first = requests.Select(x => x.First), second = requests.Select(x => x.Second), verified = count };
+     }
+@@ -228,6 +272,5 @@
+         {
+             ["sdk"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.PipelinedLockedUpdates),
+-            ["batched"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations),
+-            ["ef"] = new EfPair(db), ["csharp"] = new RawPair(db)
++            ["ef"] = new EfPair(db)
+         };
+         try
+@@ -235,6 +278,8 @@
+             var checks = new Dictionary<string, object>();
+             foreach (var (arm, store) in stores) checks.Add(arm, await Check(db, store));
++            await using (var setup = db.CreateCommand("CREATE EXTENSION pg_stat_statements"))
++                await setup.ExecuteNonQueryAsync();
+             var samples = new List<object>();
+-            string[] scenarios = ["ordered", "hot-first", "hot-last"];
++            string[] scenarios = ["truncate", "delete", "discard"];
+             var arms = stores.Keys.ToArray();
+             const int warmups = 2;
+@@ -253,5 +298,5 @@
+             {
+                 trial, count, rounds, warmups, timeout, checks, frequency = Stopwatch.Frequency,
+-                strategies = new { sdk = "Pipelined", batched = "Batched", ef = "EF Core", csharp = "Npgsql" }, samples
++                strategies = new { sdk = "Pipelined", ef = "EF Core" }, samples
+             }));
+         }

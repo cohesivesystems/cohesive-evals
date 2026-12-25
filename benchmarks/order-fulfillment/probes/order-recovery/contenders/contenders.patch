@@ -1,0 +1,210 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -10,3 +10,3 @@
+     {
+-        await Worker.Run(args[1], args[2], args[3], long.Parse(args[4]), int.Parse(args[5]), int.Parse(args[6]));
++        await Worker.Run(args[1], args[2], args[3], long.Parse(args[4]), int.Parse(args[5]), int.Parse(args[6]), args[7]);
+     }
+@@ -52,3 +52,3 @@
+         hold = first && action == "authorize";
+-        absent = hold && order == "absent";
++        absent = hold && order.StartsWith("absent", StringComparison.Ordinal);
+         if (!absent && effects.Add(id)) calls.Add("applied-" + action);
+@@ -76,7 +76,7 @@
+
+-Process Launch(string order)
+-{
+-    var info = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true };
++Process Launch(string order, string role = "solo")
++{
++    var info = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardInput = true };
+     foreach (var arg in new[] { typeof(Shipping).Assembly.Location, "worker", host, app.Urls.Single(),
+-        order, accepted.ToString(), trial.ToString(), count.ToString() })
++        order, accepted.ToString(), trial.ToString(), count.ToString(), role })
+         info.ArgumentList.Add(arg);
+@@ -85,3 +85,3 @@
+
+-async Task<JsonElement> Finish(Process child)
++async Task<JsonElement> Finish(Process child, bool allowCrash = false)
+ {
+@@ -94,3 +94,3 @@
+     }
+-    if (child.ExitCode != 0) throw new InvalidOperationException($"Worker exited with {child.ExitCode}");
++    if (child.ExitCode != 0 && !(allowCrash && child.ExitCode == 78)) throw new InvalidOperationException($"Worker exited with {child.ExitCode}");
+     return JsonSerializer.Deserialize<JsonElement>(data);
+@@ -111,2 +111,3 @@
+         renewed = lease.RenewedAtUtc.Ticks, expires = lease.ExpiresAtUtc.Ticks,
++        attempts = payment.Attempts.Length, lookups = payment.Reconciliations.Length,
+         payment = payment.Status.ToString(), terminal = state.Checkpoint.Continuation.Terminal.Kind.ToString()
+@@ -115,5 +116,46 @@
+
++// A start barrier alone would let a fast worker finish before a peer had
++// loaded the order. Stop each contender immediately before its first CAS.
++async Task<JsonElement> Message(Process worker)
++{
++    var line = await worker.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30))
++        ?? throw new EndOfStreamException($"Worker {worker.Id} exited before the barrier");
++    var message = JsonSerializer.Deserialize<JsonElement>(line);
++    if (message.TryGetProperty("failure", out _))
++    {
++        Console.WriteLine(line);
++        Environment.Exit(0);
++    }
++    return message;
++}
++
++async Task<object> Compete(string order, bool crash)
++{
++    var cohort = Enumerable.Range(0, 4).Select(_ => Launch(order, crash ? "interrupt" : "race")).ToArray();
++    try
++    {
++        var ready = await Task.WhenAll(cohort.Select(Message));
++        long released = Stopwatch.GetTimestamp();
++        await Task.WhenAll(cohort.Select(worker => worker.StandardInput.WriteLineAsync("go")));
++        var attempts = await Task.WhenAll(cohort.Select(async (worker, i) =>
++        {
++            var claim = await Message(worker);
++            var outcome = await Finish(worker, crash);
++            return new { worker = $"worker-{worker.Id}", ready = ready[i], claim, outcome, exit = worker.ExitCode };
++        }));
++        var saved = await Inspect(order);
++        return new { released, attempts, saved };
++    }
++    finally
++    {
++        foreach (var child in cohort)
++        {
++            child.StandardInput.Close();
++            child.Dispose();
++        }
++    }
++}
++
+ async Task<object> Challenge(string order)
+ {
+-    var pause = order != "live";
+     decided = new(TaskCreationOptions.RunContinuationsAsynchronously);
+@@ -125,22 +167,19 @@
+         await decided.Task.WaitAsync(TimeSpan.FromSeconds(30));
+-        if (pause)
+-        {
+-            Signal(original, 19); // SIGSTOP
+-            stopped = true;
++        Signal(original, 19); // SIGSTOP
++        stopped = true;
++        var before = await Inspect(order);
++        var rounds = new List<object>();
++        bool interrupt = order.EndsWith("-crash", StringComparison.Ordinal);
++        for (int phase = 0; phase < (interrupt ? 2 : 1); ++phase)
++        {
++            long start = Stopwatch.GetTimestamp();
++            await Task.Delay(TimeSpan.FromSeconds(4));
++            long waitTicks = Stopwatch.GetElapsedTime(start).Ticks;
++            var held = await Inspect(order);
++            var contest = await Compete(order, interrupt && phase == 0);
++            rounds.Add(new { waitTicks, held, contest });
+         }
+-        var before = await Inspect(order);
+-        // The live worker must renew while blocked on HTTP. A stopped one cannot.
+-        long start = Stopwatch.GetTimestamp();
+-        await Task.Delay(TimeSpan.FromSeconds(4));
+-        long waitTicks = Stopwatch.GetElapsedTime(start).Ticks;
+-        var held = await Inspect(order);
+-        using var contender = Launch(order);
+-        var replacement = await Finish(contender);
+-        var contested = await Inspect(order);
+         release.SetResult();
+-        if (stopped)
+-        {
+-            Signal(original, 18); // SIGCONT
+-            stopped = false;
+-        }
++        Signal(original, 18); // SIGCONT
++        stopped = false;
+         var late = await Finish(original);
+@@ -150,3 +189,3 @@
+         var after = await Inspect(order);
+-        return new { order, waitTicks, before, held, replacement, contested, late, final, replay, after };
++        return new { order, before, rounds, late, final, replay, after };
+     }
+@@ -159,3 +198,3 @@
+
+-string[] schedule = ["live", "paused", "absent"];
++string[] schedule = ["paid", "absent", "paid-crash", "absent-crash"];
+ List<object> races = [];
+--- a/Worker.cs
++++ b/Worker.cs
+@@ -11,3 +11,3 @@
+ {
+-    public static async Task Run(string host, string endpoint, string mode, long accepted, int trial, int count)
++    public static async Task Run(string host, string endpoint, string mode, long accepted, int trial, int count, string role)
+     {
+@@ -16,3 +16,3 @@
+         using var client = new HttpClient { BaseAddress = new Uri(endpoint), Timeout = TimeSpan.FromSeconds(60) };
+-        var remote = new Remote(model.Plan, client, mode == "crash");
++        var remote = new Remote(model.Plan, client, mode == "crash", role == "interrupt");
+         await using var db = NpgsqlDataSource.Create(
+@@ -79,5 +79,5 @@
+
+-        if (mode is "live" or "paused" or "absent")
++        if (role is "solo" or "race" or "interrupt")
+         {
+-            var runtime = Bind(postgres);
++            var runtime = Bind(role == "solo" ? postgres : new MeasuredStore(postgres));
+             var start = model.Start(mode, new DateTimeOffset(accepted, TimeSpan.Zero));
+--- a/Remote.cs
++++ b/Remote.cs
+@@ -8,3 +8,3 @@
+ // The worker talks only to the HTTP endpoint. Only the service owns the effect ledger.
+-sealed class Remote(CompiledProcessPlan plan, HttpClient client, bool crash) : IDurableOperationAdapter
++sealed class Remote(CompiledProcessPlan plan, HttpClient client, bool crash, bool interrupt) : IDurableOperationAdapter
+ {
+@@ -54,2 +54,12 @@
+         var (code, body) = await Call(HttpMethod.Get, request.Request, request.DeduplicationKey);
++        if (interrupt)
++        {
++            // Exit after consuming the provider's lookup but before the SDK can
++            // persist its observation. The next owner must reconcile again.
++            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
++            {
++                worker = $"worker-{Environment.ProcessId}", lookup = (int)code, body
++            }));
++            Environment.Exit(78);
++        }
+         return code switch
+--- a/MeasuredStore.cs
++++ b/MeasuredStore.cs
+@@ -50,6 +50,30 @@
+
+-    public Task<ProcessStoreMutationResult> AcquireWorkerAsync(OperationContext context, ProcessInstanceId id,
+-        ProcessStorageRevision revision, string owner, TimeSpan lease, DateTimeOffset at) =>
+-        Measure("acquire", () => inner.AcquireWorkerAsync(context, id, revision, owner, lease, at));
++    bool entered;
++
++    public async Task<ProcessStoreMutationResult> AcquireWorkerAsync(OperationContext context, ProcessInstanceId id,
++        ProcessStorageRevision revision, string owner, TimeSpan lease, DateTimeOffset at)
++    {
++        if (entered)
++            return await inner.AcquireWorkerAsync(context, id, revision, owner, lease, at);
++
++        entered = true;
++        Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
++        {
++            owner, order = id.Value, revision = revision.Ordinal, time = Stopwatch.GetTimestamp()
++        }));
++        if (await Console.In.ReadLineAsync() != "go")
++            throw new InvalidOperationException("Missing contender release");
++
++        long begin = Stopwatch.GetTimestamp();
++        var result = await inner.AcquireWorkerAsync(context, id, revision, owner, lease, at);
++        long end = Stopwatch.GetTimestamp();
++        Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
++        {
++            begin, end, disposition = result.Disposition.ToString(),
++            fence = result.Snapshot?.WorkerLease?.Fence.Ordinal,
++            holder = result.Snapshot?.WorkerLease?.Owner
++        }));
++        return result;
++    }
+
+     public Task<ProcessStoreMutationResult> RenewWorkerAsync(OperationContext context, ProcessInstanceId id,

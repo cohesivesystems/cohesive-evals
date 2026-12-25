@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 from google import genai
 import httpx
 
+from budget import CALIBRATION, GROWTH
 from collect import counters
 from cohesive_evals.evidence import read_json
 from gemini_author import MODEL, run
@@ -28,7 +29,7 @@ class GeminiTests(unittest.IsolatedAsyncioTestCase):
         self.shell.call_tool.return_value = SimpleNamespace(isError=False, content=[SimpleNamespace(text="OK")])
         self.bodies = []
 
-    async def simulate(self, replies):
+    async def simulate(self, replies, *, policy=CALIBRATION):
         """Run a single scripted conversation without provider access."""
         def respond(request):
             """Record serialized requests and deliver consecutive synthetic results."""
@@ -42,7 +43,7 @@ class GeminiTests(unittest.IsolatedAsyncioTestCase):
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
             async with genai.Client(api_key="fake", vertexai=False, http_options=dict(
                     httpx_async_client=http, retry_options=dict(attempts=1))).aio as client:
-                await run(client, self.shell, "task", self.folder)
+                await run(client, self.shell, "task", self.folder, policy=policy)
 
     @staticmethod
     def response(prompt=100, tool=True):
@@ -73,6 +74,22 @@ class GeminiTests(unittest.IsolatedAsyncioTestCase):
         session = read_json(self.folder / "session.json")
         self.assertEqual(session["stop"], "token-budget")
         self.assertEqual(session["budget"]["overrun"], 25)
+
+    async def test_growth_budget(self):
+        """Ignore initial prompt size and stop before executing the crossing request."""
+        await self.simulate([self.response(60000), self.response(120000)], policy=GROWTH)
+        self.shell.call_tool.assert_awaited_once()
+        session = read_json(self.folder / "session.json")
+        self.assertEqual("token-budget", session["stop"])
+        self.assertEqual(60030, session["budget"]["charged"])
+
+    async def test_payment_required(self):
+        """A blocked project returns no submission and consumes no author actions."""
+        with self.assertRaisesRegex(RuntimeError, "API error 402"):
+            await self.simulate([402], policy=GROWTH)
+        self.shell.call_tool.assert_not_awaited()
+        self.assertEqual(read_json(self.folder / "failure.json"), dict(kind="provider", code=402, updates=0))
+        self.assertFalse((self.folder / "session.json").exists())
 
     async def test_quota(self):
         """A denied request cannot become a participant failure or leak the provider message."""

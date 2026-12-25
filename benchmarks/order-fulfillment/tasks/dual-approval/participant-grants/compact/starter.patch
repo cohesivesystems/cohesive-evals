@@ -1,0 +1,18 @@
+--- a/src/Fulfillment.Application/PartnerReservationEndpoints.cs
++++ b/src/Fulfillment.Application/PartnerReservationEndpoints.cs
+@@ -63,4 +63,6 @@
+         const string route = "/orders/{id}/partner-reservation";
+         var reserve = new Reserve(domain);
++        // Post maps request data. PostAs supplies the authenticated caller to IActorCommand.
++        // See `cohesive snippet PostAs` for ParticipantGrant and `cohesive snippet ApproveCard` for its Process.
+         var service = Service.Define(new("partner"), new("1"), reserve.Provenance)
+             .Subjects<PartnerAdmission>(new("fulfillment.write"), TimeSpan.FromSeconds(5), r => r
+--- a/src/Fulfillment.Application/PartnerDelivery.cs
++++ b/src/Fulfillment.Application/PartnerDelivery.cs
+@@ -18,4 +18,6 @@
+         var inventory = new PartnerInventory();
+         var rows = domain.PartnerReservations;
++        // RequestEffect records a receipt. DecisionEffect also models a terminal refusal.
++        // See `cohesive snippet DeliverFrom` for registering multiple effects on the same worker.
+         var reserve = rows.RequestEffect(inventory.Reserve,
+             key: row => row.ProviderKey,
