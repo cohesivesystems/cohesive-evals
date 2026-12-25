@@ -14,6 +14,8 @@ See [warehouse membership](warehouse-membership/README.md) for the three-arm aut
 The [standalone Lean/Rust checkpoint](checkpoint/lean-rust/README.md) qualifies
 the starting lifecycle and durable PostgreSQL deployment against the same
 public commands, offline paths and inventory invariants as the paired baseline.
+The [Lean/Rust partial-release reference](partial-release/lean-rust/README.md)
+upgrades a held order on that store and records the first two-step development trajectory for this runtime.
 
 ## Original Cohesive development path
 
