@@ -14,7 +14,7 @@ import prepare
 SOURCES = {
     "Shipping.lean": "lean/Examples/Shared/Shipping.lean",
     "Offline.lean": "lean/Examples/Offline.lean",
-    "shipping.rs": "rust/examples/fulfillment/shipping.rs",
+    "Http.lean": "lean/Examples/Shared/Http.lean",
     "sequences.rs": "rust/examples/sequences.rs",
 }
 

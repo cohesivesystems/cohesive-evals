@@ -10,12 +10,18 @@ DO $upgrade$
 DECLARE
     -- Full pins observed by initializing each verified deployment on an empty store.
     prior CONSTANT jsonb := '{
-        "model":"cb2ac48c881a2344f2ac5b008f31b0ff3068420b9071e9835bd81cb16c692e19",
-        "format":2, "journal":"serial-observations/1", "capacity":1000,
-        "partition":"local", "resources":[], "placements":[], "coordinator":"primary"
+        "model":"f30ea279c1613309b5a73e7086be9841aa328dde8fda2d8633497c0bbbb6fdbf",
+        "format":3, "journal":"serial-observations/1", "capacity":1000,
+        "partition":"local", "resources":[], "coordinator":"primary",
+        "placements":[
+            {"subject":{"id":"example/inventory","revision":4},"resource":"primary",
+             "components":["identity"],"independent":[]},
+            {"subject":{"id":"example/reservation","revision":4},"resource":"primary",
+             "components":[{"fixed":"line"},"scope","identity"],"independent":[]}
+        ]
     }';
     target CONSTANT jsonb := prior || '{
-        "model":"46b536098406d43ba70a65f0e3701856a82a4b321692f9eca8ef050aeed09dd0"
+        "model":"5c8e4b801b6153d7c53d0d07d4d7b37c8f5954f7ea248b49b11e97a49dc250ed"
     }'::jsonb;
     installed jsonb;
 BEGIN
@@ -33,7 +39,8 @@ BEGIN
     IF EXISTS (
         SELECT FROM cohesive.entities
         WHERE root = 'example/order' AND (
-            body ? 'released'
+            route IS DISTINCT FROM ARRAY[prior->>'partition']
+            OR body ? 'released'
             OR jsonb_typeof(body->'id') IS DISTINCT FROM 'string'
             OR body->>'id' IS DISTINCT FROM key
             OR coalesce(body->>'status', '') NOT IN

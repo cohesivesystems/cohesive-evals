@@ -9,7 +9,7 @@ from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.runtime import capture, run
 
 HERE = Path(__file__).resolve().parent
-PIN = "3d5afafe5582ffc6651ad9ed829ccf6328e1a45f"
+PIN = "9e391323bb6d3462145fe2eff553fdd58f137d74"
 MODEL = "durable.cohesive"
 OVERLAYS = {"probe": "barriers.patch", "mutant": "mutations.patch"}
 
@@ -52,8 +52,12 @@ def prepare(repo, folder, fixture=None):
             """Retain compiler output separately from business observations."""
             run(*command, cwd=cwd, stdout=log, stderr=log, timeout=900)
 
+        entry = rust / "examples/fulfillment/main.rs"
+        original = sha(entry)
         if fixture:
             fixture.install(source, build)
+            if sha(entry) != original or entry.with_name("shipping.rs").exists():
+                raise ValueError("Expected the pinned generic fulfillment host")
         build(lean, "lake", "build", "Examples.DurableFulfillment")
         target = rust / "target"
         for variant in ("production", *OVERLAYS):

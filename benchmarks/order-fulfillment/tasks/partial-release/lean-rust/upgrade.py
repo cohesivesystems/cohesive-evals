@@ -81,7 +81,18 @@ def carried(case, new):
         after = snapshot(case)
         if not migrated:
             migrated = True
+            # The authored deployment uses default scope, identity and composite
+            # routing respectively. Inspect physical keys before comparing the
+            # complete row set after migration, including every route.
+            expect("stored roots", sorted({row["root"] for row in before["rows"]}),
+                   ["example/inventory", "example/order", "example/reservation"], checks)
             for row in before["rows"]:
+                expected = {
+                    "example/order": ["local"],
+                    "example/inventory": [row["key"]],
+                    "example/reservation": ["line", "local", row["key"]],
+                }
+                expect("route " + row["root"], row["route"], expected[row["root"]], checks)
                 if row["root"] == "example/order":
                     row["body"]["released"] = 0
                     row["version"] += 1
@@ -165,7 +176,13 @@ def refuse_drift(case):
     migrate(case, "release.upgrade.unexpectedDeployment")
     expect("wrong deployment rollback", snapshot(case), prior, checks)
     case.sql("""UPDATE cohesive.deployment SET pin = jsonb_set(pin, '{capacity}', '1000');
-        UPDATE cohesive.entities SET body = body || '{"released":1}'::jsonb
+        UPDATE cohesive.entities SET route = ARRAY['wrong']
+        WHERE root='example/order' AND key='c'""")
+    prior = snapshot(case)
+    migrate(case, "release.upgrade.unexpectedOrder")
+    expect("wrong route rollback", snapshot(case), prior, checks)
+    case.sql("""UPDATE cohesive.entities SET route = ARRAY['local'],
+        body = body || '{"released":1}'::jsonb
         WHERE root='example/order' AND key='c'""")
     prior = snapshot(case)
     migrate(case, "release.upgrade.unexpectedOrder")

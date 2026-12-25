@@ -38,7 +38,9 @@ Both artifacts use the same Lean order module. [Offline.lean](Offline.lean)
 selects that module alone for [MemoryCommands](sequences.rs), which supports
 host-lifetime receipts. The HTTP service uses the durable PostgreSQL deployment
 from [the prior qualification](../../../durability/lean-rust/README.md). The
-[Rust HTTP adapter](shipping.rs) returns the committed decision snapshot.
+[shipping API](Http.lean) binds seven routes to Lean commands and reads.
+The generic Rust host returns the committed decision snapshot. Only
+fixture import and the offline sequence driver need Rust example changes.
 The offline projection makes no durability claim. The scheduler, database
 availability and single-host assumptions from G0 still apply.
 
