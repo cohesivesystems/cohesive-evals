@@ -5,7 +5,8 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE.parent/"ranked"))
-from qualify import DLL, add_rows, command, sql
+sys.path.insert(0, str(HERE.parent))
+from ranked.qualify import DLL, add_rows, command, sql
 from page_oracle import Order, page
 
 COUNT = 1024

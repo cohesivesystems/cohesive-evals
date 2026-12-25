@@ -1,0 +1,32 @@
+{
+  "tree": "16572837eafa6532480bfbc3bd0bb7e12437f6106b20a6ac3749c57b61e65c03",
+  "revision": "ba3f5041535e2fdd96bbed0571f71fa439352031",
+  "offline": {
+    "cli": {
+      "exit": 1,
+      "build": "passed",
+      "checks": [
+        {
+          "name": "partner",
+          "status": "failed",
+          "code": "processes.unreachableRejection",
+          "message": "Process 'partner/approve-recovery', node 'cohesive.processes.authoring.identities/v1/body/transition-approved/node' cannot receive the rejection of 'partner-recovery/approve'. Strict Transition aborts on refusal. Use TryTransition or onRejection: TransitionRejection.ReturnOutcome to handle a non-writing rejection, or remove the unreachable branch to keep rollback."
+        },
+        {
+          "name": "partner-commitments",
+          "status": "failed",
+          "code": "postgres.mapping.unboundKey",
+          "message": "PostgreSQL identity field 'id' is not bound for table 'cohesive_partner_commitment_policies'. Use a canonical entity field name from [Id, Paused, partition], including any serialized name override. (Parameter 'mapping')"
+        },
+        {
+          "name": "payment",
+          "status": "failed",
+          "code": "postgres.mapping.unboundKey",
+          "message": "PostgreSQL identity field 'id' is not bound for table 'cohesive_partner_commitment_policies'. Use a canonical entity field name from [Id, Paused, partition], including any serialized name override. (Parameter 'mapping')"
+        }
+      ]
+    },
+    "exportExit": 1,
+    "refreshed": false
+  }
+}

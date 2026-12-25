@@ -1,0 +1,33 @@
+--- a/src/Cohesive/Model/ObservationValue.cs
++++ b/src/Cohesive/Model/ObservationValue.cs
+@@ -1862,7 +1862,29 @@
+         if (Kind == ObservationValueKind.Object && Fields is { Count: > 0 } && typeof(IImmutableObservationProjection).IsAssignableFrom(typeof(T))
+             && (options is null || options.IsReadOnly))
+             return ImmutableObservationProjectionCache.Read<T>(this, options, bytesEncoding);
+-        return DeserializeIndependent<T>(options, bytesEncoding);
++        var observe = OnDecode;
++        if (observe is null)
++            return DeserializeIndependent<T>(options, bytesEncoding);
++
++        var start = GC.GetAllocatedBytesForCurrentThread();
++        var result = DeserializeIndependent<T>(options, bytesEncoding);
++        var end = GC.GetAllocatedBytesForCurrentThread();
++
++        // Repeat the baseline algorithm separately on the same fixture input and options.
++        // Only the first conversion supplies the application result.
++        using PooledByteBufferWriter buffer = new();
++        var rented = GC.GetAllocatedBytesForCurrentThread();
++        using var writer = new Utf8JsonWriter(buffer);
++        var ready = GC.GetAllocatedBytesForCurrentThread();
++        WriteTo(writer, bytesEncoding);
++        writer.Flush();
++        var written = GC.GetAllocatedBytesForCurrentThread();
++        _ = JsonSerializer.Deserialize<T>(buffer.WrittenSpan, options);
++        var read = GC.GetAllocatedBytesForCurrentThread();
++        observe(typeof(T), end - start, rented - end, ready - rented, written - ready, read - written);
++        return result;
+     }
++
++    public static Action<Type, long, long, long, long, long>? OnDecode { get; set; }
+
+     internal T? DeserializeIndependent<T>(JsonSerializerOptions? options, ObservationBytesJsonEncoding bytesEncoding = ObservationBytesJsonEncoding.Throw)

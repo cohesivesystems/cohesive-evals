@@ -58,10 +58,10 @@ def locations(text, labels):
     return sites
 
 
-def diagnose(answer, sites, trace, changed):
+def diagnose(answer, sites, trace, changed, *, labels=LABELS):
     """Keep labels, observable predictions, line locations and unnecessary edits distinct."""
     raw = answer.get("faults")
-    valid = (isinstance(raw, list) and all(name in LABELS for name in raw)
+    valid = (isinstance(raw, list) and all(name in labels for name in raw)
              and len(raw) == len(set(raw)))
     claims = set(raw) if valid else set()
     actual = set(sites)
@@ -74,7 +74,7 @@ def diagnose(answer, sites, trace, changed):
         localized=exact and isinstance(lines, dict) and set(lines) == actual and
         all(type(lines[key]) is int and lines[key] in sites[key] for key in actual),
         predictions={key: isinstance(predicted, dict) and key in predicted and predicted[key] == trace[key]
-                     for key in LABELS})
+                     for key in labels})
 
 
 def assertions(tests, clean, supplied, submitted, singles):

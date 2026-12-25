@@ -1,0 +1,9 @@
+# One response map across commands
+
+Repeat the [guide trial](../starter-guide/protocol.md) on [Cohesive #1066](https://github.com/cohesivesystems/cohesive/pull/1066). The only intervention is the SDK and matching CLI, including the library example. Keep the guide, prompt including the second warehouse, application code, tests, controller, empty validation database, previous application and checkpoint fixed. Refresh package references, locks and export. Require the reference to pass the original 27 checks and separate second-site schedule, all seven negative controls to fail as intended and the same clean and broken migration preflight results.
+
+Run four independent GPT 6.2 Sol turns in source, CLI, CLI, source order. Each gets 60,000 uncached input plus output tokens or 45 minutes. Count the entire crossing event. Freeze at the first stop, never repair or replace a submission, and withhold grading feedback. Keep build, setup and infrastructure failures separate from failed obligations and blocked schedules.
+
+Compare each slot to [#370](../starter-guide/results.json). Look for registration conflicts in observed diagnostics and the final grade. Inspect whether the production service shares an enum and maps 202 and 204, splits types or uses separate endpoints. Count passing submissions, first-site checks and second-site behavior. Compare guide exposure, first edit, shell bytes, input, output, tests and production edits. These four turns cannot isolate causal effects or establish an efficiency ranking.
+
+Separately reapply the unchanged #370 second source patch to both starters and verify its original tree hash on the old starter. Grade the SDK upgrade in a separate directory without author access. Keep this maintainer replay out of the fresh comparison and retain the original setup failure.

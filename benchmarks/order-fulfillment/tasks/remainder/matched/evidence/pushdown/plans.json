@@ -1,0 +1,650 @@
+{
+  "conventional": {
+    "cancel": {
+      "statements": [
+        "DISCARD",
+        "BEGIN",
+        "SELECT",
+        "SELECT",
+        "UPDATE",
+        "UPDATE",
+        "COMMIT"
+      ],
+      "plans": [
+        {
+          "root": "LockRows",
+          "scans": [
+            {
+              "table": "orders",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        },
+        {
+          "root": "Nested Loop",
+          "scans": [
+            {
+              "table": "orders",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            },
+            {
+              "table": "reservations",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        },
+        {
+          "root": "ModifyTable",
+          "scans": [
+            {
+              "table": "inventory",
+              "access": "ModifyTable",
+              "loops": 1,
+              "rows": 0,
+              "filtered": 0
+            },
+            {
+              "table": "inventory",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        },
+        {
+          "root": "ModifyTable",
+          "scans": [
+            {
+              "table": "orders",
+              "access": "ModifyTable",
+              "loops": 1,
+              "rows": 0,
+              "filtered": 0
+            },
+            {
+              "table": "orders",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        }
+      ]
+    },
+    "duplicate": {
+      "statements": [
+        "DISCARD",
+        "BEGIN",
+        "SELECT",
+        "SELECT",
+        "COMMIT"
+      ],
+      "plans": [
+        {
+          "root": "LockRows",
+          "scans": [
+            {
+              "table": "orders",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        },
+        {
+          "root": "Nested Loop",
+          "scans": [
+            {
+              "table": "orders",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            },
+            {
+              "table": "reservations",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        }
+      ]
+    },
+    "balance": {
+      "statements": [
+        "DISCARD",
+        "SELECT"
+      ],
+      "plans": [
+        {
+          "root": "Nested Loop",
+          "scans": [
+            {
+              "table": "orders",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            },
+            {
+              "table": "reservations",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "cohesive": {
+    "cancel": {
+      "statements": [
+        "DISCARD",
+        "BEGIN",
+        "SELECT",
+        "SELECT",
+        "UPDATE",
+        "SELECT",
+        "UPDATE",
+        "COMMIT"
+      ],
+      "plans": [
+        {
+          "root": "Limit",
+          "scans": [
+            {
+              "table": "cohesive_reservations",
+              "access": "Seq Scan",
+              "loops": 1,
+              "rows": 641,
+              "filtered": 0
+            },
+            {
+              "table": "cohesive_orders",
+              "access": "Seq Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 640
+            },
+            {
+              "table": "cohesive_inventory",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        },
+        {
+          "root": "Limit",
+          "scans": [
+            {
+              "table": "cohesive_orders",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        },
+        {
+          "root": "ModifyTable",
+          "scans": [
+            {
+              "table": "cohesive_orders",
+              "access": "ModifyTable",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            },
+            {
+              "table": "cohesive_orders",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        },
+        {
+          "root": "Limit",
+          "scans": [
+            {
+              "table": "cohesive_inventory",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        },
+        {
+          "root": "ModifyTable",
+          "scans": [
+            {
+              "table": "cohesive_inventory",
+              "access": "ModifyTable",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            },
+            {
+              "table": "cohesive_inventory",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        }
+      ]
+    },
+    "duplicate": {
+      "statements": [
+        "DISCARD",
+        "BEGIN",
+        "SELECT",
+        "COMMIT"
+      ],
+      "plans": [
+        {
+          "root": "Limit",
+          "scans": [
+            {
+              "table": "cohesive_reservations",
+              "access": "Seq Scan",
+              "loops": 1,
+              "rows": 641,
+              "filtered": 0
+            },
+            {
+              "table": "cohesive_orders",
+              "access": "Seq Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 640
+            },
+            {
+              "table": "cohesive_inventory",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        }
+      ]
+    },
+    "balance": {
+      "statements": [
+        "DISCARD",
+        "SELECT"
+      ],
+      "plans": [
+        {
+          "root": "Limit",
+          "scans": [
+            {
+              "table": "cohesive_reservations",
+              "access": "Seq Scan",
+              "loops": 1,
+              "rows": 641,
+              "filtered": 0
+            },
+            {
+              "table": "cohesive_orders",
+              "access": "Seq Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 640
+            },
+            {
+              "table": "cohesive_inventory",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "lean-rust": {
+    "cancel": {
+      "statements": [
+        "SELECT",
+        "BEGIN",
+        "SET",
+        "SELECT",
+        "SELECT",
+        "SELECT",
+        "SELECT",
+        "SELECT",
+        "SELECT",
+        "UPDATE",
+        "INSERT",
+        "SELECT",
+        "SELECT",
+        "UPDATE",
+        "INSERT",
+        "SELECT",
+        "COMMIT"
+      ],
+      "plans": [
+        {
+          "root": "Result",
+          "scans": []
+        },
+        {
+          "root": "Result",
+          "scans": []
+        },
+        {
+          "root": "Index Scan",
+          "scans": [
+            {
+              "table": "entities",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        },
+        {
+          "root": "Limit",
+          "scans": [
+            {
+              "table": "entities",
+              "access": "Seq Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 1922
+            },
+            {
+              "table": "entities",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        },
+        {
+          "root": "Result",
+          "scans": []
+        },
+        {
+          "root": "Seq Scan",
+          "scans": [
+            {
+              "table": "receipts",
+              "access": "Seq Scan",
+              "loops": 1,
+              "rows": 0,
+              "filtered": 4
+            }
+          ]
+        },
+        {
+          "root": "Index Scan",
+          "scans": [
+            {
+              "table": "entities",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        },
+        {
+          "root": "ModifyTable",
+          "scans": [
+            {
+              "table": "entities",
+              "access": "ModifyTable",
+              "loops": 1,
+              "rows": 0,
+              "filtered": 0
+            },
+            {
+              "table": "entities",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        },
+        {
+          "root": "ModifyTable",
+          "scans": [
+            {
+              "table": "receipts",
+              "access": "ModifyTable",
+              "loops": 1,
+              "rows": 0,
+              "filtered": 0
+            }
+          ]
+        },
+        {
+          "root": "Seq Scan",
+          "scans": [
+            {
+              "table": "receipts",
+              "access": "Seq Scan",
+              "loops": 1,
+              "rows": 0,
+              "filtered": 5
+            }
+          ]
+        },
+        {
+          "root": "Index Scan",
+          "scans": [
+            {
+              "table": "entities",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        },
+        {
+          "root": "ModifyTable",
+          "scans": [
+            {
+              "table": "entities",
+              "access": "ModifyTable",
+              "loops": 1,
+              "rows": 0,
+              "filtered": 0
+            },
+            {
+              "table": "entities",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        },
+        {
+          "root": "ModifyTable",
+          "scans": [
+            {
+              "table": "receipts",
+              "access": "ModifyTable",
+              "loops": 1,
+              "rows": 0,
+              "filtered": 0
+            }
+          ]
+        },
+        {
+          "root": "Limit",
+          "scans": [
+            {
+              "table": "entities",
+              "access": "Seq Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 1922
+            },
+            {
+              "table": "entities",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        }
+      ]
+    },
+    "duplicate": {
+      "statements": [
+        "SELECT",
+        "BEGIN",
+        "SET",
+        "SELECT",
+        "SELECT",
+        "SELECT",
+        "SELECT",
+        "SELECT",
+        "COMMIT"
+      ],
+      "plans": [
+        {
+          "root": "Result",
+          "scans": []
+        },
+        {
+          "root": "Result",
+          "scans": []
+        },
+        {
+          "root": "Index Scan",
+          "scans": [
+            {
+              "table": "entities",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        },
+        {
+          "root": "Limit",
+          "scans": [
+            {
+              "table": "entities",
+              "access": "Seq Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 1922
+            },
+            {
+              "table": "entities",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        },
+        {
+          "root": "Result",
+          "scans": []
+        },
+        {
+          "root": "Limit",
+          "scans": [
+            {
+              "table": "entities",
+              "access": "Seq Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 1922
+            },
+            {
+              "table": "entities",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        }
+      ]
+    },
+    "balance": {
+      "statements": [
+        "BEGIN",
+        "SET",
+        "SELECT",
+        "SELECT",
+        "SELECT",
+        "COMMIT"
+      ],
+      "plans": [
+        {
+          "root": "Result",
+          "scans": []
+        },
+        {
+          "root": "Index Scan",
+          "scans": [
+            {
+              "table": "entities",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        },
+        {
+          "root": "Limit",
+          "scans": [
+            {
+              "table": "entities",
+              "access": "Seq Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 1922
+            },
+            {
+              "table": "entities",
+              "access": "Index Scan",
+              "loops": 1,
+              "rows": 1,
+              "filtered": 0
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

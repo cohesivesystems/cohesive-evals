@@ -1,0 +1,22 @@
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -184,8 +184,10 @@
+         var ids = Enumerable.Range(0, count).ToArray();
+         var requests = ids.Select(i => Input(i, Clients, last, shared: true)).ToArray();
++        var counters = ids.Select(_ => new long[7]).ToArray();
+         var ticks = new long[count];
+         var placed = new bool[count];
+         async Task Place(int i)
+         {
++            Cohesive.Adapters.Postgres.PostgresPersistenceRegistration.PreviewBytes.Value = counters[i];
+             long start = Stopwatch.GetTimestamp();
+             placed[i] = await store.Place(requests[i], 0);
+@@ -208,5 +210,7 @@
+         var winners = ids.Where(i => placed[i]).ToArray();
+         await Fixture.VerifyPairs(db, Clients, capacity, winners, shared: true, waves: waves);
+-        return new { arm, scenario, round, capacity, elapsed, cpuNs, allocated, ticks, placed,
++        var profile = counters.Select(x => new { arguments = x[0], decide = x[1], project = x[2],
++            validate = x[3], preview = x[4], reused = x[5], evaluations = x[6] });
++        return new { profile, arm, scenario, round, capacity, elapsed, cpuNs, allocated, ticks, placed,
+             first = requests.Select(x => x.First), second = requests.Select(x => x.Second), verified = count };
+     }

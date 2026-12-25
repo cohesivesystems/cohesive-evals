@@ -1,0 +1,85 @@
+--- a/src/intake.ts
++++ b/src/intake.ts
+@@ -30,4 +30,7 @@
+ const assignment = { operator: Schema.String, warehouse: Schema.String, move: Schema.optional(Move) };
+ export class StaleAssignment extends Domain.Rejection("StaleAssignment", {}) {}
++export class Withdraw extends Domain.Command("Withdraw", {
++  input: { id: Schema.String, eventId: Schema.String }, events: [Progressed], rejects: [StaleAssignment]
++}) {}
+ const acknowledgement = { eventId: Schema.String, recipient: Schema.String };
+ class Received extends Domain.Event("Received", acknowledgement) {}
+@@ -67,5 +70,5 @@
+
+ export class Intake extends Domain.Aggregate("Intake", {
+-  id, state, commands: [Import, Reschedule, Assign, Confirm, Advance],
++  id, state, commands: [Import, Reschedule, Assign, Confirm, Advance, Withdraw],
+   initial: { partner: "", externalId: "", revision: 0, quantity: 0, original: 0,
+     requestedShipDate: "", deliveryNote: "", protectedBy: "", dates: {} },
+@@ -76,8 +79,16 @@
+       warehouse: next.warehouse, quantity: next.quantity, requestedShipDate: next.requestedShipDate, deliveryNote: next.deliveryNote
+     })],
++    Withdraw: ({ transfer }, { eventId }) => {
++      if (!transfer || transfer.eventId !== eventId) return new StaleAssignment();
++      if (["Cancelling", "Undoing", "Cancelled"].includes(transfer.status)) return [];
++      if (transfer.status !== "Reserving") return new StaleAssignment();
++      return [new Progressed({ eventId, status: "Cancelling", ticket: "" })];
++    },
+     Advance: ({ transfer }, { eventId, expected, reference }) => {
+       if (!transfer || transfer.eventId !== eventId || transfer.status !== expected || !reference) return [];
+-      const ticket = expected === "Reserving" && reference !== "Refused" ? reference : transfer.ticket;
+-      const status = expected === "Reserving" ? (reference === "Refused" ? "Declined" : "Releasing")
++      const ticket = ["Reserving", "Cancelling"].includes(expected) && reference !== "Refused" ? reference : transfer.ticket;
++      const status = expected === "Cancelling" ? (reference === "Refused" ? "Cancelled" : "Undoing")
++        : expected === "Undoing" && reference === "Undone" ? "Cancelled"
++        : expected === "Reserving" ? (reference === "Refused" ? "Declined" : "Releasing")
+         : expected === "Releasing" ? (reference === "Released" ? "Transferred" : reference === "Refused" ? "Compensating" : null)
+         : expected === "Compensating" && reference === "Undone" ? "Compensated" : null;
+@@ -85,4 +96,6 @@
+     },
+     Assign: (prior, { operator, warehouse, move }) => {
++      if (move && move.from !== move.to && prior.transfer && prior.transfer.status !== "Transferred")
++        return new StaleAssignment();
+       if (move && ((prior.warehouse ?? "east") !== move.from || prior.partner !== move.partner || warehouse !== move.to))
+         return new StaleAssignment();
+@@ -171,6 +184,6 @@
+     if (!item) return;
+     const { eventId, from, to, provider, quantity, status, ticket } = item;
+-    const action = status === "Reserving" ? "reserve" : status === "Releasing" ? "release"
+-      : status === "Compensating" ? "undo" : null;
++    const action = ["Reserving", "Cancelling"].includes(status) ? "reserve" : status === "Releasing" ? "release"
++      : ["Compensating", "Undoing"].includes(status) ? "undo" : null;
+     if (!action) return;
+     const { reference } = yield* request({ orderId, eventId, from, to, provider, quantity, action, reference: ticket });
+--- a/src/feeds.ts
++++ b/src/feeds.ts
+@@ -4,5 +4,5 @@
+ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+ import type pg from "pg";
+-import { Assign, Import, Intake, Reschedule } from "./intake.js";
++import { Assign, Import, Intake, Reschedule, Withdraw } from "./intake.js";
+
+ type Run = <A>(effect: Effect.Effect<A, never, Context.Service.Identifier<typeof Intake>>) => Promise<A>;
+@@ -174,9 +174,22 @@
+       return { ...order.conflicts[revision], reason: "ManualOverride", field: "warehouse" };
+     }
++    api.post<{ Params: { id: string; eventId: string } }>("/orders/:id/warehouse/transfer/:eventId/cancel",
++      async ({ params }, reply) => {
++        const current = (await state(params.id)).transfer;
++        if (!current) return reply.code(404).send();
++        if (current.eventId !== params.eventId) return reply.code(409).send();
++        if (current.status === "Cancelled") return reply.code(204).send();
++        const accepted = await run(Effect.gen(function* () {
++          const orders = yield* Intake;
++          return yield* orders.send(new Withdraw(params)).pipe(
++            Effect.as(true), Effect.catchTag("StaleAssignment", () => Effect.succeed(false)));
++        }));
++        return reply.code(accepted ? 202 : 409).send();
++      });
+     api.get<Path>("/orders/:id/warehouse/transfer", async ({ params }, reply) => {
+       const current = (await state(params.id)).transfer;
+       if (!current) return reply.code(404).send();
+       const { eventId, from, to, provider, quantity, status } = current;
+-      return { eventId, from, to, provider, quantity, status };
++      return { eventId, from, to, provider, quantity, status: status === "Undoing" ? "Cancelling" : status };
+     });
+     api.get<Path>("/orders/:id/warehouse", async ({ params }, reply) => {

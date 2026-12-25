@@ -1,0 +1,211 @@
+{
+  "manifest": "60b6dbd2db539bba58a7534eb8a91dc545764c197b3f88687a7fe90d7633897d",
+  "tools": "3a7e26c9fb8fa967686cb0500006e75876b129ccdeec6a9f56afffe3e432eb12",
+  "exporter": "ff8394db9f28f69b902a99ad724c2766161621a79cc7c61da1f6bd74af227b51",
+  "loadSearch": [
+    {
+      "id": "LoadSearch",
+      "snapshot": "2c83d6f6a7948add08b55ad4fd9378baf2717054ff2485e249a219c105104023",
+      "pageBytes": [
+        1928,
+        1956,
+        916
+      ],
+      "freshness": "declared inputs match",
+      "totalFacts": 32,
+      "trial": 1,
+      "arm": "parent",
+      "source": "92096a984966afc3460edcddff115f8edfa56041120bf0cc43403f671c4946ab",
+      "order": "collection Stops order Sequence ascending then Id ordinal"
+    },
+    {
+      "id": "LoadSearch",
+      "snapshot": "6ffd7008eaa668ff4c048ec212b6aa268395ab0a1ab0379e8985bb7583a52b60",
+      "pageBytes": [
+        1928,
+        1956,
+        916
+      ],
+      "freshness": "declared inputs match",
+      "totalFacts": 32,
+      "trial": 1,
+      "arm": "candidate",
+      "source": "fd7b3f53e55ef57acae689928be61758a07439e0d1db81598733bf1a18d48f8c",
+      "order": "collection Stops order Sequence ascending then Id ordinal"
+    },
+    {
+      "id": "LoadSearch",
+      "snapshot": "0183679ccaa90bc047e2df96b1ebd99f2b4b2fa46ba766b9a0d575f0b33a2fd6",
+      "pageBytes": [
+        1928,
+        1956,
+        916
+      ],
+      "freshness": "declared inputs match",
+      "totalFacts": 32,
+      "trial": 2,
+      "arm": "parent",
+      "source": "a5dcb4011311fc625a18ba1f661810f2291e9d2447252fec95474ecfcbc8a48a",
+      "order": "collection Stops order Sequence ascending then Id ordinal"
+    },
+    {
+      "id": "LoadSearch",
+      "snapshot": "8800fef42da12aa9714bca75b8d646e040a7660bfa9dd3f40a284f74ad331743",
+      "pageBytes": [
+        1928,
+        1956,
+        916
+      ],
+      "freshness": "declared inputs match",
+      "totalFacts": 32,
+      "trial": 2,
+      "arm": "candidate",
+      "source": "02033089851907dd19f7033580e1f1a06dba6f9a2f615f564c688dfef1993fc2",
+      "order": "collection Stops order Sequence ascending then Id ordinal"
+    },
+    {
+      "id": "LoadSearch",
+      "snapshot": "8bdcc03af59dd90d5e597595d3f31f02e639d593f9646561817fcaf0bb1063e3",
+      "pageBytes": [
+        1904,
+        1956,
+        916
+      ],
+      "freshness": "declared inputs match",
+      "totalFacts": 32,
+      "trial": 3,
+      "arm": "parent",
+      "source": "edf57d44e62130a36fc33d6013979fd98bee5a45252bc67d4a7d95073bbfa8fd",
+      "order": "collection Stops order Id ordinal"
+    },
+    {
+      "id": "LoadSearch",
+      "snapshot": "5c0f01ab559ebbb67d142c77e26085e497fef4ce716c178dd17d399bc6931439",
+      "pageBytes": [
+        1904,
+        1956,
+        916
+      ],
+      "freshness": "declared inputs match",
+      "totalFacts": 32,
+      "trial": 3,
+      "arm": "candidate",
+      "source": "68f8bac47f95218a7782adccd57a1ef1cff22238021a914fd400d38e535726a4",
+      "order": "collection Stops order Id ordinal"
+    }
+  ],
+  "approval": {
+    "submittedTree": "7c39a32b04586896167d83b4f16336a2d7da9aa5e2f163b742e54534c75ee65b",
+    "answers": [
+      {
+        "id": "partner",
+        "snapshot": "c81de3caec064ce968e0d86bd221e2dba434d791fb8664f328d7c0020b581fba",
+        "pageBytes": [
+          1179
+        ],
+        "freshness": "declared inputs match",
+        "firstPage": [
+          "source partner/reserve",
+          "approve-recovery process partner/approve-recovery grants [fulfillment.approve]",
+          "expire process partner/expire grants [fulfillment.write]",
+          "propose-recovery process partner/propose-recovery grants [fulfillment.write]",
+          "recovery-evidence entity read example/partner-recovery-incident/point-read grants [fulfillment.read]",
+          "reserve process partner/reserve grants [fulfillment.write]",
+          "reviews query partner/collections/reviews grants [fulfillment.read]",
+          "status entity read example/partner-reservation/point-read grants [fulfillment.read]",
+          "uses example/partner-recovery-incident/point-read (absent)",
+          "uses example/partner-reservation/point-read (absent)",
+          "uses partner/approve-recovery (exact)",
+          "uses partner/collections/reviews (absent)",
+          "uses partner/expire (exact)",
+          "uses partner/propose-recovery (exact)",
+          "uses partner/reserve (exact)"
+        ],
+        "totalFacts": 15
+      },
+      {
+        "id": "partner/approve-recovery",
+        "snapshot": "c81de3caec064ce968e0d86bd221e2dba434d791fb8664f328d7c0020b581fba",
+        "pageBytes": [
+          1983,
+          1432
+        ],
+        "freshness": "declared inputs match",
+        "firstPage": [
+          "source partner/approve-recovery",
+          "consumer partner (exact)",
+          "root transaction requires ReadCommitted",
+          "entry #14. Follow edges from entry. Labels identify nodes.",
+          "#13 read example/partner-recovery-incident/point-read to #3",
+          "#14 read example/partner-reservation/point-read to #1",
+          "#16 transition partner-recovery/approve to #17",
+          "#17 transition partner-reservation/recover to #15",
+          "#1 if (result(#14).Entity Eq null) to #2",
+          "#1 otherwise to #13",
+          "#3 if (result(#13).Entity Eq null) to #4",
+          "#3 otherwise to #5",
+          "#5 if (result(#13).Entity.ProposedBy Eq process.input.Actor) to #6",
+          "#5 otherwise to #7",
+          "#7 if (result(#13).Entity.ApprovedBy Ne \"\") to #8",
+          "#7 otherwise to #11",
+          "#8 if (result(#13).Entity.ApprovedBy Eq process.input.Actor) to #9",
+          "#8 otherwise to #10",
+          "#11 if ((result(#14).Entity.Reference Ne process.input.Reference) Or (result(#14).Entity.RecoveryState Ne \"NeedsReview\")) to #12",
+          "#11 otherwise to #16",
+          "#2 return \"UnknownOrder\"",
+          "#4 return \"Conflict\"",
+          "#6 return \"Forbidden\"",
+          "#9 return \"Accepted\"",
+          "#10 return \"Conflict\"",
+          "#12 return \"Conflict\"",
+          "#15 return \"Accepted\"",
+          "#1 node cohesive.processes.authoring.identities/v1/body/choice-0/node",
+          "#2 node cohesive.processes.authoring.identities/v1/body/choice-0/true/return-0/node",
+          "#3 node cohesive.processes.authoring.identities/v1/body/choice-1/node",
+          "#4 node cohesive.processes.authoring.identities/v1/body/choice-1/true/return-0/node",
+          "#5 node cohesive.processes.authoring.identities/v1/body/choice-2/node",
+          "#6 node cohesive.processes.authoring.identities/v1/body/choice-2/true/return-0/node"
+        ],
+        "totalFacts": 48
+      },
+      {
+        "id": "partner-reservation/recover",
+        "snapshot": "c81de3caec064ce968e0d86bd221e2dba434d791fb8664f328d7c0020b581fba",
+        "pageBytes": [
+          742
+        ],
+        "freshness": "declared inputs match",
+        "firstPage": [
+          "source partner-reservation/recover",
+          "consumer partner/approve-recovery (exact)",
+          "guard partner-reservation/recover/body/auto/requires/1 ((RecoveryState Eq \"NeedsReview\") And (RecoveryKey Eq \"\"))",
+          "guard partner-reservation/recover/body/auto/requires/2 ((Reference Eq parameter ExpiredReference) And (parameter Key Ne \"\"))",
+          "set RecoveryKey = parameter Key",
+          "outcome Applied"
+        ],
+        "totalFacts": 6
+      },
+      {
+        "id": "partner-inventory/requests/recover",
+        "snapshot": "c81de3caec064ce968e0d86bd221e2dba434d791fb8664f328d7c0020b581fba",
+        "pageBytes": [
+          635
+        ],
+        "freshness": "declared inputs match",
+        "firstPage": [
+          "source integration-model:partner-inventory/requests/recover",
+          "retry StableIdentity, ambiguous Reconcile, unresolved Escalate",
+          "retention 1.00:00:00, duplicate ReusePriorDisposition, late Observe, stale Reject",
+          "terminal receipt",
+          "Delivery worker bindings are outside the request contract."
+        ],
+        "totalFacts": 5
+      }
+    ],
+    "stale": "stale",
+    "changed": "src/Fulfillment.Application/PartnerReservationEndpoints.cs",
+    "stalePageBytes": [
+      1238
+    ]
+  }
+}

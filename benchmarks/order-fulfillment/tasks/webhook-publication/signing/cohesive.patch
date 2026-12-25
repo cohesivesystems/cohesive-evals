@@ -1,0 +1,49 @@
+--- a/src/Fulfillment.Application/Subscribers.cs
++++ b/src/Fulfillment.Application/Subscribers.cs
+@@ -1,10 +1,17 @@
+ using System.Text.Json;
++using Cohesive.Integrations.Authoring;
+
+ namespace Fulfillment.Application;
+
+ // Provisioned at startup. A preference can only narrow the host's grant.
+ public sealed record Subscriber(string Id, Uri Url, string[] Granted, string[] Requested)
+ {
++    WebhookSigningKey? signingKey;
++
++    public WebhookDelivery<TEntity, TFact> Bind<TEntity, TFact>(WebhookDelivery<TEntity, TFact> webhook)
++        where TEntity : notnull where TFact : notnull =>
++        signingKey is null ? webhook : webhook.SignWith(signingKey);
++
+     public bool Accepts(string topic) => Granted.Contains(topic) && Requested.Contains(topic);
+
+     public static Subscriber[] Load(IConfiguration configuration)
+@@ -20,6 +27,8 @@
+                 subscriber.Url.Scheme is not ("http" or "https") ||
+                 subscriber.Granted is null || subscriber.Requested is null)
+                 throw new InvalidOperationException("Invalid webhook subscription.");
++        Credentials.Bind(configuration, subscribers, (subscriber, label, bytes) =>
++            subscriber.signingKey = new WebhookSigningKey(label, bytes));
+         return subscribers;
+     }
+ }
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -22,13 +22,13 @@
+ {
+     if (subscriber.Accepts("shipment"))
+         builder.Services.AddPostgresWebhook(
+-            shipping.Ship.Subscribe(subscriber.Id == "customer" ? "customer" : $"ship/{subscriber.Id}", shipping.Shipped)
+-                .ToWebhook(subscriber.Url, (eventId, fact) => new { eventId, fact.OrderId, fact.Quantity, fact.Remaining }),
++            subscriber.Bind(shipping.Ship.Subscribe(subscriber.Id == "customer" ? "customer" : $"ship/{subscriber.Id}", shipping.Shipped)
++                .ToWebhook(subscriber.Url, (eventId, fact) => new { eventId, fact.OrderId, fact.Quantity, fact.Remaining })),
+             sp => sp.GetRequiredService<FulfillmentBackend>().Shipments);
+     if (subscriber.Accepts("draft-cancelled"))
+         builder.Services.AddPostgresWebhook(
+-            shipping.Cancel.Subscribe($"cancel/{subscriber.Id}", shipping.Cancelled)
+-                .ToWebhook(subscriber.Url, (eventId, fact) => new { eventId, fact.OrderId, status = "Cancelled" }),
++            subscriber.Bind(shipping.Cancel.Subscribe($"cancel/{subscriber.Id}", shipping.Cancelled)
++                .ToWebhook(subscriber.Url, (eventId, fact) => new { eventId, fact.OrderId, status = "Cancelled" })),
+             sp => sp.GetRequiredService<FulfillmentBackend>().Shipments);
+ }
+ builder.Services.AddSingleton<OperationQueue>();

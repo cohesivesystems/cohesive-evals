@@ -1,0 +1,45 @@
+--- a/src/Fulfillment.Application/PartnerReservationEndpoints.cs
++++ b/src/Fulfillment.Application/PartnerReservationEndpoints.cs
+@@ -12,7 +12,7 @@
+ namespace Fulfillment.Application;
+
+ [JsonConverter(typeof(JsonStringEnumConverter<PartnerAdmission>))]
+-internal enum PartnerAdmission { Accepted, Conflict, UnknownOrder }
++internal enum PartnerAdmission { Accepted, Conflict, UnknownOrder, Forbidden }
+
+ [Process("partner/reserve", "1", AtomicIsolation = ProcessIsolation.ReadCommitted)]
+ internal sealed partial class Reserve(FulfillmentDomain domain) : ProcessModel<ReservePartner, PartnerAdmission>
+@@ -61,10 +61,17 @@
+     public PartnerApi(FulfillmentDomain domain, string site, ICurrentMembershipDirectory membership)
+     {
+         const string route = "/orders/{id}/partner-reservation";
++        const string incident = "/orders/{id}/partner-recovery/{reference}";
++        string[] segments = ["id", "reference"];
++        RecoveryCommand Command(SubjectRouteValues path, PrincipalRef caller) =>
++            new(path["id"], path["reference"], RecoveryIncident.Key(path), site, caller.Id,
++                $"fulfillment-recovery-{Guid.NewGuid():N}");
++
+         var reserve = new Reserve(domain);
+         var service = Service.Define(new("partner"), new("1"), reserve.Provenance)
+             .Subjects<PartnerAdmission>(new("fulfillment.write"), TimeSpan.FromSeconds(5), r => r
+                 .Accepted(PartnerAdmission.Accepted)
++                .Forbidden(PartnerAdmission.Forbidden)
+                 .Conflict(PartnerAdmission.Conflict)
+                 .NotFound(PartnerAdmission.UnknownOrder),
+                 read: new("fulfillment.read"),
+@@ -76,6 +83,15 @@
+             .Post("expire", "/orders/{id}/partner-expiries", new ReceivePartnerExpiry(domain),
+                 (string id, PartnerExpiryInput body) =>
+                     new ExpirePartner(id, body.Reference, $"fulfillment-replacement-{Guid.NewGuid():N}"))
++            .PostAs("propose", incident + "/propose",
++                new ProposeRecovery(domain), segments, Command)
++            .PostAs("approve", incident + "/approve",
++                new ApproveRecovery(domain), segments, Command, write: new("fulfillment.approve"),
++                participant: ParticipantGrant.On(domain.Incidents, domain.Approve,
++                    row => row.ProposedBy, new("fulfillment.write")))
++            .Get("evidence", incident, domain.Incidents,
++                row => new RecoveryEvidence(row.ProposedBy, row.ApprovedBy == "" ? null : row.ApprovedBy),
++                segments, RecoveryIncident.Key)
+             .Get("status", route, domain.PartnerReservations,
+                 row => PartnerReservationView.FromReservation(row))
+             .GetMany("reviews", "/partner-recovery-reviews", domain.PartnerReservations,

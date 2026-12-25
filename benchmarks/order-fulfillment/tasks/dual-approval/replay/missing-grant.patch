@@ -1,0 +1,13 @@
+--- a/src/Fulfillment.Application/PartnerReservationEndpoints.cs
++++ b/src/Fulfillment.Application/PartnerReservationEndpoints.cs
+@@ -86,9 +86,7 @@
+             .PostAs("propose", incident + "/propose",
+                 new ProposeRecovery(domain), segments, Command)
+             .PostAs("approve", incident + "/approve",
+-                new ApproveRecovery(domain), segments, Command, write: new("fulfillment.approve"),
+-                participant: ParticipantGrant.On(domain.Incidents, domain.Approve,
+-                    row => row.ProposedBy, new("fulfillment.write")))
++                new ApproveRecovery(domain), segments, Command, write: new("fulfillment.approve"))
+             .Get("evidence", incident, domain.Incidents,
+                 row => new RecoveryEvidence(row.ProposedBy, row.ApprovedBy == "" ? null : row.ApprovedBy),
+                 segments, RecoveryIncident.Key)

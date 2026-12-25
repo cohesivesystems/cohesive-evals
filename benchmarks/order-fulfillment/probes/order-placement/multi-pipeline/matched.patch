@@ -1,0 +1,27 @@
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -197,6 +197,6 @@
+         var stores = new Dictionary<string, PairStore>
+         {
+-            ["sdk"] = new SdkPair(db),
+-            ["serial"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.Sequential),
++            ["sdk"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.PipelinedLockedUpdates),
++            ["batched"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations),
+             ["ef"] = new EfPair(db), ["csharp"] = new RawPair(db)
+         };
+@@ -223,5 +223,5 @@
+             {
+                 trial, count, rounds, warmups, timeout, checks, frequency = Stopwatch.Frequency,
+-                strategies = new { sdk = "Atomic", serial = "Sequential", ef = "EF Core", csharp = "Npgsql" }, samples
++                strategies = new { sdk = "Pipelined", batched = "Batched", ef = "EF Core", csharp = "Npgsql" }, samples
+             }));
+         }
+--- a/TwoLines.cs
++++ b/TwoLines.cs
+@@ -52,5 +52,5 @@
+     readonly EphemeralProcessExecutor executor;
+
+-    internal SdkPair(NpgsqlDataSource db, PostgresAtomicWriteMode mode = PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations)
++    internal SdkPair(NpgsqlDataSource db, PostgresAtomicWriteMode mode)
+     {
+         var storage = SdkStore.BindStorage(db);

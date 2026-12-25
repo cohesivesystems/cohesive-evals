@@ -108,6 +108,6 @@ def main():
   (args.output/'report.json').write_text(json.dumps(report,indent=2)+'\n')
   print(json.dumps(report,indent=2))
  finally:
-  if started:subprocess.run(['docker','rm','-f',name],stdout=subprocess.DEVNULL,check=True)
+  if started:subprocess.run(['docker','rm','-fv',name],stdout=subprocess.DEVNULL,check=True)
 
 if __name__=='__main__':main()

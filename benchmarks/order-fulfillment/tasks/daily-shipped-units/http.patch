@@ -1,0 +1,18 @@
+--- a/src/Fulfillment.Application/ActivityFixture.cs
++++ b/src/Fulfillment.Application/ActivityFixture.cs
+@@ -19,6 +19,7 @@
+         {
+             var pattern = (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText?.TrimStart('/');
+             if (pattern is null || !(pattern.EndsWith("/activity", StringComparison.Ordinal)
++                || pattern == "reports/shipped-units"
+                 || pattern.Contains("/revisions/", StringComparison.Ordinal)
+                 || (HttpMethods.IsPost(http.Request.Method) && pattern.StartsWith("orders/{id}/", StringComparison.Ordinal))))
+             {
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -37,4 +37,5 @@
+ }
+ HostSetup.Configure(app);
++app.MapGet("/reports/shipped-units", DailyShipments.Read);
+ // The local fixture has one host-provided identity/scope. It exposes no seed,
+ // reset or arbitrary SQL route, and never derives identity from request JSON.

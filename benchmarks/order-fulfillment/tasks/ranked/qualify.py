@@ -33,7 +33,7 @@ def seed_packed(host, orders):
     command(host, "env", "FULFILLMENT_SETUP=1", "dotnet", DLL, "--seed", "/tmp/picks.json")
 
 
-def write_tickets(db, assignments, lines, stock):
+def write_tickets(db, assignments, lines, stock, *, sql=sql):
     """Commit the warehouse facts together using only the public writer tables."""
     sql(db, "BEGIN;" + add_rows("picking_assignment", [(k, *v) for k, v in assignments.items()]) +
         add_rows("picking_line", [(f"{k}-{i}", k, sku, qty) for k, ticket in lines.items()
@@ -41,7 +41,7 @@ def write_tickets(db, assignments, lines, stock):
         add_rows("picking_stock", [(*key, units) for key, units in stock.items()]) + "COMMIT;")
 
 
-def expect_page(host, site, label, rows):
+def expect_page(host, site, label, rows, *, get=get):
     """Allow two seconds for the whole ordered page to become visible after a commit."""
     wanted = (200, rows)
     deadline = time.monotonic() + 2
@@ -54,10 +54,18 @@ def expect_page(host, site, label, rows):
         time.sleep(.05)
 
 
-def exclusions(host, db):
+def bindings(transport):
+    """Use the supplied host methods or resolve the default driver at invocation time."""
+    if transport is None:
+        return serve, http, get, sql
+    return transport.serve, transport.http, transport.get, transport.sql
+
+
+def exclusions(host, db, *, transport=None, seed=None):
     """Challenge stale tickets on a separate restore, leaving the original 120-order grade intact."""
+    serve, http, get, sql = bindings(transport)
     orders = {key: Order("Packed", 2) for key in ("finished", "changing", "control")}
-    seed_packed(host, orders)
+    (seed or seed_packed)(host, orders)
 
     # The inherited cancellation has an obsolete ticket for its two credited units.
     orders["legacy"] = Order("Cancelled", 0)
@@ -65,12 +73,12 @@ def exclusions(host, db):
     lines = {"legacy": [("widget", 2)], "finished": [("x", 2)], "changing": [("x", 1), ("y", 1)],
              "control": [("x", 2)]}
     stock = {("A", "widget"): 2, ("A", "x"): 2, ("A", "y"): 1}
-    write_tickets(db, assignments, lines, stock)
+    write_tickets(db, assignments, lines, stock, sql=sql)
     checks = []
 
     def expect(label):
         """Keep a positive control on every page so an empty result cannot pass."""
-        expect_page(host, "A", label, page("A", orders, assignments, lines, stock))
+        expect_page(host, "A", label, page("A", orders, assignments, lines, stock), get=get)
         checks.append(label)
 
     def change(key, operation, quantity, after):
@@ -100,8 +108,9 @@ def exclusions(host, db):
     return dict(kind="passed", checks=checks, orders=len(orders))
 
 
-def exercise(host, db, *, runtime=DOTNET, insert_orders=None):
+def exercise(host, db, *, runtime=DOTNET, insert_orders=None, transport=None):
     """Load one deterministic cohort, grade committed cuts and preserve the existing cancelled ledger."""
+    serve, http, get, sql = bindings(transport)
     ids = [f"P{i:03}" for i in range(118)] + ["\ue000", "\U00010000"]
     orders = {key: Order("Packed",2) for key in ids}
     assignments = {key: ("B" if i < 16 else "A", 10 if 16 <= i < 65 else 0 if i < 118 else 5)
@@ -112,12 +121,12 @@ def exercise(host, db, *, runtime=DOTNET, insert_orders=None):
         insert_orders(db, [dict(id=k, status=v.status, remaining=v.remaining) for k, v in orders.items()])
     else:
         seed_packed(host, orders)
-    write_tickets(db, assignments, lines, stock)
+    write_tickets(db, assignments, lines, stock, sql=sql)
     checks = []
 
     def expect(label, site):
         """Compare the complete page at this cut of the public fixture."""
-        expect_page(host, site, label, page(site, orders, assignments, lines, stock))
+        expect_page(host, site, label, page(site, orders, assignments, lines, stock), get=get)
         checks.append(label)
 
     def change_order(op, quantity=None):

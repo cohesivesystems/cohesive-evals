@@ -21,23 +21,32 @@ def write(node, *args, payload=None):
 
 
 @contextmanager
-def warehouse_cosmos(host, tool, archive, digest):
-    """Restore and compare every logical document on a private NoSQL source with a separate tooling container."""
-    if hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
-        raise ValueError("Warehouse Cosmos archive hash differs from the checkpoint")
+def cosmos_emulator(host, image=IMAGE):
+    """Run one isolated emulator on the host's loopback and fail if readiness expires."""
     if subprocess.check_output(["docker","inspect","-f","{{.HostConfig.NetworkMode}}",host],text=True).strip() != "none":
         raise ValueError("Cosmos fixture requires an isolated warehouse")
     cosmos = "warehouse-cosmos-" + secrets.token_hex(6)
-    runner = "cosmos-writer-" + secrets.token_hex(6)
     subprocess.run(["docker", "run", "-d", "--name", cosmos, "--network", "container:" + host,
                     "-e","PORT=59841","-e","PROTOCOL=https","-e","GATEWAY_PUBLIC_ENDPOINT=https://localhost:59841",
-                    "-e","ENABLE_EXPLORER=false","-e","ENABLE_TELEMETRY=false",IMAGE], check=True,stdout=subprocess.DEVNULL)
+                    "-e","ENABLE_EXPLORER=false","-e","ENABLE_TELEMETRY=false",image], check=True,stdout=subprocess.DEVNULL)
     try:
         until = time.monotonic() + 90
         while subprocess.run(["docker","exec",cosmos,"curl","-sf","http://localhost:8080/ready"],capture_output=True).returncode:
             if time.monotonic() >= until:
                 raise RuntimeError("Cosmos readiness deadline")
             time.sleep(.2)
+        yield cosmos
+    finally:
+        subprocess.run(["docker","rm","-fv",cosmos],check=True,stdout=subprocess.DEVNULL)
+
+
+@contextmanager
+def warehouse_cosmos(host, tool, archive, digest):
+    """Restore and compare every logical document on a private NoSQL source with a separate tooling container."""
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
+        raise ValueError("Warehouse Cosmos archive hash differs from the checkpoint")
+    runner = "cosmos-writer-" + secrets.token_hex(6)
+    with cosmos_emulator(host):
         subprocess.run(["docker","run","-d","--name",runner,"--network","container:"+host,
                         "--read-only","--tmpfs","/tmp","-v",f"{tool}:/fixture:ro",SDK,"sleep","infinity"],
                        check=True,stdout=subprocess.DEVNULL)
@@ -51,5 +60,3 @@ def warehouse_cosmos(host, tool, archive, digest):
             yield runner
         finally:
             subprocess.run(["docker","rm","-fv",runner],check=True,stdout=subprocess.DEVNULL)
-    finally:
-        subprocess.run(["docker","rm","-fv",cosmos],check=True,stdout=subprocess.DEVNULL)

@@ -1,7 +1,10 @@
 # Benchmark layout
 
+The [evaluation plan](EVALUATION-PLAN.md) describes how to sample tasks, measure invariant preservation and test proposed SDK improvements.
+
 | Family | Question | Start here |
 |---|---|---|
+| [Load Lifecycle](load-lifecycle/README.md) | Can a change preserve reservations, quantities and search results across loads? | [First obligations](load-lifecycle/obligations.md) |
 | [Order fulfillment](order-fulfillment/README.md) | Can an author evolve a working application while preserving earlier obligations? | [Task graph](order-fulfillment/sequences/TASK-GRAPH.md) |
 | [SDK discovery](sdk-discovery/README.md) | Can an author find and use the SDK for one business requirement? | [Fulfillment panel](sdk-discovery/domains/order-fulfillment/tasks) |
 | [Relations](../relations/protocol.md) | Can an author change a data mapping correctly? | [Sequence](../relations/sequence) |

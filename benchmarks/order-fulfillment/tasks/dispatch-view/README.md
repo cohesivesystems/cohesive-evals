@@ -2,6 +2,8 @@
 
 [Issue #129](https://github.com/cohesivesystems/cohesive-evals/issues/129) · [Author contract](task.md) · [Warehouse verifier](verify_view.py)
 
+The [Lean/Rust reference](lean-rust/SUBMISSION.md) qualifies the same dispatch schedule on a carried PostgreSQL checkpoint using transactional publication. Its maintainer run is separate from the authoring trials.
+
 Three participants inherited an order with one unit authorized and two remaining, plus an unrelated unheld order with four units. The host offered logical PostgreSQL replication and a fixture-only position key. The first successful read must contain the carried value. Each committed writer change has a three-second visibility deadline.
 
 All three fresh participants reached the token cap and returned 404 for the carried order's new endpoint. The conventional author submitted the trigger-backed projection store but left it unwired. Both native submissions made no application change.

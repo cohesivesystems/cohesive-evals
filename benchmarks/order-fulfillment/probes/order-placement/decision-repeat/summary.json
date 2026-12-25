@@ -1,0 +1,170 @@
+{
+  "runtime": {
+    "postgres": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+    "dotnet": [
+      "Microsoft.AspNetCore.App 10.0.13 [/usr/share/dotnet/shared/Microsoft.AspNetCore.App]",
+      "Microsoft.NETCore.App 10.0.13 [/usr/share/dotnet/shared/Microsoft.NETCore.App]"
+    ]
+  },
+  "strategies": {
+    "sdk": "BindAtomic",
+    "csharp": "Npgsql"
+  },
+  "cases": {
+    "single": {
+      "p50Us": {
+        "csharp": 619.72925,
+        "sdk": 754.75025,
+        "pairedRatio": 1.2186464486772643,
+        "faster": 0,
+        "pairs": 36,
+        "trials": [
+          1.2139369576142482,
+          1.217215380336695,
+          1.2204402391222158
+        ]
+      },
+      "p99Us": {
+        "csharp": 1175.354,
+        "sdk": 1374.667,
+        "pairedRatio": 1.2388272869596717,
+        "faster": 2,
+        "pairs": 36,
+        "trials": [
+          1.1634934769714023,
+          1.2069108522023053,
+          1.2745694065441358
+        ]
+      },
+      "bytes": {
+        "csharp": 15166.3125,
+        "sdk": 79369.84375,
+        "pairedRatio": 5.232490204238031,
+        "faster": 0,
+        "pairs": 36,
+        "trials": [
+          5.231478697088239,
+          5.233997811952586,
+          5.232334579929321
+        ]
+      },
+      "ordersPerSecond": {
+        "csharp": 1540.2372010502013,
+        "sdk": 1271.9538951922252,
+        "pairedRatio": 0.8261569263609992
+      },
+      "medianRetriesAtP99": {
+        "csharp": 0.0,
+        "sdk": 0.0
+      },
+      "retries": {
+        "csharp": 0,
+        "sdk": 0
+      }
+    },
+    "parallel": {
+      "p50Us": {
+        "csharp": 1219.25025,
+        "sdk": 1447.156,
+        "pairedRatio": 1.1889540634662352,
+        "faster": 1,
+        "pairs": 36,
+        "trials": [
+          1.1765761699235084,
+          1.1888534513908853,
+          1.194923835676469
+        ]
+      },
+      "p99Us": {
+        "csharp": 1868.167,
+        "sdk": 2359.542,
+        "pairedRatio": 1.344451094986162,
+        "faster": 2,
+        "pairs": 36,
+        "trials": [
+          1.3618973578371851,
+          1.2270803677317486,
+          1.3119967890218645
+        ]
+      },
+      "bytes": {
+        "csharp": 15339.78125,
+        "sdk": 82251.1875,
+        "pairedRatio": 5.353499510346092,
+        "faster": 0,
+        "pairs": 36,
+        "trials": [
+          5.357036812135021,
+          5.362119530185955,
+          5.343845450103251
+        ]
+      },
+      "ordersPerSecond": {
+        "csharp": 6239.300987022058,
+        "sdk": 5202.64534892795,
+        "pairedRatio": 0.8274603822934543
+      },
+      "medianRetriesAtP99": {
+        "csharp": 0.0,
+        "sdk": 0.0
+      },
+      "retries": {
+        "csharp": 0,
+        "sdk": 0
+      }
+    },
+    "contended": {
+      "p50Us": {
+        "csharp": 922.1355,
+        "sdk": 1454.25025,
+        "pairedRatio": 1.6060936185218213,
+        "faster": 0,
+        "pairs": 36,
+        "trials": [
+          1.606899311379748,
+          1.6204504486086178,
+          1.5923726667824862
+        ]
+      },
+      "p99Us": {
+        "csharp": 109502.4995,
+        "sdk": 162478.813,
+        "pairedRatio": 1.4833155082450789,
+        "faster": 0,
+        "pairs": 36,
+        "trials": [
+          1.5043669189949282,
+          1.4998696041638842,
+          1.4667473789698833
+        ]
+      },
+      "bytes": {
+        "csharp": 32413.59375,
+        "sdk": 233839.96875,
+        "pairedRatio": 7.207362306018421,
+        "faster": 0,
+        "pairs": 36,
+        "trials": [
+          7.191550702652137,
+          7.235176693063369,
+          7.218605026427271
+        ]
+      },
+      "ordersPerSecond": {
+        "csharp": 1007.2478680601117,
+        "sdk": 698.2728555841902,
+        "pairedRatio": 0.6892141082392864
+      },
+      "medianRetriesAtP99": {
+        "csharp": 83.5,
+        "sdk": 95.0
+      },
+      "retries": {
+        "csharp": 14231,
+        "sdk": 16008
+      }
+    }
+  },
+  "sdk": "7f5ecf78e3d7a43298ef59ffa32bd44a47a0bd7e",
+  "placements": 27648
+}

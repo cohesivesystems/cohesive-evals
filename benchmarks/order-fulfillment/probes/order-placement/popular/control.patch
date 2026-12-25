@@ -1,0 +1,22 @@
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -176,4 +176,5 @@
+         string scenario, int trial, int round, int count)
+     {
++        Cohesive.Adapters.Postgres.PostgresPersistenceRegistration.DeferCreationEvaluation = arm == "batched";
+         bool shared = scenario != "ordered";
+         int pairs = shared ? Clients : Clients/2;
+@@ -228,5 +229,5 @@
+         {
+             ["sdk"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.PipelinedLockedUpdates),
+-            ["batched"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations),
++            ["batched"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.PipelinedLockedUpdates),
+             ["ef"] = new EfPair(db), ["csharp"] = new RawPair(db)
+         };
+@@ -253,5 +254,5 @@
+             {
+                 trial, count, rounds, warmups, timeout, checks, frequency = Stopwatch.Frequency,
+-                strategies = new { sdk = "Pipelined", batched = "Batched", ef = "EF Core", csharp = "Npgsql" }, samples
++                strategies = new { sdk = "Overlap", batched = "Deferred", ef = "EF Core", csharp = "Npgsql" }, samples
+             }));
+         }

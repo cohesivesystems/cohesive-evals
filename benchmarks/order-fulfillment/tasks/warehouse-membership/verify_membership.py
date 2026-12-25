@@ -486,10 +486,10 @@ SCENARIOS = {
 }
 
 
-def evaluate(run, name):
+def evaluate(run, name, scenarios=SCENARIOS):
     """Separate missing ordering evidence and infrastructure errors from behavioral counterexamples."""
     try:
-        return run(SCENARIOS[name], empty_partner=name == "reservation")
+        return run(scenarios[name], empty_partner=name == "reservation")
     except WrongObservation as error:
         result = error.result
         if result["assertion"].startswith(("pending.", "database-lock-")):
@@ -503,25 +503,25 @@ def evaluate(run, name):
         return dict(kind="setup", detail=type(error).__name__)
 
 
-def main():
+def main(scenarios=SCENARIOS):
     """Grade all scenarios, or isolate one failure on a new host."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path)
     parser.add_argument("archive", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("scenario", nargs="?", choices=SCENARIOS)
+    parser.add_argument("scenario", nargs="?", choices=scenarios)
     parser.add_argument("--conventional", action="store_true")
     args = parser.parse_args()
     global ROWS
     ROWS = "partner_reservations" if args.conventional else NATIVE
     migration = "--migrate-only=true" if args.conventional else "--migrate-only"
-    names = [args.scenario] if args.scenario else list(SCENARIOS)
+    names = [args.scenario] if args.scenario else list(scenarios)
     destination = args.output.parent if args.scenario else args.output
     destination.mkdir(parents=True, exist_ok=True)
     failed = False
     with access.application(args.work.resolve(), args.archive.resolve(), migration) as run:
         for name in names:
-            result = evaluate(run, name)
+            result = evaluate(run, name, scenarios)
             dump(args.output if args.scenario else args.output / f"{name}.json", result)
             print(name, result, flush=True)
             failed |= result["kind"] != "passed"
