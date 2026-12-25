@@ -1,0 +1,48 @@
+
+public sealed class FleetPools
+{
+    readonly Dictionary<string, AssignedUnit[]> loads = new(StringComparer.Ordinal);
+    readonly Dictionary<(bool Missing, string Name), Bucket> groups = new();
+
+    public void Replace(string loadId, Document? current)
+    {
+        if (loads.Remove(loadId, out var old))
+            foreach (var row in old) Adjust(row, -1);
+        if (current is null) return;
+        var rows = current.AdditionalEquipment.ToArray();
+        loads.Add(loadId, rows);
+        foreach (var row in rows) Adjust(row, 1);
+    }
+
+    void Adjust(AssignedUnit row, int delta)
+    {
+        var key = (row.Pool is null, row.Pool ?? "");
+        if (!groups.TryGetValue(key, out var bucket))
+            groups.Add(key, bucket = new Bucket());
+        bucket.Assignments += delta;
+        Count(bucket.Units, row.EquipmentId, delta);
+        if (row.TypeName is null) bucket.Unnamed += delta;
+        else Count(bucket.Types, row.TypeName, delta);
+        if (bucket.Assignments == 0) groups.Remove(key);
+    }
+
+    static void Count(Dictionary<string, int> counts, string key, int delta)
+    {
+        var next = counts.GetValueOrDefault(key) + delta;
+        if (next == 0) counts.Remove(key);
+        else counts[key] = next;
+    }
+
+    public IReadOnlyList<PoolSummary> Snapshot() => groups
+        .OrderBy(x => x.Key.Missing).ThenBy(x => x.Key.Name, StringComparer.Ordinal)
+        .Select(x => new PoolSummary(x.Key.Missing ? null : x.Key.Name, x.Value.Assignments,
+            x.Value.Units.Count, x.Value.Types.Count, x.Value.Unnamed)).ToArray();
+
+    sealed class Bucket
+    {
+        public int Assignments;
+        public int Unnamed;
+        public readonly Dictionary<string, int> Units = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, int> Types = new(StringComparer.Ordinal);
+    }
+}

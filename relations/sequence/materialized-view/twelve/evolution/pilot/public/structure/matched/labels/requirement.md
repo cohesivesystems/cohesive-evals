@@ -1,0 +1,7 @@
+## 16 · Dispatch label overrides
+
+Dispatchers now reuse short labels for pickup and delivery points. Each full Stop image carries optional DispatchLabelId (PostgreSQL stops.dispatch_label_id). PostgreSQL dispatch_labels has a stable primary key Id and a non-null Name. Labels can be shared, deleted, and recreated. A stop may reference a label that does not yet exist.
+
+For RouteSearch only, a visible visit's FacilityName uses the referenced label's Name if the label exists, even when the customer or facility is absent. An empty label is intentional. With no key or no matching label, keep the previous customer alias, then facility name, then null fallback. Keep the existing facility and alias dependencies even when masked. Search retains its previous display and must not query dispatch_labels or refresh for label events.
+
+The host delivers DispatchLabel changes to both outputs separately. RouteSearch must refresh exactly the distinct existing loads with a route-visible stop referencing that ID, including on first arrival or deletion. Respect owner paging, source bounds, and the two independent visibility rules. Read labels only for visible route stops on the current page. Stop moves, visibility changes and retargeting must update ownership, including absent targets. Stage 15's before/after owner rule still applies to Stop events on both outputs. Preserve both public constructors, projected DTOs and all other requirements.

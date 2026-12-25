@@ -35,7 +35,7 @@ def ready(container, *command):
     raise RuntimeError("Database readiness deadline")
 
 
-def exercise(stack, work, feed, output, arm, stage, *, node_mounts=(), extra_checks=(), mode="reference"):
+def exercise(stack, work, feed, output, arm, stage, *, node_mounts=(), extra_checks=(), mode="reference", reopen=False):
     """Run the trusted project in tmpfs with only the submitted source substituted."""
     pg = service(stack, "--network", "none", "-e", "POSTGRES_PASSWORD=fixture-only", IMAGE)
     network = f"container:{pg}"
@@ -70,7 +70,20 @@ def exercise(stack, work, feed, output, arm, stage, *, node_mounts=(), extra_che
             if kind == "runtime" and "NotSupportedException: Unrecognized source instrumentation" in log.read_text():
                 return dict(kind="unsupported")
             return dict(kind=kind, exitCode=result.returncode)
-    return classify(json.loads(log.read_text()), stage, extra_checks)
+    record = classify(json.loads(log.read_text()), stage, extra_checks)
+    if reopen and record["kind"] == "passed":
+        # Keep the isolated stores alive, but discard the first process's in-memory state.
+        log = output / "reopen.log"
+        with log.open("w") as stream:
+            result = subprocess.run(["docker", "exec", "-w", "/tmp/job", host, "timeout", "-k", "3",
+                                     "100", "dotnet", *operations["runtime"][:-1], "reopen"],
+                                    stdout=stream, stderr=subprocess.STDOUT, timeout=115)
+        if result.returncode:
+            return dict(kind="runtime", phase="reopen", exitCode=result.returncode)
+        record["reopened"] = json.loads(log.read_text()) == {"reopened": True}
+        if not record["reopened"]:
+            record["kind"] = "readback"
+    return record
 
 
 def classify(verdicts, stage, extra_checks=()):

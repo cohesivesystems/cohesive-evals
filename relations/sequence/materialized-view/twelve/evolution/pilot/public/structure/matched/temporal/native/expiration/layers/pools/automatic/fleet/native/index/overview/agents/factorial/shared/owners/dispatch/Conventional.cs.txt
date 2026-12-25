@@ -1,0 +1,49 @@
+    sealed class DispatchTotals
+    {
+        public int Loads;
+        public int Unnamed;
+        public int Shared;
+        public readonly Dictionary<string, int> Owners = new(StringComparer.Ordinal);
+    }
+
+    sealed record DispatchPart((string? Carrier, string? Pool) Key, int Unnamed, string[] Units);
+    readonly Dictionary<string, DispatchPart[]> dispatchLoads = new(StringComparer.Ordinal);
+    readonly Dictionary<(string? Carrier, string? Pool), DispatchTotals> dispatch = new();
+
+    void TrackDispatch(string id, Document? doc)
+    {
+        if (dispatchLoads.Remove(id, out var old)) AdjustDispatch(old, -1);
+        if (doc is null || doc.Stops.Count < 2 || doc.AdditionalEquipment.Count == 0) return;
+        var parts = doc.AdditionalEquipment.GroupBy(u => u.Pool).Select(g =>
+        {
+            var missing = g.Where(u => u.TypeName is null).Select(u => u.EquipmentId).ToArray();
+            return new DispatchPart((doc.CarrierName, g.Key), missing.Length, missing.Distinct().ToArray());
+        }).ToArray();
+        dispatchLoads.Add(id, parts);
+        AdjustDispatch(parts, 1);
+    }
+
+    void AdjustDispatch(DispatchPart[] parts, int delta)
+    {
+        foreach (var part in parts)
+        {
+            if (!dispatch.TryGetValue(part.Key, out var totals))
+                dispatch.Add(part.Key, totals = new DispatchTotals());
+            totals.Loads += delta;
+            totals.Unnamed += delta * part.Unnamed;
+            foreach (var unit in part.Units)
+            {
+                int count = totals.Owners.GetValueOrDefault(unit) + delta;
+                if (delta > 0 && count == 2) totals.Shared++;
+                if (delta < 0 && count == 1) totals.Shared--;
+                if (count == 0) totals.Owners.Remove(unit);
+                else totals.Owners[unit] = count;
+            }
+            if (totals.Loads == 0) dispatch.Remove(part.Key);
+        }
+    }
+
+    public IReadOnlyList<(string? Carrier, string? Pool, int Loads, int UnnamedAssignments, int SharedUnnamedUnits)>
+        Dispatch() => dispatch.OrderBy(p => p.Key.Carrier is null).ThenBy(p => p.Key.Carrier, StringComparer.Ordinal)
+            .ThenBy(p => p.Key.Pool is null).ThenBy(p => p.Key.Pool, StringComparer.Ordinal)
+            .Select(p => (p.Key.Carrier, p.Key.Pool, p.Value.Loads, p.Value.Unnamed, p.Value.Shared)).ToArray();

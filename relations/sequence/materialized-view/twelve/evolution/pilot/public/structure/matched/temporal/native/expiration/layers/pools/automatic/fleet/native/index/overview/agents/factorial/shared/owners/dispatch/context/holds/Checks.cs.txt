@@ -1,0 +1,111 @@
+
+    Next("EV-27-1");
+    manifestStops = null;
+    await Reset("""
+        truncate equipment_names,unit_names,market_names,equipment_pools,equipment_holds;
+        insert into stops(id,load_id,sequence,facility_id)
+            select k||i,k,i,'missing27' from unnest(array['A','B','C','D']) k cross join generate_series(1,2) i;
+        insert into equipment_pools values ('pe','e',0,'P',null),('pf','f',0,'P',null);
+        insert into equipment_holds values ('past','e',0,'Old',null),('repair','e',10,'',20),
+            ('later','e',40,'Inspect',null);
+        insert into equipment_assignments values
+            ('a','A','e',null,10),('b','A','e',null,20),('c','A','f',null,12),
+            ('d','B','e',null,15),('e','B','f',null,12),('f','C','e',null,30),
+            ('g','D','e',null,40),('h','D','e',null,null),('i','D','e',null,5),
+            ('j','gone','e',null,15);
+        """);
+    foreach (var id27 in new[]{"A","B","C","D"})
+        Stops(id27, new Visit(id27+"1",1,null), new Visit(id27+"2",2,null));
+    void State27(string? at10, string? at20, string? at15, string? at30, string? other = null)
+    {
+        Extra("A",new AssignedUnit("a","e",null,"P",at10),new AssignedUnit("b","e",null,"P",at20),
+            new AssignedUnit("c","f",null,"P",other));
+        Extra("B",new AssignedUnit("d","e",null,"P",at15),new AssignedUnit("e","f",null,"P",other));
+        Extra("C",new AssignedUnit("f","e",null,"P",at30));
+        Extra("D",new AssignedUnit("g","e",null,"P","Inspect"),new AssignedUnit("h","e",null),
+            new AssignedUnit("i","e",null,"P","Old"));
+    }
+    State27("",null,"",null);
+    await Build();
+    await using var holdSql27 = await live.OpenConnectionAsync();
+    var view27 = Open(holdSql27);
+    Require((await view27.GetAsync("A"))!.AdditionalEquipment.First().HoldReason == "", "hold at start");
+    await Verify();
+    await RouteBuild();
+    await VerifyRoutes();
+
+    Next("EV-27-2");
+    var consumer27 = New25();
+    var dispatch27 = Report26(consumer27.Put);
+    async Task Deliver27(params string[] ids)
+    {
+        foreach (var id in ids)
+            consumer27.Put(id, await view27.GetAsync(id));
+        var available = expected.Values.Select(d => d with {
+            AdditionalEquipment = d.AdditionalEquipment.Where(a => a.HoldReason is null).ToArray() });
+        Require(dispatch27().SequenceEqual(Oracle26(available)), "dispatch hold eligibility");
+        Require(consumer27.Read().SequenceEqual(Oracle24(expected.Values)) &&
+            consumer27.Alerts().SequenceEqual(Oracle25(expected.Values)), "holds leaked into prior reports");
+    }
+    await Deliver27("A","B","C","D");
+    var saved27 = dispatch27();
+    Require(saved27.SequenceEqual(new (string?,string?,int,int,int)[] {
+        (null,"P",3,4,2), (null,null,1,1,0) }), "initial dispatch totals");
+
+    Next("EV-27-3");
+    var hold27 = new EquipmentHold("repair","e",10,"",20);
+    var wide27 = hold27 with { Name="Repair", ExpiresAt=31 };
+    await Sql("update equipment_holds set name='Repair',expires_at=31 where id='repair'; truncate writes; insert into faults values ('C')");
+    try
+    {
+        await view27.ApplyAsync(hold27,wide27);
+        throw new Mismatch("missed hold rollback");
+    }
+    catch (PostgresException error) when (error.SqlState == "P0166") { }
+    Require((await Keys("select root from writes")).Length == 0, "partial hold refresh");
+    await Verify();
+    await Sql("truncate faults");
+    State27("Repair","Repair","Repair","Repair");
+    await Change(hold27,wide27,"A","B","C");
+    await Deliver27("A","B","C");
+    await RouteChange(hold27,wide27);
+
+    Next("EV-27-4");
+    await Sql("update equipment_holds set name='',expires_at=20 where id='repair'");
+    State27("",null,"",null);
+    await Change(wide27,hold27,"A","B","C");
+    await Deliver27("A","B","C");
+    await Change(hold27,hold27,"A","B");
+    await Deliver27("A","B");
+    Require(saved27.SequenceEqual(dispatch27()), "restored dispatch");
+
+    Next("EV-27-5");
+    var transfer27 = hold27 with { EquipmentId="f", Name="Service" };
+    await Sql("update equipment_holds set equipment_id='f',name='Service' where id='repair'");
+    State27("Old","Old","Old","Old","Service");
+    await Change(hold27,transfer27,"A","B","C");
+    await Deliver27("A","B","C");
+    Require(saved27.Count == 2 && saved27[0].Item5 == 2, "retained snapshot after move");
+    await RouteChange(hold27,transfer27);
+
+    Next("EV-27-6");
+    var from27 = new EquipmentAssignment("c","A","f",null,12);
+    var to27 = from27 with { LoadId="C", AssignedAt=20 };
+    await Sql("update equipment_assignments set load_id='C',assigned_at=20 where id='c'");
+    Extra("A",new AssignedUnit("a","e",null,"P","Old"),new AssignedUnit("b","e",null,"P","Old"));
+    Extra("C",new AssignedUnit("c","f",null,"P"),new AssignedUnit("f","e",null,"P","Old"));
+    await Change(from27,to27,"A","C");
+    await Deliver27("A","C");
+
+    Next("EV-27-7");
+    await Sql("delete from equipment_holds where id='repair'");
+    Extra("B",new AssignedUnit("d","e",null,"P","Old"),new AssignedUnit("e","f",null,"P"));
+    await Change(transfer27,null,"B","C");
+    await Deliver27("B","C");
+    await Sql("insert into equipment_holds values ('repair','f',10,'Service',20)");
+    Extra("B",new AssignedUnit("d","e",null,"P","Old"),new AssignedUnit("e","f",null,"P","Service"));
+    await Change(null,transfer27,"B","C");
+    await Deliver27("B","C");
+    await Publish();
+    await RouteBuild();
+    await VerifyRoutes();

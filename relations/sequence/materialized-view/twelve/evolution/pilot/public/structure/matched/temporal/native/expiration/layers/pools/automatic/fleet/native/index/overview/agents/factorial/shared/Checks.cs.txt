@@ -1,0 +1,73 @@
+
+    Next("EV-25-1");
+    var method25 = fleetType!.GetMethod("Contention", Type.EmptyTypes);
+    Require(method25 is { IsStatic:false } &&
+        method25.ReturnType == typeof(IReadOnlyList<(string?, int, int)>), "Contention contract");
+    (Action<string, Document?> Put, Func<IReadOnlyList<PoolSummary>> Read,
+        Func<IReadOnlyList<(string?, int, int)>> Alerts) New25()
+    {
+        var f = Fleet();
+        return (f.Put, f.Read, method25!.CreateDelegate<Func<IReadOnlyList<(string?, int, int)>>>(f.Put.Target));
+    }
+    (string?, int, int)[] Oracle25(IEnumerable<Document> docs) => docs
+        .SelectMany(d => d.AdditionalEquipment.Select(a => (d.Id, a.Pool, a.EquipmentId)))
+        .GroupBy(a => a.Pool).OrderBy(g => g.Key is null).ThenBy(g => g.Key, StringComparer.Ordinal)
+        .Select(g => (g.Key, g.Select(a => a.Id).Distinct().Count(),
+            g.GroupBy(a => a.EquipmentId).Count(units => units.Select(a => a.Id).Distinct().Count() >= 2)))
+        .ToArray();
+    var test25 = New25();
+    Require(test25.Alerts().Count == 0, "initial alerts");
+
+    Next("EV-25-2");
+    var rows25 = new[] { shared24, shared24 with { AssignmentId = "2" }, new AssignedUnit("3","E",null,""),
+        new AssignedUnit("4","e","Type","Red"), new AssignedUnit("5","E",null,"red"), new AssignedUnit("6","Z",null,null) };
+    var a25 = Load24("A", rows25.ToArray());
+    test25.Put("A", Load24("A", rows25));
+    rows25[2] = shared24 with { EquipmentId = "other" };
+    Require(test25.Alerts().SequenceEqual(Oracle25([a25])) &&
+        test25.Read().SequenceEqual(Oracle24([a25])), "one owner with repeated assignments");
+
+    Next("EV-25-3");
+    var b25 = Load24("a", shared24 with { TypeName = "van" }, new AssignedUnit("2","E","T","Red"),
+        new AssignedUnit("3","E","T","RED"), new AssignedUnit("4","e",null,"red"), new AssignedUnit("6","Z","Y",null));
+    var c25 = Load24("C", shared24, new AssignedUnit("2","e","X","Red"));
+    test25.Put("a", b25);
+    test25.Put("a", b25);
+    var saved25 = test25.Alerts();
+    Require(saved25.SequenceEqual(Oracle25([a25,b25])), "two owners and ordinal keys");
+    test25.Put("C", c25);
+    Require(test25.Alerts().SequenceEqual(Oracle25([a25,b25,c25])), "third owner");
+    Next("EV-25-4");
+    test25.Put("a", null);
+    test25.Put("a", null);
+    Require(test25.Alerts().SequenceEqual(Oracle25([a25,c25])), "third to second");
+    var moved25 = Load24("A", new AssignedUnit("1","E",null,"Red"));
+    test25.Put("A", moved25);
+    Require(test25.Read().SequenceEqual(Oracle24([moved25,c25])) &&
+        test25.Alerts().SequenceEqual(Oracle25([moved25,c25])), "move below threshold");
+    test25.Put("C", Load24("C"));
+    test25.Put("A", null);
+    Require(test25.Alerts().Count == 0 && saved25.SequenceEqual(Oracle25([a25,b25])), "retained alerts");
+
+    Next("EV-25-5");
+    var many25 = New25();
+    foreach (var doc25 in state24) many25.Put(doc25.Id, doc25);
+    var corrections25 = Enumerable.Range(0,288).Select(i => Generate24(i,2)).ToArray();
+    var expected25 = new Dictionary<int,(string?, int, int)[]>();
+    for (int i=0; i<288; i++) {
+        state24[i] = corrections25[i];
+        if (i%32==31) expected25.Add(i, Oracle25(state24));
+    }
+    long bytes25 = 0;
+    for (int i=0; i<288; i++) {
+        if (i==32) bytes25 = GC.GetAllocatedBytesForCurrentThread();
+        many25.Put(corrections25[i].Id, corrections25[i]);
+        var alerts25 = many25.Alerts();
+        _ = many25.Read();
+        if (expected25.TryGetValue(i,out var wanted25))
+            Require(alerts25.SequenceEqual(wanted25), "incremental sharing");
+    }
+    bytes25 = GC.GetAllocatedBytesForCurrentThread() - bytes25;
+    Require(test25.Alerts().Count == 0, "independent instances");
+    Next("EV-25-6");
+    Require(bytes25 <= 16*1024*1024, "both reads allocation limit");

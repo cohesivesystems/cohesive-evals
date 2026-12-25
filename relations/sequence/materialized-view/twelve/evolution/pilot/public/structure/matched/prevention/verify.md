@@ -1,0 +1,1 @@
+Review your implementation and build it with dotnet build. Offline .NET 10 packages are available in /feed. Make any corrections you think necessary. Only Search.cs is submitted. There is no grader feedback. Finish with a short summary of your checks and any remaining concerns.

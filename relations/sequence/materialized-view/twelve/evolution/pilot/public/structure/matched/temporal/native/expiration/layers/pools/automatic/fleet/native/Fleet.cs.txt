@@ -1,0 +1,18 @@
+
+public sealed class FleetPools
+{
+    readonly IncrementalGroups<string, AssignedUnit, string?> groups = new(row => row.Pool);
+    readonly Func<IReadOnlyList<PoolSummary>> snapshot;
+
+    public FleetPools()
+    {
+        var units = groups.CountDistinct(row => row.EquipmentId);
+        var types = groups.CountDistinct(row => row.TypeName);
+        var unnamed = groups.CountWhere(row => row.TypeName is null);
+        snapshot = () => groups.Snapshot((pool, g) =>
+            new PoolSummary(pool, g.Count, g[units], g[types], g[unnamed]));
+    }
+
+    public void Replace(string loadId, Document? current) => groups.Replace(loadId, current?.AdditionalEquipment);
+    public IReadOnlyList<PoolSummary> Snapshot() => snapshot();
+}

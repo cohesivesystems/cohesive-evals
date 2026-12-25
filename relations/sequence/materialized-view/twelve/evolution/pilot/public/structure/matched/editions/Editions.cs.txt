@@ -1,0 +1,119 @@
+
+    Next("EV-18-1");
+    await Reset("""
+        truncate dispatch_labels, label_editions;
+        update loads set manifest_edition=case when id='B' then 'v2' else 'v1' end;
+        insert into dispatch_labels values ('g','Live');
+        insert into label_editions values ('old','v1','g','Issued'), ('alt','v2','g',''),
+            ('other','v2','h','Other'), ('noise','v3','g','Wrong');
+        insert into label_editions select 'noise-'||i,'unused-'||i,'g','Wrong' from generate_series(1,101) i;
+        insert into label_editions select 'extra-'||i,'v1','extra-'||i,'Wrong' from generate_series(1,101) i;
+        insert into stops values
+            ('a','A',1,'X',false,false,'g'), ('a2','A',2,'X',false,false,'g'),
+            ('a3','A',3,'X',false,false,'h'), ('b','B',1,'X',false,false,'g'),
+            ('c','C',1,'X',true,false,'g'), ('d','D',1,'X',false,false,'g'),
+            ('held','D',2,'X',true,true,'h');
+        """);
+    manifestStops = expected.Keys.ToDictionary(k => k, _ => Array.Empty<Visit>());
+    Stops("A",new Visit("a",1,"Depot"),new Visit("a2",2,"Depot"),new Visit("a3",3,"Depot"));
+    Stops("B",new Visit("b",1,"Depot"));
+    Stops("D",new Visit("d",1,"Depot"));
+    void IssuedA(string? g, string? h) =>
+        Manifest("A",new Visit("a",1,g),new Visit("a2",2,g),new Visit("a3",3,h));
+    void IssuedOne(string key, string? value) =>
+        Manifest(key,new Visit(key.ToLowerInvariant(),1,value));
+    void MainIndependent() => Require(!probe.Queries.Any(q => q.Sql.Contains("label_editions")),
+        "main consulted label editions");
+    IssuedA("Issued","Depot");
+    IssuedOne("B","");
+    IssuedOne("C","Issued");
+    IssuedOne("D","Issued");
+    await Publish();
+    MainIndependent();
+    await RouteBuild();
+    await VerifyRoutes();
+
+    Next("EV-18-2");
+    var issued = new LabelEdition("old","v1","g","Issued");
+    var fixedName = issued with { Name = "Corrected" };
+    await Sql("update label_editions set name='Corrected' where id='old'");
+    IssuedA("Corrected","Depot");
+    IssuedOne("C","Corrected");
+    IssuedOne("D","Corrected");
+    await Change(issued,fixedName);
+    MainIndependent();
+    await RouteChange(issued,fixedName,"A","C","D");
+    await Sql("delete from dispatch_labels where id='g'");
+    await RouteChange(new DispatchLabel("g","Live"),null,"A","B","C","D");
+
+    Next("EV-18-3");
+    var archiveH = new LabelEdition("new","v1","h","Warehouse");
+    await Sql("insert into label_editions values('new','v1','h','Warehouse')");
+    IssuedA("Corrected","Warehouse");
+    await RouteChange(null,archiveH,"A");
+    await Sql("delete from label_editions where id='new'");
+    IssuedA("Corrected","Depot");
+    await RouteChange(archiveH,null,"A");
+    await Sql("insert into dispatch_labels values ('g','Now')");
+    await RouteChange(null,new DispatchLabel("g","Now"),"A","B","C","D");
+
+    Next("EV-18-4");
+    var movedEdition = fixedName with { LabelId="h" };
+    await Sql("update label_editions set label_id='h' where id='old'");
+    IssuedA("Now","Corrected");
+    IssuedOne("C","Now");
+    IssuedOne("D","Now");
+    await RouteChange(fixedName,movedEdition,"A","C","D");
+    var toSecond = movedEdition with { Edition="v2", LabelId="g" };
+    await Sql("delete from label_editions where id='alt'");
+    IssuedOne("B","Now");
+    await RouteChange(new LabelEdition("alt","v2","g",""),null,"B");
+    await Sql("update label_editions set edition='v2',label_id='g' where id='old'");
+    IssuedA("Now","Depot");
+    IssuedOne("B","Corrected");
+    await RouteChange(movedEdition,toSecond,"A","B");
+
+    Next("EV-18-5");
+    var oldLoad = new Load("C","ref-C",null,null,null,"v1");
+    var reissued = oldLoad with { ManifestEdition="v2" };
+    await Sql("update loads set manifest_edition='v2' where id='C'");
+    IssuedOne("C","Corrected");
+    await Change(oldLoad,reissued,"C");
+    MainIndependent();
+    await RouteChange(oldLoad,reissued,"C");
+    await Sql("insert into label_editions values ('again','v1','g','First')");
+    IssuedA("First","Depot");
+    IssuedOne("D","First");
+    await RouteChange(null,new LabelEdition("again","v1","g","First"),"A","D");
+
+    Next("EV-18-6");
+    var prevStop = new Stop("c","C",1,"X",true,false,"g");
+    var nextStop = prevStop with { LoadId="D", Sequence=2, DispatchLabelId="h" };
+    await Sql("update stops set load_id='D',sequence=2,dispatch_label_id='h' where id='c'");
+    Manifest("C");
+    Manifest("D",new Visit("d",1,"First"),new Visit("c",2,"Depot"));
+    await Change(prevStop,nextStop);
+    await RouteChange(prevStop,nextStop,"C","D");
+    await Sql("update label_editions set name='Late' where id='old'");
+    IssuedOne("B","Late");
+    await RouteChange(toSecond,toSecond with { Name="Late" },"B");
+    await Sql("insert into label_editions values('new','v1','h','Warehouse')");
+    IssuedA("First","Warehouse");
+    Manifest("D",new Visit("d",1,"First"),new Visit("c",2,"Warehouse"));
+    await RouteChange(null,archiveH,"A","D");
+    await Publish();
+    MainIndependent();
+    await RouteBuild();
+    await VerifyRoutes();
+
+    Next("EV-18-7");
+    var issuedA = new Load("A","ref-A",null,null,null,"v1");
+    await Sql("update loads set manifest_edition=null where id='A'");
+    IssuedA("Now","Depot");
+    await Change(issuedA,issuedA with { ManifestEdition=null },"A");
+    await RouteChange(issuedA,issuedA with { ManifestEdition=null },"A");
+    await Sql("delete from label_editions where id='new'");
+    Manifest("D",new Visit("d",1,"First"),new Visit("c",2,"Depot"));
+    await RouteChange(archiveH,null,"D");
+    await RouteBuild();
+    await VerifyRoutes();

@@ -1,0 +1,86 @@
+    Next("EV-16-1");
+    await Reset("""
+        insert into customers(id,name) values ('c','Dispatch');
+        update loads set customer_id='c';
+        insert into facility_aliases values ('ax','c','X','Alias');
+        insert into dispatch_labels values ('g','Gate'), ('blank','');
+        insert into stops values
+          ('a','A',1,'X',false,false,'g'), ('a2','A',2,'X',false,false,'g'),
+          ('b','B',1,'X',true,false,'g'), ('b2','B',2,'gone',true,false,'blank'),
+          ('c','C',1,'gone',false,false,'g'), ('c2','C',2,'X',false,false,'late'),
+          ('d','D',1,'X',false,true,'g');
+        """);
+    foreach (var id in expected.Keys) expected[id] = expected[id] with { CustomerName = "Dispatch" };
+    manifestStops = expected.Keys.ToDictionary(k => k, _ => Array.Empty<Visit>());
+    Stops("A",new Visit("a",1,"Alias"),new Visit("a2",2,"Alias"));
+    Stops("C",new Visit("c",1,null),new Visit("c2",2,"Alias"));
+    Stops("D",new Visit("d",1,"Alias"));
+    void NoLabelReads() => Require(probe.Queries.All(q => !q.Sql.Contains("dispatch_labels")),
+        "main queried dispatch labels");
+    void GateNames(string? label, string late)
+    {
+        Manifest("A",new Visit("a",1,label ?? "Alias"),new Visit("a2",2,label ?? "Alias"));
+        Manifest("B",new Visit("b",1,label ?? "Alias"),new Visit("b2",2,""));
+        Manifest("C",new Visit("c",1,label),new Visit("c2",2,late));
+    }
+    GateNames("Gate","Alias");
+    await Publish();
+    NoLabelReads();
+    await RouteBuild();
+    await VerifyRoutes();
+
+    Next("EV-16-2");
+    var lateLabel = new DispatchLabel("late","Bay");
+    await Sql("insert into dispatch_labels values ('late','Bay')");
+    GateNames("Gate","Bay");
+    await Change(null,lateLabel);
+    NoLabelReads();
+    await RouteChange(null,lateLabel,"C");
+    var gate = new DispatchLabel("g","Gate");
+    var renamedGate = gate with { Name = "West" };
+    await Sql("update dispatch_labels set name='West' where id='g'");
+    GateNames("West","Bay");
+    await RouteChange(gate,renamedGate,"A","B","C");
+    await Change(gate,renamedGate);
+    NoLabelReads();
+
+    Next("EV-16-3");
+    await Sql("delete from dispatch_labels where id='g'");
+    GateNames(null,"Bay");
+    await RouteChange(renamedGate,null,"A","B","C");
+    await Change(renamedGate,null);
+    await Sql("insert into dispatch_labels values ('g','Gate')");
+    GateNames("Gate","Bay");
+    await RouteChange(null,gate,"A","B","C");
+
+    Next("EV-16-4");
+    var fromC = new Stop("c","C",1,"gone",false,false,"g");
+    var toD = fromC with { LoadId="D", Sequence=3, DispatchLabelId="late", Cancelled=true };
+    await Sql("update stops set load_id='D', sequence=3, dispatch_label_id='late', cancelled=true where id='c'");
+    Stops("C",new Visit("c2",2,"Alias"));
+    Manifest("C",new Visit("c2",2,"Bay"));
+    Manifest("D",new Visit("c",3,"Bay"));
+    await Change(fromC,toD,"C");
+    await RouteChange(fromC,toD,"C","D");
+    await Sql("update dispatch_labels set name='West' where id='g'");
+    Manifest("A",new Visit("a",1,"West"),new Visit("a2",2,"West"));
+    Manifest("B",new Visit("b",1,"West"),new Visit("b2",2,""));
+    await RouteChange(gate,renamedGate,"A","B");
+    await Sql("delete from dispatch_labels where id='late'");
+    Manifest("C",new Visit("c2",2,"Alias"));
+    Manifest("D",new Visit("c",3,null));
+    await RouteChange(lateLabel,null,"C","D");
+
+    Next("EV-16-5");
+    await Sql("update facility_aliases set name='New' where id='ax'");
+    Stops("A",new Visit("a",1,"New"),new Visit("a2",2,"New"));
+    Stops("C",new Visit("c2",2,"New"));
+    Stops("D",new Visit("d",1,"New"));
+    Manifest("C",new Visit("c2",2,"New"));
+    var priorGateAlias = new FacilityAlias("ax","c","X","Alias");
+    await Change(priorGateAlias,priorGateAlias with { Name="New" },"A","C","D");
+    await RouteChange(priorGateAlias,priorGateAlias with { Name="New" },"A","B","C");
+    await Publish();
+    NoLabelReads();
+    await RouteBuild();
+    await VerifyRoutes();
