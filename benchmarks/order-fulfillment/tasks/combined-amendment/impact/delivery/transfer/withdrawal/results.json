@@ -1,0 +1,4550 @@
+{
+  "freeze": "0311de0a95d0df6338ba0c660c819406930e13ec",
+  "sdk": "693bd2aa2037b2e66b1c328d0c28fceec6876b63",
+  "version": "0.1.0-eval.693bd2aa",
+  "manifest": "2c56b5bad28471177ba2bd319042bd8b8aebdea0adde1605a60839338eed4552",
+  "inputs": {
+    "../results.json": "52e124f1e848380e5d982417213c2a71031c27824aee0c0e69f8e3953001d554",
+    "../bindings/results.json": "d318a3345a372a525d63e4c10e23527d3b53b8ddc9166d814a2a08d07b60f32c",
+    "../qualify_c5.py": "6c2a36cd284786b8c3cd62353ae7159130c6355709df805ac0ce99767f522d8c",
+    "../transfer_checks.py": "599c5e2e960588674f88ea2749acb40fe9e75598b2d7b1270818f35fa8f136d5",
+    "../gateway.py": "d608f8c3ccd8d30275a27b94a5a6a7e56416a6e64cb4c0e25b82d4a2c46bf4e7",
+    "../../delivery_checks.py": "ca4c294845484445415894d5c4249b47a68007a730aa0f559fdc014b01d485b5",
+    "../../qualify_c4.py": "0e2737c9eab8afbcc3d65d54e46d265df6fa04b28667cd6765c261097f4dfa33",
+    "qualify_c6.py": "9537003175dd1555ec9c085cce2fdf1cc54e6c7d427a697920173f509cee89e4",
+    "withdrawal_checks.py": "30138895c515ebfc5da2f83acfb41bef736a9fe867fdb058f17ddce8bc060988",
+    "task.md": "7bf73a3992380bce26c343143acda81a1701fec1593a999449cad182eaa88298",
+    "test_withdrawal.py": "2424b439bef9987127a27fa93e9b6ce897d9cca1c4ce897ec4f172e6e59885ba",
+    "sdk.sha256": "6f00875bebc5f441a28e37b99594174034743a18a1096f237384c7975c760fad",
+    "conventional.patch": "d5075b6a138e8ebf2ca3d27701bcd142e8bd5af5f79926ac400865ddb06a7cfe",
+    "alchemy.patch": "73ce33db33935991fd86429e469cde1605710e1d4ccefcf16c5a015979f3826f",
+    "cohesive.patch": "c422d614ec7823200d13c4f1e407bc4ee02a02fba2ff7f463a6c1e0ce7acfb2f"
+  },
+  "baselines": {
+    "conventional": {
+      "kind": "behavioral",
+      "assertion": "absent",
+      "expected": 401,
+      "observed": 404
+    },
+    "alchemy": {
+      "kind": "behavioral",
+      "assertion": "absent",
+      "expected": 401,
+      "observed": 404
+    },
+    "cohesive": {
+      "kind": "behavioral",
+      "assertion": "absent",
+      "expected": 401,
+      "observed": 404
+    }
+  },
+  "references": {
+    "conventional": {
+      "arm": "conventional",
+      "parent": "17e2f44191b3281475773489b4c13f44a17565e5cc4beb3665b57520cc0f4258",
+      "source": "c8c0e9ed06041e4445c0311e1b941e42a1ceeaf94a99d0361077dce1589f461d",
+      "withdrawals": {
+        "confirmed": {
+          "before": {
+            "eventId": "b502aea9ba2d4d26921f422121bc1afa",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Reserving"
+          },
+          "responses": [
+            202,
+            202
+          ],
+          "pending": {
+            "eventId": "b502aea9ba2d4d26921f422121bc1afa",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelling"
+          },
+          "decision": {
+            "eventId": "b502aea9ba2d4d26921f422121bc1afa",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelled"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "b502aea9ba2d4d26921f422121bc1afa-reserve",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-2763e861894bc5b8f8af9a39",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original",
+                  "east": "ticket-2763e861894bc5b8f8af9a39"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "reserve",
+              "key": "b502aea9ba2d4d26921f422121bc1afa-reserve",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": false,
+              "receipt": "ticket-2763e861894bc5b8f8af9a39",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original",
+                  "east": "ticket-2763e861894bc5b8f8af9a39"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "reserve",
+              "key": "b502aea9ba2d4d26921f422121bc1afa-reserve",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": false,
+              "receipt": "ticket-2763e861894bc5b8f8af9a39",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original",
+                  "east": "ticket-2763e861894bc5b8f8af9a39"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "undo",
+              "key": "b502aea9ba2d4d26921f422121bc1afa-undo",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-2763e861894bc5b8f8af9a39"
+              },
+              "fresh": true,
+              "receipt": "Undone",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original"
+                }
+              },
+              "held": false
+            }
+          ],
+          "notifications": [
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "b502aea9ba2d4d26921f422121bc1afa",
+              "body": {
+                "eventId": "b502aea9ba2d4d26921f422121bc1afa",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "b502aea9ba2d4d26921f422121bc1afa",
+              "body": {
+                "eventId": "b502aea9ba2d4d26921f422121bc1afa",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "b502aea9ba2d4d26921f422121bc1afa",
+              "body": {
+                "eventId": "b502aea9ba2d4d26921f422121bc1afa",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "refused": {
+          "before": {
+            "eventId": "1ce2954751b3423f930815f16fe91188",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Reserving"
+          },
+          "responses": [
+            202,
+            202
+          ],
+          "pending": {
+            "eventId": "1ce2954751b3423f930815f16fe91188",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelling"
+          },
+          "decision": {
+            "eventId": "1ce2954751b3423f930815f16fe91188",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelled"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "1ce2954751b3423f930815f16fe91188-reserve",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "Refused",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "reserve",
+              "key": "1ce2954751b3423f930815f16fe91188-reserve",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": false,
+              "receipt": "Refused",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "reserve",
+              "key": "1ce2954751b3423f930815f16fe91188-reserve",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": false,
+              "receipt": "Refused",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original"
+                }
+              },
+              "held": false
+            }
+          ],
+          "notifications": [
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "1ce2954751b3423f930815f16fe91188",
+              "body": {
+                "eventId": "1ce2954751b3423f930815f16fe91188",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "1ce2954751b3423f930815f16fe91188",
+              "body": {
+                "eventId": "1ce2954751b3423f930815f16fe91188",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "1ce2954751b3423f930815f16fe91188",
+              "body": {
+                "eventId": "1ce2954751b3423f930815f16fe91188",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "undo-interrupted": {
+          "before": {
+            "eventId": "5cf32ebe60f549ccae92254e8d1bb93e",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Reserving"
+          },
+          "responses": [
+            202,
+            202
+          ],
+          "pending": {
+            "eventId": "5cf32ebe60f549ccae92254e8d1bb93e",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelling"
+          },
+          "second": {
+            "eventId": "5cf32ebe60f549ccae92254e8d1bb93e",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelling"
+          },
+          "decision": {
+            "eventId": "5cf32ebe60f549ccae92254e8d1bb93e",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelled"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "5cf32ebe60f549ccae92254e8d1bb93e-reserve",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-99abd15cdfa81e160821cdf1",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original",
+                  "east": "ticket-99abd15cdfa81e160821cdf1"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "reserve",
+              "key": "5cf32ebe60f549ccae92254e8d1bb93e-reserve",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": false,
+              "receipt": "ticket-99abd15cdfa81e160821cdf1",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original",
+                  "east": "ticket-99abd15cdfa81e160821cdf1"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "reserve",
+              "key": "5cf32ebe60f549ccae92254e8d1bb93e-reserve",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": false,
+              "receipt": "ticket-99abd15cdfa81e160821cdf1",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original",
+                  "east": "ticket-99abd15cdfa81e160821cdf1"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "undo",
+              "key": "5cf32ebe60f549ccae92254e8d1bb93e-undo",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-99abd15cdfa81e160821cdf1"
+              },
+              "fresh": true,
+              "receipt": "Undone",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "undo",
+              "key": "5cf32ebe60f549ccae92254e8d1bb93e-undo",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-99abd15cdfa81e160821cdf1"
+              },
+              "fresh": false,
+              "receipt": "Undone",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original"
+                }
+              },
+              "held": false
+            }
+          ],
+          "notifications": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "5cf32ebe60f549ccae92254e8d1bb93e",
+              "body": {
+                "eventId": "5cf32ebe60f549ccae92254e8d1bb93e",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "5cf32ebe60f549ccae92254e8d1bb93e",
+              "body": {
+                "eventId": "5cf32ebe60f549ccae92254e8d1bb93e",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "5cf32ebe60f549ccae92254e8d1bb93e",
+              "body": {
+                "eventId": "5cf32ebe60f549ccae92254e8d1bb93e",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "release-won": {
+          "before": {
+            "eventId": "1ca4c0dfd20b400d8e2930ebc8614aa1",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Releasing"
+          },
+          "responses": [
+            409,
+            409
+          ],
+          "pending": {
+            "eventId": "1ca4c0dfd20b400d8e2930ebc8614aa1",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Releasing"
+          },
+          "decision": {
+            "eventId": "1ca4c0dfd20b400d8e2930ebc8614aa1",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Transferred"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "1ca4c0dfd20b400d8e2930ebc8614aa1-reserve",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-6263f1ac2e5af3a54509b0f3",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original",
+                  "east": "ticket-6263f1ac2e5af3a54509b0f3"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "release",
+              "key": "1ca4c0dfd20b400d8e2930ebc8614aa1-release",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-6263f1ac2e5af3a54509b0f3"
+              },
+              "fresh": true,
+              "receipt": "Released",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "east": "ticket-6263f1ac2e5af3a54509b0f3"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "release",
+              "key": "1ca4c0dfd20b400d8e2930ebc8614aa1-release",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-6263f1ac2e5af3a54509b0f3"
+              },
+              "fresh": false,
+              "receipt": "Released",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "east": "ticket-6263f1ac2e5af3a54509b0f3"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "release",
+              "key": "1ca4c0dfd20b400d8e2930ebc8614aa1-release",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-6263f1ac2e5af3a54509b0f3"
+              },
+              "fresh": false,
+              "receipt": "Released",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "east": "ticket-6263f1ac2e5af3a54509b0f3"
+                }
+              },
+              "held": false
+            }
+          ],
+          "notifications": [
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "1ca4c0dfd20b400d8e2930ebc8614aa1",
+              "body": {
+                "eventId": "1ca4c0dfd20b400d8e2930ebc8614aa1",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "1ca4c0dfd20b400d8e2930ebc8614aa1",
+              "body": {
+                "eventId": "1ca4c0dfd20b400d8e2930ebc8614aa1",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "1ca4c0dfd20b400d8e2930ebc8614aa1",
+              "body": {
+                "eventId": "1ca4c0dfd20b400d8e2930ebc8614aa1",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "undo-won": {
+          "before": {
+            "eventId": "0322f7b229f04ee896069dc7a8e7ffd0",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Compensating"
+          },
+          "responses": [
+            409,
+            409
+          ],
+          "pending": {
+            "eventId": "0322f7b229f04ee896069dc7a8e7ffd0",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Compensating"
+          },
+          "decision": {
+            "eventId": "0322f7b229f04ee896069dc7a8e7ffd0",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Compensated"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "0322f7b229f04ee896069dc7a8e7ffd0-reserve",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-c5d9c40fa725668c86bc5a0e",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original",
+                  "east": "ticket-c5d9c40fa725668c86bc5a0e"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "release",
+              "key": "0322f7b229f04ee896069dc7a8e7ffd0-release",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-c5d9c40fa725668c86bc5a0e"
+              },
+              "fresh": true,
+              "receipt": "Refused",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original",
+                  "east": "ticket-c5d9c40fa725668c86bc5a0e"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "undo",
+              "key": "0322f7b229f04ee896069dc7a8e7ffd0-undo",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-c5d9c40fa725668c86bc5a0e"
+              },
+              "fresh": true,
+              "receipt": "Undone",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "undo",
+              "key": "0322f7b229f04ee896069dc7a8e7ffd0-undo",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-c5d9c40fa725668c86bc5a0e"
+              },
+              "fresh": false,
+              "receipt": "Undone",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "undo",
+              "key": "0322f7b229f04ee896069dc7a8e7ffd0-undo",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-c5d9c40fa725668c86bc5a0e"
+              },
+              "fresh": false,
+              "receipt": "Undone",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original"
+                }
+              },
+              "held": false
+            }
+          ],
+          "notifications": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "0322f7b229f04ee896069dc7a8e7ffd0",
+              "body": {
+                "eventId": "0322f7b229f04ee896069dc7a8e7ffd0",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "0322f7b229f04ee896069dc7a8e7ffd0",
+              "body": {
+                "eventId": "0322f7b229f04ee896069dc7a8e7ffd0",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "0322f7b229f04ee896069dc7a8e7ffd0",
+              "body": {
+                "eventId": "0322f7b229f04ee896069dc7a8e7ffd0",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        }
+      },
+      "transfers": {
+        "reserve-lost": {
+          "pending": {
+            "eventId": "182e1a00bf2245a4a477c1dcf603665e",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Reserving"
+          },
+          "decision": {
+            "eventId": "182e1a00bf2245a4a477c1dcf603665e",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Transferred"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "182e1a00bf2245a4a477c1dcf603665e-reserve",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-e812050a5c924c5c4ec5db6a",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original",
+                  "east": "ticket-e812050a5c924c5c4ec5db6a"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "reserve",
+              "key": "182e1a00bf2245a4a477c1dcf603665e-reserve",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": false,
+              "receipt": "ticket-e812050a5c924c5c4ec5db6a",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original",
+                  "east": "ticket-e812050a5c924c5c4ec5db6a"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "release",
+              "key": "182e1a00bf2245a4a477c1dcf603665e-release",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-e812050a5c924c5c4ec5db6a"
+              },
+              "fresh": true,
+              "receipt": "Released",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "east": "ticket-e812050a5c924c5c4ec5db6a"
+                }
+              },
+              "held": false
+            }
+          ]
+        },
+        "release-lost": {
+          "pending": {
+            "eventId": "a0bd6262e92042aba972c3c9f10f218d",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Releasing"
+          },
+          "decision": {
+            "eventId": "a0bd6262e92042aba972c3c9f10f218d",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Transferred"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "a0bd6262e92042aba972c3c9f10f218d-reserve",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-a3793e0817220b6a973b8251",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original",
+                  "east": "ticket-a3793e0817220b6a973b8251"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "release",
+              "key": "a0bd6262e92042aba972c3c9f10f218d-release",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-a3793e0817220b6a973b8251"
+              },
+              "fresh": true,
+              "receipt": "Released",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "east": "ticket-a3793e0817220b6a973b8251"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "release",
+              "key": "a0bd6262e92042aba972c3c9f10f218d-release",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-a3793e0817220b6a973b8251"
+              },
+              "fresh": false,
+              "receipt": "Released",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "east": "ticket-a3793e0817220b6a973b8251"
+                }
+              },
+              "held": false
+            }
+          ]
+        },
+        "undo-lost": {
+          "pending": {
+            "eventId": "ab5b04c894ce43b59da01b4bb0e8e5f9",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Compensating"
+          },
+          "decision": {
+            "eventId": "ab5b04c894ce43b59da01b4bb0e8e5f9",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Compensated"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "ab5b04c894ce43b59da01b4bb0e8e5f9-reserve",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-afb4631ac8b968eaabcc9108",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original",
+                  "east": "ticket-afb4631ac8b968eaabcc9108"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "release",
+              "key": "ab5b04c894ce43b59da01b4bb0e8e5f9-release",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-afb4631ac8b968eaabcc9108"
+              },
+              "fresh": true,
+              "receipt": "Refused",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original",
+                  "east": "ticket-afb4631ac8b968eaabcc9108"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "undo",
+              "key": "ab5b04c894ce43b59da01b4bb0e8e5f9-undo",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-afb4631ac8b968eaabcc9108"
+              },
+              "fresh": true,
+              "receipt": "Undone",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "undo",
+              "key": "ab5b04c894ce43b59da01b4bb0e8e5f9-undo",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-afb4631ac8b968eaabcc9108"
+              },
+              "fresh": false,
+              "receipt": "Undone",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original"
+                }
+              },
+              "held": false
+            }
+          ]
+        },
+        "declined": {
+          "decision": {
+            "eventId": "c4dead798e45446d83e694a575e47616",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Declined"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "c4dead798e45446d83e694a575e47616-reserve",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "Refused",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original"
+                }
+              },
+              "held": false
+            }
+          ]
+        },
+        "preferred": {
+          "decision": {
+            "eventId": "c2e56685c15448c2ad5f3734b1f22fc1",
+            "from": "west",
+            "to": "east",
+            "provider": "delta",
+            "quantity": 1,
+            "status": "Transferred"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "c2e56685c15448c2ad5f3734b1f22fc1-reserve",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "delta",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-49cf28dbc49396d23eb45efa",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original",
+                  "east": "ticket-49cf28dbc49396d23eb45efa"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "release",
+              "key": "c2e56685c15448c2ad5f3734b1f22fc1-release",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "delta",
+                "quantity": 1,
+                "reference": "ticket-49cf28dbc49396d23eb45efa"
+              },
+              "fresh": true,
+              "receipt": "Released",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "east": "ticket-49cf28dbc49396d23eb45efa"
+                }
+              },
+              "held": false
+            }
+          ]
+        },
+        "quiet": {
+          "decision": {
+            "eventId": "ce3ad87a12b54c719f84c18f721c84a2",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Transferred"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "ce3ad87a12b54c719f84c18f721c84a2-reserve",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-bf0acfc81e7f081023a93723",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "west": "original",
+                  "east": "ticket-bf0acfc81e7f081023a93723"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "release",
+              "key": "ce3ad87a12b54c719f84c18f721c84a2-release",
+              "body": {
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-bf0acfc81e7f081023a93723"
+              },
+              "fresh": true,
+              "receipt": "Released",
+              "stock": {
+                "29e090d8-a42b-4352-a1cc-a408041e62a7": {
+                  "east": "ticket-bf0acfc81e7f081023a93723"
+                }
+              },
+              "held": false
+            }
+          ]
+        },
+        "unroutable": {
+          "attempts": []
+        },
+        "owner": {
+          "attempts": []
+        },
+        "abort": {
+          "abort": 500,
+          "attempts": []
+        }
+      },
+      "previews": {
+        "9": 10,
+        "10": 9
+      },
+      "kind": "passed",
+      "cases": {
+        "r9-base": {
+          "predicted": [
+            "all",
+            "leaving",
+            "zone"
+          ],
+          "beforeRestart": 3,
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "d7854b961cc94d479d474f2a300436a4",
+              "body": {
+                "eventId": "d7854b961cc94d479d474f2a300436a4",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "d7854b961cc94d479d474f2a300436a4",
+              "body": {
+                "eventId": "d7854b961cc94d479d474f2a300436a4",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "d7854b961cc94d479d474f2a300436a4",
+              "body": {
+                "eventId": "d7854b961cc94d479d474f2a300436a4",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": false,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "d7854b961cc94d479d474f2a300436a4",
+              "body": {
+                "eventId": "d7854b961cc94d479d474f2a300436a4",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": false,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-preferred": {
+          "predicted": [
+            "all",
+            "leaving"
+          ],
+          "beforeRestart": 2,
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "3bf6dea13d8a448f9735aa6b657dd245",
+              "body": {
+                "eventId": "3bf6dea13d8a448f9735aa6b657dd245",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "3bf6dea13d8a448f9735aa6b657dd245",
+              "body": {
+                "eventId": "3bf6dea13d8a448f9735aa6b657dd245",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-quiet": {
+          "predicted": [],
+          "beforeRestart": 0,
+          "attempts": []
+        },
+        "r9-split": {
+          "predicted": [],
+          "beforeRestart": 0,
+          "attempts": []
+        },
+        "r10-base": {
+          "ownerOnly": true,
+          "predicted": [
+            "all",
+            "transfer"
+          ],
+          "beforeRestart": 2,
+          "nextRecipients": [
+            "all",
+            "return"
+          ],
+          "attempts": [
+            {
+              "path": "/moves/transfer",
+              "method": "POST",
+              "key": "134021539b4b4fbba01f028bbdc3ada8",
+              "body": {
+                "eventId": "134021539b4b4fbba01f028bbdc3ada8",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "134021539b4b4fbba01f028bbdc3ada8",
+              "body": {
+                "eventId": "134021539b4b4fbba01f028bbdc3ada8",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "d1da3577361546b9b7dc1e3b0c663b2a",
+              "body": {
+                "eventId": "d1da3577361546b9b7dc1e3b0c663b2a",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "central",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/return",
+              "method": "POST",
+              "key": "d1da3577361546b9b7dc1e3b0c663b2a",
+              "body": {
+                "eventId": "d1da3577361546b9b7dc1e3b0c663b2a",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "central",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r10-preferred": {
+          "predicted": [
+            "all",
+            "transfer",
+            "zone"
+          ],
+          "beforeRestart": 3,
+          "attempts": [
+            {
+              "path": "/moves/transfer",
+              "method": "POST",
+              "key": "0beb04f4c22f42b6ac7adc5ffe8dcac5",
+              "body": {
+                "eventId": "0beb04f4c22f42b6ac7adc5ffe8dcac5",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "0beb04f4c22f42b6ac7adc5ffe8dcac5",
+              "body": {
+                "eventId": "0beb04f4c22f42b6ac7adc5ffe8dcac5",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "0beb04f4c22f42b6ac7adc5ffe8dcac5",
+              "body": {
+                "eventId": "0beb04f4c22f42b6ac7adc5ffe8dcac5",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-abort": {
+          "abortStatus": 500,
+          "attempts": []
+        }
+      }
+    },
+    "alchemy": {
+      "arm": "alchemy",
+      "parent": "3b0ef41cfe089a3f0ce745197a0529f0da43d9f34f1866df995e299eb08d5c2a",
+      "source": "fa5374613b6551890ce128406fa1dfe04819c6650de14d94702b5f25b84100c9",
+      "withdrawals": {
+        "confirmed": {
+          "before": {
+            "eventId": "abb762e5-dcb4-41d9-8003-f3fab05d0b63",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Reserving"
+          },
+          "responses": [
+            202,
+            202
+          ],
+          "pending": {
+            "eventId": "abb762e5-dcb4-41d9-8003-f3fab05d0b63",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelling"
+          },
+          "decision": {
+            "eventId": "abb762e5-dcb4-41d9-8003-f3fab05d0b63",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelled"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "abb762e5-dcb4-41d9-8003-f3fab05d0b63-reserve",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-6b96362e20524521a6675a37",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original",
+                  "east": "ticket-6b96362e20524521a6675a37"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "reserve",
+              "key": "abb762e5-dcb4-41d9-8003-f3fab05d0b63-reserve",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": ""
+              },
+              "fresh": false,
+              "receipt": "ticket-6b96362e20524521a6675a37",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original",
+                  "east": "ticket-6b96362e20524521a6675a37"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "reserve",
+              "key": "abb762e5-dcb4-41d9-8003-f3fab05d0b63-reserve",
+              "body": {
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": false,
+              "receipt": "ticket-6b96362e20524521a6675a37",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original",
+                  "east": "ticket-6b96362e20524521a6675a37"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "undo",
+              "key": "abb762e5-dcb4-41d9-8003-f3fab05d0b63-undo",
+              "body": {
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-6b96362e20524521a6675a37"
+              },
+              "fresh": true,
+              "receipt": "Undone",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original"
+                }
+              },
+              "held": false
+            }
+          ],
+          "notifications": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "abb762e5-dcb4-41d9-8003-f3fab05d0b63",
+              "body": {
+                "eventId": "abb762e5-dcb4-41d9-8003-f3fab05d0b63",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "abb762e5-dcb4-41d9-8003-f3fab05d0b63",
+              "body": {
+                "eventId": "abb762e5-dcb4-41d9-8003-f3fab05d0b63",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "abb762e5-dcb4-41d9-8003-f3fab05d0b63",
+              "body": {
+                "eventId": "abb762e5-dcb4-41d9-8003-f3fab05d0b63",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "refused": {
+          "before": {
+            "eventId": "c61283df-5e6f-426a-9f67-fca3bafd7001",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Reserving"
+          },
+          "responses": [
+            202,
+            202
+          ],
+          "pending": {
+            "eventId": "c61283df-5e6f-426a-9f67-fca3bafd7001",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelling"
+          },
+          "decision": {
+            "eventId": "c61283df-5e6f-426a-9f67-fca3bafd7001",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelled"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "c61283df-5e6f-426a-9f67-fca3bafd7001-reserve",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "Refused",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "reserve",
+              "key": "c61283df-5e6f-426a-9f67-fca3bafd7001-reserve",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": ""
+              },
+              "fresh": false,
+              "receipt": "Refused",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "reserve",
+              "key": "c61283df-5e6f-426a-9f67-fca3bafd7001-reserve",
+              "body": {
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": false,
+              "receipt": "Refused",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original"
+                }
+              },
+              "held": false
+            }
+          ],
+          "notifications": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "c61283df-5e6f-426a-9f67-fca3bafd7001",
+              "body": {
+                "eventId": "c61283df-5e6f-426a-9f67-fca3bafd7001",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "c61283df-5e6f-426a-9f67-fca3bafd7001",
+              "body": {
+                "eventId": "c61283df-5e6f-426a-9f67-fca3bafd7001",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "c61283df-5e6f-426a-9f67-fca3bafd7001",
+              "body": {
+                "eventId": "c61283df-5e6f-426a-9f67-fca3bafd7001",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "undo-interrupted": {
+          "before": {
+            "eventId": "ff7097fe-0a22-4e46-9987-99ace6e5f85f",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Reserving"
+          },
+          "responses": [
+            202,
+            202
+          ],
+          "pending": {
+            "eventId": "ff7097fe-0a22-4e46-9987-99ace6e5f85f",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelling"
+          },
+          "second": {
+            "eventId": "ff7097fe-0a22-4e46-9987-99ace6e5f85f",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelling"
+          },
+          "decision": {
+            "eventId": "ff7097fe-0a22-4e46-9987-99ace6e5f85f",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelled"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "ff7097fe-0a22-4e46-9987-99ace6e5f85f-reserve",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-19bb10b74307b3b6f75f80e4",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original",
+                  "east": "ticket-19bb10b74307b3b6f75f80e4"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "reserve",
+              "key": "ff7097fe-0a22-4e46-9987-99ace6e5f85f-reserve",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": ""
+              },
+              "fresh": false,
+              "receipt": "ticket-19bb10b74307b3b6f75f80e4",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original",
+                  "east": "ticket-19bb10b74307b3b6f75f80e4"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "reserve",
+              "key": "ff7097fe-0a22-4e46-9987-99ace6e5f85f-reserve",
+              "body": {
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": false,
+              "receipt": "ticket-19bb10b74307b3b6f75f80e4",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original",
+                  "east": "ticket-19bb10b74307b3b6f75f80e4"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "undo",
+              "key": "ff7097fe-0a22-4e46-9987-99ace6e5f85f-undo",
+              "body": {
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-19bb10b74307b3b6f75f80e4"
+              },
+              "fresh": true,
+              "receipt": "Undone",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "undo",
+              "key": "ff7097fe-0a22-4e46-9987-99ace6e5f85f-undo",
+              "body": {
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-19bb10b74307b3b6f75f80e4"
+              },
+              "fresh": false,
+              "receipt": "Undone",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original"
+                }
+              },
+              "held": false
+            }
+          ],
+          "notifications": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "ff7097fe-0a22-4e46-9987-99ace6e5f85f",
+              "body": {
+                "eventId": "ff7097fe-0a22-4e46-9987-99ace6e5f85f",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "ff7097fe-0a22-4e46-9987-99ace6e5f85f",
+              "body": {
+                "eventId": "ff7097fe-0a22-4e46-9987-99ace6e5f85f",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "ff7097fe-0a22-4e46-9987-99ace6e5f85f",
+              "body": {
+                "eventId": "ff7097fe-0a22-4e46-9987-99ace6e5f85f",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "release-won": {
+          "before": {
+            "eventId": "75951c0f-c020-4230-b925-7e5ce5c30e56",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Releasing"
+          },
+          "responses": [
+            409,
+            409
+          ],
+          "pending": {
+            "eventId": "75951c0f-c020-4230-b925-7e5ce5c30e56",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Releasing"
+          },
+          "decision": {
+            "eventId": "75951c0f-c020-4230-b925-7e5ce5c30e56",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Transferred"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "75951c0f-c020-4230-b925-7e5ce5c30e56-reserve",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-15352502548dcea57555bc92",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original",
+                  "east": "ticket-15352502548dcea57555bc92"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "release",
+              "key": "75951c0f-c020-4230-b925-7e5ce5c30e56-release",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": "ticket-15352502548dcea57555bc92"
+              },
+              "fresh": true,
+              "receipt": "Released",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "east": "ticket-15352502548dcea57555bc92"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "release",
+              "key": "75951c0f-c020-4230-b925-7e5ce5c30e56-release",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": "ticket-15352502548dcea57555bc92"
+              },
+              "fresh": false,
+              "receipt": "Released",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "east": "ticket-15352502548dcea57555bc92"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "release",
+              "key": "75951c0f-c020-4230-b925-7e5ce5c30e56-release",
+              "body": {
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-15352502548dcea57555bc92"
+              },
+              "fresh": false,
+              "receipt": "Released",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "east": "ticket-15352502548dcea57555bc92"
+                }
+              },
+              "held": false
+            }
+          ],
+          "notifications": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "75951c0f-c020-4230-b925-7e5ce5c30e56",
+              "body": {
+                "eventId": "75951c0f-c020-4230-b925-7e5ce5c30e56",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "75951c0f-c020-4230-b925-7e5ce5c30e56",
+              "body": {
+                "eventId": "75951c0f-c020-4230-b925-7e5ce5c30e56",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "75951c0f-c020-4230-b925-7e5ce5c30e56",
+              "body": {
+                "eventId": "75951c0f-c020-4230-b925-7e5ce5c30e56",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "undo-won": {
+          "before": {
+            "eventId": "07bb000f-fa6f-4bfe-842e-c56984415733",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Compensating"
+          },
+          "responses": [
+            409,
+            409
+          ],
+          "pending": {
+            "eventId": "07bb000f-fa6f-4bfe-842e-c56984415733",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Compensating"
+          },
+          "decision": {
+            "eventId": "07bb000f-fa6f-4bfe-842e-c56984415733",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Compensated"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "07bb000f-fa6f-4bfe-842e-c56984415733-reserve",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-e752e579746f5c72898fa3aa",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original",
+                  "east": "ticket-e752e579746f5c72898fa3aa"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "release",
+              "key": "07bb000f-fa6f-4bfe-842e-c56984415733-release",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": "ticket-e752e579746f5c72898fa3aa"
+              },
+              "fresh": true,
+              "receipt": "Refused",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original",
+                  "east": "ticket-e752e579746f5c72898fa3aa"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "undo",
+              "key": "07bb000f-fa6f-4bfe-842e-c56984415733-undo",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": "ticket-e752e579746f5c72898fa3aa"
+              },
+              "fresh": true,
+              "receipt": "Undone",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "undo",
+              "key": "07bb000f-fa6f-4bfe-842e-c56984415733-undo",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": "ticket-e752e579746f5c72898fa3aa"
+              },
+              "fresh": false,
+              "receipt": "Undone",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "undo",
+              "key": "07bb000f-fa6f-4bfe-842e-c56984415733-undo",
+              "body": {
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-e752e579746f5c72898fa3aa"
+              },
+              "fresh": false,
+              "receipt": "Undone",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original"
+                }
+              },
+              "held": false
+            }
+          ],
+          "notifications": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "07bb000f-fa6f-4bfe-842e-c56984415733",
+              "body": {
+                "eventId": "07bb000f-fa6f-4bfe-842e-c56984415733",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "07bb000f-fa6f-4bfe-842e-c56984415733",
+              "body": {
+                "eventId": "07bb000f-fa6f-4bfe-842e-c56984415733",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "07bb000f-fa6f-4bfe-842e-c56984415733",
+              "body": {
+                "eventId": "07bb000f-fa6f-4bfe-842e-c56984415733",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        }
+      },
+      "transfers": {
+        "reserve-lost": {
+          "pending": {
+            "eventId": "1e5e1e94-fa81-47d0-a38d-9fe826693da7",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Reserving"
+          },
+          "decision": {
+            "eventId": "1e5e1e94-fa81-47d0-a38d-9fe826693da7",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Transferred"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "1e5e1e94-fa81-47d0-a38d-9fe826693da7-reserve",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-a6e17d5233957364030ffa6d",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original",
+                  "east": "ticket-a6e17d5233957364030ffa6d"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "reserve",
+              "key": "1e5e1e94-fa81-47d0-a38d-9fe826693da7-reserve",
+              "body": {
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": false,
+              "receipt": "ticket-a6e17d5233957364030ffa6d",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original",
+                  "east": "ticket-a6e17d5233957364030ffa6d"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "release",
+              "key": "1e5e1e94-fa81-47d0-a38d-9fe826693da7-release",
+              "body": {
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-a6e17d5233957364030ffa6d"
+              },
+              "fresh": true,
+              "receipt": "Released",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "east": "ticket-a6e17d5233957364030ffa6d"
+                }
+              },
+              "held": false
+            }
+          ]
+        },
+        "release-lost": {
+          "pending": {
+            "eventId": "c7494d7e-4915-4bf8-baa6-6cd27a31ef5d",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Releasing"
+          },
+          "decision": {
+            "eventId": "c7494d7e-4915-4bf8-baa6-6cd27a31ef5d",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Transferred"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "c7494d7e-4915-4bf8-baa6-6cd27a31ef5d-reserve",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-564f73fc403ebec826f5e749",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original",
+                  "east": "ticket-564f73fc403ebec826f5e749"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "release",
+              "key": "c7494d7e-4915-4bf8-baa6-6cd27a31ef5d-release",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": "ticket-564f73fc403ebec826f5e749"
+              },
+              "fresh": true,
+              "receipt": "Released",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "east": "ticket-564f73fc403ebec826f5e749"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "release",
+              "key": "c7494d7e-4915-4bf8-baa6-6cd27a31ef5d-release",
+              "body": {
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-564f73fc403ebec826f5e749"
+              },
+              "fresh": false,
+              "receipt": "Released",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "east": "ticket-564f73fc403ebec826f5e749"
+                }
+              },
+              "held": false
+            }
+          ]
+        },
+        "undo-lost": {
+          "pending": {
+            "eventId": "70e16e3a-656f-44ff-b9f2-94a85f74b42f",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Compensating"
+          },
+          "decision": {
+            "eventId": "70e16e3a-656f-44ff-b9f2-94a85f74b42f",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Compensated"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "70e16e3a-656f-44ff-b9f2-94a85f74b42f-reserve",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-846599a8524da7043edc9ce4",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original",
+                  "east": "ticket-846599a8524da7043edc9ce4"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "release",
+              "key": "70e16e3a-656f-44ff-b9f2-94a85f74b42f-release",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": "ticket-846599a8524da7043edc9ce4"
+              },
+              "fresh": true,
+              "receipt": "Refused",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original",
+                  "east": "ticket-846599a8524da7043edc9ce4"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "undo",
+              "key": "70e16e3a-656f-44ff-b9f2-94a85f74b42f-undo",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": "ticket-846599a8524da7043edc9ce4"
+              },
+              "fresh": true,
+              "receipt": "Undone",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "undo",
+              "key": "70e16e3a-656f-44ff-b9f2-94a85f74b42f-undo",
+              "body": {
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-846599a8524da7043edc9ce4"
+              },
+              "fresh": false,
+              "receipt": "Undone",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original"
+                }
+              },
+              "held": false
+            }
+          ]
+        },
+        "declined": {
+          "decision": {
+            "eventId": "da06309f-b456-4c88-94ad-ddddf5241b03",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Declined"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "da06309f-b456-4c88-94ad-ddddf5241b03-reserve",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "Refused",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original"
+                }
+              },
+              "held": false
+            }
+          ]
+        },
+        "preferred": {
+          "decision": {
+            "eventId": "b33ff313-0589-4d97-8f4a-4630954c54f8",
+            "from": "west",
+            "to": "east",
+            "provider": "delta",
+            "quantity": 1,
+            "status": "Transferred"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "b33ff313-0589-4d97-8f4a-4630954c54f8-reserve",
+              "body": {
+                "provider": "delta",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-901b4677ae86039053a5c15f",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original",
+                  "east": "ticket-901b4677ae86039053a5c15f"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "release",
+              "key": "b33ff313-0589-4d97-8f4a-4630954c54f8-release",
+              "body": {
+                "provider": "delta",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": "ticket-901b4677ae86039053a5c15f"
+              },
+              "fresh": true,
+              "receipt": "Released",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "east": "ticket-901b4677ae86039053a5c15f"
+                }
+              },
+              "held": false
+            }
+          ]
+        },
+        "quiet": {
+          "decision": {
+            "eventId": "8186dbdd-b9a4-4004-b28b-5dd4f21bbb88",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Transferred"
+          },
+          "attempts": [
+            {
+              "action": "reserve",
+              "key": "8186dbdd-b9a4-4004-b28b-5dd4f21bbb88-reserve",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-9bb50dcd9f57bde005ce682d",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "west": "original",
+                  "east": "ticket-9bb50dcd9f57bde005ce682d"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "release",
+              "key": "8186dbdd-b9a4-4004-b28b-5dd4f21bbb88-release",
+              "body": {
+                "provider": "harbor",
+                "quantity": 1,
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "from": "west",
+                "to": "east",
+                "reference": "ticket-9bb50dcd9f57bde005ce682d"
+              },
+              "fresh": true,
+              "receipt": "Released",
+              "stock": {
+                "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69": {
+                  "east": "ticket-9bb50dcd9f57bde005ce682d"
+                }
+              },
+              "held": false
+            }
+          ]
+        },
+        "unroutable": {
+          "attempts": []
+        },
+        "owner": {
+          "attempts": []
+        },
+        "abort": {
+          "abort": 500,
+          "attempts": []
+        }
+      },
+      "previews": {
+        "9": 10,
+        "10": 9
+      },
+      "kind": "passed",
+      "cases": {
+        "r9-base": {
+          "predicted": [
+            "all",
+            "leaving",
+            "zone"
+          ],
+          "beforeRestart": 3,
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "df6e9bc6-1e02-4cc7-9c91-0fb46b7b15b9",
+              "body": {
+                "eventId": "df6e9bc6-1e02-4cc7-9c91-0fb46b7b15b9",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "df6e9bc6-1e02-4cc7-9c91-0fb46b7b15b9",
+              "body": {
+                "eventId": "df6e9bc6-1e02-4cc7-9c91-0fb46b7b15b9",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": false,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "df6e9bc6-1e02-4cc7-9c91-0fb46b7b15b9",
+              "body": {
+                "eventId": "df6e9bc6-1e02-4cc7-9c91-0fb46b7b15b9",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "df6e9bc6-1e02-4cc7-9c91-0fb46b7b15b9",
+              "body": {
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "eventId": "df6e9bc6-1e02-4cc7-9c91-0fb46b7b15b9",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": false,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-preferred": {
+          "predicted": [
+            "all",
+            "leaving"
+          ],
+          "beforeRestart": 2,
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "fc15215f-aca8-41dd-a5c4-71b78a67cad0",
+              "body": {
+                "eventId": "fc15215f-aca8-41dd-a5c4-71b78a67cad0",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "fc15215f-aca8-41dd-a5c4-71b78a67cad0",
+              "body": {
+                "eventId": "fc15215f-aca8-41dd-a5c4-71b78a67cad0",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-quiet": {
+          "predicted": [],
+          "beforeRestart": 0,
+          "attempts": []
+        },
+        "r9-split": {
+          "predicted": [],
+          "beforeRestart": 0,
+          "attempts": []
+        },
+        "r10-base": {
+          "ownerOnly": true,
+          "predicted": [
+            "all",
+            "transfer"
+          ],
+          "beforeRestart": 2,
+          "nextRecipients": [
+            "all",
+            "return"
+          ],
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "b25c2e78-b995-4747-917d-6670ebb6df38",
+              "body": {
+                "eventId": "b25c2e78-b995-4747-917d-6670ebb6df38",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/transfer",
+              "method": "POST",
+              "key": "b25c2e78-b995-4747-917d-6670ebb6df38",
+              "body": {
+                "eventId": "b25c2e78-b995-4747-917d-6670ebb6df38",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/return",
+              "method": "POST",
+              "key": "2f1d6ac9-de8b-46fe-800a-2d80cd4f69fe",
+              "body": {
+                "eventId": "2f1d6ac9-de8b-46fe-800a-2d80cd4f69fe",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "central",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "2f1d6ac9-de8b-46fe-800a-2d80cd4f69fe",
+              "body": {
+                "eventId": "2f1d6ac9-de8b-46fe-800a-2d80cd4f69fe",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "central",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r10-preferred": {
+          "predicted": [
+            "all",
+            "transfer",
+            "zone"
+          ],
+          "beforeRestart": 3,
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "7015756a-4e2d-41cb-b8b4-cd0a2c1fa343",
+              "body": {
+                "eventId": "7015756a-4e2d-41cb-b8b4-cd0a2c1fa343",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "7015756a-4e2d-41cb-b8b4-cd0a2c1fa343",
+              "body": {
+                "eventId": "7015756a-4e2d-41cb-b8b4-cd0a2c1fa343",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/transfer",
+              "method": "POST",
+              "key": "7015756a-4e2d-41cb-b8b4-cd0a2c1fa343",
+              "body": {
+                "eventId": "7015756a-4e2d-41cb-b8b4-cd0a2c1fa343",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-abort": {
+          "abortStatus": 500,
+          "attempts": []
+        }
+      }
+    },
+    "cohesive": {
+      "arm": "cohesive",
+      "parent": "81d68fbabf3bf6f4ca43ad66d2a7d6ae29094b6882c6cbc71d0b93e4b967f07f",
+      "source": "b1d47853190a95f9a83c4d220f09946f04e6dd61f89ccc5d28362b486a5b069a",
+      "withdrawals": {
+        "confirmed": {
+          "before": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Reserving"
+          },
+          "responses": [
+            202,
+            202
+          ],
+          "pending": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelling"
+          },
+          "decision": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelled"
+          },
+          "attempts": [
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "found": false
+            },
+            {
+              "action": "reserve",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-2936f3d5b0e6d0b6b481ebba",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "west": "original",
+                  "east": "ticket-2936f3d5b0e6d0b6b481ebba"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "found": true
+            },
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-undo",
+              "found": false
+            },
+            {
+              "action": "undo",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-undo",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-2936f3d5b0e6d0b6b481ebba"
+              },
+              "fresh": true,
+              "receipt": "Undone",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "west": "original"
+                }
+              },
+              "held": false
+            }
+          ],
+          "notifications": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "refused": {
+          "before": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Reserving"
+          },
+          "responses": [
+            202,
+            202
+          ],
+          "pending": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelling"
+          },
+          "decision": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelled"
+          },
+          "attempts": [
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "found": false
+            },
+            {
+              "action": "reserve",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "Refused",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "west": "original"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "found": true
+            }
+          ],
+          "notifications": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "undo-interrupted": {
+          "before": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Reserving"
+          },
+          "responses": [
+            202,
+            202
+          ],
+          "pending": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelling"
+          },
+          "second": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelling"
+          },
+          "decision": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Cancelled"
+          },
+          "attempts": [
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "found": false
+            },
+            {
+              "action": "reserve",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-c907cd9274691c4fbe50c5f6",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "west": "original",
+                  "east": "ticket-c907cd9274691c4fbe50c5f6"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "found": true
+            },
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-undo",
+              "found": false
+            },
+            {
+              "action": "undo",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-undo",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-c907cd9274691c4fbe50c5f6"
+              },
+              "fresh": true,
+              "receipt": "Undone",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "west": "original"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-undo",
+              "found": true
+            }
+          ],
+          "notifications": [
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "release-won": {
+          "before": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Releasing"
+          },
+          "responses": [
+            409,
+            409
+          ],
+          "pending": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Releasing"
+          },
+          "decision": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Transferred"
+          },
+          "attempts": [
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "found": false
+            },
+            {
+              "action": "reserve",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-3912861e1ae8e4c6d2888c36",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "west": "original",
+                  "east": "ticket-3912861e1ae8e4c6d2888c36"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-release",
+              "found": false
+            },
+            {
+              "action": "release",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-release",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-3912861e1ae8e4c6d2888c36"
+              },
+              "fresh": true,
+              "receipt": "Released",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "east": "ticket-3912861e1ae8e4c6d2888c36"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-release",
+              "found": true
+            }
+          ],
+          "notifications": [
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "undo-won": {
+          "before": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Compensating"
+          },
+          "responses": [
+            409,
+            409
+          ],
+          "pending": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Compensating"
+          },
+          "decision": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Compensated"
+          },
+          "attempts": [
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "found": false
+            },
+            {
+              "action": "reserve",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-41067bff8d15b67d88d34982",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "west": "original",
+                  "east": "ticket-41067bff8d15b67d88d34982"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-release",
+              "found": false
+            },
+            {
+              "action": "release",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-release",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-41067bff8d15b67d88d34982"
+              },
+              "fresh": true,
+              "receipt": "Refused",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "west": "original",
+                  "east": "ticket-41067bff8d15b67d88d34982"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-undo",
+              "found": false
+            },
+            {
+              "action": "undo",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-undo",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-41067bff8d15b67d88d34982"
+              },
+              "fresh": true,
+              "receipt": "Undone",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "west": "original"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-undo",
+              "found": true
+            }
+          ],
+          "notifications": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        }
+      },
+      "transfers": {
+        "reserve-lost": {
+          "pending": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Reserving"
+          },
+          "decision": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Transferred"
+          },
+          "attempts": [
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "found": false
+            },
+            {
+              "action": "reserve",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-3ce037423c41b49b4fd595b5",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "west": "original",
+                  "east": "ticket-3ce037423c41b49b4fd595b5"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "found": true
+            },
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-release",
+              "found": false
+            },
+            {
+              "action": "release",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-release",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-3ce037423c41b49b4fd595b5"
+              },
+              "fresh": true,
+              "receipt": "Released",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "east": "ticket-3ce037423c41b49b4fd595b5"
+                }
+              },
+              "held": false
+            }
+          ]
+        },
+        "release-lost": {
+          "pending": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Releasing"
+          },
+          "decision": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Transferred"
+          },
+          "attempts": [
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "found": false
+            },
+            {
+              "action": "reserve",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-fe4f164bd09221b7da881890",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "west": "original",
+                  "east": "ticket-fe4f164bd09221b7da881890"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-release",
+              "found": false
+            },
+            {
+              "action": "release",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-release",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-fe4f164bd09221b7da881890"
+              },
+              "fresh": true,
+              "receipt": "Released",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "east": "ticket-fe4f164bd09221b7da881890"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-release",
+              "found": true
+            }
+          ]
+        },
+        "undo-lost": {
+          "pending": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Compensating"
+          },
+          "decision": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Compensated"
+          },
+          "attempts": [
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "found": false
+            },
+            {
+              "action": "reserve",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-1fa2f476ab0ffee8baf52b18",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "west": "original",
+                  "east": "ticket-1fa2f476ab0ffee8baf52b18"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-release",
+              "found": false
+            },
+            {
+              "action": "release",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-release",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-1fa2f476ab0ffee8baf52b18"
+              },
+              "fresh": true,
+              "receipt": "Refused",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "west": "original",
+                  "east": "ticket-1fa2f476ab0ffee8baf52b18"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-undo",
+              "found": false
+            },
+            {
+              "action": "undo",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-undo",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-1fa2f476ab0ffee8baf52b18"
+              },
+              "fresh": true,
+              "receipt": "Undone",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "west": "original"
+                }
+              },
+              "held": true
+            },
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-undo",
+              "found": true
+            }
+          ]
+        },
+        "declined": {
+          "decision": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Declined"
+          },
+          "attempts": [
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "found": false
+            },
+            {
+              "action": "reserve",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "Refused",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "west": "original"
+                }
+              },
+              "held": false
+            }
+          ]
+        },
+        "preferred": {
+          "decision": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "delta",
+            "quantity": 1,
+            "status": "Transferred"
+          },
+          "attempts": [
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "found": false
+            },
+            {
+              "action": "reserve",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "delta",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-7cc470c4050d025f552d4170",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "west": "original",
+                  "east": "ticket-7cc470c4050d025f552d4170"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-release",
+              "found": false
+            },
+            {
+              "action": "release",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-release",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "delta",
+                "quantity": 1,
+                "reference": "ticket-7cc470c4050d025f552d4170"
+              },
+              "fresh": true,
+              "receipt": "Released",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "east": "ticket-7cc470c4050d025f552d4170"
+                }
+              },
+              "held": false
+            }
+          ]
+        },
+        "quiet": {
+          "decision": {
+            "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+            "from": "west",
+            "to": "east",
+            "provider": "harbor",
+            "quantity": 1,
+            "status": "Transferred"
+          },
+          "attempts": [
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "found": false
+            },
+            {
+              "action": "reserve",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-reserve",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": ""
+              },
+              "fresh": true,
+              "receipt": "ticket-a2605c5b184373117ea4761a",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "west": "original",
+                  "east": "ticket-a2605c5b184373117ea4761a"
+                }
+              },
+              "held": false
+            },
+            {
+              "action": "lookup",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-release",
+              "found": false
+            },
+            {
+              "action": "release",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144-release",
+              "body": {
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "from": "west",
+                "to": "east",
+                "provider": "harbor",
+                "quantity": 1,
+                "reference": "ticket-a2605c5b184373117ea4761a"
+              },
+              "fresh": true,
+              "receipt": "Released",
+              "stock": {
+                "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0": {
+                  "east": "ticket-a2605c5b184373117ea4761a"
+                }
+              },
+              "held": false
+            }
+          ]
+        },
+        "unroutable": {
+          "attempts": []
+        },
+        "owner": {
+          "attempts": []
+        },
+        "abort": {
+          "abort": 500,
+          "attempts": []
+        }
+      },
+      "previews": {
+        "9": 10,
+        "10": 9
+      },
+      "kind": "passed",
+      "cases": {
+        "r9-base": {
+          "predicted": [
+            "all",
+            "leaving",
+            "zone"
+          ],
+          "beforeRestart": 3,
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": false,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": false,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-preferred": {
+          "predicted": [
+            "all",
+            "leaving"
+          ],
+          "beforeRestart": 2,
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-quiet": {
+          "predicted": [],
+          "beforeRestart": 0,
+          "attempts": []
+        },
+        "r9-split": {
+          "predicted": [],
+          "beforeRestart": 0,
+          "attempts": []
+        },
+        "r10-base": {
+          "ownerOnly": true,
+          "predicted": [
+            "all",
+            "transfer"
+          ],
+          "beforeRestart": 2,
+          "nextRecipients": [
+            "all",
+            "return"
+          ],
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "fd33f084b6536a06f59a8d90c69c37a38c5f96e59af1c7980e7866d752c64bca",
+              "body": {
+                "eventId": "fd33f084b6536a06f59a8d90c69c37a38c5f96e59af1c7980e7866d752c64bca",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/transfer",
+              "method": "POST",
+              "key": "fd33f084b6536a06f59a8d90c69c37a38c5f96e59af1c7980e7866d752c64bca",
+              "body": {
+                "eventId": "fd33f084b6536a06f59a8d90c69c37a38c5f96e59af1c7980e7866d752c64bca",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "3e690e1005e429a8fa9e7df8527303d9bf798400ea2d9b20b5492f1070914073",
+              "body": {
+                "eventId": "3e690e1005e429a8fa9e7df8527303d9bf798400ea2d9b20b5492f1070914073",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "central",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/return",
+              "method": "POST",
+              "key": "3e690e1005e429a8fa9e7df8527303d9bf798400ea2d9b20b5492f1070914073",
+              "body": {
+                "eventId": "3e690e1005e429a8fa9e7df8527303d9bf798400ea2d9b20b5492f1070914073",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "central",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r10-preferred": {
+          "predicted": [
+            "all",
+            "transfer",
+            "zone"
+          ],
+          "beforeRestart": 3,
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "c343457d4a90ddfae4579b968131ab2e87b676123a12d687a6208bd7c1efd524",
+              "body": {
+                "eventId": "c343457d4a90ddfae4579b968131ab2e87b676123a12d687a6208bd7c1efd524",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "c343457d4a90ddfae4579b968131ab2e87b676123a12d687a6208bd7c1efd524",
+              "body": {
+                "eventId": "c343457d4a90ddfae4579b968131ab2e87b676123a12d687a6208bd7c1efd524",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/transfer",
+              "method": "POST",
+              "key": "c343457d4a90ddfae4579b968131ab2e87b676123a12d687a6208bd7c1efd524",
+              "body": {
+                "eventId": "c343457d4a90ddfae4579b968131ab2e87b676123a12d687a6208bd7c1efd524",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-abort": {
+          "abortStatus": 500,
+          "attempts": []
+        }
+      }
+    }
+  },
+  "firstClockProbe": {
+    "kind": "behavioral",
+    "assertion": "withdraw",
+    "expected": [
+      202,
+      202
+    ],
+    "observed": [
+      503,
+      503
+    ]
+  }
+}
