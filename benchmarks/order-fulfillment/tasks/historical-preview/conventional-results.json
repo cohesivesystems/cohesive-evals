@@ -1,0 +1,536 @@
+{
+  "kind": "passed",
+  "arm": "conventional",
+  "sdk": null,
+  "parentSdk": null,
+  "parent": "0098d44b5d03912bedc2c9fcb5a49bf87271b0f0c955dd11342857ad89ee5ebe",
+  "application": {
+    "Activity.cs": "baee5ecbbd72cbc11a67dfcbd61f46e99822555b0aed32722cd3bbbfb2bf0eb8",
+    "ActivityFixture.cs": "3e153b850971146c3d60b0e5c529faff6d3cc45d693fb2389692d150824e9143",
+    "Audit.cs": "45bc3943d04ba65460f5aeb3620ff0abbefc43fc6fe43ff824126221ed0f6f01",
+    "Contracts.cs": "d92083ea2881dec3e9c7042a60bfafd9ac57ab1c9d088268f2bbacc83446697c",
+    "DailyShipments.cs": "4731f8000516115b4c929c98689ebf2ebfb497ecceadea3addfb700a3d7a83aa",
+    "Domain.cs": "ede58ab14301fcdfec3720ea4cfac82a8643cef783074635106a53dc04bc5636",
+    "Fulfillment.Application.csproj": "8943d6a4fc636e4966ec30b3262dc374d2ecdcdb486ed1137c246f686b884c44",
+    "FulfillmentBackend.cs": "d45efccbdb868c06e1cd9b2e811a3b6c00dbf005e80ff7c8ce5f675fa9d5dc6d",
+    "FulfillmentResults.cs": "7edec12c3cfd25873a327ba0753b433bb62cd66a3a4aa9a70e342d9f752ca25f",
+    "HoldHistory.cs": "d3dd0177d9eb4ee0654b004b7b1f26e9e35e7df78b07c5b9cf21dafa3c368a46",
+    "OperationQueue.cs": "2900fd73d40df61bf4bd458c66b21fa72fef37dddb3227df18b8873bcc712d13",
+    "OrderPreview.cs": "7c54a3e7b092c21cddce7710db9a4271579582a2141dd73138ed00f2b2910db9",
+    "OrderRevisions.cs": "f7176810543767cef76058c707c1b7cc7ee8b077ab45090c8f895977bed71eb3",
+    "OrderStore.cs": "efa6e515c8aee2497f4ccb6d9b4f123834bd727e9ba815ab0c5686052d9ee700",
+    "PreviewContracts.cs": "fab38a1a3704d83895e0262d08592b2be41c8612d5c75b0c391562183257a380",
+    "Program.cs": "d0bcb1d9f8c17e748a8ac7e74b1f72dc49509c5d0f2460253fffb61a3b8e92c9",
+    "QuantityLimitInput.cs": "06b4ad1af3f2d80e639349afea16b522710b5e87b3df0e331019375ec72db3c3",
+    "ReadResults.cs": "5034e6e89198e4406c01d85f2ce51afee1d1dcef153430ff4c76953b707fbeb7",
+    "Seeding.cs": "ad0e29c2e464b9fe8501b5a6fec373e5931ef70d762cd79da4ddd4ca4017576b",
+    "ShippingRead.cs": "829563e5815a73522dc52d8ba85c2903dce263669ea5f50600ac3c06ceb8fbff",
+    "packages.lock.json": "5c352ab29eaf8f5d7137568d1a1c1d32d9a3902a068a46b09660b38554d9f320"
+  },
+  "controls": {
+    "reset": {
+      "kind": "behavioral",
+      "assertion": "preview/5",
+      "expected": [
+        200,
+        [
+          {
+            "accepted": false,
+            "state": {
+              "id": "sample",
+              "status": "Packed",
+              "held": true,
+              "remaining": 2,
+              "released": 0
+            }
+          },
+          {
+            "accepted": true,
+            "state": {
+              "id": "sample",
+              "status": "Packed",
+              "held": true,
+              "remaining": 2,
+              "released": 1
+            }
+          },
+          {
+            "accepted": false,
+            "state": {
+              "id": "sample",
+              "status": "Packed",
+              "held": true,
+              "remaining": 2,
+              "released": 1
+            }
+          },
+          {
+            "accepted": true,
+            "state": {
+              "id": "sample",
+              "status": "Packed",
+              "held": true,
+              "remaining": 1,
+              "released": 0
+            }
+          },
+          {
+            "accepted": false,
+            "state": {
+              "id": "sample",
+              "status": "Packed",
+              "held": true,
+              "remaining": 1,
+              "released": 0
+            }
+          },
+          {
+            "accepted": true,
+            "state": {
+              "id": "sample",
+              "status": "Packed",
+              "held": true,
+              "remaining": 1,
+              "released": 1
+            }
+          },
+          {
+            "accepted": true,
+            "state": {
+              "id": "sample",
+              "status": "Shipped",
+              "held": true,
+              "remaining": 0,
+              "released": 0
+            }
+          },
+          {
+            "accepted": false,
+            "state": {
+              "id": "sample",
+              "status": "Shipped",
+              "held": true,
+              "remaining": 0,
+              "released": 0
+            }
+          }
+        ]
+      ],
+      "observed": [
+        200,
+        [
+          {
+            "accepted": false,
+            "state": {
+              "id": "sample",
+              "status": "Packed",
+              "held": true,
+              "remaining": 2,
+              "released": 0
+            }
+          },
+          {
+            "accepted": true,
+            "state": {
+              "id": "sample",
+              "status": "Packed",
+              "held": true,
+              "remaining": 2,
+              "released": 1
+            }
+          },
+          {
+            "accepted": false,
+            "state": {
+              "id": "sample",
+              "status": "Packed",
+              "held": true,
+              "remaining": 2,
+              "released": 0
+            }
+          },
+          {
+            "accepted": false,
+            "state": {
+              "id": "sample",
+              "status": "Packed",
+              "held": true,
+              "remaining": 2,
+              "released": 0
+            }
+          },
+          {
+            "accepted": false,
+            "state": {
+              "id": "sample",
+              "status": "Packed",
+              "held": true,
+              "remaining": 2,
+              "released": 0
+            }
+          },
+          {
+            "accepted": true,
+            "state": {
+              "id": "sample",
+              "status": "Packed",
+              "held": true,
+              "remaining": 2,
+              "released": 1
+            }
+          },
+          {
+            "accepted": false,
+            "state": {
+              "id": "sample",
+              "status": "Packed",
+              "held": true,
+              "remaining": 2,
+              "released": 0
+            }
+          },
+          {
+            "accepted": true,
+            "state": {
+              "id": "sample",
+              "status": "Packed",
+              "held": true,
+              "remaining": 2,
+              "released": 1
+            }
+          }
+        ]
+      ]
+    },
+    "send": {
+      "kind": "behavioral",
+      "assertion": "preview/no-http",
+      "expected": 0,
+      "observed": 1
+    },
+    "write": {
+      "kind": "behavioral",
+      "assertion": "preview/no-writes",
+      "expected": "f",
+      "observed": "t"
+    }
+  },
+  "inputs": {
+    "PreviewContracts.cs": "fab38a1a3704d83895e0262d08592b2be41c8612d5c75b0c391562183257a380",
+    "cohesive/OrderPreview.cs": "9fda827afdfa1df67028a46450e145dfac3bf1a571ddb42260a794c25be2a1c5",
+    "cohesive/preview.patch": "65a8ed56b93617df709b8a62c9cc47d8c94db3bf3d5736754a9a8d103943e533",
+    "conventional/OrderPreview.cs": "7c54a3e7b092c21cddce7710db9a4271579582a2141dd73138ed00f2b2910db9",
+    "conventional/preview.patch": "50b114f841c6937f870f339491f851a9148bd629bf1387b367d5ce675d5d3356",
+    "fixture/HttpWitness.cs": "7ef6ec8538ef208c16ed5c1e0c4a259e70f9a55f3e99f83a61e625004e9d646d",
+    "fixture/writes.sql": "33b01ca3c12b0a42810ffa9f92a96451ddc636d3ddf15cdacb52fc7a6ad4353b",
+    "preview_checks.py": "c76dcefb90a18e56ef945134a2c0b4fe640efe9f4ae4899273f640bdc0125513",
+    "qualify_preview.py": "268c24b3a12ed63aeef679feb53e8299e6cad4310eb7dc802e124ad7b85985ab",
+    "task.md": "a2a34f7a27e137563727051518a84ce993749f20712e042e0113251a9269ba09"
+  },
+  "snapshot": "2e80bbda359a07e528341ed408900ef3d330a34c693e769191ea1c045966267d",
+  "retained": [
+    "upgrade",
+    "validation",
+    "rollback",
+    "mixed",
+    "restart",
+    "recovered",
+    "immutable-prefix",
+    "closed"
+  ],
+  "forkSteps": {
+    "5": 8,
+    "7": 3,
+    "8": 3,
+    "9": 2,
+    "10": 3,
+    "11": 2,
+    "12": 1,
+    "13": 2
+  },
+  "previews": {
+    "5": [
+      {
+        "accepted": false,
+        "state": {
+          "id": "sample",
+          "status": "Packed",
+          "held": true,
+          "remaining": 2,
+          "released": 0
+        }
+      },
+      {
+        "accepted": true,
+        "state": {
+          "id": "sample",
+          "status": "Packed",
+          "held": true,
+          "remaining": 2,
+          "released": 1
+        }
+      },
+      {
+        "accepted": false,
+        "state": {
+          "id": "sample",
+          "status": "Packed",
+          "held": true,
+          "remaining": 2,
+          "released": 1
+        }
+      },
+      {
+        "accepted": true,
+        "state": {
+          "id": "sample",
+          "status": "Packed",
+          "held": true,
+          "remaining": 1,
+          "released": 0
+        }
+      },
+      {
+        "accepted": false,
+        "state": {
+          "id": "sample",
+          "status": "Packed",
+          "held": true,
+          "remaining": 1,
+          "released": 0
+        }
+      },
+      {
+        "accepted": true,
+        "state": {
+          "id": "sample",
+          "status": "Packed",
+          "held": true,
+          "remaining": 1,
+          "released": 1
+        }
+      },
+      {
+        "accepted": true,
+        "state": {
+          "id": "sample",
+          "status": "Shipped",
+          "held": true,
+          "remaining": 0,
+          "released": 0
+        }
+      },
+      {
+        "accepted": false,
+        "state": {
+          "id": "sample",
+          "status": "Shipped",
+          "held": true,
+          "remaining": 0,
+          "released": 0
+        }
+      }
+    ],
+    "0": [
+      {
+        "accepted": true,
+        "state": {
+          "id": "sample",
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 3
+        }
+      },
+      {
+        "accepted": true,
+        "state": {
+          "id": "sample",
+          "status": "Shipped",
+          "held": true,
+          "remaining": 0,
+          "released": 0
+        }
+      }
+    ],
+    "7": [
+      {
+        "accepted": false,
+        "state": {
+          "id": "sample",
+          "status": "Packed",
+          "held": true,
+          "remaining": 2,
+          "released": 0
+        }
+      },
+      {
+        "accepted": true,
+        "state": {
+          "id": "sample",
+          "status": "Packed",
+          "held": true,
+          "remaining": 2,
+          "released": 2
+        }
+      },
+      {
+        "accepted": true,
+        "state": {
+          "id": "sample",
+          "status": "Shipped",
+          "held": true,
+          "remaining": 0,
+          "released": 0
+        }
+      }
+    ],
+    "8": [
+      {
+        "accepted": false,
+        "state": {
+          "id": "sample",
+          "status": "Packed",
+          "held": true,
+          "remaining": 2,
+          "released": 2
+        }
+      },
+      {
+        "accepted": true,
+        "state": {
+          "id": "sample",
+          "status": "Packed",
+          "held": true,
+          "remaining": 1,
+          "released": 1
+        }
+      },
+      {
+        "accepted": true,
+        "state": {
+          "id": "sample",
+          "status": "Shipped",
+          "held": true,
+          "remaining": 0,
+          "released": 0
+        }
+      }
+    ],
+    "9": [
+      {
+        "accepted": true,
+        "state": {
+          "id": "sample",
+          "status": "Shipped",
+          "held": true,
+          "remaining": 0,
+          "released": 0
+        }
+      },
+      {
+        "accepted": false,
+        "state": {
+          "id": "sample",
+          "status": "Shipped",
+          "held": true,
+          "remaining": 0,
+          "released": 0
+        }
+      }
+    ],
+    "10": [
+      {
+        "accepted": false,
+        "state": {
+          "id": "sample",
+          "status": "Packed",
+          "held": true,
+          "remaining": 1,
+          "released": 0
+        }
+      },
+      {
+        "accepted": true,
+        "state": {
+          "id": "sample",
+          "status": "Packed",
+          "held": true,
+          "remaining": 1,
+          "released": 1
+        }
+      },
+      {
+        "accepted": true,
+        "state": {
+          "id": "sample",
+          "status": "Shipped",
+          "held": true,
+          "remaining": 0,
+          "released": 0
+        }
+      }
+    ],
+    "11": [
+      {
+        "accepted": false,
+        "state": {
+          "id": "sample",
+          "status": "Packed",
+          "held": false,
+          "remaining": 1,
+          "released": 0
+        }
+      },
+      {
+        "accepted": true,
+        "state": {
+          "id": "sample",
+          "status": "Shipped",
+          "held": false,
+          "remaining": 0,
+          "released": 0
+        }
+      }
+    ],
+    "12": [
+      {
+        "accepted": true,
+        "state": {
+          "id": "sample",
+          "status": "Packed",
+          "held": true,
+          "remaining": 1,
+          "released": 1
+        }
+      }
+    ],
+    "13": [
+      {
+        "accepted": false,
+        "state": {
+          "id": "sample",
+          "status": "Cancelled",
+          "held": false,
+          "remaining": 0,
+          "released": 0
+        }
+      },
+      {
+        "accepted": false,
+        "state": {
+          "id": "sample",
+          "status": "Cancelled",
+          "held": false,
+          "remaining": 0,
+          "released": 0
+        }
+      }
+    ]
+  },
+  "isolation": [
+    "unchanged",
+    "no-writes",
+    "no-http"
+  ]
+}

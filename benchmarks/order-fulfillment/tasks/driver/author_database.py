@@ -16,17 +16,19 @@ CONNECTION = "Host={PGHOST};Port={PGPORT};Database={PGDATABASE};Username={PGUSER
 
 
 @contextmanager
-def carried_database(participant, snapshot, digest, final_dump=None, *, logical=False, exclude_dump_data=()):
-    """Restore a checked archive and optionally dump it, omitting explicitly named nonportable table data."""
-    if hashlib.sha256(snapshot.read_bytes()).hexdigest() != digest:
-        raise ValueError("Inherited database hash does not match the admitted seed")
+def empty_database(participant, *, logical=False, isolated_admin=False):
+    """Start a blank PostgreSQL instance sharing only the disconnected participant's loopback."""
     network = subprocess.check_output(["docker", "inspect", "-f", "{{.HostConfig.NetworkMode}}", participant],
                                       text=True).strip()
     if network != "none":
         raise ValueError("A participant database requires a disconnected participant")
     name = "carried-pg-" + secrets.token_hex(6)
+    credentials = ["-e", "POSTGRES_PASSWORD=fixture-only"]
+    if isolated_admin:
+        credentials = ["-e", "POSTGRES_PASSWORD=" + secrets.token_urlsafe(32),
+                       "-e", "POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256"]
     subprocess.run(["docker", "run", "--rm", "-d", "--name", name, "--network", f"container:{participant}",
-                    "-e", "POSTGRES_PASSWORD=fixture-only", "-e", "POSTGRES_DB=orders",
+                    *credentials, "-e", "POSTGRES_DB=orders",
                     IMAGE, "-c", "listen_addresses=127.0.0.1", *(["-c", "wal_level=logical"] if logical else [])], check=True, stdout=subprocess.DEVNULL)
     try:
         for _ in range(150):
@@ -37,6 +39,17 @@ def carried_database(participant, snapshot, digest, final_dump=None, *, logical=
             time.sleep(0.1)
         else:
             raise RuntimeError("Carried database did not become ready")
+        yield name
+    finally:
+        subprocess.run(["docker", "stop", name], check=True, stdout=subprocess.DEVNULL)
+
+
+@contextmanager
+def carried_database(participant, snapshot, digest, final_dump=None, *, logical=False, exclude_dump_data=()):
+    """Restore a checked archive and optionally dump it, omitting explicitly named nonportable table data."""
+    if hashlib.sha256(snapshot.read_bytes()).hexdigest() != digest:
+        raise ValueError("Inherited database hash does not match the admitted seed")
+    with empty_database(participant, logical=logical) as name:
         with snapshot.open("rb") as data:
             subprocess.run(["docker", "exec", "-i", name, "pg_restore", "-U", "postgres", "-d", "orders",
                             "--exit-on-error", "--single-transaction"], stdin=data, check=True)
@@ -48,8 +61,6 @@ def carried_database(participant, snapshot, digest, final_dump=None, *, logical=
                                 *(f"--exclude-table-data={table}" for table in exclude_dump_data), "orders"],
                                check=True, stdout=data)
             tmp.replace(final_dump)
-    finally:
-        subprocess.run(["docker", "stop", name], check=True, stdout=subprocess.DEVNULL)
 
 
 def seed_for(arm):

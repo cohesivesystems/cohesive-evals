@@ -1,0 +1,100 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -16,5 +16,5 @@
+ // A single successful fixture. No database, persistence or shared mutable state.
+ // Preparation and inspection of the complete trace stay outside the measured loop.
+-const int batch = 1024, count = 16 * batch;
++const int count = 16;
+ var model = new Place();
+ var binding = new FixtureBinding(model);
+@@ -26,24 +26,31 @@
+ try
+ {
+-    var sample = Run();
+-    var operations = sample.Decision.Evidence.Trace.Count(e => e.Kind == ProcessTraceEventKind.OperationCompleted);
+-    if (operations != 6 || sample.Evidence.CompletedOperations.Count != 6)
+-        throw new InvalidDataException("Expected two reads and four transitions");
+-
+-    var bytes = new long[count / batch];
+-    var ticks = new long[count / batch];
+-    for (int i = -4; i < ticks.Length; i++)
++    // The native behavioral checks encounter a missing SKU before a successful order.
++    binding.Missing = true;
++    Run(Outcome.Missing);
++    binding.Missing = false;
++    for (int i = 0; i < 2048; i++) Run();
++    var results = new List<object>();
++    for (int i = 0; i < count; i++)
+     {
++        TraceMeter.Appended = TraceMeter.Bytes = 0;
+         var start = GC.GetAllocatedBytesForCurrentThread();
+-        var time = Stopwatch.GetTimestamp();
+-        for (int j = 0; j < batch; j++)
+-            Run();
+-        if (i >= 0)
+-        {
+-            ticks[i] = Stopwatch.GetTimestamp() - time;
+-            bytes[i] = GC.GetAllocatedBytesForCurrentThread() - start;
+-        }
++        var sample = Run();
++        var total = GC.GetAllocatedBytesForCurrentThread() - start;
++        var trace = sample.Decision.Evidence.Trace;
++        var completed = sample.Evidence.CompletedOperations;
++        if (trace.Count(e => e.Kind == ProcessTraceEventKind.OperationCompleted) != 6 ||
++            completed.Count != 6 || sample.Evidence.InterruptedOperation is not null ||
++            trace[^1].Kind != ProcessTraceEventKind.TerminalReached)
++            throw new InvalidDataException("Incomplete activation evidence");
++        // Canonicalize only dictionary enumeration. Event order is part of the digest.
++        var evidence = JsonSerializer.SerializeToUtf8Bytes(new {
++            sample.Decision.Evidence, operations = completed.OrderBy(p => p.Key.Value, StringComparer.Ordinal).ToArray()
++        });
++        results.Add(new {
++            total, digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(evidence)),
++            TraceMeter.Bytes, TraceMeter.Appended, Events = trace.Length
++        });
+     }
+-    var results = new { operations, batch, bytes, ticks, frequency = Stopwatch.Frequency };
+     var runtime = System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier;
+     Console.WriteLine(JsonSerializer.Serialize(new { count, runtime, version = Environment.Version.ToString(), results }));
+@@ -54,5 +61,5 @@
+ }
+
+-EphemeralProcessResult Run()
++EphemeralProcessResult Run(Outcome expected = Outcome.Placed)
+ {
+     var next = executor.ExecuteAtomicAsync(OperationContext.Create(),
+@@ -62,5 +69,5 @@
+     var result = next.GetAwaiter().GetResult();
+     if (result.Decision.Disposition != ProcessActivationDisposition.Completed ||
+-        result.Decision.State.Terminal.RequireOutput<Outcome>() != Outcome.Placed)
++        result.Decision.State.Terminal.RequireOutput<Outcome>() != expected)
+         throw new InvalidDataException("The fixture failed to place the order");
+     return result;
+@@ -71,4 +78,6 @@
+ sealed class FixtureBinding : IAtomicProcessBinding, IProcessDependencyReceiver
+ {
++    public bool Missing { get; set; }
++    PortableValue? absent;
+     static readonly Stock Stock = new("sku0", "local", 384, 0);
+     readonly List<ProcessDefinitionLink> links = [];
+@@ -99,4 +108,6 @@
+         var row = typeof(TEntity) == typeof(Stock) ? (TEntity)(object)Stock :
+             typeof(TEntity) == typeof(Order) ? null : throw new NotSupportedException();
++        if (typeof(TEntity) == typeof(Stock))
++            absent = PortableValue.Concrete(read.Query.ResultContract, ObservationValue.FromObject(read.Result(null)));
+         reads.Add(read.Reference, PortableValue.Concrete(read.Query.ResultContract, ObservationValue.FromObject(read.Result(row))));
+     }
+@@ -126,5 +137,5 @@
+                 throw new InvalidDataException("Unexpected point read");
+             step++;
+-            return ValueTask.FromResult(ProcessOperationResult.Completed(fixture.reads[read.Definition]));
++            return ValueTask.FromResult(ProcessOperationResult.Completed(fixture.Missing ? fixture.absent! : fixture.reads[read.Definition]));
+         }
+
+@@ -152,5 +163,5 @@
+
+         public ValueTask CommitAsync(CancellationToken cancellationToken) =>
+-            step == 6 ? ValueTask.CompletedTask : throw new InvalidDataException("Incomplete order");
++            step == (fixture.Missing ? 1 : 6) ? ValueTask.CompletedTask : throw new InvalidDataException("Incomplete order");
+
+         public ValueTask DisposeAsync() => ValueTask.CompletedTask;

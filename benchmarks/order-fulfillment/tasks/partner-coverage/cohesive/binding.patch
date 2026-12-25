@@ -1,0 +1,52 @@
+--- a/src/Fulfillment.Application/ActivityFixture.cs
++++ b/src/Fulfillment.Application/ActivityFixture.cs
+@@ -23,7 +23,7 @@
+         app.Use(async (http, next) =>
+         {
+             var pattern = (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText?.TrimStart('/');
+-            if (pattern is null || !(pattern is "partner/submit-order" or "orders/{id}/origin"
++            if (pattern is null || !(pattern is "partners/{partner}/coverage" or "partner/submit-order" or "orders/{id}/origin"
+                 or "orders/{id}/delivery" or "orders/{id}/decisions/{revision:int}"
+                 or "partners/{source}/issues/{recordId}/{revision:long}"
+                 || pattern.EndsWith("/activity", StringComparison.Ordinal)
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -25,7 +25,10 @@
+ builder.Services.AddCohesiveAuthorization().AddPolicy("ingestion.review",
+     policy => policy.RequireAuthenticatedUser().RequireClaim("origin", "console"));
+ PartnerFeed.Register(builder.Services, builder.Configuration);
++builder.Services.AddSingleton<TimeProvider>(builder.Configuration.GetValue<long?>("Coverage:Now") is { } time
++    ? new FixtureClock(time) : TimeProvider.System);
+ var app = builder.Build();
++DispatchManifest.Map(app);
+ if (app.Configuration["PartnerFeed:Url"] is not null || app.Configuration["CartonFeed:Url"] is not null)
+     await app.Services.MigratePostgresIngestionAsync();
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
+--- a/src/Fulfillment.Application/PartnerFeed.cs
++++ b/src/Fulfillment.Application/PartnerFeed.cs
+@@ -1,3 +1,4 @@
++using System.Text.Json;
+ using Cohesive.Adapters.AspNet.Services;
+ using Cohesive.Host.Services;
+ using Cohesive.Integrations;
+@@ -11,12 +12,19 @@
+     internal static void Register(IServiceCollection services, IConfiguration config)
+     {
++        var manifests = config["Coverage:Manifest"] is { } json
++            ? JsonSerializer.Deserialize<Dictionary<string, CursorDispatchPage[]>>(json, JsonSerializerOptions.Web)
++            : null;
++
+         CursorFeedRegistration<PartnerOrders.Incoming> Feed<T>(IConfigurationSection site, string format,
+             Func<T, PartnerOrders.Incoming[]> records, Func<T, string?> next) where T : class
+         {
+             var partner = site["Partner"] ?? throw new InvalidOperationException("Missing feed partner");
++            var address = new IngestionLedgerAddress("orders", partner, "fulfillment", "local");
++            if (manifests is not null)
++                services.AddKeyedSingleton(partner, new CursorCoverage(address, format, manifests[partner]));
+             services.AddHttpClient(site.Key, http => http.BaseAddress = new Uri(site["Url"]!));
+             return services.AddCursorFeed<T, PartnerOrders.Incoming>(
+-                new("orders", partner, "fulfillment", "local"),
++                address,
+                 client: sp => sp.GetRequiredService<IHttpClientFactory>().CreateClient(site.Key),
+                 format: format, records: records, nextCursor: next,
+                 publish: sp => sp.GetRequiredService<PartnerOrders>().Import.AsPublication(

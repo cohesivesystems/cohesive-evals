@@ -1,0 +1,98 @@
+--- a/src/native.mjs
++++ b/src/native.mjs
+@@ -38,6 +38,20 @@
+     runtime = runtimeFor(modelLayer(db));
+   }
+   return runtime;
++}
++
++export async function readShipments(db) {
++  const { rows } = await db.query("SELECT id FROM native_members ORDER BY id");
++  return model(db).runPromise(Effect.gen(function* () {
++    const orders = yield* Shipment;
++    const entries = [];
++    for (const { id } of rows) {
++      const state = yield* orders.get(Shipment.ref(id));
++      for (const { eventId, quantity, remaining } of state.archive ?? [])
++        entries.push({ eventId, orderId: id, quantity, remaining });
++    }
++    return entries;
++  }));
+ }
+
+ function execute(db, id, pending, snapshot, command) {
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -6,7 +6,7 @@
+ import { seed } from "./seed.js";
+ import Fastify from "fastify";
+ import pg from "pg";
+-import { install, runOrder, recover } from "./native.mjs";
++import { install, runOrder, recover, readShipments } from "./native.mjs";
+
+ const db = new pg.Pool();
+ const app = Fastify({ routerOptions: { maxParamLength: 2048 } });
+@@ -22,7 +22,7 @@
+   await db.end();
+   process.exit(0);
+ }
+-await registerWebhooks(app, db);
++await registerWebhooks(app, db, () => readShipments(db));
+ await recover(db);
+
+ app.removeContentTypeParser("application/json");
+--- a/src/order.ts
++++ b/src/order.ts
+@@ -264,18 +264,32 @@
+
+ type Operation = { Params: { customer: string }; Querystring: { eventId: string } };
+
+-export async function registerWebhooks(app: FastifyInstance, db: Pool) {
++type ShipmentEntry = typeof Notice.Type & { orderId: string };
++
++export async function registerWebhooks(app: FastifyInstance, db: Pool, shipments: () => Promise<ShipmentEntry[]>) {
+   await db.query(`CREATE TABLE IF NOT EXISTS webhook_attempt (
+     position bigint GENERATED ALWAYS AS IDENTITY, id uuid PRIMARY KEY,
+     customer text NOT NULL, event_id text NOT NULL, destination text NOT NULL, body text NOT NULL,
+     manual boolean NOT NULL, acknowledged boolean, UNIQUE(customer,event_id,position))`);
+   const token = process.env.WEBHOOK_OPERATOR;
+   if (!token?.trim()) return;
++  await db.query(`CREATE TABLE IF NOT EXISTS shipment_register(
++    singleton boolean PRIMARY KEY CHECK(singleton), snapshot jsonb NOT NULL)`);
+   app.register(async ops => {
+     ops.addHook("onRequest", async (req, reply) => {
+       if (req.headers.authorization !== "Bearer " + token) return reply.code(401).send();
+     });
+-    ops.get<Operation>("/:customer", async (req, reply) => {
++    ops.get("/shipments", async (_, reply) => {
++      const { rows } = await db.query("SELECT snapshot FROM shipment_register");
++      return rows.length ? rows[0].snapshot : reply.code(404).send();
++    });
++    ops.post("/shipments/rebuild", async (_, reply) => {
++      const rows = await shipments();
++      await db.query(`INSERT INTO shipment_register VALUES (true,$1::jsonb)
++        ON CONFLICT (singleton) DO UPDATE SET snapshot=excluded.snapshot`, [JSON.stringify(rows)]);
++      return reply.code(204).send();
++    });
++    ops.get<Operation>("/webhooks/:customer", async (req, reply) => {
+       const target = subscribers.find(s => s.id === req.params.customer);
+       if (!target) return reply.code(404).send();
+       const { rows } = await db.query(`SELECT id,manual,acknowledged,body FROM webhook_attempt
+@@ -285,7 +299,7 @@
+       return rows.map(r => ({ id: r.id, kind: r.manual ? "manual" : "automatic",
+         outcome: r.acknowledged === null ? "unknown" : r.acknowledged ? "acknowledged" : "failed" }));
+     });
+-    ops.post<Operation>("/:customer/redeliver", async (req, reply) => {
++    ops.post<Operation>("/webhooks/:customer/redeliver", async (req, reply) => {
+       const target = subscribers.find(s => s.id === req.params.customer);
+       if (!target) return reply.code(404).send();
+       const { rows: [original] } = await db.query(`SELECT body FROM webhook_attempt
+@@ -295,7 +309,7 @@
+       const result = await attempt(db, target.id, req.query.eventId, original.body, true, req.signal);
+       return reply.code(result.received ? 204 : 502).send();
+     });
+-  }, { prefix: "/operations/webhooks" });
++  }, { prefix: "/operations" });
+ }
+
+ type Deliver<R> = (payload: Payload) => Effect.Effect<{ received: boolean }, never, R>;

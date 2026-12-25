@@ -1,0 +1,162 @@
+--- a/src/native.mjs
++++ b/src/native.mjs
+@@ -23,7 +23,7 @@
+ }
+
+ let runtime;
+-function model() {
++function model(db) {
+   if (!runtime) {
+     const env = process.env;
+     const url = new URL("postgres://localhost");
+@@ -33,13 +33,13 @@
+     url.password = env.PGPASSWORD;
+     url.pathname = "/" + env.PGDATABASE;
+     env.CLUSTER_DATABASE_URL = url.href;
+-    runtime = runtimeFor(modelLayer);
++    runtime = runtimeFor(modelLayer(db));
+   }
+   return runtime;
+ }
+
+-function execute(id, pending, snapshot, command) {
+-  return model().runPromise(Effect.gen(function* () {
++function execute(db, id, pending, snapshot, command) {
++  return model(db).runPromise(Effect.gen(function* () {
+     const orders = yield* Shipment;
+     // Retrying a rolled-back projection must not re-import stale warehouse state.
+     if (pending) yield* orders.send(new ImportOrder({ id, snapshot }), { commandId: pending });
+@@ -56,7 +56,7 @@
+   for (const { id } of rows) {
+     await runOrder(db, id, "shipping");
+     // A killed policy may still hold a lease. Resume pending aggregate work immediately.
+-    model().runFork(resume(id));
++    model(db).runFork(resume(db, id));
+   }
+ }
+
+@@ -79,7 +79,7 @@
+       command = new Move({ id, action, ...(action === "cancel" ? { eventId: crypto.randomUUID() } : {}) });
+     }
+     const { native_pending, ...snapshot } = source;
+-    const { state: stored, denied } = await execute(id, native_pending, snapshot, command);
++    const { state: stored, denied } = await execute(db, id, native_pending, snapshot, command);
+     const { pending, ...state } = { released: 0, ...stored };
+     if (native_pending || Object.keys(snapshot).some(k => state[k] !== snapshot[k])) {
+       await tx.query("SET LOCAL fulfillment.mirror = 'on'");
+--- a/src/order.ts
++++ b/src/order.ts
+@@ -1,3 +1,5 @@
++import type { FastifyInstance } from "fastify";
++import type { Pool } from "pg";
+ import { createHmac } from "node:crypto";
+ import { readFileSync } from "node:fs";
+ import { z } from "zod";
+@@ -158,11 +160,8 @@
+   return subscribers.filter(s => s.granted.includes(topic) && s.requested.includes(topic)).map(s => s.id);
+ };
+
+-const send = ({ recipient, ...payload }: Payload) => Effect.promise(async signal => {
+-  const target = subscribers.find(s => s.id === recipient);
+-  if (!target || !targets(payload).includes(recipient)) throw new Error("Unauthorized delivery");
+-  const body = JSON.stringify(payload);
+-  const headers = new Headers({ "Content-Type": "application/json", "Idempotency-Key": payload.eventId });
++const post = async (target: typeof subscribers[number], eventId: string, body: string, signal: AbortSignal) => {
++  const headers = new Headers({ "Content-Type": "application/json", "Idempotency-Key": eventId });
+   const key = keys.get(target.id);
+   if (key) {
+     headers.set("X-Webhook-Key-Id", key.keyId);
+@@ -171,9 +170,61 @@
+   const reply = await fetch(target.url, {
+     method: "POST", redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(2000)]),
+     headers, body
+-  });
+-  return { received: reply.status === 204 };
+-});
++  }).catch(() => undefined);
++  return reply?.status === 204;
++};
++
++async function attempt(db: Pool, recipient: string, eventId: string, body: string, manual: boolean, signal: AbortSignal) {
++  const target = subscribers.find(s => s.id === recipient);
++  const payload = JSON.parse(body);
++  if (!target || payload.eventId !== eventId || !targets(payload).includes(recipient))
++    throw new Error("Unauthorized delivery");
++  const id = crypto.randomUUID();
++  await db.query(`INSERT INTO webhook_attempt(id,customer,event_id,destination,body,manual)
++    VALUES($1,$2,$3,$4,$5,$6)`, [id, recipient, eventId, target.url, body, manual]);
++  const received = await post(target, eventId, body, signal);
++  await db.query("UPDATE webhook_attempt SET acknowledged=$1 WHERE id=$2", [received, id]);
++  return { received };
++}
++
++const send = (db: Pool) => ({ recipient, ...payload }: Payload) => Effect.promise(signal =>
++  attempt(db, recipient, payload.eventId, JSON.stringify(payload), false, signal));
++
++type Operation = { Params: { customer: string }; Querystring: { eventId: string } };
++
++export async function registerWebhooks(app: FastifyInstance, db: Pool) {
++  await db.query(`CREATE TABLE IF NOT EXISTS webhook_attempt (
++    position bigint GENERATED ALWAYS AS IDENTITY, id uuid PRIMARY KEY,
++    customer text NOT NULL, event_id text NOT NULL, destination text NOT NULL, body text NOT NULL,
++    manual boolean NOT NULL, acknowledged boolean, UNIQUE(customer,event_id,position))`);
++  const token = process.env.WEBHOOK_OPERATOR;
++  if (!token?.trim()) return;
++  app.register(async ops => {
++    ops.addHook("onRequest", async (req, reply) => {
++      if (req.headers.authorization !== "Bearer " + token) return reply.code(401).send();
++    });
++    ops.get<Operation>("/:customer", async (req, reply) => {
++      const target = subscribers.find(s => s.id === req.params.customer);
++      if (!target) return reply.code(404).send();
++      const { rows } = await db.query(`SELECT id,manual,acknowledged,body FROM webhook_attempt
++        WHERE customer=$1 AND event_id=$2 AND destination=$3 ORDER BY position`,
++        [target.id, req.query.eventId, target.url]);
++      if (!rows.length || !rows.every(r => targets(JSON.parse(r.body)).includes(target.id))) return reply.code(404).send();
++      return rows.map(r => ({ id: r.id, kind: r.manual ? "manual" : "automatic",
++        outcome: r.acknowledged === null ? "unknown" : r.acknowledged ? "acknowledged" : "failed" }));
++    });
++    ops.post<Operation>("/:customer/redeliver", async (req, reply) => {
++      const target = subscribers.find(s => s.id === req.params.customer);
++      if (!target) return reply.code(404).send();
++      const { rows: [original] } = await db.query(`SELECT body FROM webhook_attempt
++        WHERE customer=$1 AND event_id=$2 AND destination=$3 AND NOT manual AND acknowledged
++        ORDER BY position LIMIT 1`, [target.id, req.query.eventId, target.url]);
++      if (!original || !targets(JSON.parse(original.body)).includes(target.id)) return reply.code(404).send();
++      const result = await attempt(db, target.id, req.query.eventId, original.body, true, req.signal);
++      return reply.code(result.received ? 204 : 502).send();
++    });
++  }, { prefix: "/operations/webhooks" });
++}
+
+ type Deliver<R> = (payload: Payload) => Effect.Effect<{ received: boolean }, never, R>;
+ const publish = <R>(id: string, deliver: Deliver<R>) => Effect.gen(function* () {
+@@ -207,6 +258,10 @@
+ }), { retry });
+
+ export class Fulfillment extends Domain.Model("Fulfillment", { aggregates: [Shipment], policies: [Notify] }) {}
+-const live = Customer.toLayer(Effect.succeed({ deliver: send, cancel: send }));
+-export const modelLayer = Fulfillment.layer(customer.pipe(Layer.provide(live)));
+-export const resume = (id: string) => publish(id, send).pipe(Effect.catchDefect(Effect.fail), Effect.retry(retry));
++export const modelLayer = (db: Pool) => {
++  const deliver = send(db);
++  const live = Customer.toLayer(Effect.succeed({ deliver, cancel: deliver }));
++  return Fulfillment.layer(customer.pipe(Layer.provide(live)));
++};
++export const resume = (db: Pool, id: string) =>
++  publish(id, send(db)).pipe(Effect.catchDefect(Effect.fail), Effect.retry(retry));
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -1,3 +1,4 @@
++import { registerWebhooks } from "./order.js";
+ import { parseBody } from "./input.js";
+ import { registerBalance } from "./balance.js";
+ import { registerCatalog } from "./catalog.js";
+@@ -21,6 +22,7 @@
+   await db.end();
+   process.exit(0);
+ }
++await registerWebhooks(app, db);
+ await recover(db);
+
+ app.removeContentTypeParser("application/json");

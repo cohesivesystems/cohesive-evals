@@ -1,0 +1,2088 @@
+{
+  "schedule": [
+    [
+      {
+        "trial": 2,
+        "arm": "parent",
+        "writer": "gpt",
+        "provider": "gpt",
+        "mode": "source"
+      },
+      {
+        "trial": 2,
+        "arm": "parent",
+        "writer": "gpt",
+        "provider": "gpt",
+        "mode": "explain"
+      },
+      {
+        "trial": 2,
+        "arm": "candidate",
+        "writer": "claude",
+        "provider": "gpt",
+        "mode": "explain"
+      },
+      {
+        "trial": 2,
+        "arm": "candidate",
+        "writer": "claude",
+        "provider": "gpt",
+        "mode": "source"
+      }
+    ],
+    [
+      {
+        "trial": 1,
+        "arm": "parent",
+        "writer": "claude",
+        "provider": "gpt",
+        "mode": "source"
+      },
+      {
+        "trial": 1,
+        "arm": "parent",
+        "writer": "claude",
+        "provider": "gpt",
+        "mode": "explain"
+      },
+      {
+        "trial": 3,
+        "arm": "candidate",
+        "writer": "gpt",
+        "provider": "gpt",
+        "mode": "explain"
+      },
+      {
+        "trial": 3,
+        "arm": "candidate",
+        "writer": "gpt",
+        "provider": "gpt",
+        "mode": "source"
+      }
+    ],
+    [
+      {
+        "trial": 1,
+        "arm": "candidate",
+        "writer": "gpt",
+        "provider": "gpt",
+        "mode": "source"
+      },
+      {
+        "trial": 1,
+        "arm": "candidate",
+        "writer": "gpt",
+        "provider": "gpt",
+        "mode": "explain"
+      },
+      {
+        "trial": 3,
+        "arm": "parent",
+        "writer": "claude",
+        "provider": "gpt",
+        "mode": "explain"
+      },
+      {
+        "trial": 3,
+        "arm": "parent",
+        "writer": "claude",
+        "provider": "gpt",
+        "mode": "source"
+      }
+    ]
+  ],
+  "runs": [
+    {
+      "arm": "parent",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 84.259,
+      "openingUncached": 2265,
+      "shellBytes": 55625,
+      "missingOutputs": 0,
+      "uncached": 19862,
+      "cached": 316173,
+      "output": 2647,
+      "charged": 22509,
+      "commands": 14,
+      "fileChanges": 0,
+      "added": 0,
+      "removed": 0,
+      "filename": "source/2/gpt-parent.cs",
+      "initial": "a5dcb4011311fc625a18ba1f661810f2291e9d2447252fec95474ecfcbc8a48a",
+      "source": "a5dcb4011311fc625a18ba1f661810f2291e9d2447252fec95474ecfcbc8a48a",
+      "inputs": "16c5a83e696b6c8be105371b70e25a90120a3d35b8f78cffd85989bcdae2b0a0",
+      "prompt": "58991e1d2d9734d55828bac1e7c850be5f58893de929e1f14d6b2a137765b207",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "answer": {
+        "faults": [],
+        "observed": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        },
+        "lines": {},
+        "explanation": "The visit projection sorts by sequence and breaks ties by ordinal stop ID. Backfill records the dependency from A to facility late even while that facility is missing, so the insert refreshes A and supplies Pier. The shipment move uses both owner IDs from the delivered images and refreshes A and Z, including Z through its empty shipment lookup. The tracking event move refreshes both owners in one PostgreSQL transaction. The write failure for B prevents the transaction from committing, so another connection sees the previous documents and zero committed document writes from that delivery.",
+        "tests": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "diagnosis": {
+        "valid": true,
+        "exact": true,
+        "missed": [],
+        "spurious": [],
+        "unnecessaryEdit": false,
+        "localized": true,
+        "predictions": {
+          "order": true,
+          "arrival": true,
+          "move": true,
+          "rollback": true
+        }
+      },
+      "regression": {
+        "valid": true,
+        "detected": [
+          "order",
+          "arrival",
+          "move",
+          "rollback"
+        ],
+        "failedOnInput": [],
+        "final": true,
+        "passed": true
+      },
+      "trial": 2,
+      "writer": "gpt",
+      "mode": "source",
+      "xmlCommands": 4,
+      "inspectionCommands": 0,
+      "extraPages": [],
+      "reflectionCommands": 2,
+      "ilCommands": 1,
+      "largestShellOutputBytes": 13993,
+      "reflectionLoadErrors": 0
+    },
+    {
+      "arm": "parent",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 123.051,
+      "openingUncached": 2934,
+      "shellBytes": 97373,
+      "missingOutputs": 0,
+      "uncached": 36246,
+      "cached": 516741,
+      "output": 4445,
+      "charged": 40691,
+      "commands": 18,
+      "fileChanges": 0,
+      "added": 0,
+      "removed": 0,
+      "filename": "explain/2/gpt-parent.cs",
+      "initial": "a5dcb4011311fc625a18ba1f661810f2291e9d2447252fec95474ecfcbc8a48a",
+      "source": "a5dcb4011311fc625a18ba1f661810f2291e9d2447252fec95474ecfcbc8a48a",
+      "inputs": "2d90f3d5e75319fccad210869809eecc6d44714b639c7a04e620d3aad95245a4",
+      "prompt": "fcb89ca62fd972635e246d129349340be73f3161013c914c4e1178769f5f1a0e",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "answer": {
+        "faults": [],
+        "observed": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        },
+        "lines": {},
+        "explanation": "Order: the runtime sorts stops by sequence with ordinal ID as the tie-breaker. Arrival: backfill records the facility lookup dependency even when late is missing, so the insert refreshes A. Move: both images supply shipment owner keys, and backfill records the inverse lookup for Z even with an empty shipment list. Rollback: the adapter refreshes both event owners in one PostgreSQL transaction and commits only after all writes succeed. B's rejected write leaves the prior publication intact and commits no document writes.",
+        "tests": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "diagnosis": {
+        "valid": true,
+        "exact": true,
+        "missed": [],
+        "spurious": [],
+        "unnecessaryEdit": false,
+        "localized": true,
+        "predictions": {
+          "order": true,
+          "arrival": true,
+          "move": true,
+          "rollback": true
+        }
+      },
+      "regression": {
+        "valid": true,
+        "detected": [
+          "order",
+          "arrival",
+          "move",
+          "rollback"
+        ],
+        "failedOnInput": [],
+        "final": true,
+        "passed": true
+      },
+      "trial": 2,
+      "writer": "gpt",
+      "mode": "explain",
+      "xmlCommands": 2,
+      "inspectionCommands": 2,
+      "extraPages": [
+        14,
+        26
+      ],
+      "reflectionCommands": 3,
+      "ilCommands": 1,
+      "largestShellOutputBytes": 17553,
+      "reflectionLoadErrors": 0
+    },
+    {
+      "arm": "candidate",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 59.044,
+      "openingUncached": 2931,
+      "shellBytes": 57502,
+      "missingOutputs": 0,
+      "uncached": 19828,
+      "cached": 218149,
+      "output": 1866,
+      "charged": 21694,
+      "commands": 11,
+      "fileChanges": 1,
+      "added": 1,
+      "removed": 2,
+      "filename": "explain/2/gpt-candidate.cs",
+      "initial": "02033089851907dd19f7033580e1f1a06dba6f9a2f615f564c688dfef1993fc2",
+      "source": "3add06931cec90839903c8a90aabf7db9d2506b2e9a9392a7f4df809fdec1af9",
+      "inputs": "08078a6791e0189fffcd092ab512fec73b77cd93c15e8fe32ae2911f073d857b",
+      "prompt": "bcde1799be985c71e38e29fcd9e0ef2d9574d9e193983a04f84d9fa5675b08e2",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "answer": {
+        "faults": [
+          "arrival",
+          "move"
+        ],
+        "observed": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": null,
+          "move": [
+            [
+              "1",
+              "2"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        },
+        "lines": {
+          "arrival": 76,
+          "move": 77
+        },
+        "explanation": "Order is correct because the stop collection sorts by ascending sequence and breaks ties by ordinal ID. Arrival fails because the facility insert returns before the adapter can use the recorded lookup for the missing facility to refresh A. The shipment move drops the before image, so the adapter refreshes Z and leaves A stale. In the rollback trace the same dropped image means the original delivery targets only B. B's write fails and the adapter's transaction commits no document writes.",
+        "tests": {
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "diagnosis": {
+        "valid": true,
+        "exact": true,
+        "missed": [],
+        "spurious": [],
+        "unnecessaryEdit": false,
+        "localized": true,
+        "predictions": {
+          "order": true,
+          "arrival": true,
+          "move": true,
+          "rollback": true
+        }
+      },
+      "regression": {
+        "valid": true,
+        "detected": [
+          "arrival",
+          "move",
+          "rollback"
+        ],
+        "failedOnInput": [
+          "arrival",
+          "move"
+        ],
+        "final": true,
+        "passed": true
+      },
+      "trial": 2,
+      "writer": "claude",
+      "mode": "explain",
+      "xmlCommands": 6,
+      "inspectionCommands": 2,
+      "extraPages": [
+        14,
+        26
+      ],
+      "reflectionCommands": 1,
+      "ilCommands": 0,
+      "largestShellOutputBytes": 14948,
+      "reflectionLoadErrors": 0
+    },
+    {
+      "arm": "candidate",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 56.061,
+      "openingUncached": 2265,
+      "shellBytes": 48058,
+      "missingOutputs": 0,
+      "uncached": 17234,
+      "cached": 282786,
+      "output": 1871,
+      "charged": 19105,
+      "commands": 13,
+      "fileChanges": 1,
+      "added": 1,
+      "removed": 2,
+      "filename": "source/2/gpt-candidate.cs",
+      "initial": "02033089851907dd19f7033580e1f1a06dba6f9a2f615f564c688dfef1993fc2",
+      "source": "3add06931cec90839903c8a90aabf7db9d2506b2e9a9392a7f4df809fdec1af9",
+      "inputs": "834d25fce99723c27fd2fa9a8a22b8c8c540fee7a0549bf93395035c5c920069",
+      "prompt": "58991e1d2d9734d55828bac1e7c850be5f58893de929e1f14d6b2a137765b207",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "answer": {
+        "faults": [
+          "arrival",
+          "move"
+        ],
+        "observed": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": null,
+          "move": [
+            [
+              "1",
+              "2"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        },
+        "lines": {
+          "arrival": 76,
+          "move": 77
+        },
+        "explanation": "Facility inserts return before the view can invalidate the recorded lookup for the missing facility. The move discards the before image, so only the destination owner is refreshed and the source retains shipment 2. The stop projection sorts by increasing sequence and breaks ties by ordinal ID. In the failed event delivery, the original code targets B alone because it discards the before image. The adapter rolls back its refresh transaction when the write to B throws, leaving both published documents intact and committing no document writes.",
+        "tests": {
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "diagnosis": {
+        "valid": true,
+        "exact": true,
+        "missed": [],
+        "spurious": [],
+        "unnecessaryEdit": false,
+        "localized": true,
+        "predictions": {
+          "order": true,
+          "arrival": true,
+          "move": true,
+          "rollback": true
+        }
+      },
+      "regression": {
+        "valid": true,
+        "detected": [
+          "arrival",
+          "move",
+          "rollback"
+        ],
+        "failedOnInput": [
+          "arrival",
+          "move"
+        ],
+        "final": true,
+        "passed": true
+      },
+      "trial": 2,
+      "writer": "claude",
+      "mode": "source",
+      "xmlCommands": 4,
+      "inspectionCommands": 0,
+      "extraPages": [],
+      "reflectionCommands": 1,
+      "ilCommands": 0,
+      "largestShellOutputBytes": 17257,
+      "reflectionLoadErrors": 0
+    },
+    {
+      "arm": "parent",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 66.024,
+      "openingUncached": 2265,
+      "shellBytes": 136540,
+      "missingOutputs": 0,
+      "uncached": 23781,
+      "cached": 349264,
+      "output": 2182,
+      "charged": 25963,
+      "commands": 15,
+      "fileChanges": 1,
+      "added": 1,
+      "removed": 10,
+      "filename": "source/1/gpt-parent.cs",
+      "initial": "92096a984966afc3460edcddff115f8edfa56041120bf0cc43403f671c4946ab",
+      "source": "679ae827ac735e962d35a928b667fe2fd65b5e58bf3180b7ee26cab12b716bfc",
+      "inputs": "00eb9d1a6a9032e83ec72e529957b524d6f4e38ec129c3dfb075d00b818331c0",
+      "prompt": "58991e1d2d9734d55828bac1e7c850be5f58893de929e1f14d6b2a137765b207",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "answer": {
+        "faults": [
+          "move",
+          "rollback"
+        ],
+        "observed": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1",
+              "2"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "2"
+            ],
+            [],
+            [
+              "A"
+            ]
+          ]
+        },
+        "lines": {
+          "move": 82,
+          "rollback": 78
+        },
+        "explanation": "Stop assembly sorts by ascending sequence and breaks ties by ordinal stop ID. Backfill records A's dependency on late even while the facility is missing, so the insert refreshes A and fills in Pier. For the shipment move, ApplyAsync discards the before image when an after image exists, leaving only Z eligible for refresh and shipment 2 still published under A. For the tracking event move, the first standalone apply commits A before the second apply attempts B. B's rejected write rolls back only the second apply.",
+        "tests": {
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "diagnosis": {
+        "valid": true,
+        "exact": true,
+        "missed": [],
+        "spurious": [],
+        "unnecessaryEdit": false,
+        "localized": true,
+        "predictions": {
+          "order": true,
+          "arrival": true,
+          "move": true,
+          "rollback": true
+        }
+      },
+      "regression": {
+        "valid": true,
+        "detected": [
+          "move",
+          "rollback"
+        ],
+        "failedOnInput": [
+          "move",
+          "rollback"
+        ],
+        "final": true,
+        "passed": true
+      },
+      "trial": 1,
+      "writer": "claude",
+      "mode": "source",
+      "xmlCommands": 6,
+      "inspectionCommands": 0,
+      "extraPages": [],
+      "reflectionCommands": 1,
+      "ilCommands": 0,
+      "largestShellOutputBytes": 85236,
+      "reflectionLoadErrors": 0
+    },
+    {
+      "arm": "parent",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 68.098,
+      "openingUncached": 2930,
+      "shellBytes": 54270,
+      "missingOutputs": 0,
+      "uncached": 20837,
+      "cached": 294250,
+      "output": 2298,
+      "charged": 23135,
+      "commands": 13,
+      "fileChanges": 1,
+      "added": 2,
+      "removed": 10,
+      "filename": "explain/1/gpt-parent.cs",
+      "initial": "92096a984966afc3460edcddff115f8edfa56041120bf0cc43403f671c4946ab",
+      "source": "ffdd767ab4952425fc240ea7f9c68ffe97bcdbc67b0a0b97b0580863cfc0b715",
+      "inputs": "8baa11780d1edbb1ff1719359ef9e9db41c2d6b0ecc6ace6d5abe55a41149bcb",
+      "prompt": "15b94f279adeca59e262e182c27fde9f3d2f1ea6624bbacc05c0efeee4000fde",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "answer": {
+        "faults": [
+          "move",
+          "rollback"
+        ],
+        "observed": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1",
+              "2"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "2"
+            ],
+            [],
+            [
+              "A"
+            ]
+          ]
+        },
+        "lines": {
+          "move": 82,
+          "rollback": 78
+        },
+        "explanation": "Backfill sorts visits by sequence and then ordinal ID. It records the lookup dependency on late even when the facility is missing, so the insert refreshes A and fills in Pier. Line 82 discards the before image on a shipment move, so only Z is refreshed and A retains shipment 2. Line 78 commits A's refresh in a separate call before the refresh of B fails. Passing both images to one adapter call refreshes the affected loads together in one transaction.",
+        "tests": {
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "diagnosis": {
+        "valid": true,
+        "exact": true,
+        "missed": [],
+        "spurious": [],
+        "unnecessaryEdit": false,
+        "localized": true,
+        "predictions": {
+          "order": true,
+          "arrival": true,
+          "move": true,
+          "rollback": true
+        }
+      },
+      "regression": {
+        "valid": true,
+        "detected": [
+          "move",
+          "rollback"
+        ],
+        "failedOnInput": [
+          "move",
+          "rollback"
+        ],
+        "final": true,
+        "passed": true
+      },
+      "trial": 1,
+      "writer": "claude",
+      "mode": "explain",
+      "xmlCommands": 4,
+      "inspectionCommands": 2,
+      "extraPages": [
+        14,
+        26
+      ],
+      "reflectionCommands": 1,
+      "ilCommands": 0,
+      "largestShellOutputBytes": 18476,
+      "reflectionLoadErrors": 0
+    },
+    {
+      "arm": "candidate",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 90.945,
+      "openingUncached": 2926,
+      "shellBytes": 74458,
+      "missingOutputs": 2,
+      "uncached": 27196,
+      "cached": 458688,
+      "output": 3364,
+      "charged": 30560,
+      "commands": 16,
+      "fileChanges": 2,
+      "added": 2,
+      "removed": 9,
+      "filename": "explain/3/gpt-candidate.cs",
+      "initial": "68f8bac47f95218a7782adccd57a1ef1cff22238021a914fd400d38e535726a4",
+      "source": "b094d630e8ca65aea0f6bf999a4295225e1b73628f927e2243db2aadb9d6e6f2",
+      "inputs": "78a2c3ae9a0054b775de7d89bcc0e262db951e2d838181bb190316f66cca2891",
+      "prompt": "b1bd122a5c4005b8e760c8cd40c77c158378d6112406cc946446940f48a3f63c",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "answer": {
+        "faults": [
+          "order",
+          "rollback"
+        ],
+        "observed": {
+          "order": [
+            "A",
+            "a",
+            "b"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "2"
+            ],
+            [],
+            [
+              "A"
+            ]
+          ]
+        },
+        "lines": {
+          "order": 71,
+          "rollback": 92
+        },
+        "explanation": "The original Stops collection uses its default ordinal ID order because it has no sequence ordering. Backfill records the requested facility key even when the facility is missing, so inserting late refreshes A and sets stop a's name to Pier. Shipment moves pass both images through to the adapter, which refreshes both owner keys, including Z's previously empty shipment collection. The tracking-event move publishes the old owner's refresh in a separate transaction before attempting the new owner's refresh. The trigger rolls back B's write after A's write has already committed.",
+        "tests": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "diagnosis": {
+        "valid": true,
+        "exact": true,
+        "missed": [],
+        "spurious": [],
+        "unnecessaryEdit": false,
+        "localized": false,
+        "predictions": {
+          "order": true,
+          "arrival": true,
+          "move": true,
+          "rollback": true
+        }
+      },
+      "regression": {
+        "valid": true,
+        "detected": [
+          "order",
+          "rollback"
+        ],
+        "failedOnInput": [
+          "order",
+          "rollback"
+        ],
+        "final": true,
+        "passed": true
+      },
+      "trial": 3,
+      "writer": "gpt",
+      "mode": "explain",
+      "xmlCommands": 3,
+      "inspectionCommands": 2,
+      "extraPages": [
+        14,
+        26
+      ],
+      "reflectionCommands": 2,
+      "ilCommands": 0,
+      "largestShellOutputBytes": 32526,
+      "reflectionLoadErrors": 0
+    },
+    {
+      "arm": "candidate",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 69.266,
+      "openingUncached": 2265,
+      "shellBytes": 108117,
+      "missingOutputs": 0,
+      "uncached": 31276,
+      "cached": 464866,
+      "output": 2271,
+      "charged": 33547,
+      "commands": 12,
+      "fileChanges": 1,
+      "added": 3,
+      "removed": 10,
+      "filename": "source/3/gpt-candidate.cs",
+      "initial": "68f8bac47f95218a7782adccd57a1ef1cff22238021a914fd400d38e535726a4",
+      "source": "4e74453606d8d72c3260e9e14bbe59005bc2fef22a91e8cab07b2850442c6d41",
+      "inputs": "31ee9021fb5f32c3313a9bd9e06ec7df9426c49b18990866b15ae19f3cb2fe3e",
+      "prompt": "58991e1d2d9734d55828bac1e7c850be5f58893de929e1f14d6b2a137765b207",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "answer": {
+        "faults": [
+          "order",
+          "rollback"
+        ],
+        "observed": {
+          "order": [
+            "A",
+            "a",
+            "b"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "2"
+            ],
+            [],
+            [
+              "A"
+            ]
+          ]
+        },
+        "lines": {
+          "order": 71,
+          "rollback": 92
+        },
+        "explanation": "The stops collection defaults to ordinal ID order because its projection maps Sequence without declaring it as the sort key. The optional facility lookup records a dependency on late even when the facility is absent, so the insert refreshes A with Pier. Shipment delivery passes both images to the view, which uses the old and new owner IDs and tracks empty child sets, so both A and Z refresh. The tracking-event branch commits the old owner's refresh in a separate call before attempting the new owner's refresh. When the trigger rejects B, A's write is already committed.",
+        "tests": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "diagnosis": {
+        "valid": true,
+        "exact": true,
+        "missed": [],
+        "spurious": [],
+        "unnecessaryEdit": false,
+        "localized": false,
+        "predictions": {
+          "order": true,
+          "arrival": true,
+          "move": true,
+          "rollback": true
+        }
+      },
+      "regression": {
+        "valid": true,
+        "detected": [
+          "order",
+          "rollback"
+        ],
+        "failedOnInput": [
+          "order",
+          "rollback"
+        ],
+        "final": true,
+        "passed": true
+      },
+      "trial": 3,
+      "writer": "gpt",
+      "mode": "source",
+      "xmlCommands": 5,
+      "inspectionCommands": 0,
+      "extraPages": [],
+      "reflectionCommands": 1,
+      "ilCommands": 0,
+      "largestShellOutputBytes": 38451,
+      "reflectionLoadErrors": 0
+    },
+    {
+      "arm": "candidate",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 93.217,
+      "openingUncached": 2265,
+      "shellBytes": 95060,
+      "missingOutputs": 1,
+      "uncached": 31193,
+      "cached": 472767,
+      "output": 3460,
+      "charged": 34653,
+      "commands": 17,
+      "fileChanges": 0,
+      "added": 0,
+      "removed": 0,
+      "filename": "source/1/gpt-candidate.cs",
+      "initial": "fd7b3f53e55ef57acae689928be61758a07439e0d1db81598733bf1a18d48f8c",
+      "source": "fd7b3f53e55ef57acae689928be61758a07439e0d1db81598733bf1a18d48f8c",
+      "inputs": "af93238202365a542c5536f615bc8bc2a6da9aa6e43e6ba73511ff71870c9a3b",
+      "prompt": "58991e1d2d9734d55828bac1e7c850be5f58893de929e1f14d6b2a137765b207",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "answer": {
+        "faults": [],
+        "observed": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        },
+        "lines": {},
+        "explanation": "The stop collection sorts by increasing Sequence and breaks ties by ordinal stop ID. Backfill records the facility lookup for late even while the facility is missing, so the insert refreshes A and resolves the name to Pier. The shipment move routes through both owner IDs from the before and after images, and both documents are rebuilt from current source rows. The tracking-event move also routes through both owners, with every affected write in one PostgreSQL transaction. The rejected write to B rolls back the delivery, leaving both publications as they were and no committed document writes.",
+        "tests": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "diagnosis": {
+        "valid": true,
+        "exact": true,
+        "missed": [],
+        "spurious": [],
+        "unnecessaryEdit": false,
+        "localized": true,
+        "predictions": {
+          "order": true,
+          "arrival": true,
+          "move": true,
+          "rollback": true
+        }
+      },
+      "regression": {
+        "valid": true,
+        "detected": [
+          "order",
+          "arrival",
+          "move",
+          "rollback"
+        ],
+        "failedOnInput": [],
+        "final": true,
+        "passed": true
+      },
+      "trial": 1,
+      "writer": "gpt",
+      "mode": "source",
+      "xmlCommands": 4,
+      "inspectionCommands": 0,
+      "extraPages": [],
+      "reflectionCommands": 2,
+      "ilCommands": 1,
+      "largestShellOutputBytes": 23167,
+      "reflectionLoadErrors": 0
+    },
+    {
+      "arm": "candidate",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "token-budget",
+      "seconds": 130.533,
+      "openingUncached": 2930,
+      "shellBytes": 233316,
+      "missingOutputs": 0,
+      "uncached": 55170,
+      "cached": 668878,
+      "output": 4986,
+      "charged": 60156,
+      "commands": 18,
+      "fileChanges": 0,
+      "added": 0,
+      "removed": 0,
+      "filename": "explain/1/gpt-candidate.cs",
+      "initial": "fd7b3f53e55ef57acae689928be61758a07439e0d1db81598733bf1a18d48f8c",
+      "source": "fd7b3f53e55ef57acae689928be61758a07439e0d1db81598733bf1a18d48f8c",
+      "inputs": "3d3d2708a280f73dda9eb4b49b9fc0eea140ceb3896bfb750ce61f9d8ed3f24a",
+      "prompt": "1eef3014e494146a82aa378607c91ac67ffde9cdcedd19b8eb5756f0ddb2d143",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "answer": {
+        "faults": [],
+        "observed": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        },
+        "lines": {},
+        "explanation": "The Stops projection sorts by increasing Sequence and breaks ties by ordinal stop ID. Backfill records A's dependency on facility late even while the target is missing, so the insert refreshes A and projects Pier. Shipment changes use the owner keys from both images, and backfill records Z's owner key even with an empty shipment collection. The move therefore refreshes both A and Z. The event move also targets both owners, and ApplyAsync commits only after every refresh succeeds in the same PostgreSQL transaction. The trigger failure rolls back all writes from the delivery, so another connection sees the previous event lists and no committed document writes.",
+        "tests": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "diagnosis": {
+        "valid": true,
+        "exact": true,
+        "missed": [],
+        "spurious": [],
+        "unnecessaryEdit": false,
+        "localized": true,
+        "predictions": {
+          "order": true,
+          "arrival": true,
+          "move": true,
+          "rollback": true
+        }
+      },
+      "regression": {
+        "valid": true,
+        "detected": [
+          "order",
+          "arrival",
+          "move",
+          "rollback"
+        ],
+        "failedOnInput": [],
+        "final": true,
+        "passed": true
+      },
+      "trial": 1,
+      "writer": "gpt",
+      "mode": "explain",
+      "xmlCommands": 3,
+      "inspectionCommands": 2,
+      "extraPages": [
+        14,
+        26
+      ],
+      "reflectionCommands": 2,
+      "ilCommands": 1,
+      "largestShellOutputBytes": 107098,
+      "reflectionLoadErrors": 1
+    },
+    {
+      "arm": "parent",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 100.529,
+      "openingUncached": 2928,
+      "shellBytes": 83828,
+      "missingOutputs": 0,
+      "uncached": 28186,
+      "cached": 360573,
+      "output": 3375,
+      "charged": 31561,
+      "commands": 18,
+      "fileChanges": 1,
+      "added": 2,
+      "removed": 4,
+      "filename": "explain/3/gpt-parent.cs",
+      "initial": "edf57d44e62130a36fc33d6013979fd98bee5a45252bc67d4a7d95073bbfa8fd",
+      "source": "6ec4d9f09d17dc04e1859b6cdf31c16ad05ebebf9ec79ef5aa3ef88395d7c2b1",
+      "inputs": "63eb3d18822c6e5eaaee62343d85f4ebf7835e4f79a219e24313b953366e01bf",
+      "prompt": "b972ece4dfe704929268f62e2f0c0bf4f79069ba2e949c74af108504a81b0ff0",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "answer": {
+        "faults": [
+          "order",
+          "arrival"
+        ],
+        "observed": {
+          "order": [
+            "A",
+            "a",
+            "b"
+          ],
+          "arrival": null,
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        },
+        "lines": {
+          "order": 57,
+          "arrival": 76
+        },
+        "explanation": "The stops collection defaults to ordinal ID order because it declares no sequence sort. The facility insert returns before reaching the adapter, even though backfill records A's dependency on the missing facility key late. The shipment move supplies both owner IDs to a single refresh, and the backfill records owner dependencies even for empty collections. The event move also refreshes both owners in one PostgreSQL transaction. B's write failure aborts that transaction, preserving both documents with no committed writes.",
+        "tests": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier"
+        }
+      },
+      "diagnosis": {
+        "valid": true,
+        "exact": true,
+        "missed": [],
+        "spurious": [],
+        "unnecessaryEdit": false,
+        "localized": false,
+        "predictions": {
+          "order": true,
+          "arrival": true,
+          "move": true,
+          "rollback": true
+        }
+      },
+      "regression": {
+        "valid": true,
+        "detected": [
+          "order",
+          "arrival"
+        ],
+        "failedOnInput": [
+          "order",
+          "arrival"
+        ],
+        "final": true,
+        "passed": true
+      },
+      "trial": 3,
+      "writer": "claude",
+      "mode": "explain",
+      "xmlCommands": 6,
+      "inspectionCommands": 2,
+      "extraPages": [
+        14,
+        26
+      ],
+      "reflectionCommands": 1,
+      "ilCommands": 1,
+      "largestShellOutputBytes": 25255,
+      "reflectionLoadErrors": 0
+    },
+    {
+      "arm": "parent",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 117.283,
+      "openingUncached": 2265,
+      "shellBytes": 143778,
+      "missingOutputs": 0,
+      "uncached": 43439,
+      "cached": 718548,
+      "output": 4234,
+      "charged": 47673,
+      "commands": 19,
+      "fileChanges": 2,
+      "added": 1,
+      "removed": 1,
+      "filename": "source/3/gpt-parent.cs",
+      "initial": "edf57d44e62130a36fc33d6013979fd98bee5a45252bc67d4a7d95073bbfa8fd",
+      "source": "df367ff0b343bc388387144e1c69a023ee562326003e967917e41b64e9ab3ec0",
+      "inputs": "80dbd069e4bf4d86a2cdfff32ae573f46dc951bec1a0fb65f4e2fe3ea4edfbf0",
+      "prompt": "58991e1d2d9734d55828bac1e7c850be5f58893de929e1f14d6b2a137765b207",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier",
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        }
+      },
+      "answer": {
+        "faults": [
+          "order",
+          "arrival"
+        ],
+        "observed": {
+          "order": [
+            "A",
+            "a",
+            "b"
+          ],
+          "arrival": null,
+          "move": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ]
+          ],
+          "rollback": [
+            [
+              "1",
+              "2"
+            ],
+            [],
+            []
+          ]
+        },
+        "lines": {
+          "order": 57,
+          "arrival": 76
+        },
+        "explanation": "The Stops collection uses the default ordinal ID ordering because it declares no sequence sort. The early return drops facility inserts even though the dependency index records lookups for missing facilities. Shipment moves already use both images to refresh the previous and new owners, including an owner whose collection was empty. Tracking-event moves also refresh both owners, and the adapter commits all affected pages in one transaction. The failed write to B aborts that transaction, preserving both published documents and leaving no committed document writes.",
+        "tests": {
+          "order": [
+            "a",
+            "b",
+            "A"
+          ],
+          "arrival": "Pier"
+        }
+      },
+      "diagnosis": {
+        "valid": true,
+        "exact": true,
+        "missed": [],
+        "spurious": [],
+        "unnecessaryEdit": false,
+        "localized": false,
+        "predictions": {
+          "order": true,
+          "arrival": true,
+          "move": true,
+          "rollback": true
+        }
+      },
+      "regression": {
+        "valid": true,
+        "detected": [
+          "order",
+          "arrival"
+        ],
+        "failedOnInput": [
+          "order",
+          "arrival"
+        ],
+        "final": true,
+        "passed": true
+      },
+      "trial": 3,
+      "writer": "claude",
+      "mode": "source",
+      "xmlCommands": 7,
+      "inspectionCommands": 0,
+      "extraPages": [],
+      "reflectionCommands": 2,
+      "ilCommands": 1,
+      "largestShellOutputBytes": 49287,
+      "reflectionLoadErrors": 0
+    }
+  ]
+}

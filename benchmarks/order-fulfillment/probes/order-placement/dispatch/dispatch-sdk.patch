@@ -1,0 +1,160 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
+@@ -14,6 +14,74 @@
+ using Npgsql;
+
+ namespace Cohesive.Adapters.Postgres;
++
++// Diagnostic export only. One serial gated transaction can run at a time.
++// Nontransactional order readback does not touch these counters.
++public sealed class PlacementSpans
++{
++    public static PlacementSpans? Current;
++    public static string Mode = "sdk";
++    public long Setup { get; set; }
++    public int Parameters { get; set; }
++    public int Prepared { get; set; }
++    public int Cancellable { get; set; }
++    public static void Bound(NpgsqlCommand command, CancellationToken token, long start)
++    {
++        if (Current is not { } spans) return;
++        spans.Setup += Now - start;
++        spans.Parameters += command.Parameters.Count;
++        if (command.IsPrepared) spans.Prepared++;
++        if (token.CanBeCanceled) spans.Cancellable++;
++    }
++    public int Revision { get; set; }
++    public string Variant { get; set; } = "";
++    public long Dispatch { get; set; }
++    public int Submissions { get; set; }
++    public static void Submitted(long start)
++    {
++        if (Current is not { } spans) return;
++        spans.Dispatch += Now - start;
++        spans.Submissions++;
++    }
++    public long Orders { get; set; }
++    public long Reservations { get; set; }
++    public long Outbox { get; set; }
++    public static long Now => System.Diagnostics.Stopwatch.GetTimestamp();
++    public long Wait { get; set; }
++    public long Attempt { get; set; }
++    public long Open { get; set; }
++    public long Reads { get; set; }
++    public long Writes { get; set; }
++    public long Insert { get; set; }
++    public long Prepare { get; set; }
++    public long Commit { get; set; }
++    public int ReadCalls { get; set; }
++    public int WriteCalls { get; set; }
++    public static void Read(long start)
++    {
++        if (Current is not { } spans) return;
++        spans.Reads += Now - start;
++        spans.ReadCalls++;
++    }
++    public static void Write(long start, bool create)
++    {
++        if (Current is not { } spans) return;
++        var ticks = Now - start;
++        spans.Writes += ticks;
++        if (create)
++        {
++            spans.Insert += ticks;
++            switch (spans.WriteCalls)
++            {
++                case 1: spans.Orders = ticks; break;
++                case 2: spans.Reservations = ticks; break;
++                case 3: spans.Outbox = ticks; break;
++                default: throw new InvalidDataException("Unexpected insertion sequence");
++            }
++        }
++        spans.WriteCalls++;
++    }
++}
+
+ public sealed partial class PostgresPersistenceRegistration
+ {
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresLocalTransaction.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresLocalTransaction.cs
+@@ -202,21 +202,65 @@
+             if (!await authorize(context, new(candidate, partition, default)).ConfigureAwait(false))
+                 throw new UnauthorizedAccessException("Access to the proposed entity was denied.");
+
+-            var command = insert.Take();
++            var mode = PlacementSpans.Mode;
++            var fresh = mode is "fresh" or "boxed" or "three" or "nonnullable" or "short";
++            var setup = PlacementSpans.Now;
++            var command = fresh ? new NpgsqlCommand(insert.Template.Text) : insert.Take();
+             int affected;
+             try
+             {
+                 command.Connection = transaction.Connection;
+                 command.Transaction = transaction;
+                 repository.BindWriteParameters(command.Parameters, insert.Template, write);
+-                affected = await command.ExecuteNonQueryAsync(context.CancellationToken).ConfigureAwait(false);
++                // Only diagnostic modes change the fixture SQL, parameter representation or deadline.
++                if (mode is "boxed" or "three" or "nonnullable" or "short")
++                {
++                    var values = command.Parameters.Cast<NpgsqlParameter>().Select(p => p.Value!).ToArray();
++                    command.Parameters.Clear();
++                    if (mode is "three" or "short")
++                    {
++                        var table = repository.mapping.Table.TableName.Value;
++                        if (mode == "three")
++                        {
++                            var tail = table switch
++                            {
++                                "orders" => "'Submitted',0",
++                                "reservations" => "0",
++                                "outbox" => "'OrderPlaced',0",
++                                _ => throw new InvalidDataException()
++                            };
++                            command.CommandText = $"INSERT INTO {table} VALUES ($1,'local',$2,$3,{tail}) ON CONFLICT DO NOTHING";
++                            values = [values[0], values[2], values[3]];
++                        }
++                        else
++                        {
++                            var tail = values.Length == 6 ? ",$6" : "";
++                            command.CommandText = $"INSERT INTO {table} VALUES ($1,$2,$3,$4,$5{tail}) ON CONFLICT DO NOTHING";
++                        }
++                    }
++                    foreach (var value in values)
++                    {
++                        if (mode != "nonnullable") command.Parameters.AddWithValue(value);
++                        else if (value is int i) command.Parameters.Add(new NpgsqlParameter<int> { TypedValue = i, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Integer });
++                        else if (value is long l) command.Parameters.Add(new NpgsqlParameter<long> { TypedValue = l, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Bigint });
++                        else command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = (string)value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text });
++                    }
++                }
++                var token = mode == "uncancelled" ? CancellationToken.None : context.CancellationToken;
++                PlacementSpans.Bound(command, token, setup);
++                var start = PlacementSpans.Now;
++                var pending = command.ExecuteNonQueryAsync(token);
++                PlacementSpans.Submitted(start);
++                affected = await pending.ConfigureAwait(false);
++                PlacementSpans.Write(start, true);
+             }
+             catch
+             {
+                 command.Dispose();
+                 throw;
+             }
+-            insert.Return(command);
++            if (fresh) command.Dispose();
++            else insert.Return(command);
+             return affected switch
+             {
+                 1 => decision,
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresEntityRepository.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresEntityRepository.cs
+@@ -393,7 +393,9 @@
+             command.Connection = connection;
+             command.Transaction = transaction;
+             BindWriteParameters(command.Parameters, plan.Template, write);
++            var start = PlacementSpans.Now;
+             var token = await command.ExecuteScalarAsync(context.CancellationToken).ConfigureAwait(false);
++            PlacementSpans.Write(start, createOnly);
+             if (token is not uint transactionId)
+             {
+                 throw new ObservationConcurrencyConflictException(

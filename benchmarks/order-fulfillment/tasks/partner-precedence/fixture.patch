@@ -1,0 +1,27 @@
+--- a/src/Fulfillment.Application/ActivityFixture.cs
++++ b/src/Fulfillment.Application/ActivityFixture.cs
+@@ -19,6 +19,8 @@
+         foreach (var source in new[] { "partner-a", "partner-b" })
+             if (app.Configuration[source.Replace('-', '_')] is string token)
+                 identities.Add("Bearer " + token, (source, "partner"));
++        if (app.Configuration["planner"] is string planner)
++            identities.Add("Bearer " + planner, ("warehouse-planner", "planning"));
+         app.UseRouting();
+         app.Use(async (http, next) =>
+         {
+@@ -41,6 +43,15 @@
+                 new Claim(ClaimTypes.NameIdentifier, identity.Actor),
+                 new Claim("origin", identity.Source)
+             ], "fixture"));
++            if (pattern == "orders/{id}/planning" && http.Request.Headers["X-Fixture-Lose"] == "yes")
++            {
++                await using var captured = new MemoryStream();
++                http.Response.Body = captured;
++                await next(http);
++                if (http.Response.StatusCode == 204) await File.WriteAllTextAsync("/tmp/planned", "204");
++                http.Abort();
++                return;
++            }
+             // Withhold the serialized acknowledgement after a handler succeeds. Only the grader
+             // can inspect this file, and the submitting connection sees no response bytes.
+             if (pattern == "orders/{id}/delivery/release" && http.Request.Headers["X-Fixture-Lose"] == "yes")

@@ -1,0 +1,139 @@
+--- a/MeasuredStore.cs
++++ b/MeasuredStore.cs
+@@ -5,5 +5,5 @@
+ using Cohesive.Storage.Processes;
+
+-// One order at a time. Sum inclusive provider calls separately from HTTP.
++// One order at a time per lane. Sum inclusive provider calls separately from HTTP.
+ // Fail on overlap instead of charging a worker lease renewal twice.
+ sealed class MeasuredStore(IProcessDurableStore inner) : IProcessDurableStore
+@@ -26,10 +26,8 @@
+         try
+         {
+-            long bytes = GC.GetTotalAllocatedBytes(true);
+             long start = Stopwatch.GetTimestamp();
+             var result = await action();
+             long elapsed = Stopwatch.GetTimestamp() - start;
+-            long allocated = GC.GetTotalAllocatedBytes(true) - bytes;
+-            calls.Add(new { kind, elapsed, allocated });
++            calls.Add(new { kind, elapsed });
+             return result;
+         }
+--- a/Program.cs
++++ b/Program.cs
+@@ -78,5 +78,5 @@
+ Console.WriteLine(JsonSerializer.Serialize(new
+ {
+-    trial, count, delayMs, frequency = Stopwatch.Frequency, strategies = new[] { "postgres", "memory" },
++    trial, count, delayMs, frequency = Stopwatch.Frequency, strategies = new[] { "postgres" },
+     restart, batches, history, effects = effects.Count
+ }));
+--- a/Worker.cs
++++ b/Worker.cs
+@@ -15,21 +15,20 @@
+         var model = new Shipping();
+         using var client = new HttpClient { BaseAddress = new Uri(endpoint), Timeout = TimeSpan.FromSeconds(10) };
+-        var remote = new Remote(model.Plan, client, mode == "crash");
+         await using var db = NpgsqlDataSource.Create(
+             $"Host={host};Database=postgres;Username=postgres;Password=fixture-only;Pooling=true");
+         var postgres = new PostgresProcessDurableStore(db, new("orders"));
+         await postgres.EnsureCreatedAsync(context);
+-        ProcessDurableRuntime Bind(IProcessDurableStore store) => new(store, model,
+-            new($"worker-{Environment.ProcessId}", TimeSpan.FromSeconds(3)), model.Bindings,
++        ProcessDurableRuntime Bind(IProcessDurableStore store, Remote remote, int lane) => new(store, model,
++            new($"worker-{Environment.ProcessId}-{lane}", TimeSpan.FromSeconds(3)), model.Bindings,
+             operationAdapterResolver: new DurableOperationAdapterCatalog([remote]));
+
+-        async Task<object> Place(MeasuredStore store, ProcessDurableRuntime runtime, string order, bool replay)
++        async Task<object> Place(MeasuredStore store, ProcessDurableRuntime runtime, string order,
++            bool replay, Remote remote, int lane, OperationContext operation)
+         {
+             var start = model.Start(order, mode == "measure" ? DateTimeOffset.UtcNow : new DateTimeOffset(accepted, TimeSpan.Zero));
+             store.TakeCalls();
+             var before = remote.HttpTicks;
+-            long bytes = GC.GetTotalAllocatedBytes(true);
+             long begin = Stopwatch.GetTimestamp();
+-            var result = await runtime.RunRequestsAsync(context, model.Plan, start);
++            var result = await runtime.RunRequestsAsync(operation, model.Plan, start);
+             // The SDK yields at recovery boundaries. Resume the original start
+             // only for an outstanding operation with a defined next action.
+@@ -41,8 +40,7 @@
+             {
+                 ++resumes;
+-                result = await runtime.RunRequestsAsync(context, model.Plan, start);
++                result = await runtime.RunRequestsAsync(operation, model.Plan, start);
+             }
+             long elapsed = Stopwatch.GetTimestamp() - begin;
+-            long allocated = GC.GetTotalAllocatedBytes(true) - bytes;
+             var calls = store.TakeCalls();
+             var checkpoint = result.Snapshot?.Checkpoint;
+@@ -62,5 +60,5 @@
+             if (replay)
+             {
+-                var recovered = await Bind(store).RunRequestsAsync(context, model.Plan, start);
++                var recovered = await Bind(store, remote, lane).RunRequestsAsync(operation, model.Plan, start);
+                 if (recovered.Snapshot?.Checkpoint.Continuation.Terminal.Kind != ExecutionTerminalOutcomeKind.Completed ||
+                     remote.HttpTicks != before + http)
+@@ -68,5 +66,5 @@
+             }
+             return new { order, calls, activations = checkpoint.Activations.Length, replies = checkpoint.Inbox.Length,
+-                resumes, elapsed, http, allocated, attempts = payment.Attempts.Length,
++                resumes, elapsed, http, begin, attempts = payment.Attempts.Length,
+                 reconciliations = payment.Reconciliations.Length, replay };
+         }
+@@ -75,26 +73,42 @@
+         {
+             var store = new MeasuredStore(postgres);
+-            var row = await Place(store, Bind(store), "restart", true);
++            var remote = new Remote(model.Plan, client, mode == "crash");
++            var row = await Place(store, Bind(store, remote, 0), "restart", true, remote, 0, context);
+             Console.WriteLine(JsonSerializer.Serialize(row));
+             return;
+         }
+-        var memory = new InMemoryProcessDurableStore();
+-        string[] scenarios = ["clean", "retry", "lost"];
++        string[] scenarios = ["clean", "lost", "retry"];
++        int[] widths = [1, 4, 8];
+         List<object> batches = [];
+         for (int round = -1; round < 3; ++round)
+-        for (int step = 0; step < 3; ++step)
++        for (int step = 0; step < widths.Length; ++step)
+         {
+-            string scenario = scenarios[(trial + round + step + 3) % 3];
+-            for (int position = 0; position < 2; ++position)
++            int width = widths[(trial + round + step + widths.Length) % widths.Length];
++            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
++            // Each lane has independent evidence clocks and a stable worker identity.
++            // They share the provider, connection pool, HTTP client and compiled model.
++            async Task<List<object>> Lane(int lane)
+             {
+-                bool persist = (trial + round + step + position) % 2 == 0;
+-                string arm = persist ? "postgres" : "memory";
+-                var store = new MeasuredStore(persist ? postgres : memory);
+-                var runtime = Bind(store);
++                var remote = new Remote(model.Plan, client, false);
++                var store = new MeasuredStore(postgres);
++                var runtime = Bind(store, remote, lane);
++                var operation = OperationContext.Create();
+                 List<object> rows = [];
+-                for (int i = 0; i < (round < 0 ? 3 : count); ++i)
+-                    rows.Add(await Place(store, runtime, $"{scenario}-{arm}-{round}-{i}", round < 0));
+-                batches.Add(new { round, scenario, arm, rows });
++                await gate.Task;
++                for (int i = 0; i < (round < 0 ? 3 : count / width); ++i)
++                {
++                    string scenario = scenarios[(trial + round + 1 + lane + i) % scenarios.Length];
++                    string id = $"{scenario}-{width}-{round}-{lane}-{i}";
++                    rows.Add(await Place(store, runtime, id, round < 0, remote, lane, operation));
++                }
++                return rows;
+             }
++
++            var workers = Enumerable.Range(0, width).Select(Lane).ToArray();
++            long start = Stopwatch.GetTimestamp();
++            gate.SetResult();
++            var lanes = await Task.WhenAll(workers);
++            long elapsed = Stopwatch.GetTimestamp() - start;
++            batches.Add(new { round, width, start, elapsed, lanes });
+         }
+         Console.WriteLine(JsonSerializer.Serialize(batches));

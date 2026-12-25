@@ -1,0 +1,35 @@
+--- a/src/order.ts
++++ b/src/order.ts
+@@ -179,18 +179,22 @@
+ const publish = <R>(id: string, deliver: Deliver<R>) => Effect.gen(function* () {
+   const orders = yield* Shipment;
+   const state = yield* orders.get(Shipment.ref(id));
+-  const results = yield* Effect.forEach(state.pending ?? [], notice => Effect.gen(function* () {
+-    const { waiting, ...fact } = notice;
+-    const audience = waiting ?? targets(fact);
+-    const receipt = { id, eventId: fact.eventId, audience };
+-    if (!audience.length) yield* orders.send(new Confirm(receipt));
+-    const replies = yield* Effect.forEach(audience, recipient => Effect.gen(function* () {
++  const pending = (state.pending ?? []).map(({ waiting, ...fact }) => ({
++    fact, receipt: { id, eventId: fact.eventId, audience: waiting ?? targets(fact) }
++  }));
++  for (const { receipt } of pending) {
++    if (!receipt.audience.length) yield* orders.send(new Confirm(receipt));
++  }
++  // This aggregate is one order. Only advance a recipient after its earlier notice was confirmed.
++  const results = yield* Effect.forEach(subscribers, ({ id: recipient }) => Effect.gen(function* () {
++    for (const { fact, receipt } of pending) {
++      if (!receipt.audience.includes(recipient)) continue;
+       const ack = yield* deliver({ recipient, orderId: id, ...fact }).pipe(
+         Effect.catchDefect(() => Effect.succeed({ received: false })));
+-      if (ack.received) yield* orders.send(new Confirm({ ...receipt, recipient }));
+-      return ack.received;
+-    }), { concurrency: 4 });
+-    return replies.every(Boolean);
++      if (!ack.received) return false;
++      yield* orders.send(new Confirm({ ...receipt, recipient }));
++    }
++    return true;
+   }), { concurrency: 4 });
+   if (!results.every(Boolean)) return yield* Effect.die("Unacknowledged delivery");
+ });

@@ -270,6 +270,20 @@ class HostShutdownTests(unittest.TestCase):
             self.assertIn("127.0.0.1:5091/", ready.args[-1])
             self.assertEqual(cleanup.args[-1], launch.args[5])
 
+    def test_upgrade_assembly(self):
+        """Run the selected historical DLL on .NET and reject it on a Node host."""
+        with patch("grade_release.command") as command:
+            command.return_value.returncode = 0
+            with serve("test", dll="previous/Fulfillment.Application.dll"):
+                pass
+            self.assertEqual(command.call_args_list[0].args[6:], (
+                "dotnet", "previous/Fulfillment.Application.dll", "--urls", "http://127.0.0.1:5088"))
+            command.reset_mock()
+            with self.assertRaises(ValueError), serve("test", runtime=node("dist/server.js", "/node_modules"),
+                                                    dll="previous/Fulfillment.Application.dll"):
+                self.fail("A Node host cannot launch a .NET upgrade")
+            command.assert_not_called()
+
     def test_worker_shutdown(self):
         """An ignored TERM triggers KILL while an already exited worker needs no further signal."""
         with patch("grade_release.command") as command:

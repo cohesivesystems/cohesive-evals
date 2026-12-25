@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "baseline",
+      "parent": null,
+      "checks": {
+        "load.create": [],
+        "booking.assign": ["load.create"],
+        "booking.exclusive": ["booking.assign"],
+        "dispatch.start": ["booking.assign"],
+        "dispatch.recheck": ["booking.assign"],
+        "delivery.complete": ["dispatch.start"],
+        "booking.release": ["delivery.complete", "booking.exclusive"],
+        "command.identity": ["dispatch.start"],
+        "search.current": ["delivery.complete"],
+        "recovery.dispatch": ["dispatch.start", "booking.exclusive", "command.identity", "search.current"]
+      }
+    },
+    {
+      "id": "partial-delivery",
+      "parent": "baseline",
+      "checks": {
+        "receipt.partial": ["dispatch.start"],
+        "receipt.bounds": ["dispatch.start"],
+        "receipt.exact": ["dispatch.start", "booking.exclusive"],
+        "interaction.capacity": ["receipt.partial", "booking.exclusive"],
+        "interaction.remainder": ["receipt.partial", "delivery.complete"],
+        "interaction.retry": ["receipt.partial", "command.identity"],
+        "interaction.release": ["receipt.partial", "booking.release", "booking.exclusive", "command.identity"],
+        "interaction.recovery": ["receipt.partial", "recovery.dispatch", "command.identity"],
+        "interaction.search": ["receipt.partial", "search.current"]
+      }
+    }
+  ]
+}

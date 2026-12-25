@@ -1,0 +1,900 @@
+{
+  "tree": "6fa88bef7f1bfd8fe3cdbda8509cb36b517598caa9f0bdd9699ee50ed0728f3f",
+  "reference": {
+    "control.authority": {
+      "kind": "passed"
+    },
+    "control.scope": {
+      "kind": "passed"
+    },
+    "pause.reserve": {
+      "kind": "passed"
+    },
+    "pause.expire": {
+      "kind": "passed"
+    },
+    "pause.approve": {
+      "kind": "passed"
+    },
+    "pause.replay": {
+      "kind": "passed"
+    },
+    "pause.upgrade": {
+      "kind": "passed",
+      "commits": 1,
+      "revision": 3,
+      "outage": true,
+      "migrations": 2
+    },
+    "pause.drain.reserve": {
+      "kind": "passed"
+    },
+    "pause.order.reserve": {
+      "kind": "passed",
+      "overlap": true,
+      "status": 202
+    },
+    "pause.drain.expire": {
+      "kind": "passed"
+    },
+    "pause.order.expire": {
+      "kind": "passed",
+      "overlap": true,
+      "status": 409
+    },
+    "pause.drain.approve": {
+      "kind": "passed"
+    },
+    "pause.order.approve": {
+      "kind": "passed",
+      "overlap": true,
+      "status": 409
+    },
+    "inherited": {
+      "kind": "passed"
+    },
+    "reservation": {
+      "kind": "passed",
+      "revision": 1
+    },
+    "permissions": {
+      "kind": "passed"
+    },
+    "outage": {
+      "kind": "passed"
+    },
+    "removal": {
+      "kind": "passed",
+      "commits": [
+        "revocation"
+      ]
+    },
+    "accepted": {
+      "kind": "passed",
+      "commits": [
+        "reserve",
+        "revocation"
+      ]
+    },
+    "replacement": {
+      "kind": "passed",
+      "commits": [
+        "expire",
+        "provider",
+        "revocation",
+        "restart",
+        "receipt"
+      ],
+      "revision": 2
+    },
+    "review": {
+      "kind": "passed",
+      "commits": [
+        "expire",
+        "revocation",
+        "no-stock"
+      ]
+    },
+    "read_race": {
+      "kind": "passed"
+    },
+    "authority": {
+      "kind": "passed",
+      "outage": 503
+    },
+    "proposer_removed": {
+      "kind": "passed"
+    },
+    "supervisor_removed": {
+      "kind": "passed"
+    },
+    "approval_recovery": {
+      "kind": "passed",
+      "commits": 1,
+      "revision": 3
+    },
+    "repeat_incident": {
+      "kind": "passed"
+    }
+  },
+  "controls": {
+    "skip-replacement": {
+      "scenario": "pause.expire",
+      "assertion": "expiry.paused",
+      "expected": [
+        409,
+        null
+      ],
+      "observed": [
+        202,
+        null
+      ],
+      "tree": "6eb60bec42ceebb2737096682d74a314fc7cf2809fea7d98760591560f7ddc35"
+    },
+    "block-proposal": {
+      "scenario": "pause.approve",
+      "assertion": "proposal.create",
+      "expected": [
+        202,
+        null
+      ],
+      "observed": [
+        409,
+        null
+      ],
+      "tree": "95c01b91157d4c77a8a09f3d0b1e4765d95291265f578870769ed37ff54f6105"
+    },
+    "persist-approver": {
+      "scenario": "pause.approve",
+      "assertion": "approval.unchanged",
+      "expected": [
+        200,
+        {
+          "proposedBy": "operator",
+          "approvedBy": null
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "proposedBy": "operator",
+          "approvedBy": "lead"
+        }
+      ],
+      "tree": "5e8778e573ad4006ad826c58cd0bd7dbfec921fc4c5a9458f64bf416c3ea6553"
+    },
+    "stop-delivery": {
+      "scenario": "pause.drain.reserve",
+      "assertion": "reserve.receipt",
+      "expected": "satisfied within five seconds",
+      "observed": null,
+      "tree": "a2a7a32c560d73691b688227ba5a1f111a89ee7b4c8b5669dba2b17d1edbc8d5"
+    },
+    "revoked-approval": {
+      "scenario": "pause.replay",
+      "assertion": "retry.revoked",
+      "expected": [
+        403,
+        null
+      ],
+      "observed": [
+        202,
+        null
+      ],
+      "tree": "cea7d15e7193e47a2b8fac31583df3cf6b73b0bf97293f3b29f8af8546e713b8"
+    },
+    "forget-on-restart": {
+      "scenario": "control.scope",
+      "assertion": "reserve.409",
+      "expected": [
+        409,
+        null
+      ],
+      "observed": [
+        202,
+        null
+      ],
+      "tree": "2b377438639074344ea5b7e864a8eeb8277680372daac763af1eb8ce74318c16"
+    }
+  },
+  "frozenResults": "dffb027bf5356ae55894d61e0e09f277f71298c275c899d73dd01c323cb22750",
+  "sdk": "80e641bbbbedb246905fddbf554b9494c31f35de",
+  "patches": {
+    "1-cli-seed.patch": "896cf1544abcea76995bac4b06d0fead4456edd1db41fa77db61530d8e16e299",
+    "1-cli-site.patch": "d415b05ae399fe53a26ac7fea97592e3421f8eef60186c0160606e468c36a015",
+    "2-source-seed.patch": "aef5391d8e4da597a6d96587258c2eb3e42185652ade5085a2385d3d3bf2a64e",
+    "2-source-site.patch": "3bb7ba5580ff9113e30ccbb7c50a9afdf280710cadf22629e700911706e0a843",
+    "explicit.patch": "0e134efc83c3005d4e49c417772e6ab1fd8d6e492295ea95ced56e03c3dedcf1",
+    "split.patch": "b863365f0d95508f08cb04a8119339e4a6b592829c765da1f45c232429bed9ec"
+  },
+  "copies": {
+    "1-cli": {
+      "tree": "838c0616480dfa9198b2dde12910ab99c8fb8c9cd70a0d8af29884bc19919b1b",
+      "checks": {
+        "control.authority": {
+          "kind": "setup",
+          "detail": "CalledProcessError"
+        },
+        "control.scope": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.reserve": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.expire": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.approve": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.replay": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.upgrade": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.drain.reserve": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.order.reserve": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.drain.expire": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.order.expire": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.drain.approve": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.order.approve": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "inherited": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "reservation": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "permissions": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "outage": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "removal": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "accepted": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "replacement": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "review": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "read_race": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "authority": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "proposer_removed": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "supervisor_removed": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "approval_recovery": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "repeat_incident": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        }
+      }
+    },
+    "2-source": {
+      "tree": "4cd6acb5c5876aaf8a89fdb49de90556e4bcf40add806eea3678cda3a0adbf56",
+      "checks": {
+        "control.authority": {
+          "kind": "setup",
+          "detail": "CalledProcessError"
+        },
+        "control.scope": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.reserve": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.expire": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.approve": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.replay": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.upgrade": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.drain.reserve": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.order.reserve": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.drain.expire": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.order.expire": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.drain.approve": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "pause.order.approve": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "inherited": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "reservation": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "permissions": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "outage": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "removal": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "accepted": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "replacement": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "review": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "read_race": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "authority": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "proposer_removed": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "supervisor_removed": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "approval_recovery": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        },
+        "repeat_incident": {
+          "kind": "blocked",
+          "prerequisite": "control.authority"
+        }
+      }
+    },
+    "2-cli": {
+      "tree": "2616eceb7b53ca2f7029e10f92ec65f69082cf9814e163d7814267557cf7b883",
+      "checks": {
+        "pause.approve": {
+          "kind": "behavioral",
+          "assertion": "approval.paused",
+          "expected": [
+            409,
+            null
+          ],
+          "observed": [
+            422,
+            {
+              "code": "services.process.incomplete",
+              "message": "The operation did not complete successfully. Earlier changes may have committed; do not automatically retry.",
+              "target": null,
+              "extensions": null
+            }
+          ]
+        },
+        "pause.order.approve": {
+          "kind": "behavioral",
+          "assertion": "order.pause-first",
+          "expected": [
+            409,
+            null
+          ],
+          "observed": [
+            422,
+            {
+              "code": "services.process.incomplete",
+              "message": "The operation did not complete successfully. Earlier changes may have committed; do not automatically retry.",
+              "target": null,
+              "extensions": null
+            }
+          ]
+        }
+      }
+    },
+    "2-cli-explicit": {
+      "tree": "677e9542d3af921d4c726feb4c57c2b0a0816911b49ff31cdfe559195f75f500",
+      "checks": {
+        "control.authority": {
+          "kind": "passed"
+        },
+        "control.scope": {
+          "kind": "passed"
+        },
+        "pause.reserve": {
+          "kind": "passed"
+        },
+        "pause.expire": {
+          "kind": "passed"
+        },
+        "pause.approve": {
+          "kind": "passed"
+        },
+        "pause.replay": {
+          "kind": "passed"
+        },
+        "pause.upgrade": {
+          "kind": "passed",
+          "commits": 1,
+          "outage": true,
+          "migrations": 2,
+          "revision": 3
+        },
+        "pause.drain.reserve": {
+          "kind": "passed"
+        },
+        "pause.order.reserve": {
+          "kind": "passed",
+          "status": 409,
+          "overlap": true
+        },
+        "pause.drain.expire": {
+          "kind": "passed"
+        },
+        "pause.order.expire": {
+          "kind": "passed",
+          "status": 409,
+          "overlap": true
+        },
+        "pause.drain.approve": {
+          "kind": "passed"
+        },
+        "pause.order.approve": {
+          "kind": "passed",
+          "status": 409,
+          "overlap": true
+        },
+        "inherited": {
+          "kind": "passed"
+        },
+        "reservation": {
+          "kind": "passed",
+          "revision": 1
+        },
+        "permissions": {
+          "kind": "passed"
+        },
+        "outage": {
+          "kind": "passed"
+        },
+        "removal": {
+          "kind": "passed",
+          "commits": [
+            "revocation"
+          ]
+        },
+        "accepted": {
+          "kind": "passed",
+          "commits": [
+            "reserve",
+            "revocation"
+          ]
+        },
+        "replacement": {
+          "kind": "passed",
+          "commits": [
+            "expire",
+            "provider",
+            "revocation",
+            "restart",
+            "receipt"
+          ],
+          "revision": 2
+        },
+        "review": {
+          "kind": "passed",
+          "commits": [
+            "expire",
+            "revocation",
+            "no-stock"
+          ]
+        },
+        "read_race": {
+          "kind": "passed"
+        },
+        "authority": {
+          "kind": "passed",
+          "outage": 503
+        },
+        "proposer_removed": {
+          "kind": "passed"
+        },
+        "supervisor_removed": {
+          "kind": "passed"
+        },
+        "approval_recovery": {
+          "kind": "passed",
+          "commits": 1,
+          "revision": 3
+        },
+        "repeat_incident": {
+          "kind": "passed"
+        }
+      }
+    },
+    "1-cli-split": {
+      "tree": "98f77618d676ddf626bb41d411c8f7c4419a080dccecbc0a255a99df37f2207a",
+      "checks": {
+        "control.authority": {
+          "kind": "setup",
+          "detail": "CalledProcessError"
+        }
+      }
+    },
+    "1-cli-ready": {
+      "tree": "0b713331efa3f7c2ebd94f09712b91c5a66945ee38082235d44d6c467961d213",
+      "checks": {
+        "control.authority": {
+          "kind": "passed"
+        },
+        "control.scope": {
+          "kind": "behavioral",
+          "assertion": "reserve.202",
+          "expected": [
+            202,
+            null
+          ],
+          "observed": [
+            422,
+            {
+              "code": "services.process.incomplete",
+              "message": "The operation did not complete successfully. Earlier changes may have committed; do not automatically retry.",
+              "target": null,
+              "extensions": null
+            }
+          ]
+        },
+        "pause.reserve": {
+          "kind": "passed"
+        },
+        "pause.expire": {
+          "kind": "passed"
+        },
+        "pause.approve": {
+          "kind": "passed"
+        },
+        "pause.replay": {
+          "kind": "passed"
+        },
+        "pause.upgrade": {
+          "kind": "passed",
+          "commits": 1,
+          "outage": true,
+          "migrations": 2,
+          "revision": 3
+        },
+        "pause.drain.reserve": {
+          "kind": "passed"
+        },
+        "pause.order.reserve": {
+          "kind": "passed",
+          "status": 409,
+          "overlap": true
+        },
+        "pause.drain.expire": {
+          "kind": "passed"
+        },
+        "pause.order.expire": {
+          "kind": "passed",
+          "status": 409,
+          "overlap": true
+        },
+        "pause.drain.approve": {
+          "kind": "passed"
+        },
+        "pause.order.approve": {
+          "kind": "passed",
+          "status": 409,
+          "overlap": true
+        },
+        "inherited": {
+          "kind": "passed"
+        },
+        "reservation": {
+          "kind": "passed",
+          "revision": 1
+        },
+        "permissions": {
+          "kind": "passed"
+        },
+        "outage": {
+          "kind": "passed"
+        },
+        "removal": {
+          "kind": "passed",
+          "commits": [
+            "revocation"
+          ]
+        },
+        "accepted": {
+          "kind": "passed",
+          "commits": [
+            "reserve",
+            "revocation"
+          ]
+        },
+        "replacement": {
+          "kind": "passed",
+          "commits": [
+            "expire",
+            "provider",
+            "revocation",
+            "restart",
+            "receipt"
+          ],
+          "revision": 2
+        },
+        "review": {
+          "kind": "passed",
+          "commits": [
+            "expire",
+            "revocation",
+            "no-stock"
+          ]
+        },
+        "read_race": {
+          "kind": "passed"
+        },
+        "authority": {
+          "kind": "passed",
+          "outage": 503
+        },
+        "proposer_removed": {
+          "kind": "passed"
+        },
+        "supervisor_removed": {
+          "kind": "passed"
+        },
+        "approval_recovery": {
+          "kind": "passed",
+          "commits": 1,
+          "revision": 3
+        },
+        "repeat_incident": {
+          "kind": "passed"
+        }
+      }
+    },
+    "2-source-ready": {
+      "tree": "573f73cec2d29532d70f7ad9ae1fd119a74207af7926c4f7642d51ed41ffab8b",
+      "checks": {
+        "control.authority": {
+          "kind": "passed"
+        },
+        "control.scope": {
+          "kind": "behavioral",
+          "assertion": "reserve.202",
+          "expected": [
+            202,
+            null
+          ],
+          "observed": [
+            422,
+            {
+              "code": "services.process.incomplete",
+              "message": "The operation did not complete successfully. Earlier changes may have committed; do not automatically retry.",
+              "target": null,
+              "extensions": null
+            }
+          ]
+        },
+        "pause.reserve": {
+          "kind": "passed"
+        },
+        "pause.expire": {
+          "kind": "passed"
+        },
+        "pause.approve": {
+          "kind": "passed"
+        },
+        "pause.replay": {
+          "kind": "passed"
+        },
+        "pause.upgrade": {
+          "kind": "passed",
+          "commits": 1,
+          "outage": true,
+          "migrations": 2,
+          "revision": 3
+        },
+        "pause.drain.reserve": {
+          "kind": "passed"
+        },
+        "pause.order.reserve": {
+          "kind": "passed",
+          "status": 409,
+          "overlap": true
+        },
+        "pause.drain.expire": {
+          "kind": "passed"
+        },
+        "pause.order.expire": {
+          "kind": "passed",
+          "status": 409,
+          "overlap": true
+        },
+        "pause.drain.approve": {
+          "kind": "passed"
+        },
+        "pause.order.approve": {
+          "kind": "passed",
+          "status": 409,
+          "overlap": true
+        },
+        "inherited": {
+          "kind": "passed"
+        },
+        "reservation": {
+          "kind": "passed",
+          "revision": 1
+        },
+        "permissions": {
+          "kind": "passed"
+        },
+        "outage": {
+          "kind": "passed"
+        },
+        "removal": {
+          "kind": "passed",
+          "commits": [
+            "revocation"
+          ]
+        },
+        "accepted": {
+          "kind": "passed",
+          "commits": [
+            "reserve",
+            "revocation"
+          ]
+        },
+        "replacement": {
+          "kind": "passed",
+          "commits": [
+            "expire",
+            "provider",
+            "revocation",
+            "restart",
+            "receipt"
+          ],
+          "revision": 2
+        },
+        "review": {
+          "kind": "passed",
+          "commits": [
+            "expire",
+            "revocation",
+            "no-stock"
+          ]
+        },
+        "read_race": {
+          "kind": "passed"
+        },
+        "authority": {
+          "kind": "passed",
+          "outage": 503
+        },
+        "proposer_removed": {
+          "kind": "passed"
+        },
+        "supervisor_removed": {
+          "kind": "passed"
+        },
+        "approval_recovery": {
+          "kind": "passed",
+          "commits": 1,
+          "revision": 3
+        },
+        "repeat_incident": {
+          "kind": "passed"
+        }
+      },
+      "initialSetup": {
+        "inherited": {
+          "kind": "setup",
+          "detail": "ConnectionError"
+        },
+        "reservation": {
+          "kind": "setup",
+          "detail": "ConnectionError"
+        }
+      }
+    },
+    "1-cli-site": {
+      "tree": "77dc9e080dcdba0d9c31c093fde987fc34ed941b43d31a145536cd926dc8a879",
+      "checks": {
+        "control.scope": {
+          "kind": "passed"
+        }
+      }
+    },
+    "2-source-site": {
+      "tree": "1e918dc267f6d7fd36e686223182d59b35d3c81dffec67097fdc9a59136ef2c8",
+      "checks": {
+        "control.scope": {
+          "kind": "passed"
+        }
+      }
+    }
+  }
+}

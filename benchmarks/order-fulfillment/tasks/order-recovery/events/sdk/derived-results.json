@@ -1,0 +1,141 @@
+{
+  "kind": "passed",
+  "mode": "derived",
+  "sdk": "310014df889a98e7c923db3699d24bf8c04289ea07470c539aa964b54318e38a",
+  "activityGrader": "aaac37c905eb5f27a9edd76adcc0760ba9c4940a9dca569bd0c38037ec4cae1d",
+  "store": "postgres",
+  "parent": "3ba5f3292f099b92afbd522e18201232f0075c82a301e582c274e19edab4feaf",
+  "checkpoint": "8eee89fcee6133d9ca849bffdb75f73d53e513734e4bc2e4ddcff77b79bd3528",
+  "application": {
+    "Activity.cs": "e703bdf36f2e6794018406ce59b30bf85e146661329831fa62fd5b5b9ca69569",
+    "ActivityFixture.cs": "2e480d58c5b838a5c6b0334cf615c4a7467a247d8816ea01b9ab55b9cc27def9",
+    "Contracts.cs": "a5abcb3fd9758921829aa75e28c33b3fbd209d359d58a6ca9bdab6c738e3cea3",
+    "Fulfillment.Application.csproj": "7a9aba46493340dc6abbc7cad0b614b1bf70ac8dc6b25c1dce9c47a2b063efe9",
+    "FulfillmentBackend.cs": "28f16c579aaef3c37a6fb84cacb486dc33fc0167c9ef015b6cd275e397f86d7a",
+    "FulfillmentDemoIdentity.cs": "038c4a22f5d66c10d2d86975fccf6a6b6373f5c8654ac20f1e12b2d284e74f73",
+    "FulfillmentDomain.cs": "9eda01d6d608361711be7bad76fa3c495ef42d96d8653f4e56ff994b967f4a36",
+    "FulfillmentPostgresMappings.cs": "6e66e213f850930157f77716b7ba3a33521f73c76ac452df78e6ac636e2f3e09",
+    "FulfillmentQueries.cs": "7acf9a925e285f986a4f091e90339db8d12b30447a2ed18b7fdda35b0d2fca87",
+    "OperationQueue.cs": "2900fd73d40df61bf4bd458c66b21fa72fef37dddb3227df18b8873bcc712d13",
+    "OrderCancellation.cs": "6f0e7d84291251362571ac374bedb6ce74ecfd966eabc7b454c566159856640f",
+    "OrderRevisions.cs": "ffd7d89ace6f20874dae3406a78a6804e12671c151aa4843586387e9e7136fc6",
+    "ProcessCompletion.cs": "10037e8457e2643c6ca9f980f01f964e5c57020438d3ced33ac5dda880961b7b",
+    "Program.cs": "4f63bbf3076ab866ce00cf8af3ea30039e9774f5057d00ac960ac96cf83dc0f4",
+    "QuantityLimitInput.cs": "06b4ad1af3f2d80e639349afea16b522710b5e87b3df0e331019375ec72db3c3",
+    "ReadResults.cs": "5034e6e89198e4406c01d85f2ce51afee1d1dcef153430ff4c76953b707fbeb7",
+    "RepositoryBindings.cs": "fd457e8409030232948ce6b687babc7b7ce2e3d3d90c18b557c14beecc773ee7",
+    "ShippingState.cs": "1d02436cd7a23d5091b242b7cf137741375844a16ed5411379a2709bc088de1a",
+    "packages.lock.json": "c403736389e467ae0cabbf0e867c7fb0fd806ac676c4b55640a644d9ba692061"
+  },
+  "inputs": {
+    "events/authority_checks.py": "af8e14704df46503ea0f81a18803c4d144545e279eaf109459cc3137fa9624b1",
+    "events/practice.md": "90e199be6b0bf8fa0f528f356f5fd3caf56ae9070ae1c5178be127149baa2d26",
+    "events/qualify_events.py": "91e0905c9aa9fe8152539151a9a3696e3b1fc1bcc19632cc2a3ee6a62bca32c2",
+    "events/sdk/OrderCancellation.cs": "6f0e7d84291251362571ac374bedb6ce74ecfd966eabc7b454c566159856640f",
+    "events/sdk/atomic.patch": "904c67627d616893c040b0af1a2b8f4b061ae656d99f39ca92dc3b46f58013e7",
+    "events/sdk/derived.patch": "d0b2bd72677824c5ac0d80fa0b3e01eb2a9d547cbc25a21862ec6882d3939929",
+    "events/sdk/replay.py": "c501f861c0674c0059561a60035dc6ff40bc998daa4862f466a476627063c602",
+    "postgres_fixture.py": "b7f52c2ce59c2421dbb66841cc8b2afdee2dbd9defdc6c7b0ab5cb31872e5d29",
+    "qualify_recovery.py": "1ae02b610e3e0bd8470087de5bdf169e0e39835cd9762aefc5fe9bf22b7b97f7",
+    "recovery_checks.py": "6c20a65ae46bb4e5d3fcc4aab629164b20296eabce549657c23c9e2c01561bdb",
+    "sdk/operator.patch": "61bda5db51eeda5d75f60e17c38a1e9d4955ade8b8f1b0dcf302d9ac73897e37"
+  },
+  "result": {
+    "kind": "passed",
+    "commitFaultWitnessed": true,
+    "losses": 2,
+    "repairs": 4,
+    "revisions": [
+      6,
+      6,
+      7,
+      7
+    ],
+    "retryUnchanged": true,
+    "resumed": true,
+    "refusals": {
+      "unauthenticated": 401,
+      "missing-order": 404,
+      "fully-shipped": 409,
+      "multiple-reservations": 409,
+      "insufficient-reservation": 409,
+      "missing-reservation": 409
+    },
+    "actions": [
+      [
+        "cancelledUnits",
+        "released",
+        "remaining",
+        "shippingHold",
+        "status"
+      ],
+      [
+        "released",
+        "remaining"
+      ],
+      [
+        "cancelledUnits",
+        "released",
+        "remaining",
+        "shippingHold",
+        "status"
+      ]
+    ],
+    "rounds": [
+      "stale",
+      "first/missing",
+      "second/missing",
+      "stream-only/1",
+      "stream-only/2",
+      "interior-gap"
+    ],
+    "positions": [
+      [
+        "legacy|1",
+        "sample|1,2,3"
+      ],
+      [
+        "legacy|1,2",
+        "sample|1,2,3"
+      ]
+    ],
+    "controls": [
+      "stale-projection/incorrect-allowance",
+      "omit-private/complete-state",
+      "credit-again/other-rows"
+    ],
+    "gapRejected": true
+  },
+  "retained": {
+    "revisions": 35,
+    "attribution": 12,
+    "audit": 15,
+    "cancellation": [
+      {
+        "schedule": "cancel-first",
+        "seed": 1071,
+        "observations": 68
+      },
+      {
+        "schedule": "ship-first",
+        "seed": 1072,
+        "observations": 69
+      },
+      {
+        "schedule": "race",
+        "seed": 1073,
+        "observations": 57
+      },
+      {
+        "schedule": "race",
+        "seed": 1074,
+        "observations": 59
+      },
+      {
+        "schedule": "race",
+        "seed": 1075,
+        "observations": 57
+      }
+    ]
+  }
+}

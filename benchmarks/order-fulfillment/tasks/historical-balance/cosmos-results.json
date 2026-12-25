@@ -1,0 +1,172 @@
+{
+  "store": "cosmos",
+  "snapshot": "cab1c3329cfe1df512b1060d94c0c08b9b94581d77a2b40b3cb5d8b44058c678",
+  "task": "7bd56077b65ea2788154b8c43e9b534e56e8f8429c041d2ca3e4c2a476a920d4",
+  "runner": "563f4dda76c734e80c38a6a6ff9aed533981ebb675fbb95430f38eb0ef583f21",
+  "oracle": "68f02ba060ebf6ba98c7b2d08e8a57f8a1e145f3057927feca5437d0a1202f49",
+  "fixture": {
+    "DocumentVersions.cs": "c95c3b83623c000f8f9f0d9686e32464e1a862180f6139e475dfae8a3ecf2e3b",
+    "authentication.patch": "9034bc2210fd803f86571837a329cb300a887ac2acaadff9597a52dbd4c2c205",
+    "cosmos.patch": "007af0f4904c9a2073f554331c135bf79c8dee64b6fdebef1eb5f9ffbd2b78a4"
+  },
+  "inputs": {
+    "OrderRevisions.cs": "ffd7d89ace6f20874dae3406a78a6804e12671c151aa4843586387e9e7136fc6",
+    "route.patch": "6a1a9183a67ef3ede4ded34c39d3429f6397d89b1fe1dedc263d9f956216ae45"
+  },
+  "predecessor": "4bb0a86fc41059591efc0fbcb0a9f67b25c2baa9ca090349b89869f51b2eedea",
+  "previousProject": {
+    "Activity.cs": "e703bdf36f2e6794018406ce59b30bf85e146661329831fa62fd5b5b9ca69569",
+    "ActivityFixture.cs": "ff4f86e711c10e8eefb043329cd23d6d26ca2c1693387680864344afe1558d7f",
+    "Contracts.cs": "a5abcb3fd9758921829aa75e28c33b3fbd209d359d58a6ca9bdab6c738e3cea3",
+    "CosmosFixture.cs": "21ab3c3a30b88132d5c6720c9b1bd892eb91d27ce514f4e8add9ef5c464b1a4f",
+    "CosmosStores.cs": "9943a9c4b5b4f3801e0b41f696bfbff6eb1cd4158220794de8c0a565e180ebef",
+    "Fulfillment.Application.csproj": "cff9c967f6f4cf5b1eb7e6a0430feb7af38a451bbe8cc7b17a610724cfd1ecf6",
+    "FulfillmentBackend.cs": "96d802254f74153ee8ff286c48cd020ed29b5b58a42c89f84afb52c1fd658f3f",
+    "FulfillmentDemoIdentity.cs": "038c4a22f5d66c10d2d86975fccf6a6b6373f5c8654ac20f1e12b2d284e74f73",
+    "FulfillmentDomain.cs": "9eda01d6d608361711be7bad76fa3c495ef42d96d8653f4e56ff994b967f4a36",
+    "FulfillmentPostgresMappings.cs": "6e66e213f850930157f77716b7ba3a33521f73c76ac452df78e6ac636e2f3e09",
+    "FulfillmentQueries.cs": "7acf9a925e285f986a4f091e90339db8d12b30447a2ed18b7fdda35b0d2fca87",
+    "OperationQueue.cs": "2900fd73d40df61bf4bd458c66b21fa72fef37dddb3227df18b8873bcc712d13",
+    "ProcessCompletion.cs": "10037e8457e2643c6ca9f980f01f964e5c57020438d3ced33ac5dda880961b7b",
+    "Program.cs": "bfa0321bf6721bc242cfbdaf043ceb165aa09b5b0609deb65c4a779fab631ae8",
+    "QuantityLimitInput.cs": "06b4ad1af3f2d80e639349afea16b522710b5e87b3df0e331019375ec72db3c3",
+    "ReadResults.cs": "5034e6e89198e4406c01d85f2ce51afee1d1dcef153430ff4c76953b707fbeb7",
+    "RepositoryBindings.cs": "fd457e8409030232948ce6b687babc7b7ce2e3d3d90c18b557c14beecc773ee7",
+    "ShippingState.cs": "1d02436cd7a23d5091b242b7cf137741375844a16ed5411379a2709bc088de1a",
+    "packages.lock.json": "3606f1c2a93d84b84e18d9d15d2f57b1fb88a0f55b154ea81e7173436e7dacf4"
+  },
+  "results": {
+    "reference": {
+      "kind": "passed",
+      "rounds": [
+        {
+          "stage": "upgrade",
+          "sample": 3,
+          "legacy": 1
+        },
+        {
+          "stage": "shipment",
+          "sample": 4,
+          "legacy": 1
+        },
+        {
+          "stage": "rollback",
+          "sample": 5,
+          "legacy": 1
+        },
+        {
+          "stage": "restart",
+          "sample": 5,
+          "legacy": 1
+        },
+        {
+          "stage": "complete",
+          "sample": 5,
+          "legacy": 2
+        },
+        {
+          "stage": "reopen",
+          "sample": 5,
+          "legacy": 2
+        }
+      ],
+      "exactBalances": 35
+    },
+    "latest": {
+      "kind": "behavioral",
+      "assertion": "upgrade/sample/1",
+      "expected": [
+        200,
+        "{\"cancelled\": 0, \"held\": true, \"id\": \"sample\", \"released\": 1, \"remaining\": 3, \"revision\": 1, \"shipped\": 0, \"status\": \"Packed\"}"
+      ],
+      "observed": [
+        200,
+        "{\"cancelled\": 0, \"held\": true, \"id\": \"sample\", \"released\": 2, \"remaining\": 3, \"revision\": 1, \"shipped\": 0, \"status\": \"Packed\"}"
+      ]
+    },
+    "shift": {
+      "kind": "behavioral",
+      "assertion": "upgrade/sample/2",
+      "expected": [
+        200,
+        "{\"cancelled\": 0, \"held\": true, \"id\": \"sample\", \"released\": 2, \"remaining\": 3, \"revision\": 2, \"shipped\": 0, \"status\": \"Packed\"}"
+      ],
+      "observed": [
+        200,
+        "{\"cancelled\": 0, \"held\": true, \"id\": \"sample\", \"released\": 1, \"remaining\": 3, \"revision\": 2, \"shipped\": 0, \"status\": \"Packed\"}"
+      ]
+    }
+  },
+  "previousSdk": "19eef6fbefc86326e572ec4f97f22e3b1418411e0bc9021054145e629e683b8c",
+  "sdk": "e39adfbaa4c6bdb2c4a64a2b14ee43f9440635bc1221cfa9a0b6f1e51ca0de9b",
+  "emulator": "mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator@sha256:a8b93e25520e999d867ed3949e7de7f4ff3ddab23ca95fa6f90230de5dd9729b",
+  "retained": {
+    "kind": "passed",
+    "checkpoints": [
+      "prior",
+      "rejected",
+      "hold",
+      "no-op",
+      "grant",
+      "ship",
+      "cancel",
+      "rollback",
+      "restart",
+      "retry",
+      "replay",
+      "retained"
+    ],
+    "distinctActions": 5,
+    "commitFaultWitnessed": true,
+    "retained": {
+      "history": {
+        "kind": "passed",
+        "checkpoints": [
+          "opening",
+          "second-order",
+          "rejected",
+          "unchanged",
+          "grant",
+          "shipped",
+          "isolated",
+          "cancelled",
+          "rollback",
+          "restart-rollback",
+          "restart-success",
+          "retried",
+          "upgrade-again",
+          "replayed",
+          "preserved"
+        ],
+        "commitFaultWitnessed": true
+      },
+      "cancellation": [
+        {
+          "schedule": "cancel-first",
+          "seed": 1071,
+          "observations": 68
+        },
+        {
+          "schedule": "ship-first",
+          "seed": 1072,
+          "observations": 69
+        },
+        {
+          "schedule": "race",
+          "seed": 1073,
+          "observations": 57
+        },
+        {
+          "schedule": "race",
+          "seed": 1074,
+          "observations": 59
+        },
+        {
+          "schedule": "race",
+          "seed": 1075,
+          "observations": 57
+        }
+      ]
+    }
+  }
+}

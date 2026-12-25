@@ -15,8 +15,8 @@ class PreviewRuntimeTests(unittest.TestCase):
         for runtime in (NODE, grader.DOTNET):
             with self.subTest(runtime=runtime), patch.object(grader, "command") as command, \
                     patch.object(grader, "serve", return_value=nullcontext()) as serve, \
-                    patch.object(grader, "http", return_value=(404, None)):
-                grade = grader.exercise("host", ["--upgrade"], runtime=runtime)
+                    patch.object(grader, "http", return_value=(404, None)) as http:
+                grade = grader.exercise("host", ["--upgrade"], runtime=runtime, serve=serve, http=http)
                 self.assertEqual(command.call_count, 2)
                 command.assert_called_with("host", *runtime.program, "--upgrade")
                 self.assertEqual(serve.call_count, 2)

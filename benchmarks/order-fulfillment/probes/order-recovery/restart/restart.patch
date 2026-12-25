@@ -1,0 +1,167 @@
+--- a/CommitFault.cs
++++ b/CommitFault.cs
+@@ -39,15 +39,15 @@
+
+     readonly bool before = order.EndsWith("-before");
+-    readonly bool sustained = !order.StartsWith("brief-");
++    readonly bool admission = order.StartsWith("admit-");
+     readonly PostgresProcessDurableStore selected = Store(target);
+     ProcessDurableCommit? original;
+     readonly List<string> attempts = [];
+     string? barrier;
+-    bool closed;
++    int backend;
+
+     public object Evidence => new
+     {
+         barrier, attempts, revision = original?.ExpectedRevision.Ordinal,
+-        commit = original?.Id.Value, closed
++        commit = original?.Id.Value, backend
+     };
+
+@@ -56,13 +56,8 @@
+         : checkpoint.DurableOperations.Any(op =>
+             op.Request.Contract.Definition.DefinitionId.Value == "authorize" &&
+-            op.Status == DurableOperationStatus.Acknowledged);
++            op.Status == (admission ? DurableOperationStatus.Dispositioned : DurableOperationStatus.Acknowledged));
+
+     async Task Execute(string sql) =>
+         await new NpgsqlCommand(sql, control).ExecuteNonQueryAsync();
+-
+-    public async Task Reopen()
+-    {
+-        if (closed) await new NpgsqlCommand("ALTER DATABASE shipping_cut ALLOW_CONNECTIONS true", admin).ExecuteNonQueryAsync();
+-    }
+
+     public async Task<ProcessStoreMutationResult> Commit(OperationContext context, ProcessDurableCommit commit,
+@@ -76,5 +71,5 @@
+             throw new InvalidDataException("Ambiguous retry changed the commit");
+         if (first && before) await Execute("SELECT pg_advisory_lock(525208)");
+-        var pending = (first || sustained ? selected : inner).CommitAsync(context, commit);
++        var pending = selected.CommitAsync(context, commit);
+         if (first)
+         {
+@@ -88,8 +83,4 @@
+                 throw new InvalidOperationException("Could not establish the interruption", error);
+             }
+-            finally
+-            {
+-                if (before) await Execute("SELECT pg_advisory_unlock(525208)");
+-            }
+         }
+         try
+@@ -101,5 +92,6 @@
+         catch (NpgsqlException error)
+         {
+-            attempts.Add(error.SqlState ?? "disconnect");
++            attempts.Add(error.GetBaseException() is System.Net.Sockets.SocketException socket
++                ? socket.SocketErrorCode.ToString() : error.SqlState ?? "disconnect");
+             throw;
+         }
+@@ -127,13 +119,10 @@
+             {
+                 barrier = before ? "advisory" : "SyncRep";
+-                if (sustained)
+-                {
+-                    await new NpgsqlCommand("ALTER DATABASE shipping_cut ALLOW_CONNECTIONS false", admin).ExecuteNonQueryAsync();
+-                    closed = true;
+-                }
+-                await using var kill = new NpgsqlCommand("SELECT pg_terminate_backend($1, 3000)", control);
+-                kill.Parameters.AddWithValue(pid);
+-                if (await kill.ExecuteScalarAsync() is not true)
+-                    throw new InvalidDataException("Failed to interrupt fixture backend");
++                backend = pid;
++                // The fixture checks this exact backend and barrier independently.
++                await using var arm = new NpgsqlCommand(
++                    "SELECT set_config('application_name', $1, false)", admin);
++                arm.Parameters.AddWithValue($"shipping-crash-{pid}");
++                await arm.ExecuteScalarAsync();
+                 return;
+             }
+--- a/Worker.cs
++++ b/Worker.cs
+@@ -29,24 +29,17 @@
+             model.Bindings, storeMutationExceptionClassifier: PostgresProcessStoreMutationExceptionClassifier.Instance,
+             operationAdapterResolver: new DurableOperationAdapterCatalog([remote]));
+-        try
++        var result = await runtime.RunRequestsAsync(context, model.Plan, start);
++        var steps = new List<string> { result.Disposition.ToString() };
++        if (role == "resume" && result.Disposition == ProcessDurableRuntimeDisposition.Unsupported &&
++            result.Snapshot?.Checkpoint.DurableOperations.Any(op =>
++                op.Status == DurableOperationStatus.ReconciliationRequired) == true)
+         {
+-            var result = await runtime.RunRequestsAsync(context, model.Plan, start);
+-            var steps = new List<string> { result.Disposition.ToString() };
+-            if (role == "resume" && result.Disposition == ProcessDurableRuntimeDisposition.Unsupported &&
+-                result.Snapshot?.Checkpoint.DurableOperations.Any(op =>
+-                    op.Status == DurableOperationStatus.ReconciliationRequired) == true)
+-            {
+-                result = await runtime.RunRequestsAsync(context, model.Plan, start);
+-                steps.Add(result.Disposition.ToString());
+-            }
+-            Console.WriteLine(JsonSerializer.Serialize(new
+-            {
+-                steps, failure = fault?.Evidence, revision = result.Snapshot?.Revision.Ordinal
+-            }));
++            result = await runtime.RunRequestsAsync(context, model.Plan, start);
++            steps.Add(result.Disposition.ToString());
+         }
+-        finally
++        Console.WriteLine(JsonSerializer.Serialize(new
+         {
+-            if (fault != null) await fault.Reopen();
+-        }
++            steps, failure = fault?.Evidence, revision = result.Snapshot?.Revision.Ordinal
++        }));
+     }
+ }
+--- a/Program.cs
++++ b/Program.cs
+@@ -25,6 +25,7 @@
+ builder.Logging.ClearProviders();
+ await using var app = builder.Build();
+-string[] schedule = ["brief-before", "brief-after", "payment-before", "payment-after", "finish-before", "finish-after"];
++string[] schedule = ["admit-before", "admit-after", "payment-before", "payment-after", "finish-before", "finish-after"];
+ await CommitFault.Prepare(host);
++await Server.Prepare(host);
+
+ Dictionary<string, string> keys = [];
+@@ -77,5 +78,5 @@
+ }
+
+-await using var db = NpgsqlDataSource.Create(CommitFault.Connection(host));
++await using var db = NpgsqlDataSource.Create(CommitFault.Connection(host) + ";Pooling=false");
+ var observer = CommitFault.Store(db);
+ var model = new Shipping();
+@@ -106,22 +107,23 @@
+ {
+     string order = schedule[(trial + i) % schedule.Length];
++    var before = await Server.Before(host);
+     var start = await Launch(order, "start");
++    var restart = await Server.Restarted(host);
+     var cut = await Inspect(order);
+     var initial = history[order].ToArray();
+-    JsonElement? recovery = null;
+-    if (!order.StartsWith("brief-"))
+-    {
+-        await Task.Delay(TimeSpan.FromSeconds(4));
+-        recovery = await Launch(order, "resume");
+-    }
++    await Task.Delay(TimeSpan.FromSeconds(4));
++    var recovery = await Launch(order, "resume");
+     var final = await Inspect(order);
+     var completed = history[order].ToArray();
+     var replay = await Launch(order, "replay");
+     var after = await Inspect(order);
+-    cases.Add(new { order, start, cut, initial, recovery, final, completed, replay, after, ledger = history[order] });
++    cases.Add(new { order, before, restart, start, cut, initial, recovery, final, completed, replay, after, ledger = history[order] });
+ }
++// Re-read every order after the final restart, including those finished before later crashes.
++var retained = new Dictionary<string, object>();
++foreach (var id in schedule) retained.Add(id, await Inspect(id));
+ await app.StopAsync();
+ Console.WriteLine(JsonSerializer.Serialize(new
+ {
+-    trial, count, delayMs, strategies = schedule, cases
++    trial, count, delayMs, strategies = schedule, cases, retained
+ }));

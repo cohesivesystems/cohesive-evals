@@ -136,7 +136,7 @@ def application(work, archive, migration):
     keys = {role: secrets.token_hex(24) for role in ROLES}
     env = {**POSTGRES_ENV, **{f"FixtureKeys__{role}": key for role, key in keys.items()}}
     with compiled_host(work, environment=env, image=seed["authorImage"]) as (host, build):
-        def run(scenario, empty_partner=False):
+        def run(scenario, empty_partner=False, *, migrate=True):
             """Supply fresh private state, including an empty ledger for the initial reservation test."""
             if build.returncode:
                 return dict(kind="build", detail=(build.stdout + build.stderr)[-1800:])
@@ -144,7 +144,9 @@ def application(work, archive, migration):
                 database = stack.enter_context(carried_database(host, archive / "database.dump", seed["databaseSha256"]))
                 partner = stack.enter_context(vendor(host, initial=None if empty_partner else book, expiry=True))
                 stack.enter_context(vendor(host, initial=payments, payment=True, settlement=True))
-                command(host, "dotnet", DLL, migration)
+                # Upgrade checks must run the previous application before candidate DDL.
+                if migrate:
+                    command(host, "dotnet", DLL, migration)
                 return scenario(Client(host, dict(keys, invalid="unrecognized")), partner, record, database)
 
         with ExitStack() as stack:

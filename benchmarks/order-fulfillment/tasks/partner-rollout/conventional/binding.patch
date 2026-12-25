@@ -1,0 +1,139 @@
+--- a/src/Fulfillment.Application/Explanation.cs
++++ b/src/Fulfillment.Application/Explanation.cs
+@@ -6,6 +6,7 @@
+
+ internal static class DeliveryPolicy
+ {
++    internal const string PartnerFirst = "date/v3";
+     sealed record Proposal(string Source, string Value, int? Revision = null, string? Actor = null);
+     sealed record Exclusion(string Source, string Reason);
+     sealed record Decision(string Field, string Rule, string[] Priority, Proposal? Winner, Proposal[] Alternatives)
+@@ -22,7 +23,7 @@
+     }
+
+     static Decision Date(string requested, string owner, string planned, string partner,
+-                         string service, long issued, long now,
++                         string service, long issued, long now, string policy,
+                          int? planningRevision = null, int? partnerRevision = null)
+     {
+         string? rejection = (service, planned) switch
+@@ -34,10 +35,15 @@
+             _ when now - issued >= 86400 => "expired",
+             _ => null
+         };
+-        var decision = Choose("requestedShipDate", service == "" ? "date/v1" : "date/v2",
+-            new("operator", owner == "" ? "" : requested, Actor: owner),
+-            new("planning", rejection == null ? planned : "", planningRevision),
+-            new("partner", partner, partnerRevision));
++        var manual = new Proposal("operator", owner == "" ? "" : requested, Actor: owner);
++        var planning = new Proposal("planning", rejection == null ? planned : "", planningRevision);
++        var origin = new Proposal("partner", partner, partnerRevision);
++        var decision = policy switch
++        {
++            "" => Choose("requestedShipDate", service == "" ? "date/v1" : "date/v2", manual, planning, origin),
++            PartnerFirst => Choose("requestedShipDate", PartnerFirst, manual, origin, planning),
++            _ => throw new InvalidOperationException("Unknown date policy")
++        };
+         return rejection == null ? decision : decision with { Excluded = [new("planning", rejection)] };
+     }
+
+@@ -47,8 +53,8 @@
+             new("planning", planned, planningRevision));
+
+     public static Delivery Resolve(string requested, string partnerNote, string owner, string planDate, string planNote,
+-                                   string service, long issued, long now) =>
+-        new(Date(requested, owner, planDate, requested, service, issued, now).Winner?.Value ?? "",
++                                   string service, long issued, long now, string policy) =>
++        new(Date(requested, owner, planDate, requested, service, issued, now, policy).Winner?.Value ?? "",
+             Note(partnerNote, planNote).Winner?.Value ?? "", owner);
+
+     public static void Map(WebApplication app, NpgsqlDataSource database)
+@@ -61,7 +67,7 @@
+                 await using var query = database.CreateCommand("""
+                     SELECT revision, requested_ship_date, protected_by, plan_date, partner_date,
+                            plan_date_revision, partner_date_revision, delivery_note, plan_note,
+-                           partner_note_revision, plan_note_revision, service_class, issued_at
++                           partner_note_revision, plan_note_revision, service_class, issued_at, date_policy
+                     FROM delivery_history WHERE order_id=$1 AND ($2 IS NULL OR revision=$2)
+                     ORDER BY revision DESC LIMIT 1
+                     """);
+@@ -75,7 +81,7 @@
+                 var evaluatedAt = asOf ?? clock.GetUtcNow().ToUnixTimeSeconds();
+                 var revision = row.GetInt32(0);
+                 var date = Date(row.GetString(1), row.GetString(2), row.GetString(3), row.GetString(4),
+-                                service, row.GetInt64(12), evaluatedAt, Version(5), Version(6));
++                                service, row.GetInt64(12), evaluatedAt, row.GetString(13), Version(5), Version(6));
+                 var note = Note(row.GetString(7), row.GetString(8), Version(9), Version(10));
+                 if (service == "") return Results.Ok(new { revision, date, note });
+                 return Results.Ok(new { revision, evaluatedAt, date, note });
+@@ -87,17 +93,18 @@
+         CREATE OR REPLACE VIEW delivery_fields AS
+           SELECT order_id, requested_ship_date, protected_by, override_id,
+                  partner_date, partner_date_revision, delivery_note, partner_note_revision,
+-                 plan_date, plan_date_revision, plan_note, plan_note_revision, service_class, issued_at FROM partner_orders;
++                 plan_date, plan_date_revision, plan_note, plan_note_revision, service_class, issued_at, date_policy FROM partner_orders;
+         CREATE TABLE IF NOT EXISTS delivery_history AS
+           SELECT f.*, 0 AS revision FROM delivery_fields f WITH NO DATA;
+         ALTER TABLE delivery_history
+             ADD COLUMN IF NOT EXISTS service_class text NOT NULL DEFAULT '',
+-            ADD COLUMN IF NOT EXISTS issued_at bigint NOT NULL DEFAULT 0;
++            ADD COLUMN IF NOT EXISTS issued_at bigint NOT NULL DEFAULT 0,
++            ADD COLUMN IF NOT EXISTS date_policy text NOT NULL DEFAULT '';
+         CREATE UNIQUE INDEX IF NOT EXISTS delivery_revision ON delivery_history(order_id, revision);
+         INSERT INTO delivery_history
+             (order_id, requested_ship_date, protected_by, override_id, partner_date, partner_date_revision,
+              delivery_note, partner_note_revision, plan_date, plan_date_revision, plan_note, plan_note_revision,
+-             service_class, issued_at, revision)
++             service_class, issued_at, date_policy, revision)
+             SELECT f.*, 0 FROM delivery_fields f ON CONFLICT DO NOTHING;
+         CREATE OR REPLACE FUNCTION record_delivery() RETURNS trigger LANGUAGE plpgsql AS $$
+         DECLARE current_fields delivery_fields; previous delivery_history;
+@@ -108,7 +115,7 @@
+             INSERT INTO delivery_history
+             (order_id, requested_ship_date, protected_by, override_id, partner_date, partner_date_revision,
+              delivery_note, partner_note_revision, plan_date, plan_date_revision, plan_note, plan_note_revision,
+-             service_class, issued_at, revision)
++             service_class, issued_at, date_policy, revision)
+             SELECT current_fields.*, coalesce(previous.revision + 1, 0);
+           END IF;
+           RETURN NULL;
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -38,7 +38,8 @@
+                 ADD COLUMN IF NOT EXISTS plan_note_revision integer NOT NULL DEFAULT 0,
+                 ADD COLUMN IF NOT EXISTS partner_note_revision integer NOT NULL DEFAULT 0,
+                 ADD COLUMN IF NOT EXISTS service_class text NOT NULL DEFAULT '',
+-                ADD COLUMN IF NOT EXISTS issued_at bigint NOT NULL DEFAULT 0;
++                ADD COLUMN IF NOT EXISTS issued_at bigint NOT NULL DEFAULT 0,
++                ADD COLUMN IF NOT EXISTS date_policy text NOT NULL DEFAULT '';
+             -- Only recover field revisions proven by the last explicit patch.
+             UPDATE partner_orders SET plan_date_revision=plan_revision WHERE plan_date_revision=0
+               AND plan_date<>'' AND plan_patch<>'' AND nullif(plan_patch,'')::jsonb->>'RequestedShipDate'=plan_date;
+@@ -60,6 +61,7 @@
+             """ + DeliveryPolicy.Install);
+         await schema.ExecuteNonQueryAsync();
+         DeliveryPolicy.Map(app, database);
++        MapRollout(app);
+         MapDelivery(app);
+         app.MapPost("/orders/{id}/service-class", async (string id, Classification input,
+             ClaimsPrincipal user, CancellationToken ct) =>
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -30,7 +30,7 @@
+         {
+             if (!user.HasClaim("origin", "console")) return Results.StatusCode(403);
+             await using var read = database.CreateCommand("""
+-                SELECT requested_ship_date, delivery_note, protected_by, override_id, plan_date, plan_note, service_class, issued_at
++                SELECT requested_ship_date, delivery_note, protected_by, override_id, plan_date, plan_note, service_class, issued_at, date_policy
+                 FROM partner_orders WHERE order_id=$1
+                 """);
+             read.Parameters.AddWithValue(id);
+@@ -39,7 +39,7 @@
+             if (row.GetString(3) != "") response.Headers["Override-Id"] = row.GetString(3);
+             return Results.Ok(DeliveryPolicy.Resolve(row.GetString(0), row.GetString(1),
+                 row.GetString(2), row.GetString(4), row.GetString(5), row.GetString(6), row.GetInt64(7),
+-                clock.GetUtcNow().ToUnixTimeSeconds()));
++                clock.GetUtcNow().ToUnixTimeSeconds(), row.GetString(8)));
+         });
+         app.MapGet("/orders/{id}/decisions/{revision:int}", async (string id, int revision,
+             ClaimsPrincipal user, CancellationToken ct) =>

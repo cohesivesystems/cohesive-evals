@@ -1,0 +1,165 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -19,4 +19,5 @@
+ {
+     readonly FulfillmentDomain domain = new();
++    internal PartnerOrders Intake { get; private set; } = null!;
+     IEntityRepository<Order> orders = null!;
+     IEntityRepository<InventoryItem> inventory = null!;
+@@ -147,5 +148,6 @@
+     public void MapLifecycle(WebApplication app)
+     {
+-        new PartnerOrders(domain).Map(app, persistence);
++        Intake = new PartnerOrders(domain);
++        Intake.Map(app, persistence);
+         Activity.Map(app, audit, stockAudit);
+         app.MapGet("/orders/{id}/history", async (string id, CancellationToken ct) =>
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -16,4 +16,6 @@
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ HostSetup.Configure(builder.Services);
++builder.Services.AddSingleton<PartnerOrders>(s => ((FulfillmentBackend)s.GetRequiredService<IFulfillmentBackend>()).Intake);
++PartnerFeed.Register(builder.Services, builder.Configuration);
+ var app = builder.Build();
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -2,4 +2,5 @@
+ <PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.4ed9180f]" />
+ <PackageReference Include="Cohesive.Adapters.AspNet" Version="[0.1.0-eval.4ed9180f]" />
++<PackageReference Include="Cohesive.Integrations" Version="[0.1.0-eval.4ed9180f]" />
+ <PackageReference Include="Cohesive.Analyzers" Version="[0.1.0-eval.4ed9180f]" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+ </ItemGroup></Project>
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -5,4 +5,5 @@
+ using Cohesive.Adapters.Postgres;
+ using Cohesive.Adapters.Postgres.Services;
++using Cohesive.Api.Execution.Services;
+ using Cohesive.Execution;
+ using Cohesive.Model;
+@@ -35,4 +36,25 @@
+             .Return(true));
+
++    PreparedAtomicProcess<AcceptedOrder, Acceptance> accept = null!;
++
++    // Revision tracks the current origin. Quantity stays as evidence for retries of the original push.
++    readonly Transition<AcceptedOrder, AcceptedOrder, bool> advance =
++        domain.Intake.Transition<AcceptedOrder, bool>(new("intake/advance"), new("1"), t => t
++            .Requires((r, input) => input.Revision > r.Revision, (_, _) => false)
++            .Set(r => r.Revision, (_, input) => input.Revision)
++            .Return(true));
++
++    readonly Transition<Order, OrderQuantity, bool> amend =
++        domain.Orders.Transition<OrderQuantity, bool>(new("intake/amend"), new("1"), t => t
++            .Requires((order, input) => order.Status == OrderStatus.Submitted && input.Quantity > 0, (_, _) => false)
++            .PreserveMachineState()
++            .Set(o => o.Remaining, (_, input) => input.Quantity)
++            .Return(true));
++
++    readonly Transition<Reservation, OrderQuantity, bool> resize =
++        domain.Reservations.Transition<OrderQuantity, bool>(new("intake/resize"), new("1"), t => t
++            .Set(r => r.Quantity, (_, input) => input.Quantity)
++            .Return(true));
++
+     void Declare()
+     {
+@@ -46,11 +68,27 @@
+             if (prior.Entity != null)
+             {
+-                if (prior.Entity.Partner == input.Partner && prior.Entity.ExternalId == input.ExternalId
+-                    && prior.Entity.Revision == input.Revision && prior.Entity.Sku == input.Sku
+-                    && prior.Entity.Quantity == input.Quantity)
++                if (prior.Entity.Partner != input.Partner || prior.Entity.ExternalId != input.ExternalId
++                    || prior.Entity.Sku != input.Sku)
++                    return Acceptance.Conflict;
++                if (input.Revision == 1 && prior.Entity.Quantity != input.Quantity)
++                    return Acceptance.Conflict;
++                if (input.Revision <= prior.Entity.Revision)
+                     return Acceptance.Replay;
+-                return Acceptance.Conflict;
++
++                var current = await process.PointRead(domain.Orders, input.Id);
++                if (current.Entity == null || input.Quantity > stock.Entity.MaxPerOrder)
++                    return Acceptance.Conflict;
++                if (input.Quantity > current.Entity.Remaining)
++                    await process.Transition(domain.InventoryTransitions.Reserve, input.Sku,
++                        new StockQuantity(input.Quantity - current.Entity.Remaining));
++                if (input.Quantity < current.Entity.Remaining)
++                    await process.Transition(domain.InventoryTransitions.Release, input.Sku,
++                        new StockQuantity(current.Entity.Remaining - input.Quantity));
++                await process.Transition(amend, input.Id, new OrderQuantity(input.Quantity));
++                await process.Transition(resize, input.Id, new OrderQuantity(input.Quantity));
++                await process.Transition(advance, input.Id, input);
++                return Acceptance.Accepted;
+             }
+-
++            if (input.Revision != 1) return Acceptance.Conflict;
+             await process.Transition(domain.InventoryTransitions.Reserve, input.Sku, new StockQuantity(input.Quantity));
+             await process.Transition(domain.OrderTransitions.OpenSubmitted, input.Id, input);
+@@ -59,5 +97,5 @@
+             await process.Transition(remember, input.Id, input);
+             return Acceptance.Accepted;
+-        }, id: "intake/accept", revision: "1");
++        }, id: "intake/accept", revision: "2");
+     }
+
+@@ -65,5 +103,5 @@
+     {
+         var receipts = persistence.Repository(domain.Intake);
+-        var accept = persistence.PrepareAtomic(Accept, new("fulfillment", Partition),
++        accept = persistence.PrepareAtomic(Accept, new("fulfillment", Partition),
+             (context, row) => ValueTask.FromResult(row.PartitionKey == Partition
+                 && context.GetAuditAttribution()?.Source == "partner"), TimeSpan.FromSeconds(5));
+@@ -91,7 +129,5 @@
+
+             var partner = http.User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+-            var key = JsonSerializer.SerializeToUtf8Bytes(new { partner, input.ExternalId, input.Revision });
+-            var id = Convert.ToHexString(SHA256.HashData(key));
+-            var order = new AcceptedOrder(id, Partition, partner, input.ExternalId, input.Revision, input.Sku, input.Quantity);
++            var order = Identify(partner, input);
+             var result = await accept.ExecuteAsync(context, order);
+             if (result.IsTransitionRejected) return Results.Conflict();
+@@ -105,4 +141,18 @@
+     }
+
++    static AcceptedOrder Identify(string partner, Incoming input)
++    {
++        // Keep the exact I1 key encoding across amendments.
++        var key = JsonSerializer.SerializeToUtf8Bytes(new { partner, input.ExternalId, Revision = 1 });
++        var id = Convert.ToHexString(SHA256.HashData(key));
++        return new(id, Partition, partner, input.ExternalId, input.Revision, input.Sku, input.Quantity);
++    }
++
++    internal SourceCommand<Incoming, Acceptance> Import => accept.BindSource(
++        executeAs: FulfillmentDemoIdentity.Ingestion,
++        scopeKind: "demo", capability: "fulfillment.write", auditSource: "partner",
++        operation: (Incoming input) => input.Revision == 1 ? "submit-order" : "amend-order",
++        input: Identify);
++
+     static Receipt ToReceipt(AcceptedOrder order) => new(order.Id, order.Partner, order.ExternalId, order.Revision);
+ }
+--- a/src/Fulfillment.Application/FulfillmentDemoIdentity.cs
++++ b/src/Fulfillment.Application/FulfillmentDemoIdentity.cs
+@@ -8,13 +8,16 @@
+ {
+     /// <summary>Prepared once for this demo; production must supply authenticated identities and grants.</summary>
+-    public static IdentityContext Context { get; } = Create();
++    public static IdentityContext Context { get; } = Create(
++        new("local-demo", PrincipalKind.User), ["fulfillment.write", "fulfillment.read"]);
+
+-    static IdentityContext Create()
++    public static IdentityContext Ingestion { get; } = Create(
++        new("partner-import", PrincipalKind.ServiceAccount), ["fulfillment.write"]);
++
++    static IdentityContext Create(PrincipalRef actor, string[] capabilities)
+     {
+-        var actor = new PrincipalRef("local-demo", PrincipalKind.User);
+         var scope = new ScopeRef(FulfillmentStoragePolicy.LocalPartition, "demo", PartitionKey: FulfillmentStoragePolicy.LocalPartition);
+         return new IdentityContext(actor,
+             EffectiveScope: new([scope], ScopeSelectionMode.Single, ScopeSelectionSource.Ambient),
+-            Grants: [new(actor, scope, ["fulfillment.write", "fulfillment.read"], "local-example")]);
++            Grants: [new(actor, scope, [.. capabilities], "local-example")]);
+     }
+ }

@@ -1,0 +1,171 @@
+--- a/src/feeds.ts
++++ b/src/feeds.ts
+@@ -211,10 +211,18 @@
+       const { warehouse } = req.body;
+       if (!["east", "west", "central"].includes(warehouse)) return reply.code(400).send();
+-      if (!(await state(id)).revision) return reply.code(404).send();
++      const order = await state(id);
++      if (!order.revision) return reply.code(404).send();
+       const operator = actors.get(credential(req)!)!;
+-      await run(Effect.gen(function* () {
++      const before = routing(order);
++      const impact = plan({ partner: order.partner, before, after: { warehouse } }, order.quantity);
++      if (impact.status === "NoProvider") return reply.code(409).send();
++      const move = { eventId: crypto.randomUUID(), partner: order.partner, from: before.warehouse,
++                     to: warehouse, recipients: impact.recipients };
++      const accepted = await run(Effect.gen(function* () {
+         const orders = yield* Intake;
+-        yield* orders.send(new Assign({ id, operator, warehouse }));
++        return yield* orders.send(new Assign({ id, operator, warehouse, move })).pipe(
++          Effect.as(true), Effect.catchTag("StaleAssignment", () => Effect.succeed(false)));
+       }));
++      if (!accepted) return reply.code(409).send();
+       return reply.code(204).send();
+     });
+--- a/src/intake.ts
++++ b/src/intake.ts
+@@ -1,4 +1,4 @@
+ import * as Domain from "@alchemy.run/domain";
+-import { Schema } from "effect";
++import { Effect, Layer, Schedule, Schema } from "effect";
+
+ const origin = { partner: Schema.String, externalId: Schema.String, revision: Schema.Int };
+@@ -8,14 +8,25 @@
+   requested: Schema.String, retained: Schema.String, protectedBy: Schema.String
+ });
++const Move = Schema.Struct({
++  eventId: Schema.String, partner: Schema.String, from: Schema.String, to: Schema.String,
++  recipients: Schema.Array(Schema.String)
++});
+ const state = Schema.Struct({
+   ...fields, protectedBy: Schema.String, original: Schema.Int,
++  pending: Schema.optional(Schema.Array(Move)),
+   warehouseOwner: Schema.optional(Schema.String),
+   conflicts: Schema.optional(Schema.Record(Schema.String, decision)),
+   dates: Schema.Record(Schema.String, decision)
+ });
+-const assignment = { operator: Schema.String, warehouse: Schema.String };
++const assignment = { operator: Schema.String, warehouse: Schema.String, move: Schema.optional(Move) };
++export class StaleAssignment extends Domain.Rejection("StaleAssignment", {}) {}
++const acknowledgement = { eventId: Schema.String, recipient: Schema.String };
++class Received extends Domain.Event("Received", acknowledgement) {}
++class Confirm extends Domain.Command("Confirm", {
++  input: { id: Schema.String, ...acknowledgement }, events: [Received]
++}) {}
+ export class Assigned extends Domain.Event("Assigned", assignment) {}
+ export class Assign extends Domain.Command("Assign", {
+-  input: { id: Schema.String, ...assignment }, events: [Assigned]
++  input: { id: Schema.String, ...assignment }, events: [Assigned], rejects: [StaleAssignment]
+ }) {}
+ const edit = { operator: Schema.String, date: Schema.String };
+@@ -47,5 +58,5 @@
+
+ export class Intake extends Domain.Aggregate("Intake", {
+-  id, state, commands: [Import, Reschedule, Assign],
++  id, state, commands: [Import, Reschedule, Assign, Confirm],
+   initial: { partner: "", externalId: "", revision: 0, quantity: 0, original: 0,
+     requestedShipDate: "", deliveryNote: "", protectedBy: "", dates: {} },
+@@ -56,11 +67,62 @@
+       warehouse: next.warehouse, quantity: next.quantity, requestedShipDate: next.requestedShipDate, deliveryNote: next.deliveryNote
+     })],
+-    Assign: (_, { operator, warehouse }) => [new Assigned({ operator, warehouse })],
++    Assign: (prior, { operator, warehouse, move }) => {
++      if (move && ((prior.warehouse ?? "east") !== move.from || prior.partner !== move.partner || warehouse !== move.to))
++        return new StaleAssignment();
++      return [new Assigned({ operator, warehouse, ...(move && move.from !== move.to ? { move } : {}) })];
++    },
++    Confirm: (prior, { eventId, recipient }) => prior.pending?.some(m =>
++      m.eventId === eventId && m.recipients.includes(recipient)) ? [new Received({ eventId, recipient })] : [],
+     Reschedule: (_, { date, operator }) => [new DateAssigned({ date, operator })]
+   },
+   evolve: {
+     ImportedOrder: amend,
+-    Assigned: (prior, event) => ({ ...prior, warehouse: event.warehouse, warehouseOwner: event.operator }),
++    Assigned: (prior, event) => ({
++      ...prior, warehouse: event.warehouse, warehouseOwner: event.operator,
++      pending: event.move?.recipients.length ? [...(prior.pending ?? []), event.move] : prior.pending ?? []
++    }),
++    Received: (prior, { eventId, recipient }) => ({
++      ...prior, pending: (prior.pending ?? []).map(m => m.eventId !== eventId ? m :
++        { ...m, recipients: m.recipients.filter(r => r !== recipient) }).filter(m => m.recipients.length)
++    }),
+     DateAssigned: (prior, event) => ({ ...prior, protectedBy: event.operator, requestedShipDate: event.date })
+   }
+ }) {}
++
++export class Notify extends Domain.Policy("Notify", { from: Intake, on: [Assigned] }) {}
++const retry = Schedule.spaced("300 millis");
++class Customer extends Domain.ExternalSystem("MoveCustomer", {
++  deliver: { args: { ...acknowledgement, orderId: id, partner: id, from: id, to: id },
++             success: { received: Schema.Boolean } }
++}) {}
++type Delivery = Omit<typeof Move.Type, "recipients"> & { orderId: string; recipient: string };
++const send = ({ recipient, ...body }: Delivery) => Effect.promise(async signal => {
++  const url = new URL("moves/" + encodeURIComponent(recipient), JSON.parse(process.env.AMENDMENT_POLICY!).baseUrl);
++  const reply = await fetch(url, {
++    method: "POST", redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(2000)]),
++    headers: { "Content-Type": "application/json", "Idempotency-Key": body.eventId },
++    body: JSON.stringify(body)
++  });
++  return { received: reply.status === 204 };
++});
++
++type Sender<R> = (args: Delivery) => Effect.Effect<{ received: boolean }, never, R>;
++const publish = <R>(orderId: string, deliver: Sender<R>) => Effect.gen(function* () {
++  const orders = yield* Intake;
++  const current = yield* orders.get(Intake.ref(orderId));
++  for (const { recipients, ...move } of current.pending ?? []) {
++    yield* Effect.forEach(recipients, recipient => Effect.gen(function* () {
++      const ack = yield* deliver({ orderId, recipient, ...move });
++      if (!ack.received) return yield* Effect.die("Missing acknowledgement");
++      yield* orders.send(new Confirm({ id: orderId, eventId: move.eventId, recipient }));
++    }), { concurrency: 8 });
++  }
++});
++
++export const customer = Notify.toLayer(Effect.gen(function* () {
++  const orders = yield* Intake;
++  const client = yield* Customer;
++  return ({ source }) => publish(source.id, body => client.deliver(body))
++    .pipe(Effect.provideService(Intake, orders));
++}), { retry }).pipe(Layer.provide(Customer.toLayer(Effect.succeed({ deliver: send }))));
++export const resume = (id: string) => publish(id, send).pipe(Effect.catchDefect(Effect.fail), Effect.retry(retry));
+--- a/src/native.mjs
++++ b/src/native.mjs
+@@ -1,5 +1,6 @@
+-import { Effect, Layer, Schema } from "effect";
++import { resume } from "./intake.js";
++import { Effect, Schema } from "effect";
+ import { runtimeFor } from "./host.mjs";
+-import { Action, Fulfillment, ImportOrder, Move, ReleaseQuantity, Quantity, Ship, Shipment } from "./order.js";
++import { Action, modelLayer, ImportOrder, Move, ReleaseQuantity, Quantity, Ship, Shipment } from "./order.js";
+
+ // Alchemy owns lifecycle decisions and event history. The inherited SQL table
+@@ -34,5 +35,5 @@
+     url.pathname = "/" + env.PGDATABASE;
+     env.CLUSTER_DATABASE_URL = url.href;
+-    runtime = runtimeFor(Fulfillment.layer(Layer.empty));
++    runtime = runtimeFor(modelLayer);
+   }
+   return runtime;
+@@ -55,4 +56,7 @@
+   const { rows } = await db.query("SELECT id FROM native_members ORDER BY id");
+   for (const { id } of rows) await runOrder(db, id, "shipping");
++  // Resume from the authoritative aggregate while a crashed policy may still hold its lease.
++  const intake = await db.query("SELECT id FROM reservations WHERE id=order_id");
++  for (const { id } of intake.rows) model().runFork(resume(id));
+ }
+
+--- a/src/order.ts
++++ b/src/order.ts
+@@ -1,3 +1,3 @@
+-import { Intake } from "./intake.js";
++import { Intake, Notify, customer } from "./intake.js";
+ import * as Domain from "@alchemy.run/domain";
+ import { Schema } from "effect";
+@@ -82,3 +82,4 @@
+ }) {}
+
+-export class Fulfillment extends Domain.Model("Fulfillment", { aggregates: [Shipment, Intake] }) {}
++export class Fulfillment extends Domain.Model("Fulfillment", { aggregates: [Shipment, Intake], policies: [Notify] }) {}
++export const modelLayer = Fulfillment.layer(customer);

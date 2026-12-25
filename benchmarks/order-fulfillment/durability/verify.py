@@ -65,7 +65,7 @@ def main():
     build_manifests={c:verify_build(args.references.resolve()/c) for c in ([args.condition] if args.condition else ['conventional','cohesive'])}
     try:
         run('docker','run','-d','--name',pg,'-e','POSTGRES_PASSWORD=fixture-only','-p','127.0.0.1::5432',IMAGE)
-        services.callback(run,'docker','rm','-f',pg)
+        services.callback(run,'docker','rm','-fv',pg)
         connection=services.enter_context(durable_task_scheduler(manifest['schedulerImage']))
         wait_until(lambda:subprocess.run(['docker','exec',pg,'pg_isready','-h','127.0.0.1','-U','postgres'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0,30,'PostgreSQL ready')
         dbport=run('docker','port',pg,'5432/tcp').rsplit(':',1)[1]

@@ -1,0 +1,255 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -64,10 +64,25 @@
+             ALTER TABLE IF EXISTS cohesive_intake
+                 ADD COLUMN IF NOT EXISTS requested_ship_date text NOT NULL DEFAULT '',
+                 ADD COLUMN IF NOT EXISTS delivery_note text NOT NULL DEFAULT '',
+-                ADD COLUMN IF NOT EXISTS protected_by text NOT NULL DEFAULT ''
++                ADD COLUMN IF NOT EXISTS protected_by text NOT NULL DEFAULT '',
++                ADD COLUMN IF NOT EXISTS override_id text NOT NULL DEFAULT '',
++                ADD COLUMN IF NOT EXISTS partner_date text NOT NULL DEFAULT '',
++                ADD COLUMN IF NOT EXISTS partner_date_revision integer NOT NULL DEFAULT 0
+             """))
+             await upgrade.ExecuteNonQueryAsync();
+         await bindings.PrepareSchemaAsync(database);
++        await using (var initialize = database.CreateCommand("""
++            -- I7 only proves the effective date came from the partner when unprotected.
++            UPDATE cohesive_intake SET partner_date=requested_ship_date
++              WHERE protected_by='' AND requested_ship_date<>'' AND partner_date='';
++            UPDATE cohesive_intake SET override_id=gen_random_uuid()::text
++              WHERE protected_by<>'' AND override_id='';
++            UPDATE cohesive_intake p SET partner_date=d.requested, partner_date_revision=p.revision
++              FROM skipped_dates d
++              WHERE p.protected_by<>'' AND p.partner_date='' AND d.partition=p.partition
++                AND d.id=p.id || '/' || p.revision::text;
++            """))
++            await initialize.ExecuteNonQueryAsync();
+         var receipts = new PostgresTransitionReceiptOptions("public", "cohesive_process_receipts", FulfillmentStoragePolicy.LocalPartition);
+         await using (var command = database.CreateCommand(receipts.SchemaSql)) await command.ExecuteNonQueryAsync();
+         var receiptStorage = await receipts.BindAsync(database);
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -22,7 +22,7 @@
+     /// <summary>Canonical partition field shared by the example entities.</summary>
+     public const string PartitionField = "partition";
+     /// <summary>Declares the shared entities and their canonical references.</summary>
+-    public FulfillmentDomain() : base(revision: "9")
++    public FulfillmentDomain() : base(revision: "10")
+     {
+         var lifecycle = new OrderLifecycle();
+         (Orders, Inventory, Reservations, Intake, Decisions) = Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding),
+@@ -232,7 +232,7 @@
+             .Move(lifecycle.Pack, (_, _) => false).Return(true));
+         Unpack = orders.Transition<bool>(new("example/order/unpack"), new("3"), t => t
+             .Move(lifecycle.Unpack, (_, _) => false).Return(true));
+-        OpenSubmitted = orders.Transition<AcceptedOrder, bool>(new("example/order/open-submitted"), new("1"), t => t
++        OpenSubmitted = orders.Transition<AcceptedOrder, bool>(new("example/order/open-submitted"), new("2"), t => t
+             .CreatesFrom(new("draft"), x => new Order(x.Id, x.Partition, OrderStatus.Draft, false, x.Quantity, 0, "", 0))
+             .Move(lifecycle.Submit, (_, _) => false)
+             .Return(true));
+--- a/src/Fulfillment.Application/IntakeUpgrade.cs
++++ b/src/Fulfillment.Application/IntakeUpgrade.cs
+@@ -3,37 +3,10 @@
+
+ namespace Fulfillment.Application;
+
+-// Compiled I6/I7 contracts. Only the page's optional date and note are new.
+-// Each flow has its own acquisition and publication request pair.
+ internal static class IntakeUpgrade
+ {
+-    static ExecutionDefinitionFingerprint Pin(string value) =>
+-        new("sha256", "cohesive-execution-definition/v1-c14n/v1", value);
+-
+-    internal static readonly CursorCommandMigration FromI6 = new(
+-        new(new("intake/accept"), new("2"),
+-            Pin("c1a8ccefcfc7d4a90e2805e6ea28e7882ad402a90274c09b69a500d2bd43d7f8")), new("3"))
+-    {
+-        Pages =
+-        [
+-            // Orders GET
+-            new(
+-                Pin("6b6fa0769ea198ea0ad311510817e005aed43baf48c0f3ba46bb5100344b314b"),
+-                Pin("e9065352b250755cbbd3ca4e66c35b5b0267b1aa5524f5acf2988c4c34ee13f4"),
+-                Pin("8353a1ab21557664b25cdfb1fe1eac4f8581019b08efb4134c3f0595e75cd7a8"),
+-                Pin("d32b03c5773c7e873ecf7302917be36e67177dacbc60ef6ad845cf3103cb3f0b")),
+-            // Carton POST
+-            new(
+-                Pin("4270895db36c82cb4e4788b68dd0f12f7e5cd3b17a20e3867aecc9c6895b7e87"),
+-                Pin("afb5a366637e3c1163f2a0358b396771fb29dc8103733e0ddd795da451860f14"),
+-                Pin("8cd162bc0bc9f74cb26c49f47d14ccad0e1920218e4e5f6a39baa791c440d5bc"),
+-                Pin("2c536c5763ca65ea1e526f7680f0315dcb747e34f3be21be26821e63957e077d")),
+-            // Orders archive
+-            new(
+-                Pin("2dddc029c3c0890f01884053c9291e729ac47e79025b3f575897769845a70e0b"),
+-                Pin("5a99e0180fcd2863dd2650d1e0644ed73c98cda151b53db43f2c8452ec5ed2c9"),
+-                Pin("5037ff940231657b3d4b184b822ac9d8316e5ec9cd396a58f3a161f533b349cf"),
+-                Pin("0b82d86f7325263f6c61f8b022737535f9231be52728319442c32b7c3fa705d1")),
+-        ]
+-    };
++    // I7 and I7.1 consume identical page contracts. Only admission changed.
++    internal static readonly CursorCommandMigration FromI7 = new(
++        new(new("intake/accept"), new("3"), new("sha256", "cohesive-execution-definition/v1-c14n/v1",
++            "d75dbfd18d1dba6f608c80fcc621409c11ed38473834c52d944a714db0b01c37")), new("4"));
+ }
+--- a/src/Fulfillment.Application/PartnerFeed.cs
++++ b/src/Fulfillment.Application/PartnerFeed.cs
+@@ -22,7 +22,7 @@
+                 publish: sp => sp.GetRequiredService<PartnerOrders>().Import.AsPublication(
+                     accept: [Acceptance.Accepted, Acceptance.Replay],
+                     reject: [Acceptance.Conflict]),
+-                migration: IntakeUpgrade.FromI6);
++                migration: IntakeUpgrade.FromI7);
+         }
+
+         var feed = config.GetSection("PartnerFeed");
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -20,7 +20,8 @@
+     [property: JsonPropertyName("id")] string Id,
+     [property: JsonPropertyName("partition")] string Partition,
+     string Partner, string ExternalId, int Revision, string Sku, int Quantity,
+-    string RequestedShipDate, string DeliveryNote, string ProtectedBy);
++    string RequestedShipDate, string DeliveryNote, string ProtectedBy,
++    string OverrideId, string PartnerDate, int PartnerDateRevision);
+
+ internal enum Acceptance { Accepted, Replay, Conflict }
+
+@@ -37,17 +38,20 @@
+     internal sealed record Receipt(string OrderId, string Partner, string ExternalId, int Revision);
+
+     readonly Transition<AcceptedOrder, AcceptedOrder, bool> remember =
+-        domain.Intake.Transition<AcceptedOrder, bool>(new("intake/remember"), new("2"), t => t
++        domain.Intake.Transition<AcceptedOrder, bool>(new("intake/remember"), new("3"), t => t
+             .CreatesFrom(new("receipt"), x => new AcceptedOrder(x.Id, x.Partition, x.Partner, x.ExternalId,
+-                x.Revision, x.Sku, x.Quantity, x.RequestedShipDate, x.DeliveryNote, ""))
++                x.Revision, x.Sku, x.Quantity, x.RequestedShipDate, x.DeliveryNote, "", "",
++                x.RequestedShipDate, x.RequestedShipDate == "" ? 0 : x.Revision))
+             .Return(true));
+
+     PreparedAtomicProcess<Submission, Acceptance> accept = null!;
+
+     // Revision tracks the current origin. Quantity stays as evidence for retries of the original push.
+     readonly Transition<AcceptedOrder, AcceptedOrder, bool> advance =
+-        domain.Intake.Transition<AcceptedOrder, bool>(new("intake/advance"), new("2"), t => t
++        domain.Intake.Transition<AcceptedOrder, bool>(new("intake/advance"), new("3"), t => t
+             .Requires((r, input) => input.Revision > r.Revision, (_, _) => false)
++            .Set(r => r.PartnerDate, (r, input) => input.RequestedShipDate != "" ? input.RequestedShipDate : r.PartnerDate)
++            .Set(r => r.PartnerDateRevision, (r, input) => input.RequestedShipDate != "" ? input.Revision : r.PartnerDateRevision)
+             .Set(r => r.RequestedShipDate, (r, input) => r.ProtectedBy == "" && input.RequestedShipDate != ""
+                 ? input.RequestedShipDate : r.RequestedShipDate)
+             .Set(r => r.DeliveryNote, (r, input) => input.DeliveryNote != "" ? input.DeliveryNote : r.DeliveryNote)
+@@ -74,7 +78,15 @@
+             if (found.Entity == null) return false;
+             await process.Transition(protect, edit.Id, edit);
+             return true;
+-        }, id: "intake/reschedule", revision: "1");
++        }, id: "intake/reschedule", revision: "2");
++
++        Process.Atomic<Release, ReleaseResult>("ReleaseOverride", async (process, input) =>
++        {
++            var found = await process.PointRead(domain.Intake, input.Id);
++            if (found.Entity == null) return ReleaseResult.Missing;
++            var result = await process.TryTransition(release, input.Id, input);
++            return result;
++        }, id: "intake/release-override", revision: "1");
+
+         Process.Atomic<Submission, Acceptance>("Accept", async (process, command) =>
+         {
+@@ -119,7 +131,7 @@
+                 new Reservation(input.Id, input.Partition, input.Id, input.Sku, input.Quantity));
+             await process.Transition(remember, input.Id, input);
+             return Acceptance.Accepted;
+-        }, id: "intake/accept", revision: "3");
++        }, id: "intake/accept", revision: "4");
+     }
+
+     public void Map(WebApplication app, PostgresPersistenceRegistration persistence)
+@@ -170,7 +182,7 @@
+         var key = JsonSerializer.SerializeToUtf8Bytes(new { partner, input.ExternalId, Revision = 1 });
+         var id = Convert.ToHexString(SHA256.HashData(key));
+         return new(new(id, Partition, partner, input.ExternalId, input.Revision, input.Sku, input.Quantity,
+-            input.RequestedShipDate, input.DeliveryNote, ""), DecisionKey(id, input.Revision));
++            input.RequestedShipDate, input.DeliveryNote, "", "", "", 0), DecisionKey(id, input.Revision));
+     }
+
+     internal SourceCommand<Incoming, Acceptance> Import => accept.BindSource(
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -19,16 +19,29 @@
+
+ internal sealed partial class PartnerOrders
+ {
+-    internal sealed record Edit(string Id, string Date, string Operator);
++    internal sealed record Edit(string Id, string Date, string Operator, string OverrideId);
++    internal sealed record Release(string Id, string Observed);
++    internal enum ReleaseResult { Released, AlreadyReleased, Missing, OverrideChanged, PartnerDateUnknown }
+     internal sealed record Submission(AcceptedOrder Order, string DecisionId);
+
+     static string DecisionKey(string id, int revision) => FormattableString.Invariant($"{id}/{revision}");
+
+     readonly Transition<AcceptedOrder, Edit, bool> protect =
+-        domain.Intake.Transition<Edit, bool>(new("intake/protect"), new("1"), t => t
++        domain.Intake.Transition<Edit, bool>(new("intake/protect"), new("2"), t => t
+             .Set(x => x.RequestedShipDate, (_, edit) => edit.Date)
+             .Set(x => x.ProtectedBy, (_, edit) => edit.Operator)
++            .Set(x => x.OverrideId, (_, edit) => edit.OverrideId)
+             .Return(true));
++
++    readonly Transition<AcceptedOrder, Release, ReleaseResult> release =
++        domain.Intake.Transition<Release, ReleaseResult>(new("intake/release"), new("1"), t => t
++            .Requires((s, _) => s.OverrideId != "", (_, _) => ReleaseResult.AlreadyReleased)
++            .Requires((s, cmd) => s.OverrideId == cmd.Observed, (_, _) => ReleaseResult.OverrideChanged)
++            .Requires((s, _) => s.PartnerDate != "", (_, _) => ReleaseResult.PartnerDateUnknown)
++            .Set(s => s.RequestedShipDate, (s, _) => s.PartnerDate)
++            .Set(s => s.ProtectedBy, "")
++            .Set(s => s.OverrideId, "")
++            .Return(ReleaseResult.Released));
+
+     readonly Transition<SkippedDate, SkippedDate, bool> explain =
+         domain.Decisions.Transition<SkippedDate, bool>(new("intake/skip-date"), new("1"), t => t
+@@ -39,22 +52,39 @@
+     {
+         var orders = persistence.Repository(domain.Intake);
+         var decisions = persistence.Repository(domain.Decisions);
+-        var reschedule = persistence.PrepareAtomic(RescheduleOrder, new("fulfillment", Partition),
+-            (context, row) => ValueTask.FromResult(row.PartitionKey == Partition
+-                && context.GetAuditAttribution()?.Source == "console"), TimeSpan.FromSeconds(5));
++        static ValueTask<bool> CanEdit(OperationContext context, EntitySnapshot row) =>
++            ValueTask.FromResult(row.PartitionKey == Partition && context.GetAuditAttribution()?.Source == "console");
++
++        var timeout = TimeSpan.FromSeconds(5);
++        var reschedule = persistence.PrepareAtomic(RescheduleOrder, new("fulfillment", Partition), CanEdit, timeout);
++        var releaseOverride = persistence.PrepareAtomic(ReleaseOverride, new("fulfillment", Partition), CanEdit, timeout);
+
+         app.MapPost("/orders/{id}/delivery", async (string id, Reschedule input, OperationContext context) =>
+         {
+             if (context.GetAuditAttribution() is not { Source: "console" } actor) return Results.StatusCode(403);
+-            var result = await reschedule.ExecuteAsync(context, new Edit(id, input.RequestedShipDate, actor.Actor));
++            var result = await reschedule.ExecuteAsync(context, new Edit(id, input.RequestedShipDate, actor.Actor, Guid.NewGuid().ToString()));
+             return result.RequireResult() ? Results.NoContent() : Results.NotFound();
++        });
++        app.MapPost("/orders/{id}/delivery/release", async (string id, HttpRequest request, OperationContext context) =>
++        {
++            if (context.GetAuditAttribution()?.Source != "console") return Results.StatusCode(403);
++            var observed = request.Headers["Override-Id"].ToString();
++            if (string.IsNullOrWhiteSpace(observed)) return Results.BadRequest();
++            var result = await releaseOverride.ExecuteAsync(context, new Release(id, observed));
++            return result.RequireResult() switch
++            {
++                ReleaseResult.Missing => Results.NotFound(),
++                ReleaseResult.Released or ReleaseResult.AlreadyReleased => Results.NoContent(),
++                var reason => Results.Conflict(new { code = reason.ToString() })
++            };
+         });
+         app.MapGet("/orders/{id}/delivery", async (string id, HttpContext http, OperationContext context) =>
+         {
+             if (!http.User.HasClaim("origin", "console")) return Results.StatusCode(403);
+             var order = await orders.TryGetEntity(context, id, new(partitionKey: Partition));
+-            return order is null ? Results.NotFound()
+-                : Results.Ok(new Delivery(order.RequestedShipDate, order.DeliveryNote, order.ProtectedBy));
++            if (order is null) return Results.NotFound();
++            if (order.OverrideId != "") http.Response.Headers["Override-Id"] = order.OverrideId;
++            return Results.Ok(new Delivery(order.RequestedShipDate, order.DeliveryNote, order.ProtectedBy));
+         });
+         app.MapGet("/orders/{id}/decisions/{revision:int}", async (string id, int revision, HttpContext http,
+             OperationContext context) =>
