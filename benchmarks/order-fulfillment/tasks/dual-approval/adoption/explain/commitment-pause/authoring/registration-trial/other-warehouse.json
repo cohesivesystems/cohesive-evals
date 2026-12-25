@@ -1,0 +1,31 @@
+{
+  "reference": {
+    "kind": "passed"
+  },
+  "355-2-source": {
+    "tree": "be8df5550878637743ddbc65a29ded096d321f020c7eb3125f8ef7d447484cd4",
+    "result": {
+      "kind": "passed"
+    }
+  },
+  "1-cli": {
+    "tree": "4487082d09073c3e25eccc43a42ea01c645d8f5f7cff2a26c41f0d96ff253fce",
+    "result": {
+      "kind": "behavioral",
+      "assertion": "other.pause",
+      "expected": [
+        204,
+        null
+      ],
+      "observed": [
+        422,
+        {
+          "code": "services.process.incomplete",
+          "message": "The operation did not complete successfully. Earlier changes may have committed; do not automatically retry.",
+          "target": null,
+          "extensions": null
+        }
+      ]
+    }
+  }
+}

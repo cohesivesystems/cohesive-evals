@@ -1,0 +1,71 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs
+@@ -57,5 +57,6 @@
+                 }
+                 if (steps.Count < 2) continue;
+-                batches.Add(first.Id, new([.. steps], writeMode == PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations));
++                batches.Add(first.Id, new([.. steps], writeMode == PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations,
++                    AppContext.TryGetSwitch("Placement.Tag", out var enabled) && enabled));
+                 foreach (var step in steps) assigned.Add(step.Node.Id);
+             }
+@@ -65,8 +66,8 @@
+     // Each INSERT consumes its predecessor's RETURNING row. A lost identity fence
+     // yields an empty source for every successor, even under concurrent creation.
+-    sealed class CreationBatch(Step[] steps, bool primaryKeys)
++    sealed class CreationBatch(Step[] steps, bool primaryKeys, bool tag)
+     {
+         internal Step[] Steps { get; } = steps;
+-        readonly PostgresCommandPool inserts = new(BuildSql(steps, primaryKeys));
++        readonly PostgresCommandPool inserts = new(BuildSql(steps, primaryKeys, tag));
+         // Keys come only from this binding's finite registration, never from user values.
+         readonly ConcurrentDictionary<PostgresEntityRepository, PostgresCommandPool> combined = new();
+@@ -115,5 +116,5 @@
+         }
+
+-        static string BuildSql(Step[] steps, bool primaryKeys, SqlCommandTemplate? update = null)
++        static string BuildSql(Step[] steps, bool primaryKeys, bool tag, SqlCommandTemplate? update = null)
+         {
+             var dialect = PostgresSqlDialect.Instance;
+@@ -140,6 +141,11 @@
+                 var source = index == 0 ? "" : $" FROM w{index - 1}";
+                 var conflict = primaryKeys ? "" : $" WHERE TRUE ON CONFLICT ({string.Join(", ", keys)}) DO NOTHING";
+-                writes.Add($"w{index} AS (INSERT INTO {mapping.Table.ToSql(dialect)} ({string.Join(", ", columns)}) " +
+-                    $"SELECT {string.Join(", ", values)}{source}{conflict} RETURNING 1)");
++                var insert = $"INSERT INTO {mapping.Table.ToSql(dialect)} ({string.Join(", ", columns)}) " +
++                    $"SELECT {string.Join(", ", values)}{source}{conflict}";
++                // Admitted primary-key inserts either write one row or throw. A final
++                // INSERT tag confirms the whole chain without a scalar result set.
++                if (primaryKeys && tag && index == steps.Length - (update is null ? 1 : 0))
++                    return $"WITH {string.Join(", ", writes)} {insert}";
++                writes.Add($"w{index} AS ({insert} RETURNING 1)");
+                 counts.Add($"(SELECT count(*) FROM w{index})");
+             }
+@@ -156,5 +162,5 @@
+             var update = session.Update;
+             var commands = update is null ? inserts : combined.GetOrAdd(update.Repository,
+-                static (repo, args) => new PostgresCommandPool(BuildSql(args.Steps, args.primaryKeys, repo.LocalReplace)), (Steps, primaryKeys));
++                static (repo, args) => new PostgresCommandPool(BuildSql(args.Steps, args.primaryKeys, args.tag, repo.LocalReplace)), (Steps, primaryKeys, tag));
+             var command = commands.Take();
+             var results = new ProcessOperationResult[Steps.Length];
+@@ -201,6 +207,19 @@
+                 command.Connection = session.Transaction.Connection;
+                 command.Transaction = session.Transaction;
+-                if (await command.ExecuteScalarAsync(context.CancellationToken).ConfigureAwait(false) is not long count
+-                    || count < 0 || count > Steps.Length + (update is null ? 0 : 1))
++                var length = Steps.Length + (update is null ? 0 : 1);
++                long count;
++                if (primaryKeys && tag)
++                {
++                    count = await command.ExecuteNonQueryAsync(context.CancellationToken).ConfigureAwait(false) switch
++                    {
++                        1 => length,
++                        0 when update is not null => 0,
++                        _ => throw new InvalidOperationException("Invalid final atomic insert count.")
++                    };
++                }
++                else if (await command.ExecuteScalarAsync(context.CancellationToken).ConfigureAwait(false) is long prefix
++                    && prefix >= 0 && prefix <= length)
++                    count = prefix;
++                else
+                     throw new InvalidOperationException("Invalid atomic write prefix.");
+                 if (update is not null)

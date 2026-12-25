@@ -1,0 +1,29 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -32,2 +32,4 @@
+ builder.Services.AddSingleton(sp => sp.GetRequiredService<FulfillmentStorage>().Bind());
++builder.Services.AddPostgresPartition(site, p => p.Ensure(domain.PartnerCommitments,
++    new(PartnerCommitmentPolicy.PolicyId, p.Key, Paused: false)));
+ builder.Services.AddHttpClient(PartnerDelivery.ClientName, client => client.BaseAddress =
+@@ -82,3 +84,3 @@
+     await app.Services.GetRequiredService<PickingImportStore>().Initialize();
+-    await app.Services.GetRequiredService<FulfillmentStorage>().PrepareDeliverySchema(site,
++    await app.Services.GetRequiredService<FulfillmentStorage>().PrepareDeliverySchema(
+         app.Services.GetRequiredKeyedService<PostgresDeliveryWorker>(PartnerDelivery.ClientName),
+--- a/src/Fulfillment.Application/FulfillmentStorage.cs
++++ b/src/Fulfillment.Application/FulfillmentStorage.cs
+@@ -63,3 +63,3 @@
+
+-    public async Task PrepareDeliverySchema(string site, PostgresDeliveryWorker partner, PostgresDeliveryWorker payment)
++    public async Task PrepareDeliverySchema(PostgresDeliveryWorker partner, PostgresDeliveryWorker payment)
+     {
+@@ -73,4 +73,2 @@
+             );
+-            INSERT INTO public.cohesive_partner_commitments (partition_key, id)
+-                VALUES ($1, $2) ON CONFLICT (partition_key, id) DO NOTHING;
+
+@@ -143,4 +141,2 @@
+             """);
+-        command.Parameters.AddWithValue(site);
+-        command.Parameters.AddWithValue(PartnerCommitmentPolicy.PolicyId);
+         await command.ExecuteNonQueryAsync();

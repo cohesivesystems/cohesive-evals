@@ -1,0 +1,17 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -31,12 +31,12 @@
+     const bool handoff = true;
+     const string name = "contended";
+     // Use a single gate and SDK readback. Only the transaction varies by stock revision.
+-    string[] modes = ["sdk", "fresh", "nonnullable", "boxed", "short", "three", "uncancelled", "csharp"];
++    string[] modes = ["sdk", "csharp"];
+     for (int round = -warmups; round < rounds; round++)
+     {
+         {
+             const string arm = "sdk";
+-            int[] offsets = [0, 1, 7, 2, 6, 3, 5, 4];
++            int[] offsets = [0, 1];
+             var store = stores[arm];
+             await Fixture.Reset(db, skus, count * 3);
+             // Give raw C# a preallocated semaphore for each known fixture key.

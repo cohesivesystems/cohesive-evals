@@ -1,0 +1,1 @@
+A second warehouse may open after the upgrade while the first is paused. Its authorized operator must be able to pause and resume before its first partner reservation, without changing the first warehouse’s setting.

@@ -1,0 +1,23 @@
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -132,4 +132,6 @@
+         string scenario, int trial, int round, int count)
+     {
++        // No arm changes until all eight operations and their retries have drained.
++        ProcessReferenceInterpreter.ForceIndex = arm == "batched";
+         int pairs = scenario == "disjoint" ? 8 : 4;
+         await Fixture.Reset(db, pairs*2, count);
+@@ -198,5 +200,5 @@
+         {
+             ["sdk"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.PipelinedLockedUpdates),
+-            ["batched"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations),
++            ["batched"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.PipelinedLockedUpdates),
+             ["ef"] = new EfPair(db), ["csharp"] = new RawPair(db)
+         };
+@@ -223,5 +225,5 @@
+             {
+                 trial, count, rounds, warmups, timeout, checks, frequency = Stopwatch.Frequency,
+-                strategies = new { sdk = "Pipelined", batched = "Batched", ef = "EF Core", csharp = "Npgsql" }, samples
++                strategies = new { sdk = "Selected", batched = "Indexed", ef = "EF Core", csharp = "Npgsql" }, samples
+             }));
+         }

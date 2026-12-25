@@ -1,0 +1,9 @@
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -190,5 +190,5 @@
+                         'action', current_setting('app.action')::jsonb->>'ChangeId')::text, true)
+                     """, connection, transaction);
+-                fact.Parameters.AddWithValue(reason ?? throw new InvalidOperationException("Missing hold reason."));
++                fact.Parameters.AddWithValue("Address");
+                 await fact.ExecuteNonQueryAsync();
+             }

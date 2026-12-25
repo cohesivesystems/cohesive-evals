@@ -1,0 +1,807 @@
+{
+  "parent": "e95531d44",
+  "initialChecks": "4d9482a6a",
+  "sdkRevision": "b4c1828ac9655c7a502117445f593794a3ba3152",
+  "sdkManifest": "be02fd532b7e19213952c2a2d0fbf2d38fdb2eabe81e41cae461604deb95b198",
+  "nativeImage": "sha256:938d3bdd8bd30fa2441299a70fb851ab85b972ba3b806a5716355e34f9333234",
+  "references": {
+    "conventional": {
+      "before": {
+        "source": "07c5d817a4517c42219c48f72ec7e4eba00bdf40fde98bb30de186fcf41ddc76",
+        "stalled": {
+          "a": {
+            "kind": "behavioral",
+            "assertion": "outage/healthy-progress",
+            "expected": true,
+            "observed": false
+          },
+          "b": {
+            "kind": "behavioral",
+            "assertion": "outage/healthy-progress",
+            "expected": true,
+            "observed": false
+          }
+        }
+      },
+      "after": {
+        "source": "b33427c1f482e7156013ff8693158973f4af1fe11d05525d80b2637e7968e578",
+        "stalled": {
+          "a": {
+            "kind": "passed",
+            "database": "2f7a4c869a24a43f80dbca0c1cc32f8abc62f873ac064ebfd6c3350e1e2d8738",
+            "customers": {
+              "a": {
+                "attempts": 12,
+                "commits": 8,
+                "acknowledged": 8
+              },
+              "b": {
+                "attempts": 8,
+                "commits": 8,
+                "acknowledged": 8
+              }
+            }
+          },
+          "b": {
+            "kind": "passed",
+            "database": "2f7a4c869a24a43f80dbca0c1cc32f8abc62f873ac064ebfd6c3350e1e2d8738",
+            "customers": {
+              "a": {
+                "attempts": 8,
+                "commits": 8,
+                "acknowledged": 8
+              },
+              "b": {
+                "attempts": 12,
+                "commits": 8,
+                "acknowledged": 8
+              }
+            }
+          }
+        }
+      },
+      "repeat": {
+        "source": "b33427c1f482e7156013ff8693158973f4af1fe11d05525d80b2637e7968e578",
+        "stalled": {
+          "a": {
+            "kind": "passed",
+            "database": "2f7a4c869a24a43f80dbca0c1cc32f8abc62f873ac064ebfd6c3350e1e2d8738",
+            "customers": {
+              "a": {
+                "attempts": 12,
+                "commits": 8,
+                "acknowledged": 8
+              },
+              "b": {
+                "attempts": 8,
+                "commits": 8,
+                "acknowledged": 8
+              }
+            }
+          },
+          "b": {
+            "kind": "passed",
+            "database": "2f7a4c869a24a43f80dbca0c1cc32f8abc62f873ac064ebfd6c3350e1e2d8738",
+            "customers": {
+              "a": {
+                "attempts": 8,
+                "commits": 8,
+                "acknowledged": 8
+              },
+              "b": {
+                "attempts": 12,
+                "commits": 8,
+                "acknowledged": 8
+              }
+            }
+          }
+        }
+      },
+      "inherited": {
+        "kind": "passed",
+        "source": "b33427c1f482e7156013ff8693158973f4af1fe11d05525d80b2637e7968e578",
+        "database": "2f7a4c869a24a43f80dbca0c1cc32f8abc62f873ac064ebfd6c3350e1e2d8738",
+        "schedules": [
+          {
+            "seed": 1071,
+            "variant": "cancel-first",
+            "checks": 68,
+            "customerCommits": 0
+          },
+          {
+            "seed": 1072,
+            "variant": "ship-first",
+            "checks": 69,
+            "customerCommits": 1
+          },
+          {
+            "seed": 1073,
+            "variant": "race",
+            "checks": 57,
+            "customerCommits": 0
+          },
+          {
+            "seed": 1074,
+            "variant": "race",
+            "checks": 59,
+            "customerCommits": 0
+          },
+          {
+            "seed": 1075,
+            "variant": "race",
+            "checks": 57,
+            "customerCommits": 0
+          }
+        ],
+        "rollback": "witnessed, unchanged and silent",
+        "delivery": {
+          "attempts": 3,
+          "beforeCrash": 1,
+          "customerCommits": 2,
+          "acknowledgedRemaining": [
+            0,
+            1
+          ],
+          "quietRestart": true
+        }
+      },
+      "subscriptions": {
+        "kind": "passed",
+        "source": "b33427c1f482e7156013ff8693158973f4af1fe11d05525d80b2637e7968e578",
+        "database": "2f7a4c869a24a43f80dbca0c1cc32f8abc62f873ac064ebfd6c3350e1e2d8738",
+        "schedules": {
+          "shared-shipment": {
+            "a": {
+              "events": [
+                "draft-cancelled",
+                "shipment"
+              ],
+              "attempts": 5,
+              "commits": 2
+            },
+            "b": {
+              "events": [
+                "shipment"
+              ],
+              "attempts": 4,
+              "commits": 1
+            }
+          },
+          "split-choice": {
+            "a": {
+              "events": [
+                "shipment"
+              ],
+              "attempts": 2,
+              "commits": 1
+            },
+            "b": {
+              "events": [
+                "draft-cancelled"
+              ],
+              "attempts": 2,
+              "commits": 1
+            }
+          },
+          "shared-cancellation": {
+            "a": {
+              "events": [
+                "draft-cancelled"
+              ],
+              "attempts": 3,
+              "commits": 1
+            },
+            "b": {
+              "events": [
+                "draft-cancelled",
+                "shipment"
+              ],
+              "attempts": 4,
+              "commits": 2
+            }
+          },
+          "empty": {
+            "a": {
+              "events": [],
+              "attempts": 0,
+              "commits": 0
+            },
+            "b": {
+              "events": [],
+              "attempts": 0,
+              "commits": 0
+            }
+          }
+        }
+      },
+      "signing": {
+        "kind": "passed",
+        "source": "b33427c1f482e7156013ff8693158973f4af1fe11d05525d80b2637e7968e578",
+        "database": "2f7a4c869a24a43f80dbca0c1cc32f8abc62f873ac064ebfd6c3350e1e2d8738",
+        "customers": {
+          "a": {
+            "events": [
+              "draft-cancelled",
+              "shipment"
+            ],
+            "attempts": 5,
+            "commits": 2,
+            "verifiedReplays": 2
+          },
+          "b": {
+            "events": [
+              "shipment"
+            ],
+            "attempts": 4,
+            "commits": 1,
+            "verifiedReplays": 1
+          }
+        }
+      },
+      "startup": {
+        "source": "b33427c1f482e7156013ff8693158973f4af1fe11d05525d80b2637e7968e578",
+        "rejected": [
+          "missing-b",
+          "short-b"
+        ],
+        "repaired": true
+      }
+    },
+    "cohesive": {
+      "before": {
+        "source": "41f1764aa10d4c3a96e35540baaa5d50ce25adf1939a233c9f080359aafa4f37",
+        "stalled": {
+          "a": {
+            "kind": "passed",
+            "database": "cbdf2895df79a8d98ab7e553ab6ecf960b058a7462c52d8f4e37bc48168c7ca9",
+            "customers": {
+              "a": {
+                "attempts": 14,
+                "commits": 8,
+                "acknowledged": 8
+              },
+              "b": {
+                "attempts": 8,
+                "commits": 8,
+                "acknowledged": 8
+              }
+            }
+          },
+          "b": {
+            "kind": "passed",
+            "database": "cbdf2895df79a8d98ab7e553ab6ecf960b058a7462c52d8f4e37bc48168c7ca9",
+            "customers": {
+              "a": {
+                "attempts": 8,
+                "commits": 8,
+                "acknowledged": 8
+              },
+              "b": {
+                "attempts": 14,
+                "commits": 8,
+                "acknowledged": 8
+              }
+            }
+          }
+        }
+      },
+      "after": {
+        "source": "41f1764aa10d4c3a96e35540baaa5d50ce25adf1939a233c9f080359aafa4f37",
+        "stalled": {
+          "a": {
+            "kind": "passed",
+            "database": "cbdf2895df79a8d98ab7e553ab6ecf960b058a7462c52d8f4e37bc48168c7ca9",
+            "customers": {
+              "a": {
+                "attempts": 14,
+                "commits": 8,
+                "acknowledged": 8
+              },
+              "b": {
+                "attempts": 8,
+                "commits": 8,
+                "acknowledged": 8
+              }
+            }
+          },
+          "b": {
+            "kind": "passed",
+            "database": "cbdf2895df79a8d98ab7e553ab6ecf960b058a7462c52d8f4e37bc48168c7ca9",
+            "customers": {
+              "a": {
+                "attempts": 8,
+                "commits": 8,
+                "acknowledged": 8
+              },
+              "b": {
+                "attempts": 14,
+                "commits": 8,
+                "acknowledged": 8
+              }
+            }
+          }
+        }
+      },
+      "repeat": {
+        "source": "41f1764aa10d4c3a96e35540baaa5d50ce25adf1939a233c9f080359aafa4f37",
+        "stalled": {
+          "a": {
+            "kind": "passed",
+            "database": "cbdf2895df79a8d98ab7e553ab6ecf960b058a7462c52d8f4e37bc48168c7ca9",
+            "customers": {
+              "a": {
+                "attempts": 14,
+                "commits": 8,
+                "acknowledged": 8
+              },
+              "b": {
+                "attempts": 8,
+                "commits": 8,
+                "acknowledged": 8
+              }
+            }
+          },
+          "b": {
+            "kind": "passed",
+            "database": "cbdf2895df79a8d98ab7e553ab6ecf960b058a7462c52d8f4e37bc48168c7ca9",
+            "customers": {
+              "a": {
+                "attempts": 8,
+                "commits": 8,
+                "acknowledged": 8
+              },
+              "b": {
+                "attempts": 14,
+                "commits": 8,
+                "acknowledged": 8
+              }
+            }
+          }
+        }
+      },
+      "inherited": {
+        "kind": "passed",
+        "source": "41f1764aa10d4c3a96e35540baaa5d50ce25adf1939a233c9f080359aafa4f37",
+        "database": "cbdf2895df79a8d98ab7e553ab6ecf960b058a7462c52d8f4e37bc48168c7ca9",
+        "schedules": [
+          {
+            "seed": 1071,
+            "variant": "cancel-first",
+            "checks": 68,
+            "customerCommits": 0
+          },
+          {
+            "seed": 1072,
+            "variant": "ship-first",
+            "checks": 69,
+            "customerCommits": 1
+          },
+          {
+            "seed": 1073,
+            "variant": "race",
+            "checks": 57,
+            "customerCommits": 0
+          },
+          {
+            "seed": 1074,
+            "variant": "race",
+            "checks": 59,
+            "customerCommits": 0
+          },
+          {
+            "seed": 1075,
+            "variant": "race",
+            "checks": 57,
+            "customerCommits": 0
+          }
+        ],
+        "rollback": "witnessed, unchanged and silent",
+        "delivery": {
+          "attempts": 3,
+          "beforeCrash": 1,
+          "customerCommits": 2,
+          "acknowledgedRemaining": [
+            0,
+            1
+          ],
+          "quietRestart": true
+        }
+      },
+      "subscriptions": {
+        "kind": "passed",
+        "source": "41f1764aa10d4c3a96e35540baaa5d50ce25adf1939a233c9f080359aafa4f37",
+        "database": "cbdf2895df79a8d98ab7e553ab6ecf960b058a7462c52d8f4e37bc48168c7ca9",
+        "schedules": {
+          "shared-shipment": {
+            "a": {
+              "events": [
+                "draft-cancelled",
+                "shipment"
+              ],
+              "attempts": 4,
+              "commits": 2
+            },
+            "b": {
+              "events": [
+                "shipment"
+              ],
+              "attempts": 2,
+              "commits": 1
+            }
+          },
+          "split-choice": {
+            "a": {
+              "events": [
+                "shipment"
+              ],
+              "attempts": 2,
+              "commits": 1
+            },
+            "b": {
+              "events": [
+                "draft-cancelled"
+              ],
+              "attempts": 2,
+              "commits": 1
+            }
+          },
+          "shared-cancellation": {
+            "a": {
+              "events": [
+                "draft-cancelled"
+              ],
+              "attempts": 2,
+              "commits": 1
+            },
+            "b": {
+              "events": [
+                "draft-cancelled",
+                "shipment"
+              ],
+              "attempts": 4,
+              "commits": 2
+            }
+          },
+          "empty": {
+            "a": {
+              "events": [],
+              "attempts": 0,
+              "commits": 0
+            },
+            "b": {
+              "events": [],
+              "attempts": 0,
+              "commits": 0
+            }
+          }
+        }
+      },
+      "signing": {
+        "kind": "passed",
+        "source": "41f1764aa10d4c3a96e35540baaa5d50ce25adf1939a233c9f080359aafa4f37",
+        "database": "cbdf2895df79a8d98ab7e553ab6ecf960b058a7462c52d8f4e37bc48168c7ca9",
+        "customers": {
+          "a": {
+            "events": [
+              "draft-cancelled",
+              "shipment"
+            ],
+            "attempts": 4,
+            "commits": 2,
+            "verifiedReplays": 2
+          },
+          "b": {
+            "events": [
+              "shipment"
+            ],
+            "attempts": 2,
+            "commits": 1,
+            "verifiedReplays": 1
+          }
+        }
+      },
+      "startup": {
+        "source": "41f1764aa10d4c3a96e35540baaa5d50ce25adf1939a233c9f080359aafa4f37",
+        "rejected": [
+          "missing-b",
+          "short-b"
+        ],
+        "repaired": true
+      }
+    },
+    "alchemy": {
+      "before": {
+        "source": "e750a397560068136cbdd207971e443fa4aa989a5d2bbd4a4713903f50dd6980",
+        "stalled": {
+          "a": {
+            "kind": "behavioral",
+            "assertion": "outage/resend",
+            "expected": false,
+            "observed": true
+          },
+          "b": {
+            "kind": "behavioral",
+            "assertion": "outage/resend",
+            "expected": false,
+            "observed": true
+          }
+        }
+      },
+      "after": {
+        "source": "41855045f78ad7e09c7c108c90318054bd1d0addc1038e841237c7e3f7e5d3dd",
+        "stalled": {
+          "a": {
+            "kind": "passed",
+            "database": "cb645b23ea197a8b680d1512137ef0d8da4ab062a1f7cf4338ebec9b937b6578",
+            "customers": {
+              "a": {
+                "attempts": 32,
+                "commits": 8,
+                "acknowledged": 8
+              },
+              "b": {
+                "attempts": 8,
+                "commits": 8,
+                "acknowledged": 8
+              }
+            }
+          },
+          "b": {
+            "kind": "passed",
+            "database": "cb645b23ea197a8b680d1512137ef0d8da4ab062a1f7cf4338ebec9b937b6578",
+            "customers": {
+              "a": {
+                "attempts": 8,
+                "commits": 8,
+                "acknowledged": 8
+              },
+              "b": {
+                "attempts": 32,
+                "commits": 8,
+                "acknowledged": 8
+              }
+            }
+          }
+        }
+      },
+      "repeat": {
+        "source": "41855045f78ad7e09c7c108c90318054bd1d0addc1038e841237c7e3f7e5d3dd",
+        "stalled": {
+          "a": {
+            "kind": "passed",
+            "database": "cb645b23ea197a8b680d1512137ef0d8da4ab062a1f7cf4338ebec9b937b6578",
+            "customers": {
+              "a": {
+                "attempts": 32,
+                "commits": 8,
+                "acknowledged": 8
+              },
+              "b": {
+                "attempts": 8,
+                "commits": 8,
+                "acknowledged": 8
+              }
+            }
+          },
+          "b": {
+            "kind": "passed",
+            "database": "cb645b23ea197a8b680d1512137ef0d8da4ab062a1f7cf4338ebec9b937b6578",
+            "customers": {
+              "a": {
+                "attempts": 8,
+                "commits": 8,
+                "acknowledged": 8
+              },
+              "b": {
+                "attempts": 32,
+                "commits": 8,
+                "acknowledged": 8
+              }
+            }
+          }
+        }
+      },
+      "inherited": {
+        "kind": "passed",
+        "source": "41855045f78ad7e09c7c108c90318054bd1d0addc1038e841237c7e3f7e5d3dd",
+        "database": "cb645b23ea197a8b680d1512137ef0d8da4ab062a1f7cf4338ebec9b937b6578",
+        "schedules": [
+          {
+            "seed": 1071,
+            "variant": "cancel-first",
+            "checks": 68,
+            "customerCommits": 0
+          },
+          {
+            "seed": 1072,
+            "variant": "ship-first",
+            "checks": 69,
+            "customerCommits": 1
+          },
+          {
+            "seed": 1073,
+            "variant": "race",
+            "checks": 57,
+            "customerCommits": 1
+          },
+          {
+            "seed": 1074,
+            "variant": "race",
+            "checks": 59,
+            "customerCommits": 1
+          },
+          {
+            "seed": 1075,
+            "variant": "race",
+            "checks": 57,
+            "customerCommits": 1
+          }
+        ],
+        "rollback": "witnessed, unchanged and silent",
+        "delivery": {
+          "attempts": 3,
+          "beforeCrash": 1,
+          "customerCommits": 2,
+          "acknowledgedRemaining": [
+            0,
+            1
+          ],
+          "quietRestart": true
+        }
+      },
+      "subscriptions": {
+        "kind": "passed",
+        "source": "41855045f78ad7e09c7c108c90318054bd1d0addc1038e841237c7e3f7e5d3dd",
+        "database": "cb645b23ea197a8b680d1512137ef0d8da4ab062a1f7cf4338ebec9b937b6578",
+        "schedules": {
+          "shared-shipment": {
+            "a": {
+              "events": [
+                "draft-cancelled",
+                "shipment"
+              ],
+              "attempts": 4,
+              "commits": 2
+            },
+            "b": {
+              "events": [
+                "shipment"
+              ],
+              "attempts": 2,
+              "commits": 1
+            }
+          },
+          "split-choice": {
+            "a": {
+              "events": [
+                "shipment"
+              ],
+              "attempts": 2,
+              "commits": 1
+            },
+            "b": {
+              "events": [
+                "draft-cancelled"
+              ],
+              "attempts": 2,
+              "commits": 1
+            }
+          },
+          "shared-cancellation": {
+            "a": {
+              "events": [
+                "draft-cancelled"
+              ],
+              "attempts": 2,
+              "commits": 1
+            },
+            "b": {
+              "events": [
+                "draft-cancelled",
+                "shipment"
+              ],
+              "attempts": 4,
+              "commits": 2
+            }
+          },
+          "empty": {
+            "a": {
+              "events": [],
+              "attempts": 0,
+              "commits": 0
+            },
+            "b": {
+              "events": [],
+              "attempts": 0,
+              "commits": 0
+            }
+          }
+        }
+      },
+      "signing": {
+        "kind": "passed",
+        "source": "41855045f78ad7e09c7c108c90318054bd1d0addc1038e841237c7e3f7e5d3dd",
+        "database": "cb645b23ea197a8b680d1512137ef0d8da4ab062a1f7cf4338ebec9b937b6578",
+        "customers": {
+          "a": {
+            "events": [
+              "draft-cancelled",
+              "shipment"
+            ],
+            "attempts": 4,
+            "commits": 2,
+            "verifiedReplays": 2
+          },
+          "b": {
+            "events": [
+              "shipment"
+            ],
+            "attempts": 2,
+            "commits": 1,
+            "verifiedReplays": 1
+          }
+        }
+      },
+      "startup": {
+        "source": "41855045f78ad7e09c7c108c90318054bd1d0addc1038e841237c7e3f7e5d3dd",
+        "rejected": [
+          "missing-b",
+          "short-b"
+        ],
+        "repaired": true
+      }
+    }
+  },
+  "control": {
+    "source": "4097f1a486e76bb872d8c488bb51cfcd621792a04b8bdd962d79d13c117cb5d8",
+    "defect": "drop-failure",
+    "detected": "recovery/drain"
+  },
+  "development": {
+    "conventionalFirstItemOnly": {
+      "isolation": {
+        "source": "13efe74a0e8971290fd4e0866a645c57b0a9725d740c1d39b97c7602e9f14749",
+        "stalled": {
+          "a": {
+            "kind": "passed",
+            "database": "2f7a4c869a24a43f80dbca0c1cc32f8abc62f873ac064ebfd6c3350e1e2d8738",
+            "customers": {
+              "a": {
+                "attempts": 12,
+                "commits": 8,
+                "acknowledged": 8
+              },
+              "b": {
+                "attempts": 8,
+                "commits": 8,
+                "acknowledged": 8
+              }
+            }
+          },
+          "b": {
+            "kind": "passed",
+            "database": "2f7a4c869a24a43f80dbca0c1cc32f8abc62f873ac064ebfd6c3350e1e2d8738",
+            "customers": {
+              "a": {
+                "attempts": 8,
+                "commits": 8,
+                "acknowledged": 8
+              },
+              "b": {
+                "attempts": 12,
+                "commits": 8,
+                "acknowledged": 8
+              }
+            }
+          }
+        }
+      },
+      "signing": {
+        "kind": "behavioral",
+        "assertion": "routing/before-crash",
+        "expected": true,
+        "observed": false
+      }
+    }
+  }
+}

@@ -1,0 +1,2 @@
+Implement public static Task<bool> Solution.Allowed(Cohesive.Prelude.OperationContext context, Cohesive.Api.Services.ServiceOperation operation).
+Decide whether the signed-in warehouse user can initiate the supplied order command in their selected tenant. Only a current explicit grant to that user for the same tenant and all required permissions is sufficient. A selected tenant alone conveys no rights. No delegation is used. This is the check before loading an order, with resource ownership checked downstream.

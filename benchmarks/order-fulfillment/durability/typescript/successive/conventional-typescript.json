@@ -1,0 +1,82 @@
+{
+  "image": "sha256:d47c58b17e1005e0deace8c436be638f0d8035d312a33999fefb80c850f5f130",
+  "arm": "conventional-typescript",
+  "patchSha256": "5fbff995dc06f947a9b863f7b19db90ea05e87714affe813c80295bfeed98e29",
+  "cases": [
+    {
+      "point": "after-reserve",
+      "receipt": {
+        "operationId": "f8512fde-6d9b-4a59-80ce-a8f922a7064d",
+        "resultUrl": "/fulfillment/results/f8512fde-6d9b-4a59-80ce-a8f922a7064d"
+      },
+      "markerSeconds": 0.169,
+      "recoverySeconds": 7.167,
+      "before": {
+        "available": 2,
+        "status": "Draft",
+        "rows": []
+      },
+      "after": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "result": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ]
+    },
+    {
+      "point": "after-submit",
+      "receipt": {
+        "operationId": "c5bc3d75-7caf-4291-91b1-c0c94ed971be",
+        "resultUrl": "/fulfillment/results/c5bc3d75-7caf-4291-91b1-c0c94ed971be"
+      },
+      "markerSeconds": 0.165,
+      "recoverySeconds": 7.211,
+      "before": {
+        "available": 0,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "after": {
+        "available": 0,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ],
+          [
+            "b",
+            "stock",
+            2
+          ]
+        ]
+      },
+      "result": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ]
+    }
+  ]
+}

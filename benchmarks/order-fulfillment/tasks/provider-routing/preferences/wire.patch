@@ -1,0 +1,18 @@
+--- a/release_provider.py
++++ b/release_provider.py
+@@ -41,6 +41,15 @@
+ class Partner(ObservedProvider):
+     """Fail after the release commits and block reconciliation until the grader restores it."""
+
++    def body(self):
++        """Record field names before the inherited provider ignores additional keys."""
++        raw = super().body()
++        fields = sorted(json.loads(raw))
++        with sqlite3.connect(DATABASE) as db:
++            db.execute("CREATE TABLE IF NOT EXISTS wire(path TEXT, fields TEXT)")
++            db.execute("INSERT INTO wire VALUES (?, ?)", (self.path, json.dumps(fields)))
++        return raw
++
+     def do_GET(self):
+         """Route release lookups without mixing operation namespaces."""
+         prefix = "/releases/by-key/"

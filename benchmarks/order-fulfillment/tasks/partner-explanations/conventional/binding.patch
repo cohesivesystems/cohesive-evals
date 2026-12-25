@@ -1,0 +1,85 @@
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -33,7 +33,15 @@
+                 ADD COLUMN IF NOT EXISTS plan_revision integer NOT NULL DEFAULT 0,
+                 ADD COLUMN IF NOT EXISTS plan_patch text NOT NULL DEFAULT '',
+                 ADD COLUMN IF NOT EXISTS plan_date text NOT NULL DEFAULT '',
+-                ADD COLUMN IF NOT EXISTS plan_note text NOT NULL DEFAULT '';
++                ADD COLUMN IF NOT EXISTS plan_note text NOT NULL DEFAULT '',
++                ADD COLUMN IF NOT EXISTS plan_date_revision integer NOT NULL DEFAULT 0,
++                ADD COLUMN IF NOT EXISTS plan_note_revision integer NOT NULL DEFAULT 0,
++                ADD COLUMN IF NOT EXISTS partner_note_revision integer NOT NULL DEFAULT 0;
++            -- Only recover field revisions proven by the last explicit patch.
++            UPDATE partner_orders SET plan_date_revision=plan_revision WHERE plan_date_revision=0
++              AND plan_date<>'' AND plan_patch<>'' AND nullif(plan_patch,'')::jsonb->>'RequestedShipDate'=plan_date;
++            UPDATE partner_orders SET plan_note_revision=plan_revision WHERE plan_note_revision=0
++              AND plan_note<>'' AND plan_patch<>'' AND nullif(plan_patch,'')::jsonb->>'DeliveryNote'=plan_note;
+             CREATE TABLE IF NOT EXISTS skipped_dates(
+                 order_id text NOT NULL REFERENCES partner_orders(order_id), revision integer NOT NULL,
+                 requested text NOT NULL, retained text NOT NULL, protected_by text NOT NULL,
+@@ -47,8 +55,9 @@
+               FROM skipped_dates d
+               WHERE p.protected_by<>'' AND p.partner_date='' AND d.order_id=p.order_id
+                 AND d.revision=p.current_revision;
+-            """);
++            """ + DeliveryPolicy.Install);
+         await schema.ExecuteNonQueryAsync();
++        DeliveryPolicy.Map(app, database);
+         MapDelivery(app);
+         app.MapPost("/orders/{id}/planning", PlanOrder);
+         app.Use(async (http, next) =>
+@@ -98,8 +107,9 @@
+         // Concurrent retries wait for the first publication. A rollback leaves the key free.
+         await using var insert = new NpgsqlCommand("""
+             INSERT INTO partner_orders(partner,external_id,revision,sku,quantity,order_id,
+-                                       requested_ship_date,delivery_note,partner_date,partner_date_revision)
+-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$7,CASE WHEN $7='' THEN 0 ELSE $3 END) ON CONFLICT (partner,external_id,revision) DO NOTHING
++                                       requested_ship_date,delivery_note,partner_date,partner_date_revision,partner_note_revision)
++            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$7,CASE WHEN $7='' THEN 0 ELSE $3 END,
++                    CASE WHEN $8='' THEN 0 ELSE $3 END) ON CONFLICT (partner,external_id,revision) DO NOTHING
+             """, db, tx);
+         insert.Parameters.AddWithValue(partner);
+         insert.Parameters.AddWithValue(input.ExternalId);
+--- a/src/Fulfillment.Application/PlanOrder.cs
++++ b/src/Fulfillment.Application/PlanOrder.cs
+@@ -31,6 +31,8 @@
+         // NULL leaves a contribution alone. Empty text withdraws it.
+         await using var write = new NpgsqlCommand("""
+             UPDATE partner_orders SET plan_revision=$2, plan_patch=$3,
++                plan_date_revision=CASE WHEN $4 IS NULL THEN plan_date_revision WHEN $4='' THEN 0 ELSE $2 END,
++                plan_note_revision=CASE WHEN $5 IS NULL THEN plan_note_revision WHEN $5='' THEN 0 ELSE $2 END,
+                 plan_date=coalesce($4,plan_date), plan_note=coalesce($5,plan_note)
+             WHERE order_id=$1
+             """, db, tx);
+--- a/src/Fulfillment.Application/Planning.cs
++++ b/src/Fulfillment.Application/Planning.cs
+@@ -18,11 +18,3 @@
+     // Compare the typed patch, including omission vs withdrawal, independently of JSON member order.
+     public string Patch() => JsonSerializer.Serialize(new { RequestedShipDate, DeliveryNote, WithdrawDate, WithdrawNote });
+ }
+-
+-internal static class DeliveryPolicy
+-{
+-    // I7.1 keeps the promise in RequestedShipDate while protected and restores the partner date on release.
+-    public static Delivery Resolve(string requested, string partnerNote, string owner, string planDate, string planNote) =>
+-        new(owner != "" || planDate == "" ? requested : planDate,
+-            partnerNote != "" ? partnerNote : planNote, owner);
+-}
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -105,6 +105,7 @@
+
+         var update = new NpgsqlBatchCommand("""
+             UPDATE partner_orders SET current_revision=$2, requested_ship_date=$3, delivery_note=$4,
++                partner_note_revision=CASE WHEN $6<>'' THEN $2 ELSE partner_note_revision END,
+                 partner_date=CASE WHEN $5<>'' THEN $5 ELSE partner_date END,
+                 partner_date_revision=CASE WHEN $5<>'' THEN $2 ELSE partner_date_revision END
+             WHERE order_id=$1
+@@ -114,6 +115,7 @@
+         update.Parameters.AddWithValue(date);
+         update.Parameters.AddWithValue(input.DeliveryNote == "" ? current.DeliveryNote : input.DeliveryNote);
+         update.Parameters.AddWithValue(input.RequestedShipDate);
++        update.Parameters.AddWithValue(input.DeliveryNote);
+         batch.BatchCommands.Add(update);
+     }
+ }

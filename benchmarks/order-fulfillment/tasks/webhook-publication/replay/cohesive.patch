@@ -1,0 +1,29 @@
+--- a/src/Fulfillment.Application/Subscribers.cs
++++ b/src/Fulfillment.Application/Subscribers.cs
+@@ -5,7 +5,7 @@
+
+ // Provisioned at startup. A preference can only narrow the host's grant.
+ public sealed partial record Subscriber(string Id, Uri Url, string[] Granted, string[] Requested, int PayloadVersion = 1,
+-    string ShipmentFilter = "all")
++    string ShipmentFilter = "all", string? ReplayAfter = null, string? HistoryAfter = null)
+ {
+     WebhookSigningKey? signingKey;
+
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -21,10 +21,15 @@
+ var shipping = domain.OrderTransitions;
+ foreach (var subscriber in Subscriber.Load(builder.Configuration))
+ {
++    var replay = subscriber.ReplayAfter;
++    if (subscriber.HistoryAfter != replay || replay is not null &&
++        (string.IsNullOrWhiteSpace(replay) || !subscriber.Accepts("shipment") || subscriber.Accepts("draft-cancelled")))
++        throw new InvalidOperationException("Replay requires a matching shipment-only grant.");
+     if (subscriber.Accepts("shipment"))
+     {
+         var shipments = shipping.Ship.Subscribe(
+             subscriber.Id == "customer" ? "customer" : $"ship/{subscriber.Id}", shipping.Shipped);
++        if (replay is not null) shipments = shipments.After(new(replay));
+         shipments = subscriber.ShipmentFilter switch
+         {
+             "partial" => shipments.Where(fact => fact.Remaining > 0),

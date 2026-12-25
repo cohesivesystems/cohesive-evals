@@ -1,0 +1,249 @@
+--- a/src/Fulfillment.Application/ActivityFixture.cs
++++ b/src/Fulfillment.Application/ActivityFixture.cs
+@@ -25,5 +25,5 @@
+             var pattern = (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText?.TrimStart('/');
+             if (pattern is null || !(pattern is "partners/{partner}/coverage" or "partner/submit-order" or "orders/{id}/origin"
+-                or "orders/{id}/warehouse" or "orders/{id}/warehouse/decisions/{revision:int}"
++                or "orders/{id}/warehouse/transfer" or "orders/{id}/warehouse" or "orders/{id}/warehouse/decisions/{revision:int}"
+                 or "orders/{id}/warehouse/decisions/{revision:int}/preview"
+                 or "orders/{id}/warehouse/decisions/{revision:int}/impact"
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -1,3 +1,4 @@
+ using Cohesive.Adapters.Postgres;
++using Cohesive.Adapters.Postgres.Integrations;
+ using Cohesive.Adapters.Postgres.Services;
+ using Cohesive.Adapters.Sql;
+@@ -19,4 +20,5 @@
+ {
+     internal PartnerOrders Intake { get; } = intake;
++    internal PostgresPersistenceRegistration Storage => persistence;
+     internal PostgresCommandStore Moves => persistence.Publications(Intake.AssignmentChange);
+     IEntityRepository<Order> orders = null!;
+@@ -48,4 +50,5 @@
+             {
+                 mappings.ConfigureOrderSchema(schema);
++                schema.Delivery(domain.Transfers);
+                 schema.ForeignKey(domain.ReservationItem)
+                     .Collation(domain.Inventory, item => item.Sku, "C")
+@@ -59,4 +62,5 @@
+             var convention = new PostgresEntityMappingConvention(System.Text.Json.JsonNamingPolicy.SnakeCaseLower);
+             storage.Entity(domain.Decisions, convention.For(domain.Decisions, "public", "skipped_dates").Build());
++            storage.Entity(domain.Transfers, convention.For(domain.Transfers, "public", "transfers").Build());
+             storage.Entity(domain.Intake, convention.For(domain.Intake, "public", "cohesive_intake").Build());
+             storage.PublishChanges(domain.Intake, Intake.AssignmentChange, FulfillmentStoragePolicy.LocalPartition,
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -26,6 +26,6 @@
+     {
+         var lifecycle = new OrderLifecycle();
+-        (Orders, Inventory, Reservations, Intake, Decisions) = Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding),
+-            entities => (entities.Entity<Order>(), entities.Entity<InventoryItem>(), entities.Entity<Reservation>(), entities.Entity<AcceptedOrder>(), entities.Entity<SkippedField>()));
++        (Orders, Inventory, Reservations, Intake, Decisions, Transfers) = Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding),
++            entities => (entities.Entity<Order>(), entities.Entity<InventoryItem>(), entities.Entity<Reservation>(), entities.Entity<AcceptedOrder>(), entities.Entity<SkippedField>(), entities.Entity<TransferRow>()));
+         ReservationOrder = Reservations.References(reservation => reservation.OrderId, Orders);
+         ReservationItem = Reservations.References(reservation => reservation.Sku, Inventory);
+@@ -49,4 +49,5 @@
+     /// <summary>Canonical reservation state authority.</summary>
+     public DomainEntity<Reservation> Reservations { get; }
++    internal DomainEntity<TransferRow> Transfers { get; }
+     internal DomainEntity<SkippedField> Decisions { get; }
+     internal DomainEntity<AcceptedOrder> Intake { get; }
+--- a/src/Fulfillment.Application/Impact.cs
++++ b/src/Fulfillment.Application/Impact.cs
+@@ -51,4 +51,12 @@
+     }
+
++    internal sealed record Route(string Partner, string Destination, string Provider);
++    internal Route[] TransferRoutes() =>
++        [.. from partner in policy.Accounts.Keys.Order()
++            from destination in routes.Keys.Order()
++            let choice = Choose(partner, destination)
++            where choice.Destination is not null
++            select new Route(partner, destination, choice.Destination!.Provider)];
++
+     internal RequestProviderDecision Choose(string partner, string destination)
+     {
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -72,4 +72,25 @@
+     void Declare()
+     {
++        Process.Atomic<Activation, bool>("AdmitTransfer", async (process, input) =>
++        {
++            var current = await process.PointRead(domain.Transfers, input.Id);
++            var order = await process.PointRead(domain.Orders, input.Id);
++            if (order.Entity == null) return false;
++            if (current.Entity == null)
++            {
++                await process.Transition(begin, input.Id, new TransferRow(input.Id, Partition, input.EventId,
++                    input.Origin, input.Destination, input.Provider, order.Entity.Remaining, input.ReserveKey,
++                    input.ReleaseKey, input.UndoKey, "Reserving", "", "", ""));
++                return true;
++            }
++            if (current.Entity.EventId == input.EventId) return true;
++            if (current.Entity.Status == "Reserving" || current.Entity.Status == "Releasing"
++                || current.Entity.Status == "Compensating") return false;
++            await process.Transition(replace, input.Id, new TransferRow(input.Id, Partition, input.EventId,
++                input.Origin, input.Destination, input.Provider, order.Entity.Remaining, input.ReserveKey,
++                input.ReleaseKey, input.UndoKey, "Reserving", "", "", ""));
++            return true;
++        }, id: "intake/transfer", revision: "1");
++
+         Process.Atomic<WarehouseEdit, bool>("AssignWarehouse", async (process, edit) =>
+         {
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -23,4 +23,5 @@
+ builder.Services.AddSingleton(intake);
+ builder.Services.AddSingleton(planner);
++intake.RegisterTransfers(builder.Services, planner);
+ builder.Services.AddPostgresWebhookPolicy(planner.Notifications,
+     sp => ((FulfillmentBackend)sp.GetRequiredService<IFulfillmentBackend>()).Moves,
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -55,4 +55,13 @@
+     void MapDelivery(WebApplication app, PostgresPersistenceRegistration persistence)
+     {
++        var transfers = persistence.Repository(domain.Transfers);
++        app.MapGet("/orders/{id}/warehouse/transfer", async (string id, HttpContext http, OperationContext context) =>
++        {
++            if (!http.User.HasClaim("origin", "console")) return Results.StatusCode(403);
++            var row = await transfers.TryGetEntity(context, id, new(partitionKey: Partition));
++            if (row is null) return Results.NotFound();
++            return Results.Ok(new { row.EventId, from = row.Origin, to = row.Destination,
++                row.Provider, row.Quantity, row.Status });
++        });
+         var orders = persistence.Repository(domain.Intake);
+         var decisions = persistence.Repository(domain.Decisions);
+--- /dev/null
++++ b/src/Fulfillment.Application/Transfers.cs
+@@ -0,0 +1,128 @@
++using System.Text.Json.Serialization;
++using Cohesive.Adapters.Postgres;
++using Cohesive.Adapters.Postgres.Integrations;
++using Cohesive.Adapters.Postgres.Services;
++using Cohesive.Integrations.Authoring;
++using Cohesive.Model;
++using Cohesive.Prelude;
++using Cohesive.Transitions.Authoring;
++using Cohesive.Transitions.Model;
++
++namespace Fulfillment.Application;
++
++[DomainEntity(typeof(FulfillmentDomain), "example/transfer")]
++internal sealed record TransferRow(
++    [property: JsonPropertyName("id")] string Id,
++    [property: JsonPropertyName("partition")] string Partition,
++    string EventId, string Origin, string Destination, string Provider, int Quantity,
++    string ReserveKey, string ReleaseKey, string UndoKey,
++    string Status, string Ticket, string ReleaseReceipt, string UndoReceipt);
++
++internal sealed partial class PartnerOrders
++{
++    internal sealed record Activation(string Id, string EventId, string Origin, string Destination,
++        string Provider, string ReserveKey, string ReleaseKey, string UndoKey);
++
++    readonly Transition<TransferRow, TransferRow, bool> begin =
++        domain.Transfers.Transition<TransferRow, bool>(new("transfer/begin"), new("1"), t => t
++            .CreatesFrom(new("start"), x => new TransferRow(x.Id, x.Partition, x.EventId, x.Origin, x.Destination,
++                x.Provider, x.Quantity, x.ReserveKey, x.ReleaseKey, x.UndoKey, "Reserving", "", "", ""))
++            .Return(true));
++
++    readonly Transition<TransferRow, TransferRow, bool> replace =
++        domain.Transfers.Transition<TransferRow, bool>(new("transfer/next"), new("1"), t => t
++            .Set(x => x.EventId, (_, i) => i.EventId)
++            .Set(x => x.Origin, (_, i) => i.Origin)
++            .Set(x => x.Destination, (_, i) => i.Destination)
++            .Set(x => x.Provider, (_, i) => i.Provider)
++            .Set(x => x.Quantity, (_, i) => i.Quantity)
++            .Set(x => x.ReserveKey, (_, i) => i.ReserveKey)
++            .Set(x => x.ReleaseKey, (_, i) => i.ReleaseKey)
++            .Set(x => x.UndoKey, (_, i) => i.UndoKey)
++            .Set(x => x.Status, "Reserving")
++            .Set(x => x.Ticket, "")
++            .Set(x => x.ReleaseReceipt, "")
++            .Set(x => x.UndoReceipt, "")
++            .Return(true));
++
++    sealed record ReserveBody(string OrderId, string From, string To, string Provider, int Quantity)
++    {
++        public string Reference => "";
++    }
++    sealed record Body(string OrderId, string From, string To, string Provider, int Quantity, string Reference);
++    sealed record Reply(string Reference);
++    sealed class Stock : IntegrationModel<Body>
++    {
++        public RequestHandle<ReserveBody, Reply> Reserve { get; }
++        public RequestHandle<Body, Reply> Release { get; }
++        public RequestHandle<Body, Reply> Undo { get; }
++
++        public Stock() : base("stock", "1")
++        {
++            Reserve = Action<ReserveBody>("reserve");
++            Release = Action<Body>("release");
++            Undo = Action<Body>("undo");
++        }
++
++        RequestHandle<T, Reply> Action<T>(string name) where T : notnull => Request<T>(name).Result<Reply>(name + "-reply")
++            .Recovery(Recovery(name + "-key").StableRequestIdentity().ReconcileAmbiguousOutcomes()
++                .ReusePriorDisposition().RetainEvidenceFor(TimeSpan.FromDays(1)));
++    }
++
++    internal void RegisterTransfers(IServiceCollection services, AmendmentPlanner planner)
++    {
++        static FulfillmentBackend Backend(IServiceProvider sp) =>
++            (FulfillmentBackend)sp.GetRequiredService<IFulfillmentBackend>();
++        var reaction = AssignmentChange.Subscribe("move-transfer").Start(AdmitTransfer, planner.TransferRoutes(),
++            static (id, fact, routes) => new Activation(fact.OrderId, id.Value, fact.From, fact.To,
++                routes.Single(r => r.Partner == fact.Partner && r.Destination == fact.To).Provider,
++                id.Value + "-reserve", id.Value + "-release", id.Value + "-undo"));
++        services.AddPostgresProcessSubscription(reaction, sp => Backend(sp).Moves,
++            sp => Backend(sp).Storage.PrepareAtomic(AdmitTransfer, new("fulfillment", Partition),
++                (_, row) => ValueTask.FromResult(row.PartitionKey == Partition), TimeSpan.FromSeconds(5)));
++
++        services.AddHttpClient("transfer", http =>
++            http.BaseAddress = new Uri(Environment.GetEnvironmentVariable("TRANSFER_URL")!))
++            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
++        services.AddHostedService(sp => Delivery(Backend(sp).Storage,
++            sp.GetRequiredService<IHttpClientFactory>().CreateClient("transfer"),
++            sp.GetRequiredService<ILogger<PostgresDeliveryWorker>>()));
++    }
++
++    PostgresDeliveryWorker Delivery(PostgresPersistenceRegistration storage, HttpClient client, ILogger log)
++    {
++        var rows = domain.Transfers;
++        var stock = new Stock();
++        var reserve = rows.Transition<Reply, bool>(new("transfer/reserved"), new("1"), t => t
++            .Requires((x, _) => x.Status == "Reserving" && x.Ticket == "", (_, _) => false)
++            .Set(x => x.Ticket, (_, r) => r.Reference)
++            .Set(x => x.Status, (_, r) => r.Reference == "Refused" ? "Declined" : "Releasing").Return(true));
++        var release = rows.Transition<Reply, bool>(new("transfer/released"), new("1"), t => t
++            .Requires((x, _) => x.Status == "Releasing" && x.ReleaseReceipt == "", (_, _) => false)
++            .Requires((_, r) => r.Reference == "Released" || r.Reference == "Refused", (_, _) => false)
++            .Set(x => x.ReleaseReceipt, (_, r) => r.Reference)
++            .Set(x => x.Status, (_, r) => r.Reference == "Refused" ? "Compensating" : "Transferred").Return(true));
++        var undo = rows.Transition<Reply, bool>(new("transfer/undone"), new("1"), t => t
++            .Requires((x, _) => x.Status == "Compensating" && x.UndoReceipt == "", (_, _) => false)
++            .Requires((_, r) => r.Reference == "Undone", (_, _) => false)
++            .Set(x => x.UndoReceipt, (_, r) => r.Reference)
++            .Set(x => x.Status, "Compensated").Return(true));
++
++        return storage.DeliverFrom(rows, Partition, log, routes =>
++        {
++            routes.RequireAll(stock);
++            routes.Bind(rows.RequestEffect(stock.Reserve, key: x => x.ReserveKey,
++                input: x => new(x.Id, x.Origin, x.Destination, x.Provider, x.Quantity),
++                record: reserve, receipt: x => x.Ticket, reference: r => r.Reference),
++                stock.Reserve.BindIdempotentJson(client, "reserve", "receipts"));
++            routes.Bind(rows.RequestEffect(stock.Release, key: x => x.ReleaseKey,
++                input: x => new(x.Id, x.Origin, x.Destination, x.Provider, x.Quantity, x.Ticket),
++                record: release, receipt: x => x.ReleaseReceipt, reference: r => r.Reference),
++                stock.Release.BindIdempotentJson(client, "release", "receipts"));
++            routes.Bind(rows.RequestEffect(stock.Undo, key: x => x.UndoKey,
++                input: x => new(x.Id, x.Origin, x.Destination, x.Provider, x.Quantity, x.Ticket),
++                record: undo, receipt: x => x.UndoReceipt, reference: r => r.Reference),
++                stock.Undo.BindIdempotentJson(client, "undo", "receipts"));
++        });
++    }
++}

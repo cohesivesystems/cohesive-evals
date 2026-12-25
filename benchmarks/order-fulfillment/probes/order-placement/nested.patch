@@ -1,0 +1,114 @@
+--- a/ConventionalStore.cs
++++ b/ConventionalStore.cs
+@@ -1,3 +1,4 @@
++using P = Cohesive.Adapters.Postgres.PlacementSpans;
+ using Npgsql;
+
+ sealed class ConventionalStore(NpgsqlDataSource db) : IStore
+@@ -20,11 +21,15 @@
+
+     public async Task<Outcome> Commit(Request input)
+     {
++        var opened = P.Now;
+         await using var connection = await db.OpenConnectionAsync();
+         await using var tx = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
++        if (P.Current is { } spans) spans.Open = P.Now - opened;
+         var outcome = await Decide();
++        var commit = P.Now;
+         if (outcome == Outcome.Conflict) await tx.RollbackAsync();
+         else await tx.CommitAsync();
++        if (P.Current is { } ended) ended.Commit = P.Now - commit;
+         return outcome;
+
+         async Task<Outcome> Decide()
+@@ -34,8 +39,10 @@
+                 "SELECT available, revision FROM stock WHERE tenant='local' AND id=$1 FOR UPDATE", connection, tx))
+             {
+                 stock.Parameters.AddWithValue(input.Sku);
++                var start = P.Now;
+                 await using var rows = await stock.ExecuteReaderAsync();
+                 if (!await rows.ReadAsync()) return Outcome.Missing;
++                P.Read(start);
+                 available = rows.GetInt32(0);
+                 revision = rows.GetInt32(1);
+             }
+@@ -43,8 +50,11 @@
+                 "SELECT sku, quantity FROM orders WHERE tenant='local' AND id=$1 FOR UPDATE", connection, tx))
+             {
+                 prior.Parameters.AddWithValue(input.Id);
++                var start = P.Now;
+                 await using var rows = await prior.ExecuteReaderAsync();
+-                if (await rows.ReadAsync())
++                var present = await rows.ReadAsync();
++                P.Read(start);
++                if (present)
+                     return rows.GetString(0) == input.Sku && rows.GetInt32(1) == input.Quantity
+                         ? Outcome.Replay : Outcome.Conflict;
+             }
+@@ -58,7 +68,9 @@
+             update.Parameters.AddWithValue(input.Sku);
+             update.Parameters.AddWithValue(input.Quantity);
+             update.Parameters.AddWithValue(input.Expected);
++            var updated = P.Now;
+             if (await update.ExecuteNonQueryAsync() != 1) return Outcome.Stale;
++            P.Write(updated, false);
+             if (!await Insert("INSERT INTO orders VALUES ($1,'local',$2,$3,'Submitted',0) ON CONFLICT DO NOTHING") ||
+                 !await Insert("INSERT INTO reservations VALUES ($1,'local',$2,$3,0) ON CONFLICT DO NOTHING") ||
+                 !await Insert("INSERT INTO outbox VALUES ($1,'local',$2,$3,'OrderPlaced',0) ON CONFLICT DO NOTHING"))
+@@ -72,7 +84,10 @@
+             cmd.Parameters.AddWithValue(input.Id);
+             cmd.Parameters.AddWithValue(input.Sku);
+             cmd.Parameters.AddWithValue(input.Quantity);
+-            return await cmd.ExecuteNonQueryAsync() == 1;
++            var start = P.Now;
++            var inserted = await cmd.ExecuteNonQueryAsync() == 1;
++            P.Write(start, true);
++            return inserted;
+         }
+     }
+ }
+--- a/Program.cs
++++ b/Program.cs
+@@ -1,3 +1,4 @@
++using P = Cohesive.Adapters.Postgres.PlacementSpans;
+ using System.Diagnostics;
+ using System.Text.Json;
+ using Npgsql;
+@@ -50,6 +51,8 @@
+             var active = new int[conventional.Length];
+             var stockReads = new int[count];
+             var handed = new bool[count];
++            var spans = clients == 8 && skus == 1 && handoff
++                ? Enumerable.Range(0, count).Select(_ => new P()).ToArray() : null;
+             var startBytes = GC.GetTotalAllocatedBytes(true);
+             var start = Stopwatch.GetTimestamp();
+             await Task.WhenAll(Enumerable.Range(0, clients).Select(Worker));
+@@ -61,7 +64,7 @@
+                     throw new InvalidDataException($"Wrong committed order {i}");
+             await Fixture.VerifyBatch(db, skus, count);
+             if (round >= 0)
+-                samples.Add(new { name, arm, round, clients, skus, elapsed, ticks, retries, allocated, handoff, stockReads, handed });
++                samples.Add(new { name, arm, round, clients, skus, elapsed, ticks, retries, allocated, handoff, stockReads, handed, spans });
+
+             async Task Worker(int worker)
+             {
+@@ -88,6 +91,7 @@
+                                 ? await gates[group].AcquireAsync(("local", request.Sku)) : null;
+                             using var write = handoff && arm == "sdk"
+                                 ? await versioned[group].AcquireAsync(("local", request.Sku)) : default;
++                            if (spans != null) spans[i].Wait = P.Now - begin;
+                             int expected;
+                             var hint = gate == null ? write.PreviousRevision : previous[index];
+                             if (retries[i] == 0 && hint.HasValue)
+@@ -101,7 +105,11 @@
+                                 var stock = await store.ReadStock(request.Sku) ?? throw new InvalidDataException("Missing SKU");
+                                 expected = stock.Revision;
+                             }
++                            P.Active = P.Current = spans?[i];
++                            var started = P.Now;
+                             outcome = await store.Commit(request with { Expected = expected });
++                            if (spans != null) spans[i].Attempt = P.Now - started;
++                            P.Active = P.Current = null;
+                             if (handoff && outcome == Outcome.Placed)
+                             {
+                                 // Both implementations advance exactly once on a successful debit.

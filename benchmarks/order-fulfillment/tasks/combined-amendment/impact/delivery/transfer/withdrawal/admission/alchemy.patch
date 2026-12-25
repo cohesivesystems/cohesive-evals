@@ -1,0 +1,31 @@
+--- a/src/intake.ts
++++ b/src/intake.ts
+@@ -160,5 +160,8 @@
+ export const resume = (id: string) => publish(id, send).pipe(Effect.catchDefect(Effect.fail), Effect.retry(retry));
+
+-export class Transfer extends Domain.Policy("Transfer", { from: Intake, on: [Assigned] }) {}
++export class Transfer extends Domain.Policy("Transfer", {
++  from: Intake, on: [Assigned], key: Schema.String,
++  keyOf: { Assigned: ({ event }) => event.move?.eventId }
++}) {}
+ const operation = Schema.Struct({
+   ...route, orderId: id, eventId: id, from: id, to: id, action: id, reference: id
+@@ -178,9 +181,9 @@
+
+ type Submit<R> = (op: typeof operation.Type) => Effect.Effect<{ reference: string }, never, R>;
+-const transfer = <R>(orderId: string, request: Submit<R>) => Effect.gen(function* () {
++const transfer = <R>(orderId: string, request: Submit<R>, expectedId?: string) => Effect.gen(function* () {
+   const orders = yield* Intake;
+   while (true) {
+     const item = (yield* orders.get(Intake.ref(orderId))).transfer;
+-    if (!item) return;
++    if (!item || (expectedId && item.eventId !== expectedId)) return;
+     const { eventId, from, to, provider, quantity, status, ticket } = item;
+     const action = ["Reserving", "Cancelling"].includes(status) ? "reserve" : status === "Releasing" ? "release"
+@@ -194,5 +197,5 @@
+   const orders = yield* Intake;
+   const stock = yield* Stock;
+-  return ({ source }) => transfer(source.id, body => stock.submit(body))
++  return ({ source, key }) => transfer(source.id, body => stock.submit(body), key)
+     .pipe(Effect.provideService(Intake, orders));
+ }), { retry }).pipe(Layer.provide(Stock.toLayer(Effect.succeed({ submit }))));

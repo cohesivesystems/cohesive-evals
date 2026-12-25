@@ -1,0 +1,12 @@
+--- a/src/intake.ts
++++ b/src/intake.ts
+@@ -160,5 +160,8 @@
+ export const resume = (id: string) => publish(id, send).pipe(Effect.catchDefect(Effect.fail), Effect.retry(retry));
+
+-export class Transfer extends Domain.Policy("Transfer", { from: Intake, on: [Assigned] }) {}
++export class Transfer extends Domain.Policy("Transfer", {
++  from: Intake, on: [Assigned], key: Schema.String,
++  keyOf: { Assigned: ({ event }) => event.move?.eventId }
++}) {}
+ const operation = Schema.Struct({
+   ...route, orderId: id, eventId: id, from: id, to: id, action: id, reference: id

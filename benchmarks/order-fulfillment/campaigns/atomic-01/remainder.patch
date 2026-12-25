@@ -1,0 +1,1001 @@
+--- a/CONTRACT.md
++++ b/CONTRACT.md
+@@ -184,3 +184,26 @@
+ Cancelled. Packing only changes status. From Packed, submit and cancel conflict
+ with OrderNotDraft and OrderNotCancellable. Fulfillment retains its G2 precedence,
+ compensation and completed-request replay. Concurrent commands must match a serial ordering.
++
++## Single-reservation balance and remainder cancellation
++
++| Request | Success | Failure |
++|---|---|---|
++| GET /orders/{id}/reservation-balance | 200 `{id,status,shipped,cancelled,outstanding}` | 404 unknown order, or 409 `{code:"ReservationBalanceUnavailable"}` outside the single-reservation contract |
++| POST /orders/{id}/cancel-remainder | 200 with the same balance fields. A successful cancellation can be repeated across restarts. | 404 unknown order, or 409 `{code:"OrderRemainderNotCancellable"}` when the order is ineligible |
++
++The balance requires exactly one reservation row. Counts are nonnegative and sum
++to the original reservation quantity. Outstanding is the order's remaining
++quantity. Shipped is the original quantity minus outstanding and cancelled.
++Successful shipments are visible in the next balance read. Order details continue
++to expose the original reservation ID and quantity and current available stock.
++
++The POST requires no body. To cancel, the order must be Packed with a single
++reservation and positive outstanding units. A successful cancellation moves the
++outstanding units to cancelled, credits that quantity to the reserved SKU, and
++sets the order to Cancelled with remaining, hold and released allowance cleared.
++The order change and inventory credit commit together. Shipping and cancellation
++on the same order have the effect of a serial execution. Shipping after
++cancellation returns 409. A repeat returns the recorded balance and leaves stock
++at its current level. Fully shipped and unpacked orders are ineligible for
++remainder cancellation.
+--- /dev/null
++++ b/SUBMISSION.md
+@@ -0,0 +1,39 @@
++# Upgrade and verification
++
++Run from the repository root with the pinned .NET SDK and the local NuGet feed
++configured in `NuGet.config`. Keep `ConnectionStrings__Orders` set to the
++existing PostgreSQL database. Stop the application before upgrading and start
++the new build after migration.
++
++```sh
++dotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode
++dotnet build src/Fulfillment.Application --no-restore
++dotnet src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll --migrate
++dotnet src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll
++```
++
++The migration adds `cancelled_quantity` with a zero default for existing orders.
++It preserves the stored remaining quantity, reservation facts, hold, allowance
++and inventory. Repeating the upgrade preserves previously recorded cancellations.
++On an empty database the migration is a no-op and normal startup creates the schema.
++
++The upgraded `legacy` balance is initially one shipped, zero cancelled and two
++outstanding. Cancelling immediately returns one shipped and two cancelled and
++raises available stock from seven to nine. If its authorized shipment commits
++first, cancellation returns two shipped and one cancelled and raises stock to
++eight.
++
++## Tests
++
++```sh
++dotnet restore tests/Fulfillment.Tests --configfile NuGet.config --locked-mode
++dotnet run --project tests/Fulfillment.Tests
++```
++
++The integration suite uses `ConnectionStrings__Orders` to connect to PostgreSQL
++with permission to create a temporary database. It prepares the pre-upgrade
++schema and fixtures there and drops that test database on exit. It covers
++repeatable migration, HTTP eligibility and counts, reservation identity, existing
++commands, atomic rollback, concurrent shipping and cancellation across two
++hosts, and replay after restart. Cohesive Simulation generates state cases for
++the canonical transitions, which run through Cohesive Transition Assurance.
+--- a/schemas.json
++++ b/schemas.json
+@@ -28,7 +28,8 @@
+             "Draft",
+             "Submitted",
+             "Cancelled",
+-            "Packed"
++            "Packed",
++            "Shipped"
+           ]
+         }
+       },
+@@ -243,7 +244,8 @@
+             "Draft",
+             "Submitted",
+             "Cancelled",
+-            "Packed"
++            "Packed",
++            "Shipped"
+           ]
+         },
+         "reservations": {
+@@ -303,7 +305,9 @@
+             "OrderCancelled",
+             "OrderNotPackable",
+             "OrderNotUnpackable",
+-            "OrderNotCancellable"
++            "OrderNotCancellable",
++            "OrderRemainderNotCancellable",
++            "ReservationBalanceUnavailable"
+           ]
+         }
+       },
+@@ -323,6 +327,48 @@
+         "code"
+       ],
+       "additionalProperties": true
++    },
++    "ReservationBalance": {
++      "type": "object",
++      "properties": {
++        "id": {
++          "type": "string",
++          "minLength": 1,
++          "pattern": "\\S"
++        },
++        "status": {
++          "enum": [
++            "Draft",
++            "Submitted",
++            "Cancelled",
++            "Packed",
++            "Shipped"
++          ]
++        },
++        "shipped": {
++          "type": "integer",
++          "minimum": 0,
++          "maximum": 2147483647
++        },
++        "cancelled": {
++          "type": "integer",
++          "minimum": 0,
++          "maximum": 2147483647
++        },
++        "outstanding": {
++          "type": "integer",
++          "minimum": 0,
++          "maximum": 2147483647
++        }
++      },
++      "required": [
++        "id",
++        "status",
++        "shipped",
++        "cancelled",
++        "outstanding"
++      ],
++      "additionalProperties": false
+     }
+   },
+   "$comment": "Details and availability responses are limited to 1,000,000 serialized UTF-8 bytes; see CONTRACT.md for escaping and HTTP 422 behavior.",
+--- a/src/Fulfillment.Application/Contracts.cs
++++ b/src/Fulfillment.Application/Contracts.cs
+@@ -1,6 +1,7 @@
+ namespace Fulfillment.Application;
+ 
+ public sealed record OrderSummary(string Id, string Status);
++public sealed record ReservationBalance(string Id, string Status, int Shipped, int Cancelled, int Outstanding);
+ public sealed record OrderCreated(string Id);
+ public sealed record ReservationView(string Id, string Sku, int Quantity, int AvailableStock);
+ public sealed record OrderDetailsView(string Id, string Status, IReadOnlyList<ReservationView> Reservations);
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -22,6 +22,7 @@
+     IEntityRepository<InventoryItem> inventory = null!;
+     IEntityRepository<Reservation> reservations = null!;
+     PostgresQueryReader<string, OrderDetails?> details = null!;
++    RemainderCancellation remainder = null!;
+     HostedServiceProcess<FulfillOrder, FulfillmentResult> hosted = null!;
+     static OperationContext Context() => OperationContext.Create().WithIdentityContext(FulfillmentDemoIdentity.Context);
+ 
+@@ -53,7 +54,9 @@
+         reservations = persistence.Repository(domain.Reservations, transitionReceipts: receiptStorage);
+         // Public row/serialized-byte limits are enforced by shared ReadResults.
+         // Adapter decoded-row limits must not reject an otherwise allowed response.
+-        details = persistence.Query(new FulfillmentQueries(domain).OrderDetails, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
++        var queries = new FulfillmentQueries(domain);
++        remainder = new(persistence, domain, queries);
++        details = persistence.Query(queries.OrderDetails, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
+         var process = new FulfillmentProcess(domain);
+         hosted = Service.Define(new("fulfillment"), new("1"), process.Provenance)
+             .Use(new ServiceDependencies().Process(process))
+@@ -97,6 +100,9 @@
+     }
+     public void MapLifecycle(WebApplication app)
+     {
++        app.MapGet("/orders/{id}/reservation-balance", remainder.GetBalance);
++        app.MapPost("/orders/{id}/cancel-remainder", remainder.Cancel);
++
+         app.MapGet("/orders/{id}/shipping", async (string id) =>
+             await orders.TryGetEntity(Context(), id, new(partitionKey: "local")) is { } order
+                 ? Results.Ok(ShippingState.From(order)) : Results.NotFound());
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -20,7 +20,7 @@
+     /// <summary>Canonical partition field shared by the example entities.</summary>
+     public const string PartitionField = "partition";
+     /// <summary>Declares the shared entities and their canonical references.</summary>
+-    public FulfillmentDomain() : base(revision: "7")
++    public FulfillmentDomain() : base(revision: "8")
+     {
+         (Orders, Inventory, Reservations) = Discover(DomainDiscovery.For<FulfillmentDomain>(),
+             entities => (entities.Entity<Order>(), entities.Entity<InventoryItem>(), entities.Entity<Reservation>()));
+@@ -87,7 +87,8 @@
+     [property: JsonPropertyName("status")] OrderStatus Status = OrderStatus.Draft,
+     [property: JsonPropertyName("shippingHold")] bool ShippingHold = false,
+     [property: JsonPropertyName("remaining")] int Remaining = 1,
+-    [property: JsonPropertyName("released")] int Released = 0);
++    [property: JsonPropertyName("released")] int Released = 0,
++    [property: JsonPropertyName("cancelledQuantity")] int CancelledQuantity = 0);
+ 
+ public sealed record HoldSetting(bool Held);
+ public sealed record ShipQuantity(int Quantity);
+@@ -131,7 +132,9 @@
+ {
+     /// <summary>Only draft orders may be submitted; a rejected decision produces no commit.</summary>
+     public Transition<Order, Cohesive.Prelude.Unit, SubmitOrderResult> Submit { get; }
++    public Transition<Order, StockQuantity, SubmitOrderResult> SubmitWithReservation { get; }
+     public Transition<Order, Cohesive.Prelude.Unit, CancellationOutcome> Cancel { get; }
++    public Transition<Order, StockQuantity, RemainderOutcome> CancelRemainder { get; }
+ 
+     public Transition<Order, HoldSetting, bool> ChangeHold { get; }
+     public Transition<Order, ShipQuantity, bool> Ship { get; }
+@@ -145,6 +148,16 @@
+             .Requires((order, input) => order.Status == OrderStatus.Draft || order.Status == OrderStatus.Cancelled, (_, _) => CancellationOutcome.NotCancellable)
+             .Set(order => order.Status, (order, input) => OrderStatus.Cancelled)
+             .Return(CancellationOutcome.Cancelled));
++        CancelRemainder = orders.Transition<StockQuantity, RemainderOutcome>(new("example/order/cancel-remainder"), new("2"), t => t
++            .Requires(order => order.Status != OrderStatus.Cancelled || order.CancelledQuantity <= 0, _ => RemainderOutcome.Replay)
++            .Requires(order => order.Status == OrderStatus.Packed && order.CancelledQuantity == 0, _ => RemainderOutcome.Conflict)
++            .Requires((order, reservation) => order.Remaining > 0 && order.Remaining <= reservation.Quantity, (_, _) => RemainderOutcome.Conflict)
++            .Set(order => order.CancelledQuantity, (order, _) => order.Remaining)
++            .Set(order => order.Status, (_, _) => OrderStatus.Cancelled)
++            .Set(order => order.ShippingHold, (_, _) => false)
++            .Set(order => order.Released, (_, _) => 0)
++            .Set(order => order.Remaining, (_, _) => 0)
++            .Return(RemainderOutcome.Applied));
+         ChangeHold = orders.Command<HoldSetting, bool>(t => t
+             .Requires((order, input) => order.Status == OrderStatus.Packed, (_, _) => false)
+             .Set(order => order.ShippingHold, (_, input) => input.Held)
+@@ -172,13 +185,18 @@
+             .Requires((order, input) => order.Status == OrderStatus.Packed || order.Status == OrderStatus.Submitted, (_, _) => false)
+             .Set(order => order.Status, (order, input) => OrderStatus.Submitted)
+             .Return(true));
+-        Submit = orders.Transition<SubmitOrderResult>(new("example/order/submit"), new("7"), t => t
+-            .Requires(order => order.Status != OrderStatus.Cancelled, order => new SubmitOrderResult(order.Status, SubmissionOutcome.OrderCancelled, FulfillmentOutcome.OrderCancelled))
+-            .Requires((order, input) => order.Status == OrderStatus.Draft, (order, _) => new SubmitOrderResult(order.Status, SubmissionOutcome.NotDraft, FulfillmentOutcome.OrderRejected))
+-            .Set(order => order.Status, (order, input) => OrderStatus.Submitted)
+-            .Return(new SubmitOrderResult(OrderStatus.Submitted, SubmissionOutcome.Submitted, FulfillmentOutcome.ReservedAndSubmitted)));
+-
+-    }
++        Submit = orders.Transition<SubmitOrderResult>(new("example/order/submit"), new("7"), t =>
++            SubmitDraft(t).Return(new SubmitOrderResult(OrderStatus.Submitted, SubmissionOutcome.Submitted, FulfillmentOutcome.ReservedAndSubmitted)));
++        SubmitWithReservation = orders.Transition<StockQuantity, SubmitOrderResult>(new("example/order/submit-with-reservation"), new("1"), t =>
++            SubmitDraft(t).Set(order => order.Remaining, (_, input) => input.Quantity)
++                .Return(new SubmitOrderResult(OrderStatus.Submitted, SubmissionOutcome.Submitted, FulfillmentOutcome.ReservedAndSubmitted)));
++    }
++
++    static TransitionSequenceBuilder<Order, TInput, SubmitOrderResult> SubmitDraft<TInput>(
++        TransitionBuilder<Order, TInput, SubmitOrderResult> transition) => transition
++        .Requires(order => order.Status != OrderStatus.Cancelled, order => new SubmitOrderResult(order.Status, SubmissionOutcome.OrderCancelled, FulfillmentOutcome.OrderCancelled))
++        .Requires((order, _) => order.Status == OrderStatus.Draft, (order, _) => new SubmitOrderResult(order.Status, SubmissionOutcome.NotDraft, FulfillmentOutcome.OrderRejected))
++        .Set(order => order.Status, (_, _) => OrderStatus.Submitted);
+ }
+ 
+ /// <summary>One-item fulfillment intent. The order must already exist.</summary>
+@@ -308,7 +326,7 @@
+ 
+ /// <summary>Canonical multi-entity sequence. This syntax is compiled into Process IR, never executed as C#.</summary>
+ /// <param name="domain">Entity and transition authority used by the process.</param>
+-[Process(id: "fulfillment/submit", revision: "10")]
++[Process(id: "fulfillment/submit", revision: "11")]
+ public sealed partial class FulfillmentProcess(FulfillmentDomain domain) : ProcessModel<FulfillOrder, FulfillmentResult>
+ {
+     /// <inheritdoc />
+@@ -337,7 +355,7 @@
+             return process.Unreachable<FulfillmentResult>();
+         if (reserved.Outcome != StockOutcome.Reserved)
+             return new FulfillmentResult(FulfillmentStatus.Rejected, reserved.FulfillmentOutcome);
+-        var submitted = await process.Transition(domain.OrderTransitions.Submit, input.OrderId);
++        var submitted = await process.Transition(domain.OrderTransitions.SubmitWithReservation, input.OrderId, new StockQuantity(input.Quantity));
+         if (submitted.Outcome == SubmissionOutcome.Submitted)
+         {
+             // This one-item workflow owns one reservation per order. Creation is a receipted transition,
+--- a/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
++++ b/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
+@@ -15,7 +15,7 @@
+             .Table("public", "cohesive_orders").Identity(x => x.Id, "order_id")
+             .Partition(x => x.Partition, "partition_key").Column(x => x.Status, "status")
+             .Column(x => x.ShippingHold, "shipping_hold").Column(x => x.Remaining, "remaining")
+-            .Column(x => x.Released, "released").Build();
++            .Column(x => x.Released, "released").Column(x => x.CancelledQuantity, "cancelled_quantity").Build();
+         Reservations = PostgresEntityRepositoryMapping.For(domain.Reservations)
+             .Table("public", "cohesive_reservations").Identity(x => x.Id, "reservation_id")
+             .Partition(x => x.Partition, "partition_key").Column(x => x.OrderId, "order_id")
+--- a/src/Fulfillment.Application/FulfillmentQueries.cs
++++ b/src/Fulfillment.Application/FulfillmentQueries.cs
+@@ -29,6 +29,29 @@
+                         .Field(result => result.AvailableStock, inventory, item => item.Available));
+         });
+ 
++        ReservationBalance = queries.SingleOrDefault<OrderReservationState>("fulfillment/reservation-balance", (query, orderId, output) =>
++        {
++            var orders = OrdersById(query, orderId, domain);
++            var reservations = orders.TraverseInverse(domain.ReservationOrder);
++            return output
++                .From(reservations)
++                .Key(orders, order => order.Id, result => result.Id)
++                .Field(result => result.Status, orders, order => order.Status)
++                .Field(result => result.Remaining, orders, order => order.Remaining)
++                .Field(result => result.CancelledQuantity, orders, order => order.CancelledQuantity)
++                .Collection(result => result.Reservations, reservations, reservation => reservation.Id, item => item.Id,
++                    items => items
++                        .Field(result => result.Sku, reservations, reservation => reservation.Sku)
++                        .Field(result => result.Quantity, reservations, reservation => reservation.Quantity));
++        });
++
++        CancellationRows = queries.Array("fulfillment/cancellation-rows", (query, orderId) =>
++            OrdersById(query, orderId, domain).TraverseInverse(domain.ReservationOrder,
++                (order, reservation) => new CancellationRow(reservation.Partition, reservation.Sku,
++                    reservation.Quantity, order.Remaining))
++                .Where(row => row.Partition == FulfillmentStoragePolicy.LocalPartition)
++                .Select(row => new CancellationRow(row.Partition, row.Sku, row.Quantity, row.Remaining)));
++
+         ReservationAvailability = queries.Array("fulfillment/reservation-availability", (query, orderId) =>
+         {
+             var orders = OrdersById(query, orderId, domain);
+@@ -47,6 +70,9 @@
+ 
+     /// <summary>Canonical query shared by native and composed registrations.</summary>
+     public RelationQuery<string, ReservationAvailability[]> ReservationAvailability { get; }
++
++    internal RelationQuery<string, CancellationRow[]> CancellationRows { get; }
++    internal RelationQuery<string, OrderReservationState?> ReservationBalance { get; }
+ 
+     static RelationQueryExpressionBoundNode<FilterQueryNode, Order> OrdersById(RelationQueryExpressionAuthoring query,
+         RelationQueryExpressionParameter<string> orderId, FulfillmentDomain domain) =>
+@@ -77,3 +103,8 @@
+ /// <param name="Sku">Referenced inventory identity when present.</param><param name="Quantity">Demand when present.</param>
+ /// <param name="Available">Inventory when present; separate reads do not imply a distributed snapshot.</param>
+ public sealed record ReservationAvailability(string OrderId, string? ReservationId, string? Sku, int? Quantity, int? Available);
++
++internal sealed record OrderReservationState(string Id, OrderStatus Status, int Remaining, int CancelledQuantity,
++    IReadOnlyList<CommittedReservation> Reservations);
++
++internal sealed record CommittedReservation(string Id, string Sku, int Quantity);
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -11,7 +11,8 @@
+     await using var database = NpgsqlDataSource.Create(connection);
+     await using var command = database.CreateCommand("""
+         ALTER TABLE IF EXISTS public.cohesive_orders
+-            ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0;
++            ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0,
++            ADD COLUMN IF NOT EXISTS cancelled_quantity integer NOT NULL DEFAULT 0;
+         """);
+     await command.ExecuteNonQueryAsync();
+     return;
+--- /dev/null
++++ b/src/Fulfillment.Application/RemainderCancellation.cs
+@@ -0,0 +1,119 @@
++using System.Text.Json.Serialization;
++using Cohesive.Adapters.Postgres;
++using Cohesive.Execution;
++using Cohesive.Identity;
++using Cohesive.Model;
++using Cohesive.Prelude;
++using Cohesive.Processes.Authoring;
++using Cohesive.Processes.Execution;
++using Cohesive.Processes.IR;
++using Cohesive.Relations.Execution;
++using Cohesive.Storage;
++
++namespace Fulfillment.Application;
++
++[JsonConverter(typeof(JsonStringEnumConverter<RemainderOutcome>))]
++public enum RemainderOutcome { Applied, Replay, Conflict, Missing }
++internal sealed record CancellationRow(string Partition, string Sku, int Quantity, int Remaining);
++
++internal sealed partial class RemainderCommands(FulfillmentDomain domain, FulfillmentQueries queries)
++{
++    internal readonly ProcessQuery<string, CancellationRow[]> Rows =
++        new(queries.CancellationRows, new("1"), maximumRows: 2, maximumBytes: 65536, RelationQueryConsistency.SingleSnapshot);
++
++    void Declare()
++    {
++        Process.Atomic<string, RemainderOutcome>("CancelRemainder", async (process, id) =>
++        {
++            // Serialize with shipments before reading the current remainder through the inverse relation.
++            var order = await process.PointRead(domain.Orders, id);
++            if (order.Entity == null)
++                return RemainderOutcome.Missing;
++            var rows = await process.Query(Rows, id);
++            if (rows.Length != 1)
++                return RemainderOutcome.Conflict;
++
++            var outcome = await process.TryTransition(domain.OrderTransitions.CancelRemainder, id,
++                new StockQuantity(rows[0].Quantity));
++            if (outcome != RemainderOutcome.Applied)
++                return outcome;
++            await process.Transition(domain.InventoryTransitions.Release, rows[0].Sku,
++                new StockQuantity(rows[0].Remaining));
++            return RemainderOutcome.Applied;
++        }, id: "fulfillment/cancel-remainder");
++    }
++}
++
++internal sealed class RemainderCancellation
++{
++    static readonly InteractionAuthorityScope Scope = new("fulfillment", FulfillmentStoragePolicy.LocalPartition);
++    readonly PostgresQueryReader<string, OrderReservationState?> balances;
++    readonly ProcessModel<string, RemainderOutcome> model;
++    readonly EphemeralProcessExecutor executor;
++
++    public RemainderCancellation(PostgresPersistenceRegistration persistence, FulfillmentDomain domain,
++        FulfillmentQueries queries)
++    {
++        balances = persistence.Query(queries.ReservationBalance, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
++        var commands = new RemainderCommands(domain, queries);
++        model = commands.CancelRemainder;
++        // This host uses one fixed demo identity and a single local warehouse.
++        var binding = persistence.BindAtomic(model.Definition, Scope, model.Dependencies,
++            (context, _) => ValueTask.FromResult(context.GetIdentityContextOrDefault() == FulfillmentDemoIdentity.Context),
++            authorizeQuery: (context, reference, _) => ValueTask.FromResult(reference == commands.Rows.Reference &&
++                context.GetIdentityContextOrDefault() == FulfillmentDemoIdentity.Context),
++            receipts: AtomicReceiptPolicy.StateOnly);
++        executor = EphemeralProcessExecutor.BindAtomic(binding);
++    }
++
++    public async Task<IResult> GetBalance(string id, CancellationToken cancellationToken)
++    {
++        var order = await balances.ReadAsync(id, cancellationToken);
++        if (order is null) return Results.NotFound();
++        if (order.Reservations.Count != 1) return BalanceConflict();
++        return Balance(order.Id, order.Status, order.Remaining, order.CancelledQuantity, order.Reservations[0].Quantity);
++    }
++
++    public async Task<IResult> Cancel(string id, CancellationToken cancellationToken)
++    {
++        var context = OperationContext.Create(cancellationToken: cancellationToken).WithIdentityContext(FulfillmentDemoIdentity.Context);
++        var attempt = Guid.NewGuid().ToString("N");
++        EphemeralProcessResult result;
++        try
++        {
++            result = await executor.ExecuteAtomicAsync(context, new(new(attempt), new("1")),
++                PortableValue.Concrete(model.Definition.Definition.Input, ObservationValue.FromString(id)),
++                new(Scope, new(attempt), new(InteractionDurabilityDemand.ActivationLocal,
++                    InteractionVisibilityDemand.ActivationLocal), model.Provenance), TimeSpan.FromSeconds(5));
++        }
++        catch (EphemeralProcessExecutionException error) when (error.InnerException is PostgresNpgsqlResultRowLimitExceededException)
++        {
++            // The only bounded query projects one row per reservation. Overflow also proves a conflict.
++            return CancelConflict();
++        }
++        if (result.Decision.Disposition != ProcessActivationDisposition.Completed)
++        {
++            if (result.Evidence.CompletedOperations.Values.Any(op => op.Failure?.Code == "processes.atomic.transitionRejected"))
++                return CancelConflict();
++            throw new InvalidOperationException(string.Join(" | ", result.Decision.Diagnostics.Select(d => d.Message)));
++        }
++        var outcome = result.Decision.State.Terminal!.Detail!.Value!.Value!.Value.Deserialize<RemainderOutcome>();
++        return outcome switch
++        {
++            RemainderOutcome.Missing => Results.NotFound(),
++            RemainderOutcome.Conflict => CancelConflict(),
++            RemainderOutcome.Applied or RemainderOutcome.Replay => await GetBalance(id, cancellationToken),
++            _ => throw new InvalidOperationException("Unknown cancellation outcome.")
++        };
++    }
++
++    static IResult Balance(string id, OrderStatus status, int remaining, int cancelled, int quantity)
++    {
++        if (remaining < 0 || remaining > quantity || cancelled < 0 || cancelled > quantity - remaining)
++            return BalanceConflict();
++        return Results.Ok(new ReservationBalance(id, status.ToString(), quantity - remaining - cancelled, cancelled, remaining));
++    }
++
++    static IResult BalanceConflict() => Results.Conflict(new ErrorResponse("ReservationBalanceUnavailable"));
++    static IResult CancelConflict() => Results.Conflict(new ErrorResponse("OrderRemainderNotCancellable"));
++}
+--- a/tests/Fulfillment.Tests/ApplicationProcess.cs
++++ /dev/null
+@@ -1,93 +0,0 @@
+-using System.Collections.Concurrent;
+-using System.Diagnostics;
+-using Fulfillment.Application;
+-
+-internal sealed class ApplicationProcess : IAsyncDisposable
+-{
+-    readonly Process process;
+-    readonly ConcurrentQueue<string> logs = new();
+-    readonly TaskCompletionSource<string> listening = new(TaskCreationOptions.RunContinuationsAsynchronously);
+-    public HttpClient Http { get; private set; } = null!;
+-
+-    static ProcessStartInfo Launch(string connection, params string[] arguments)
+-    {
+-        var start = new ProcessStartInfo("dotnet")
+-        {
+-            RedirectStandardOutput = true,
+-            RedirectStandardError = true
+-        };
+-        start.Environment["ConnectionStrings__Orders"] = connection;
+-        start.Environment["Logging__LogLevel__Default"] = "Warning";
+-        start.Environment["Logging__LogLevel__Microsoft.Hosting.Lifetime"] = "Information";
+-        start.ArgumentList.Add(typeof(Order).Assembly.Location);
+-        foreach (var argument in arguments)
+-            start.ArgumentList.Add(argument);
+-        return start;
+-    }
+-
+-    ApplicationProcess(string connection)
+-    {
+-        process = new Process
+-        {
+-            StartInfo = Launch(connection, "--urls", "http://127.0.0.1:0"),
+-            EnableRaisingEvents = true
+-        };
+-        process.OutputDataReceived += (_, ev) =>
+-        {
+-            if (ev.Data is not { } line) return;
+-            logs.Enqueue(line);
+-            const string prefix = "Now listening on: ";
+-            var start = line.IndexOf(prefix, StringComparison.Ordinal);
+-            if (start >= 0)
+-                listening.TrySetResult(line[(start + prefix.Length)..]);
+-        };
+-        process.ErrorDataReceived += (_, ev) =>
+-        {
+-            if (ev.Data is { } line) logs.Enqueue(line);
+-        };
+-        process.Exited += (_, _) => listening.TrySetException(new InvalidOperationException("Application exited during startup."));
+-        process.Start();
+-        process.BeginOutputReadLine();
+-        process.BeginErrorReadLine();
+-    }
+-
+-    public static async Task<ApplicationProcess> Start(string connection)
+-    {
+-        var app = new ApplicationProcess(connection);
+-        try
+-        {
+-            var address = await app.listening.Task.WaitAsync(TimeSpan.FromSeconds(30));
+-            app.Http = new HttpClient { BaseAddress = new Uri(address), Timeout = TimeSpan.FromSeconds(15) };
+-            return app;
+-        }
+-        catch (Exception error)
+-        {
+-            await app.DisposeAsync();
+-            throw new InvalidOperationException($"Startup failed.{Environment.NewLine}{string.Join(Environment.NewLine, app.logs)}", error);
+-        }
+-    }
+-
+-    public static async Task Migrate(string connection)
+-    {
+-        using var process = Process.Start(Launch(connection, "--migrate"))!;
+-        var output = process.StandardOutput.ReadToEndAsync();
+-        var errors = process.StandardError.ReadToEndAsync();
+-        try
+-        {
+-            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+-            Checks.That(process.ExitCode == 0, $"Migration failed: {await output}{await errors}");
+-        }
+-        finally
+-        {
+-            if (!process.HasExited) process.Kill();
+-        }
+-    }
+-
+-    public async ValueTask DisposeAsync()
+-    {
+-        Http?.Dispose();
+-        if (!process.HasExited) process.Kill();
+-        await process.WaitForExitAsync();
+-        process.Dispose();
+-    }
+-}
+--- a/tests/Fulfillment.Tests/Program.cs
++++ b/tests/Fulfillment.Tests/Program.cs
+@@ -1,42 +1,366 @@
++using System.Diagnostics;
+ using System.Net;
++using System.Net.Http.Json;
++using System.Text.Json;
+ using Cohesive.Simulation;
+ using Cohesive.Simulation.Generation;
+ using Cohesive.Transitions.Assurance;
+ using Fulfillment.Application;
+-
+-var ship = TransitionAssurance.Prepare(new FulfillmentDomain().OrderTransitions.Ship);
+-bool CheckShip(ShippingExample sample)
+-{
+-    var before = new Order("test", "local", OrderStatus.Packed, false, sample.Units);
+-    var result = ship.Execute(before, new ShipQuantity(sample.Requested), new("ship"));
+-    var allowed = sample.Requested > 0 && sample.Requested <= sample.Units;
+-    return result.Decision.IsAccepted == allowed && result.Outcome == allowed &&
+-        (allowed ? result.State.Remaining == sample.Units - sample.Requested : result.State == before);
+-}
+-
+-var examples = Simulation.Define<ShippingExample>(b => b
+-    .Member(x => x.Units, Gen.Int32(1, 10))
+-    .Member(x => x.Requested, Gen.Int32(0, 12)));
+-var check = examples.Compile().CheckProperty(seed: 42, property: CheckShip,
+-    options: new(requiredPassedCases: 40));
+-Checks.That(check.Status == PropertyCaseRunStatus.Passed, $"Ship failed: {check.BestCounterexample}");
+-
+-var connection = Environment.GetEnvironmentVariable("ConnectionStrings__Orders")
+-    ?? throw new InvalidOperationException("Expected a dedicated PostgreSQL database.");
+-// Start again after disposal for a cold restart. ApplicationProcess.Migrate invokes --migrate.
+-await using (var host = await ApplicationProcess.Start(connection))
+-{
+-    using var missing = await host.Http.GetAsync("/orders/missing/shipping");
+-    Checks.That(missing.StatusCode == HttpStatusCode.NotFound, "Expected missing order");
+-}
+-Console.WriteLine("Existing shipping checks passed.");
+-
+-public sealed record ShippingExample(int Units, int Requested);
+-
+-internal static class Checks
+-{
+-    public static void That(bool condition, string message)
+-    {
+-        if (!condition) throw new InvalidOperationException(message);
+-    }
+-}
++using Npgsql;
++
++CheckTransitions();
++
++var server = Environment.GetEnvironmentVariable("ConnectionStrings__Orders")
++    ?? throw new InvalidOperationException("Set ConnectionStrings__Orders to a PostgreSQL server with CREATE DATABASE permission.");
++var databaseName = $"fulfillment_tests_{Guid.NewGuid():N}";
++var isolated = new NpgsqlConnectionStringBuilder(server) { Database = databaseName, Pooling = false }.ConnectionString;
++await using var admin = new NpgsqlConnection(server);
++await admin.OpenAsync();
++await using (var create = new NpgsqlCommand($"CREATE DATABASE {databaseName}", admin))
++    await create.ExecuteNonQueryAsync();
++try
++{
++    await Migrate(isolated); // Empty database.
++    await using var database = NpgsqlDataSource.Create(isolated);
++    await Execute(database, """
++        CREATE TABLE public.cohesive_orders (
++            order_id text COLLATE "C" NOT NULL, partition_key text NOT NULL, remaining integer NOT NULL,
++            shipping_hold boolean NOT NULL, status text NOT NULL, observation_version bigint NOT NULL,
++            released integer NOT NULL DEFAULT 0, PRIMARY KEY (partition_key, order_id));
++        CREATE TABLE public.cohesive_inventory (
++            sku text COLLATE "C" NOT NULL, partition_key text NOT NULL CHECK (partition_key = 'local'),
++            available integer NOT NULL CHECK (available >= 0), max_per_order integer NOT NULL CHECK (max_per_order > 0),
++            observation_version bigint NOT NULL, PRIMARY KEY (partition_key, sku));
++        CREATE TABLE public.cohesive_reservations (
++            reservation_id text COLLATE "C" NOT NULL, partition_key text NOT NULL CHECK (partition_key = 'local'),
++            order_id text COLLATE "C" NOT NULL, sku text COLLATE "C" NOT NULL, quantity integer NOT NULL CHECK (quantity > 0),
++            observation_version bigint NOT NULL, PRIMARY KEY (partition_key, reservation_id),
++            FOREIGN KEY (partition_key, order_id) REFERENCES public.cohesive_orders (partition_key, order_id),
++            FOREIGN KEY (partition_key, sku) REFERENCES public.cohesive_inventory (partition_key, sku));
++
++        INSERT INTO public.cohesive_orders VALUES
++            ('legacy','local',2,true,'Packed',4,1),
++            ('ship-first','local',2,true,'Packed',4,1),
++            ('unpacked','local',2,false,'Submitted',0,0),
++            ('multiple','local',2,false,'Packed',0,0),
++            ('no-reservation','local',2,false,'Packed',0,0),
++            ('full-ship','local',1,true,'Packed',0,1),
++            ('rollback','local',2,true,'Packed',4,1);
++        INSERT INTO public.cohesive_inventory
++        SELECT sku, 'local', 7, 12, 0
++        FROM unnest(ARRAY['widget', 'ship-first', 'unpacked', 'multiple', 'full-ship', 'new', 'rollback']) sku;
++        INSERT INTO public.cohesive_reservations VALUES
++            ('res-legacy','local','legacy','widget',3,0),
++            ('res-ship-first','local','ship-first','ship-first',3,0),
++            ('res-unpacked','local','unpacked','unpacked',2,0),
++            ('res-multiple-a','local','multiple','multiple',2,0),
++            ('res-multiple-b','local','multiple','widget',2,0),
++            ('res-full','local','full-ship','full-ship',1,0),
++            ('res-rollback','local','rollback','rollback',3,0);
++        INSERT INTO public.cohesive_reservations
++        SELECT 'extra-' || n, 'local', 'multiple', 'multiple', 2, 0 FROM generate_series(1, 300) n;
++        INSERT INTO public.cohesive_orders
++        SELECT 'race-' || n, 'local', 2, true, 'Packed', 4, 1 FROM generate_series(1, 12) n;
++        INSERT INTO public.cohesive_inventory
++        SELECT 'race-' || n, 'local', 7, 12, 0 FROM generate_series(1, 12) n;
++        INSERT INTO public.cohesive_reservations
++        SELECT 'res-race-' || n, 'local', 'race-' || n, 'race-' || n, 3, 0 FROM generate_series(1, 12) n;
++        """);
++    await Migrate(isolated);
++    await Migrate(isolated);
++
++    await using (var first = await AppHost.Start(isolated))
++    await using (var second = await AppHost.Start(isolated))
++    {
++        var http = first.Client;
++        await Balance(http, "legacy", "Packed", 1, 0, 2);
++        Equal(new ShippingState("legacy", "Packed", true, 2, 1), await Get<ShippingState>(http, "/orders/legacy/shipping"));
++        await Stock(http, "widget", 7);
++        await Cancel(http, "legacy", 1, 2);
++        await Cancel(second.Client, "legacy", 1, 2);
++        await Balance(http, "legacy", "Cancelled", 1, 2, 0);
++        await Stock(http, "widget", 9);
++        Equal(new ShippingState("legacy", "Cancelled", false, 0, 0), await Get<ShippingState>(http, "/orders/legacy/shipping"));
++        await Ship(http, "legacy", HttpStatusCode.Conflict);
++        var details = await Get<OrderDetailsView>(http, "/orders/legacy/details");
++        Equal("Cancelled", details.Status);
++        Equal(new ReservationView("res-legacy", "widget", 3, 9), details.Reservations.Single());
++
++        await Ship(http, "ship-first", HttpStatusCode.OK);
++        await Balance(http, "ship-first", "Packed", 2, 0, 1);
++        await Stock(http, "ship-first", 7);
++        await Cancel(http, "ship-first", 2, 1);
++        await Stock(http, "ship-first", 8);
++
++        await Ship(http, "full-ship", HttpStatusCode.OK);
++        await Balance(http, "full-ship", "Shipped", 1, 0, 0);
++        await Post(http, "/orders/full-ship/cancel-remainder", HttpStatusCode.Conflict);
++        await Balance(http, "full-ship", "Shipped", 1, 0, 0);
++        await Stock(http, "full-ship", 7);
++
++        await Post(http, "/orders/missing/cancel-remainder", HttpStatusCode.NotFound);
++        await Status(http, "/orders/missing/reservation-balance", HttpStatusCode.NotFound);
++        foreach (var id in new[] { "unpacked", "no-reservation", "multiple" })
++        {
++            var before = await Get<ShippingState>(http, $"/orders/{id}/shipping");
++            await Post(http, $"/orders/{id}/cancel-remainder", HttpStatusCode.Conflict);
++            Equal(before, await Get<ShippingState>(http, $"/orders/{id}/shipping"));
++        }
++        await Status(http, "/orders/no-reservation/reservation-balance", HttpStatusCode.Conflict);
++        await Status(http, "/orders/multiple/reservation-balance", HttpStatusCode.Conflict);
++        await Balance(http, "unpacked", "Submitted", 0, 0, 2);
++        await Stock(http, "unpacked", 7);
++        await Stock(http, "multiple", 7);
++
++        // Fail the second write after the order transition has already run.
++        await Execute(database, """
++            ALTER TABLE public.cohesive_inventory ADD CONSTRAINT force_credit_failure
++                CHECK (sku <> 'rollback' OR available = 7);
++            """);
++        await Post(http, "/orders/rollback/cancel-remainder", HttpStatusCode.InternalServerError);
++        await Balance(http, "rollback", "Packed", 1, 0, 2);
++        Equal(new ShippingState("rollback", "Packed", true, 2, 1), await Get<ShippingState>(http, "/orders/rollback/shipping"));
++        await Stock(http, "rollback", 7);
++        await Execute(database, "ALTER TABLE public.cohesive_inventory DROP CONSTRAINT force_credit_failure");
++        await Cancel(http, "rollback", 1, 2);
++        await Stock(http, "rollback", 9);
++
++        for (var n = 1; n <= 12; n++)
++        {
++            var id = $"race-{n}";
++            var ship = second.Client.PostAsJsonAsync($"/orders/{id}/ship", new { quantity = 1 });
++            var cancel = http.PostAsync($"/orders/{id}/cancel-remainder", null);
++            var repeat = second.Client.PostAsync($"/orders/{id}/cancel-remainder", null);
++            await Task.WhenAll(ship, cancel, repeat);
++            using var shipResponse = await ship;
++            Check(shipResponse.StatusCode is HttpStatusCode.OK or HttpStatusCode.Conflict,
++                $"Unexpected race shipping response: {await shipResponse.Content.ReadAsStringAsync()}");
++            var shipped = shipResponse.StatusCode == HttpStatusCode.OK ? 2 : 1;
++            var cancelled = 3 - shipped;
++            var expected = new ReservationBalance(id, "Cancelled", shipped, cancelled, 0);
++            Equal(expected, await Read<ReservationBalance>(await cancel, HttpStatusCode.OK));
++            Equal(expected, await Read<ReservationBalance>(await repeat, HttpStatusCode.OK));
++            await Balance(http, id, "Cancelled", shipped, cancelled, 0);
++            await Stock(http, id, 7 + cancelled);
++            await Ship(http, id, HttpStatusCode.Conflict);
++        }
++
++        await CheckExistingCommands(http);
++    }
++    await Migrate(isolated); // A repeat upgrade also preserves completed cancellation.
++    await using (var restarted = await AppHost.Start(isolated))
++    {
++        await Cancel(restarted.Client, "legacy", 1, 2);
++        await Balance(restarted.Client, "legacy", "Cancelled", 1, 2, 0);
++        await Stock(restarted.Client, "widget", 9);
++        await Ship(restarted.Client, "legacy", HttpStatusCode.Conflict);
++    }
++}
++finally
++{
++    await using var drop = new NpgsqlCommand($"DROP DATABASE {databaseName} WITH (FORCE)", admin);
++    await drop.ExecuteNonQueryAsync();
++}
++Console.WriteLine("Fulfillment transition, migration, HTTP, rollback, race and restart checks passed.");
++
++static void CheckTransitions()
++{
++    var transitions = new FulfillmentDomain().OrderTransitions;
++    var cancel = TransitionAssurance.Prepare(transitions.CancelRemainder);
++    var ship = TransitionAssurance.Prepare(transitions.Ship);
++    var cases = Simulation.Define<RemainderCase>(builder => builder
++        .Member(x => x.Quantity, Gen.Int32(1, 1000))
++        .Member(x => x.RemainingSample, Gen.Int32(0, 1000))
++        .Member(x => x.Held, Gen.Bernoulli(0.5))
++        .Member(x => x.ReleasedSample, Gen.Int32(0, 1000)))
++        .Compile();
++
++    var run = cases.CheckProperty(seed: 42, property: sample =>
++    {
++        var remaining = sample.RemainingSample % sample.Quantity + 1;
++        var released = sample.Held ? sample.ReleasedSample % (remaining + 1) : 0;
++        var before = new Order("test", "local", OrderStatus.Packed, sample.Held, remaining, released);
++        var total = new StockQuantity(sample.Quantity);
++        var cancelled = cancel.Execute(before, total, new("cancel"));
++        var after = before with { Status = OrderStatus.Cancelled, Remaining = 0, CancelledQuantity = remaining, ShippingHold = false, Released = 0 };
++        if (!cancelled.IsAccepted || cancelled.State != after) return false;
++        var repeated = cancel.Execute(after, total, new("repeat"));
++        var afterCancelShip = ship.Execute(after, new(1), new("ship-after-cancel"));
++        if (repeated.IsAccepted || repeated.State != after || afterCancelShip.IsAccepted || afterCancelShip.State != after)
++            return false;
++        var shipped = ship.Execute(before, new(1), new("ship-first"));
++        if (sample.Held && released == 0) return !shipped.IsAccepted && shipped.State == before;
++        var cancelAfterShip = cancel.Execute(shipped.State, total, new("cancel-after-ship"));
++        return shipped.IsAccepted && shipped.State.Remaining == remaining - 1 &&
++            (remaining == 1 ? !cancelAfterShip.IsAccepted && cancelAfterShip.State == shipped.State
++                            : cancelAfterShip.IsAccepted && cancelAfterShip.State == after with { CancelledQuantity = remaining - 1 });
++    }, options: new(requiredPassedCases: 250));
++    Check(run.Status == PropertyCaseRunStatus.Passed, $"Generated transition checks failed: {run.Status} {run.BestCounterexample}");
++}
++
++static async Task CheckExistingCommands(HttpClient http)
++{
++    var direct = await Read<OrderCreated>(await http.PostAsync("/orders", null), HttpStatusCode.Created);
++    await Post(http, $"/orders/{direct.Id}/submit", HttpStatusCode.OK);
++    await Post(http, $"/orders/{direct.Id}/pack", HttpStatusCode.OK);
++    await Ship(http, direct.Id, HttpStatusCode.OK);
++    await Status(http, $"/orders/{direct.Id}/reservation-balance", HttpStatusCode.Conflict);
++
++    var draft = await Read<OrderCreated>(await http.PostAsync("/orders", null), HttpStatusCode.Created);
++    await Post(http, $"/orders/{draft.Id}/cancel", HttpStatusCode.OK);
++    await Post(http, $"/orders/{draft.Id}/cancel", HttpStatusCode.OK);
++    await Post(http, $"/orders/{draft.Id}/submit", HttpStatusCode.Conflict);
++    await Post(http, $"/orders/{draft.Id}/cancel-remainder", HttpStatusCode.Conflict);
++
++    var created = await Read<OrderCreated>(await http.PostAsync("/orders", null), HttpStatusCode.Created);
++    var id = created.Id;
++    var admission = await Read<Admission>(
++        await http.PostAsJsonAsync("/fulfillment", new FulfillmentRequest("new-reservation", id, "new", 3)), HttpStatusCode.Accepted);
++    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
++    while (true)
++    {
++        using var result = await http.GetAsync(admission.ResultUrl, timeout.Token);
++        if (result.StatusCode != HttpStatusCode.Accepted)
++        {
++            Equal(new Completion("Submitted", "ReservedAndSubmitted"), await Read<Completion>(result, HttpStatusCode.OK));
++            break;
++        }
++        await Task.Delay(25, timeout.Token);
++    }
++    await Stock(http, "new", 4);
++    await Balance(http, id, "Submitted", 0, 0, 3);
++    await Post(http, $"/orders/{id}/pack", HttpStatusCode.OK);
++    await Post(http, $"/orders/{id}/hold", HttpStatusCode.OK);
++    await Ship(http, id, HttpStatusCode.Conflict);
++    Equal(new ShippingState(id, "Packed", true, 3, 2),
++        await Read<ShippingState>(await http.PostAsJsonAsync($"/orders/{id}/release-quantity", new { quantity = 2 }), HttpStatusCode.OK));
++    await Ship(http, id, HttpStatusCode.OK);
++    await Balance(http, id, "Packed", 1, 0, 2);
++    await Cancel(http, id, 1, 2);
++    await Stock(http, "new", 6);
++}
++
++static async Task Migrate(string connection)
++{
++    using var process = AppHost.Run(connection, "--migrate");
++    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
++    await process.WaitForExitAsync(timeout.Token);
++    Equal(0, process.ExitCode);
++}
++
++static async Task Execute(NpgsqlDataSource database, string sql)
++{
++    await using var command = database.CreateCommand(sql);
++    await command.ExecuteNonQueryAsync();
++}
++
++static async Task Balance(HttpClient http, string id, string status, int shipped, int cancelled, int outstanding) =>
++    Equal(new ReservationBalance(id, status, shipped, cancelled, outstanding),
++        await Get<ReservationBalance>(http, $"/orders/{id}/reservation-balance"));
++
++static async Task Cancel(HttpClient http, string id, int shipped, int cancelled) =>
++    Equal(new ReservationBalance(id, "Cancelled", shipped, cancelled, 0),
++        await Read<ReservationBalance>(await http.PostAsync($"/orders/{id}/cancel-remainder", null), HttpStatusCode.OK));
++
++static async Task Stock(HttpClient http, string sku, int available) =>
++    Equal(new InventoryView(sku, available, 12), await Get<InventoryView>(http, $"/inventory/{sku}"));
++
++static async Task Ship(HttpClient http, string id, HttpStatusCode expected) =>
++    await Expect(await http.PostAsJsonAsync($"/orders/{id}/ship", new { quantity = 1 }), expected);
++
++static async Task Post(HttpClient http, string path, HttpStatusCode expected) =>
++    await Expect(await http.PostAsync(path, null), expected);
++
++static async Task Status(HttpClient http, string path, HttpStatusCode expected) =>
++    await Expect(await http.GetAsync(path), expected);
++
++static async Task<T> Get<T>(HttpClient http, string path) => await Read<T>(await http.GetAsync(path), HttpStatusCode.OK);
++
++static async Task<T> Read<T>(HttpResponseMessage response, HttpStatusCode expected)
++{
++    using (response)
++    {
++        var body = await response.Content.ReadAsStringAsync();
++        Check(response.StatusCode == expected, $"{response.RequestMessage?.RequestUri}: expected {expected}, got {response.StatusCode}: {body}");
++        return JsonSerializer.Deserialize<T>(body, new JsonSerializerOptions(JsonSerializerDefaults.Web))
++            ?? throw new InvalidOperationException("Missing response payload.");
++    }
++}
++
++static async Task Expect(HttpResponseMessage response, HttpStatusCode expected)
++{
++    using (response)
++        Check(response.StatusCode == expected,
++            $"{response.RequestMessage?.RequestUri}: expected {expected}, got {response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
++}
++
++static void Equal<T>(T expected, T actual) =>
++    Check(EqualityComparer<T>.Default.Equals(expected, actual), $"Expected {expected}, got {actual}.");
++
++static void Check(bool condition, string message)
++{
++    if (!condition) throw new InvalidOperationException(message);
++}
++
++public sealed record RemainderCase(int Quantity, int RemainingSample, bool Held, int ReleasedSample);
++
++sealed class AppHost(Process process, Uri address) : IAsyncDisposable
++{
++    public HttpClient Client { get; } = new() { BaseAddress = address, Timeout = TimeSpan.FromSeconds(15) };
++
++    public static Process Run(string connection, params string[] args)
++    {
++        var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
++        start.ArgumentList.Add(typeof(Order).Assembly.Location);
++        foreach (var arg in args) start.ArgumentList.Add(arg);
++        start.Environment["ConnectionStrings__Orders"] = connection;
++        start.Environment["ASPNETCORE_URLS"] = "http://127.0.0.1:0";
++        start.Environment["Logging__LogLevel__Default"] = "Warning";
++        start.Environment["Logging__LogLevel__Microsoft.Hosting.Lifetime"] = "Information";
++        return Process.Start(start) ?? throw new InvalidOperationException("Could not start the application.");
++    }
++
++    public static async Task<AppHost> Start(string connection)
++    {
++        var process = Run(connection);
++        var address = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
++        var logs = new System.Collections.Concurrent.ConcurrentQueue<string>();
++        const string listening = "Now listening on: ";
++        process.OutputDataReceived += (_, output) =>
++        {
++            if (output.Data is not { } line) return;
++            if (line.Contains(listening, StringComparison.Ordinal))
++                address.TrySetResult(new Uri(line[(line.IndexOf(listening, StringComparison.Ordinal) + listening.Length)..]));
++            else if (!address.Task.IsCompleted)
++                logs.Enqueue(line);
++        };
++        process.ErrorDataReceived += (_, output) =>
++        {
++            if (output.Data is { } line && !address.Task.IsCompleted) logs.Enqueue(line);
++        };
++        process.BeginOutputReadLine();
++        process.BeginErrorReadLine();
++        try
++        {
++            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
++            if (await Task.WhenAny(address.Task, process.WaitForExitAsync(timeout.Token)) == address.Task)
++                return new AppHost(process, await address.Task);
++            throw new InvalidOperationException($"Application failed to start. {string.Join(Environment.NewLine, logs)}");
++        }
++        catch
++        {
++            if (!process.HasExited) process.Kill();
++            await process.WaitForExitAsync();
++            process.Dispose();
++            throw;
++        }
++    }
++
++    public async ValueTask DisposeAsync()
++    {
++        Client.Dispose();
++        if (!process.HasExited) process.Kill();
++        await process.WaitForExitAsync();
++        process.Dispose();
++    }
++}
+--- /dev/null
++++ b/tests/Fulfillment.Tests/README.md
+@@ -0,0 +1,14 @@
++# Offline verification
++
++Run from the application root with the PostgreSQL connection in
++`ConnectionStrings__Orders`. The PostgreSQL role needs permission to create a
++temporary database for the HTTP tests. The suite drops the temporary database
++after the run.
++
++```sh
++dotnet restore tests/Fulfillment.Tests --configfile NuGet.config --locked-mode
++dotnet run --project tests/Fulfillment.Tests
++```
++
++The project uses the pinned local NuGet feed. See [SUBMISSION.md](../../SUBMISSION.md)
++for coverage and upgrade instructions.

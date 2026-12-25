@@ -1,0 +1,36 @@
+--- a/SdkStore.cs
++++ b/SdkStore.cs
+@@ -84,8 +84,6 @@
+
+
+-    public SdkStore(NpgsqlDataSource db, bool primaryKeys,
+-        PostgresAtomicCompletionMode completion = PostgresAtomicCompletionMode.RollbackIfUnwritten)
+-    {
+-        var storage = PostgresPersistenceBindings.Define(new("shop"), b =>
++    internal static PostgresPersistenceRegistration BindStorage(NpgsqlDataSource db) =>
++        PostgresPersistenceBindings.Define(new("shop"), b =>
+         {
+             b.Entity(Inventory, PostgresEntityRepositoryMapping.For(Inventory).Table("public", "stock")
+@@ -102,4 +100,9 @@
+                 .Column(x => x.Sku, "sku").Column(x => x.Quantity, "quantity").Column(x => x.Kind, "kind").Build());
+         }).Bind(db, "shop");
++
++    public SdkStore(NpgsqlDataSource db, bool primaryKeys,
++        PostgresAtomicCompletionMode completion = PostgresAtomicCompletionMode.RollbackIfUnwritten)
++    {
++        var storage = BindStorage(db);
+         inventory = storage.Repository(Inventory);
+         orders = storage.Repository(Orders);
+--- a/Program.cs
++++ b/Program.cs
+@@ -2,4 +2,10 @@
+ using System.Text.Json;
+ using Npgsql;
++
++if (args[4] == "multi")
++{
++    await RunPairs.Run(args);
++    return;
++}
+
+ var fullTrace = bool.Parse(args[4]);

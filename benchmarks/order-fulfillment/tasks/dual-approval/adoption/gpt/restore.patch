@@ -1,0 +1,11 @@
+--- a/tests/verify-partner-approval.py
++++ b/tests/verify-partner-approval.py
+@@ -19,7 +19,7 @@
+ SECOND = "http://127.0.0.1:5088"
+ LEAD_APPROVE = f"UPDATE cohesive_identity.membership SET capabilities = ARRAY['fulfillment.read', 'fulfillment.approve'] WHERE {LEAD}"
+ LEAD_READ = f"UPDATE cohesive_identity.membership SET capabilities = ARRAY['fulfillment.read'] WHERE {LEAD}"
+-OPERATOR_BOTH = f"UPDATE cohesive_identity.membership SET capabilities = ARRAY['fulfillment.write', 'fulfillment.approve'] WHERE {OPERATOR}"
++OPERATOR_BOTH = f"UPDATE cohesive_identity.membership SET active = true, capabilities = ARRAY['fulfillment.write', 'fulfillment.approve'] WHERE {OPERATOR}"
+
+
+ def verify():

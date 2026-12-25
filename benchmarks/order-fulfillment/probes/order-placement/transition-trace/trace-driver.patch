@@ -1,0 +1,63 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -16,5 +16,5 @@
+ // A single successful fixture. No database, persistence or shared mutable state.
+ // Preparation and inspection of the complete trace stay outside the measured loop.
+-const int batch = 1024, count = 16 * batch;
++const int count = 16;
+ var model = new Place();
+ var binding = new FixtureBinding(model);
+@@ -26,24 +26,36 @@
+ try
+ {
+-    var sample = Run();
+-    var operations = sample.Decision.Evidence.Trace.Count(e => e.Kind == ProcessTraceEventKind.OperationCompleted);
+-    if (operations != 6 || sample.Evidence.CompletedOperations.Count != 6)
+-        throw new InvalidDataException("Expected two reads and four transitions");
+-
+-    var bytes = new long[count / batch];
+-    var ticks = new long[count / batch];
+-    for (int i = -4; i < ticks.Length; i++)
++    for (int i = 0; i < 2048; i++) Run();
++    var results = new List<object>();
++    var events = TransitionReferenceInterpreter.EventBytes;
++    var decisions = new List<TransitionExecutionEvidence>(4);
++    TransitionReferenceInterpreter.OnEvidence = decisions.Add;
++    for (int i = 0; i < count; i++)
+     {
++        Array.Clear(events);
++        decisions.Clear();
++        TransitionReferenceInterpreter.BufferBytes = 0;
++        TransitionReferenceInterpreter.PublishBytes = 0;
+         var start = GC.GetAllocatedBytesForCurrentThread();
+-        var time = Stopwatch.GetTimestamp();
+-        for (int j = 0; j < batch; j++)
+-            Run();
+-        if (i >= 0)
+-        {
+-            ticks[i] = Stopwatch.GetTimestamp() - time;
+-            bytes[i] = GC.GetAllocatedBytesForCurrentThread() - start;
+-        }
++        var sample = Run();
++        var total = GC.GetAllocatedBytesForCurrentThread() - start;
++        var trace = sample.Decision.Evidence.Trace;
++        var completed = sample.Evidence.CompletedOperations;
++        if (trace.Count(e => e.Kind == ProcessTraceEventKind.OperationCompleted) != 6 ||
++            completed.Count != 6 || sample.Evidence.InterruptedOperation is not null ||
++            trace[^1].Kind != ProcessTraceEventKind.TerminalReached || decisions.Count != 4 ||
++            decisions.Any(d => !d.Trace.Select(e => e.Sequence).SequenceEqual(Enumerable.Range(0, d.Trace.Length))))
++            throw new InvalidDataException("Incomplete placement trace");
++        var evidence = JsonSerializer.SerializeToUtf8Bytes(new {
++            transitions = decisions, sample.Decision.Evidence,
++            operations = completed.OrderBy(p => p.Key.Value, StringComparer.Ordinal).ToArray()
++        });
++        var byKind = decisions.SelectMany(d => d.Trace).GroupBy(e => e.Kind)
++            .ToDictionary(g => g.Key.ToString(), g => new { count = g.Count(), bytes = events[(int)g.Key] });
++        results.Add(new {
++            total, digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(evidence)),
++            byKind, TransitionReferenceInterpreter.BufferBytes, TransitionReferenceInterpreter.PublishBytes
++        });
+     }
+-    var results = new { operations, batch, bytes, ticks, frequency = Stopwatch.Frequency };
+     var runtime = System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier;
+     Console.WriteLine(JsonSerializer.Serialize(new { count, runtime, version = Environment.Version.ToString(), results }));

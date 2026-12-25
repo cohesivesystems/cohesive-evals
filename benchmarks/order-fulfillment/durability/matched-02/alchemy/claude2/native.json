@@ -1,0 +1,112 @@
+{
+  "patchSha256": "9afcf5b2b8f2796d66830bf0cd5748d38cdb0b9c65456399675275bf681c63e9",
+  "dispatchSha256": "a4f73822d1f4b8b90f9dfb2e76d7f2417ef70d7169fc83cace9d9be93d63ffc2",
+  "compliance": "passed",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/FulfillmentOrder",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257739838134947840",
+              "name": "plan",
+              "completed": true
+            },
+            {
+              "id": "257739838168502272",
+              "name": "reserve",
+              "completed": true
+            },
+            {
+              "id": "257739838189473792",
+              "name": "submit",
+              "completed": true
+            },
+            {
+              "id": "257739838214639616",
+              "name": "reservation",
+              "completed": true
+            },
+            {
+              "id": "257739838231416832",
+              "name": "result",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/FulfillmentOrder",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257739846544527360",
+              "name": "plan",
+              "completed": true
+            },
+            {
+              "id": "257739846590664704",
+              "name": "reserve",
+              "completed": true
+            },
+            {
+              "id": "257739846624219136",
+              "name": "submit",
+              "completed": true
+            },
+            {
+              "id": "257739846657773568",
+              "name": "release",
+              "completed": true
+            },
+            {
+              "id": "257739846691328000",
+              "name": "result",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

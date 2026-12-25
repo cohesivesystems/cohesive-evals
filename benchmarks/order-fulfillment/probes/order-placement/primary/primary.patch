@@ -1,0 +1,39 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -18,4 +18,4 @@
+ {
+-    ["sdk"] = new SdkStore(db, combineUpdate: true, fullTrace),
+-    ["creates"] = new SdkStore(db, combineUpdate: false, fullTrace),
++    ["sdk"] = new SdkStore(db, primaryKeys: true, fullTrace),
++    ["guarded"] = new SdkStore(db, primaryKeys: false, fullTrace),
+     ["ef"] = new EfStore(db),
+@@ -36,6 +36,6 @@
+         {
+-            0 => new[] { "sdk", "creates", "csharp", "ef" },
+-            1 => new[] { "creates", "ef", "sdk", "csharp" },
+-            2 => new[] { "ef", "csharp", "creates", "sdk" },
+-            _ => new[] { "csharp", "sdk", "ef", "creates" }
++            0 => new[] { "sdk", "guarded", "csharp", "ef" },
++            1 => new[] { "guarded", "ef", "sdk", "csharp" },
++            2 => new[] { "ef", "csharp", "guarded", "sdk" },
++            _ => new[] { "csharp", "sdk", "ef", "guarded" }
+         };
+@@ -157,3 +157,3 @@
+         trial, count, rounds, warmups, fullTrace, commands, frequency = Stopwatch.Frequency,
+-        strategies = new { sdk = "LockedUpdateAndCreations", creates = "IndependentCreations", csharp = "Npgsql", ef = "EF Core" },
++        strategies = new { sdk = "LockedUpdateAndPrimaryKeyCreations", guarded = "LockedUpdateAndCreations", csharp = "Npgsql", ef = "EF Core" },
+         checks = new[] { "missing", "invalid", "insufficient", "stale", "replay", "conflict", "rollback", "last-unit", "duplicate" },
+--- a/SdkStore.cs
++++ b/SdkStore.cs
+@@ -86,3 +86,3 @@
+
+-    public SdkStore(NpgsqlDataSource db, bool combineUpdate, bool fullTrace)
++    public SdkStore(NpgsqlDataSource db, bool primaryKeys, bool fullTrace)
+     {
+@@ -108,4 +108,4 @@
+             new("shop", "local"), model.Dependencies, (_, row) => ValueTask.FromResult(row.PartitionKey == "local"),
+-            writeMode: combineUpdate ? PostgresAtomicWriteMode.LockedUpdateAndCreations
+-                : PostgresAtomicWriteMode.IndependentCreations));
++            writeMode: primaryKeys ? PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations
++                : PostgresAtomicWriteMode.LockedUpdateAndCreations));
+     }

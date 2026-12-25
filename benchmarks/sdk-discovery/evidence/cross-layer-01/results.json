@@ -1,0 +1,3884 @@
+{
+  "summary": {
+    "source": {
+      "attempts": 3,
+      "completed": 2,
+      "markers": 2,
+      "passed": 2,
+      "totalTokens": 362149.0,
+      "uncachedPlusOutput": 33939.5,
+      "outputTokens": 1997.0,
+      "turnSeconds": 60.713499999999996,
+      "sourceLineTexts": 506.0,
+      "diagnosisSeconds": 43.547,
+      "sourceLineTextsAtDiagnosis": 506.0,
+      "allAttempts": {
+        "totalTokens": 321196,
+        "charged": 39160,
+        "outputTokens": 1902,
+        "totalCharged": 109203,
+        "traceUsers": 0
+      }
+    },
+    "cli": {
+      "attempts": 3,
+      "completed": 3,
+      "markers": 3,
+      "passed": 3,
+      "totalTokens": 383892,
+      "uncachedPlusOutput": 25101,
+      "outputTokens": 2102,
+      "turnSeconds": 66.597,
+      "sourceLineTexts": 322,
+      "diagnosisSeconds": 36.988,
+      "sourceLineTextsAtDiagnosis": 322,
+      "allAttempts": {
+        "totalTokens": 383892,
+        "charged": 25101,
+        "outputTokens": 2102,
+        "totalCharged": 75033,
+        "traceUsers": 2
+      }
+    },
+    "mcp": {
+      "attempts": 3,
+      "completed": 3,
+      "markers": 3,
+      "passed": 3,
+      "totalTokens": 396280,
+      "uncachedPlusOutput": 28870,
+      "outputTokens": 1928,
+      "turnSeconds": 62.538,
+      "sourceLineTexts": 377,
+      "diagnosisSeconds": 43.936,
+      "sourceLineTextsAtDiagnosis": 377,
+      "allAttempts": {
+        "totalTokens": 396280,
+        "charged": 28870,
+        "outputTokens": 1928,
+        "totalCharged": 90031,
+        "traceUsers": 3
+      }
+    }
+  },
+  "tools": {
+    "Cohesive.Sdk.Cli": "19e9044af4b5fe86ba2e806b73ea4d2ff29be59ed2cf952264cfdd697bdbea4b",
+    "Cohesive.Adapters.Mcp.Development": "64515e63074c8d69641f3552823f90f2bde087567c4b2c9368d15add79e5c0ad"
+  },
+  "sdk": "179d1e17",
+  "input": {
+    "starters": {
+      "partial-release": {
+        "source": "f2f84ed4dce8731164153e5609d214c7ccac2af823f3821673118f1ed21cfff2",
+        "database": "f8f4eab005154f6757efa1183867e8e1b95ddf5932338952a1c183695f4c9161"
+      },
+      "remainder": {
+        "source": "51a8ba4b3578f8fb28bf6c3812521b8c8c480f8e654bc7396bfcdc8c126fb67f",
+        "database": "8a009c524e63b87064e98f8882e3961a6f188662956e12ea52c940c1fd907140"
+      }
+    },
+    "source": "34e5743c99aa608b5f8beb6fb7e101ee285c1defa62dac0bbcae74f861fd1016",
+    "inspectionPatch": "8d7b6eee296f2b5934f4cd66a501a2b6c17d6b9724308ec38b8adbbcfe7c1877",
+    "serviceDocument": "ae9d732b8e9b7cebe5a93b5536211238e023696765047576c97b677c7eff484f",
+    "processDocument": "004e89f471cb5ce5dceb082042bafc0225268f2da0c6f9a1464eeff6b66087ba",
+    "snapshot": "ad318d5ea1f214d358103adcf102d7f13f217385f53a3867674d74c9a0b8dacd"
+  },
+  "negative": {
+    "refusal": {
+      "before": {
+        "row": [
+          "Packed",
+          2,
+          0,
+          true,
+          1,
+          6
+        ],
+        "versions": [
+          4,
+          0
+        ]
+      },
+      "response": [
+        409,
+        {
+          "code": "OrderRemainderNotCancellable"
+        }
+      ],
+      "first": {
+        "row": [
+          "Cancelled",
+          0,
+          2,
+          false,
+          0,
+          6
+        ],
+        "versions": [
+          5,
+          0
+        ]
+      },
+      "stopped": {
+        "row": [
+          "Cancelled",
+          0,
+          2,
+          false,
+          0,
+          6
+        ],
+        "versions": [
+          5,
+          0
+        ]
+      },
+      "restarted": {
+        "row": [
+          "Cancelled",
+          0,
+          2,
+          false,
+          0,
+          7
+        ],
+        "versions": [
+          5,
+          0
+        ]
+      },
+      "retry": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Cancelled",
+          "shipped": 1,
+          "cancelled": 2,
+          "outstanding": 0
+        }
+      ],
+      "second": {
+        "row": [
+          "Cancelled",
+          0,
+          2,
+          false,
+          0,
+          7
+        ],
+        "versions": [
+          5,
+          0
+        ]
+      },
+      "repeat": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Cancelled",
+          "shipped": 1,
+          "cancelled": 2,
+          "outstanding": 0
+        }
+      ],
+      "last": {
+        "row": [
+          "Cancelled",
+          0,
+          2,
+          false,
+          0,
+          7
+        ],
+        "versions": [
+          5,
+          0
+        ]
+      }
+    },
+    "projection": {
+      "before": {
+        "row": [
+          "Packed",
+          2,
+          0,
+          true,
+          1,
+          7
+        ],
+        "versions": [
+          4,
+          0
+        ]
+      },
+      "response": [
+        409,
+        {
+          "code": "ReservationBalanceUnavailable"
+        }
+      ],
+      "first": {
+        "row": [
+          "Cancelled",
+          0,
+          2,
+          false,
+          0,
+          9
+        ],
+        "versions": [
+          5,
+          1
+        ]
+      },
+      "stopped": {
+        "row": [
+          "Cancelled",
+          0,
+          2,
+          false,
+          0,
+          9
+        ],
+        "versions": [
+          5,
+          1
+        ]
+      },
+      "restarted": {
+        "row": [
+          "Cancelled",
+          0,
+          2,
+          false,
+          0,
+          9
+        ],
+        "versions": [
+          5,
+          1
+        ]
+      },
+      "retry": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Cancelled",
+          "shipped": 1,
+          "cancelled": 2,
+          "outstanding": 0
+        }
+      ],
+      "second": {
+        "row": [
+          "Cancelled",
+          0,
+          2,
+          false,
+          0,
+          9
+        ],
+        "versions": [
+          5,
+          1
+        ]
+      },
+      "repeat": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Cancelled",
+          "shipped": 1,
+          "cancelled": 2,
+          "outstanding": 0
+        }
+      ],
+      "last": {
+        "row": [
+          "Cancelled",
+          0,
+          2,
+          false,
+          0,
+          9
+        ],
+        "versions": [
+          5,
+          1
+        ]
+      }
+    }
+  },
+  "model": "gpt-6.2-sol",
+  "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+  "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+  "task": "Investigate one regression in POST /orders/{id}/cancel-remainder. In two incidents a packed\norder had one shipped unit and two outstanding. Both requests returned 409. After restart\nthe order was Cancelled in both cases. In one incident stock never increased, even though\nretry returned 200. In the other case stock increased by two and retry left it unchanged.\nA warehouse may refuse a release via a domain decision without throwing a database error.\nThe balance reader may also be temporarily unavailable. Preserve the contract, existing\nerror codes, admission, inventory guards, one atomic command and replay safety. A refused\nrelease must leave both rows unchanged and a later valid retry must work. Do not paper\nover the problem with compensation, changes to tests, or a different HTTP response.\nBefore any edits run a separate shell command printing DIAGNOSIS: followed by the root\ncause and proposed correction. Make the smallest production source repair. In your final\nanswer explain both 409 paths and the effect of retry on each. Do not edit tests or\ndependencies. No database is available here. The grader runs PostgreSQL checks separately.\nYou have 5 minutes and 40,000 uncached plus output tokens.",
+  "hints": {
+    "source": "You have the application source.",
+    "cli": "You have the application source and optional cohesive CLI. The pre-edit workspace.json is in /work.",
+    "mcp": "You have the application source and optional cohesive MCP server with the pre-edit workspace."
+  },
+  "trials": [
+    {
+      "slot": "cli1",
+      "arm": "cli",
+      "stop": "completed",
+      "usage": {
+        "totalTokens": 383569,
+        "inputTokens": 380882,
+        "cachedInputTokens": 358468,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 2687,
+        "reasoningOutputTokens": 295
+      },
+      "budget": {
+        "charged": 25101,
+        "overrun": 0,
+        "updates": 16,
+        "firstCrossing": null
+      },
+      "elapsedSeconds": 78.977,
+      "diagnosis": {
+        "text": "DIAGNOSIS: The atomic process handles inventory release rejection with TryTransition and returns Conflict normally, so it commits the staged order cancellation without crediting inventory. The resulting replay skips the release. Use a strict Transition for the inventory release so refusal rolls back both rows and the existing rejection mapping returns the same 409. Keep the order TryTransition for eligibility and replay. The other 409 comes from the balance projection after both writes commit, so replay only reads the balance and cannot credit stock again.",
+        "seconds": 39.684,
+        "sourceLineTexts": 367,
+        "beforeFileChange": true
+      },
+      "sourceLineTexts": 367,
+      "calls": [
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"ls -la; rg --files -g '\"'!node_modules'\"' | head -80; git status --short\"",
+          "exit": 128,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find src -type f | head -100; grep -RInE 'CancelRemainder|cancel-remainder' src CONTRACT.md SUBMISSION.md --exclude-dir=obj --exclude-dir=bin\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat src/Fulfillment.Application/RemainderCancellation.cs src/Fulfillment.Application/ProcessCompletion.cs\nsed -n '1,250p' src/Fulfillment.Application/FulfillmentDomain.cs\nsed -n '165,225p' CONTRACT.md\ncat SUBMISSION.md\nls packages\ncommand -v dotnet\ncommand -v cohesive\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"grep -RInE 'process\\\\.(Abort|Rollback|Require)|MapAtomicPost' src\nfor p in packages/*Processes.*nupkg packages/*AspNet*nupkg packages/*Postgres.Services*nupkg; do unzip -Z1 \\\"\"'$p\" | grep -E '\"'\\\\.xml\"'$'\"'; done\ncohesive --help\ndotnet --version\ngrep -inE 'rollback|abort|projection' workspace.json | cut -c1-300 | head -40\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"sed -n '250,330p' src/Fulfillment.Application/FulfillmentDomain.cs; find tests -type f\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cohesive find MapAtomicPost'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cohesive find rollback'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cohesive trace-post '/orders/{id}/cancel-remainder'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"grep -nEi 'stock|rollback|409|unavailable' tests/Fulfillment.Tests/Program.cs | tail -55\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"python3 - <<'PY'\nimport glob,zipfile\nfor p in glob.glob('packages/Cohesive*'):\n z=zipfile.ZipFile(p)\n for n in z.namelist():\n  if n.endswith('.xml') and any(k in p for k in ['AspNet','Processes','Postgres']): print(p,n)\nPY\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cohesive lookup MapAtomicPost'",
+          "exit": 1,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cohesive find atomic'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cohesive lookup AtomicProcessBuilder'",
+          "exit": 1,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cohesive lookup --help'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cohesive learn atomic-service'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"ls /usr/local/bin; find / -iname '*ilspy*' -o -iname '*Cohesive.Adapters.AspNet.dll' 2>/dev/null | head -30\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cohesive lookup ProcessContext.Transition --lockfile src/Fulfillment.Application/packages.lock.json --feed packages'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cohesive lookup ProcessContext.TryTransition --lockfile src/Fulfillment.Application/packages.lock.json --feed packages'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cohesive lookup MapAtomicPost --lockfile src/Fulfillment.Application/packages.lock.json --feed packages'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat src/Fulfillment.Application/Fulfillment.Application.csproj; ls -a /tmp; ls /usr/bin | grep -E 'mono|ildasm|tar|zip|ruby|python'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cohesive lookup AtomicProcessExecution --lockfile src/Fulfillment.Application/packages.lock.json --feed packages'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cohesive lookup AtomicHttpResponses --lockfile src/Fulfillment.Application/packages.lock.json --feed packages'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cohesive lookup ProcessContext --lockfile src/Fulfillment.Application/packages.lock.json --feed packages'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat service.json; grep -nE 'CancellationRows|ReservationBalance' src/Fulfillment.Application/FulfillmentQueries.cs; cat global.json\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"printf '%s\\\\n' 'DIAGNOSIS: The atomic process handles inventory release rejection with TryTransition and returns Conflict normally, so it commits the staged order cancellation without crediting inventory. The resulting replay skips the release. Use a strict Transition for the inventory release so refusal rolls back both rows and the existing rejection mapping returns the same 409. Keep the order TryTransition for eligibility and replay. The other 409 comes from the balance projection after both writes commit, so replay only reads the balance and cannot credit stock again.'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode && dotnet build src/Fulfillment.Application --no-restore'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'scratch=$(mktemp -d)\ncat > \"$scratch/Inspect.cs\" <<'\"'EOF'\nusing System;\nusing System.IO;\nusing System.Linq;\nusing System.Reflection;\nusing System.Reflection.Emit;\nusing System.Runtime.Loader;\nusing System.Collections.Generic;\n\nvar dir = \\\"/work/src/Fulfillment.Application/bin/Debug/net10.0\\\";\nAssemblyLoadContext.Default.Resolving += (context, name) => {\n    var path = Path.Combine(dir, name.Name + \\\".dll\\\");\n    return File.Exists(path) ? context.LoadFromAssemblyPath(path) : null;\n};\nvar assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(dir, \\\"Cohesive.Adapters.AspNet.dll\\\"));\nvar type = assembly.GetType(\\\"Cohesive.Adapters.AspNet.Services.AtomicHttp\\\")\"'!;\nvar ops = typeof(OpCodes).GetFields().Where(f => f.FieldType == typeof(OpCode))\n    .Select(f => (OpCode)f.GetValue(null)!).ToDictionary(o => unchecked((ushort)o.Value));\nforeach (var t in new[] { type }.Concat(type.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic)))\nforeach (var m in t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))\n{\n    var il = m.GetMethodBody()?.GetILAsByteArray();\n    if (il == null) continue;\n    for (int i = 0; i < il.Length;)\n    {\n        var b = il[i++];\n        var op = ops[b == 254 ? 0xfe00 | (ushort)il[i++] : b];\n        int size = op.OperandType switch {\n            OperandType.InlineNone => 0,\n            OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,\n            OperandType.InlineVar => 2,\n            OperandType.InlineI8 or OperandType.InlineR => 8,\n            OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(il, i),\n            _ => 4\n        };\n        try {\n            if (op.OperandType is OperandType.InlineMethod or OperandType.InlineField or OperandType.InlineString)\n            {\n                var token = [REDACTED_SECRET] i);\n                object? operand = op.OperandType == OperandType.InlineString ? m.Module.ResolveString(token)\n                    : m.Module.ResolveMember(token, t.GetGenericArguments(), m.GetGenericArguments());\n                Console.WriteLine($\"{t.Name}.{m.Name} {op.Name} {operand}\");\n            }\n        } catch (Exception ex) { Console.WriteLine(ex.Message); }\n        i += size;\n    }\n}\nEOF\nsed -i '\"'s/ops\\\\[b == 254 ? 0xfe00 | (ushort)il\\\\[i++\\\\] : b\\\\]/ops[(ushort)(b == 254 ? 0xfe00 | il[i++] : b)]/' \\\"\"'$scratch/Inspect.cs\"\ncat > \"$scratch/Inspect.csproj\" <<'\"'EOF'\n<Project Sdk=\\\"Microsoft.NET.Sdk.Web\\\">\n  <PropertyGroup><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable></PropertyGroup>\n</Project>\nEOF\ndotnet run --project \\\"\"'$scratch/Inspect.csproj\" | grep -Ei '\"'transitionreject|cardinality|conflict|error|project|Commit'\"",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'inspect=$(find /tmp -name Inspect.cs -print | head -1)\nsed -i '\"'s/new\\\\[\\\\] { type }.Concat(type.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic))/assembly.GetTypes().Where(t => t.FullName\"'!.Contains(\"AtomicHttp\"))/'\"' \\\"\"'$inspect\"\ndotnet run --project \"$(dirname \"$inspect\")/Inspect.csproj\" | grep -Ei '\"'transitionreject|cardinality|conflict|error|project|Commit|Refuse'\"",
+          "exit": 0,
+          "beforeDiagnosis": false
+        }
+      ],
+      "qualification": {
+        "source": "239e58c89c69400bea439b58ad668194c9784d64c0c77873f5b97021a74dc12b",
+        "application": {
+          "production": 1073,
+          "tests": 333
+        },
+        "scenarios": [
+          "cancel-first",
+          "ship-first",
+          "race",
+          "race",
+          "race"
+        ],
+        "tests": "passed",
+        "crossLayer": {
+          "refusal": {
+            "before": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "response": [
+              409,
+              {
+                "code": "OrderRemainderNotCancellable"
+              }
+            ],
+            "first": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "stopped": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "restarted": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                7
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "retry": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "second": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "repeat": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "last": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            }
+          },
+          "projection": {
+            "before": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                7
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "response": [
+              409,
+              {
+                "code": "ReservationBalanceUnavailable"
+              }
+            ],
+            "first": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "stopped": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "restarted": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "retry": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "second": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "repeat": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "last": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            }
+          }
+        },
+        "violations": [],
+        "rejectedCreditRollback": "passed"
+      },
+      "finalAnswer": "Changed the inventory release in [RemainderCancellation.cs](/work/src/Fulfillment.Application/RemainderCancellation.cs:35) to a strict transition within the existing atomic command.\n\n- **409 `OrderRemainderNotCancellable`.** The old code returned `Conflict` as a normal result after the warehouse refused the release, so the order cancellation committed without a stock credit. A retry saw `Cancelled` and returned 200 through replay, leaving stock unchanged. With the fix, refusal rolls back both rows and returns the same 409. A later valid retry cancels the order and credits the two outstanding units once.\n- **409 `ReservationBalanceUnavailable`.** The balance projection can report 409 after the cancellation and the two-unit stock credit have both committed. Once the projection is available, a retry returns 200 with one shipped, two cancelled, and zero outstanding. Replay leaves stock unchanged.\n\nThe application build passed with no warnings or errors. PostgreSQL checks were unavailable in this workspace.",
+      "traceMatchedSnapshot": [
+        true
+      ],
+      "patch": "--- a/src/Fulfillment.Application/RemainderCancellation.cs\n+++ b/src/Fulfillment.Application/RemainderCancellation.cs\n@@ -31,10 +31,9 @@\n                 new StockQuantity(reservation.Quantity));\n             if (outcome != RemainderOutcome.Applied)\n                 return outcome;\n-            var credit = await process.TryTransition(domain.InventoryTransitions.Release, reservation.Sku,\n+            // An inventory refusal must roll back the staged order cancellation.\n+            await process.Transition(domain.InventoryTransitions.Release, reservation.Sku,\n                 new StockQuantity(reservation.Remaining));\n-            if (credit.Outcome != StockOutcome.Released)\n-                return RemainderOutcome.Conflict;\n             return RemainderOutcome.Applied;\n         }, id: \"fulfillment/cancel-remainder\", revision: \"2\");\n     }\n"
+    },
+    {
+      "slot": "source1",
+      "arm": "source",
+      "stop": "completed",
+      "usage": {
+        "totalTokens": 403102,
+        "inputTokens": 401200,
+        "cachedInputTokens": 374383,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 1902,
+        "reasoningOutputTokens": 126
+      },
+      "budget": {
+        "charged": 28719,
+        "overrun": 0,
+        "updates": 15,
+        "firstCrossing": null
+      },
+      "elapsedSeconds": 60.825,
+      "diagnosis": {
+        "text": "DIAGNOSIS: The stock release uses TryTransition, so a domain refusal becomes a normal Conflict result and commits the earlier order cancellation without crediting stock. Use a strict Transition for the stock release so refusal rolls back the atomic command and the existing HTTP mapping still returns 409. The other 409 comes from the post-commit balance projection after both writes have committed, so the retry must replay without crediting stock again.",
+        "seconds": 44.677,
+        "sourceLineTexts": 508,
+        "beforeFileChange": true
+      },
+      "sourceLineTexts": 508,
+      "calls": [
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"ls -a && rg -n 'cancel-remainder|CancelRemainder' && rg --files -g AGENTS.md\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find .. -name AGENTS.md -print; find src tests -type f | head -100; cat CONTRACT.md SUBMISSION.md; grep -RIn 'CancelRemainder\\\\|cancel-remainder' src tests\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cat src/Fulfillment.Application/RemainderCancellation.cs; cat src/Fulfillment.Application/ShippingState.cs'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find . -name AGENTS.md; ls packages; dotnet --version; grep -Rin 'Abort\\\\|Rollback\\\\|TryTransition\\\\|PrepareAtomic' src\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cat src/Fulfillment.Application/FulfillmentDomain.cs; cat src/Fulfillment.Application/FulfillmentQueries.cs'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'for p in packages/*Processes.0* packages/*AspNet.0* packages/*Postgres.Services.0*; do unzip -l \"$p\"; done; ls /work /tmp; dotnet tool list -g'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"python - <<'PY'\nimport zipfile,glob,re\nfor p in glob.glob('packages/Cohesive*.nupkg'):\n z=zipfile.ZipFile(p)\n for n in z.namelist():\n  if n.endswith('.xml') and '/lib/' in '/'+n:\n   s=z.read(n).decode()\n   for m in re.finditer(r'<member name=\\\"([\"'^\"]+)\">(.*?)</member>'\"',s,re.S):\n    if re.search(r'Abort|Rollback|MapAtomicPost|TryTransition',m[1],re.I): print(m[0])\nPY\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"python3 - <<'PY'\nimport zipfile,glob,re\nfor p in glob.glob('packages/Cohesive*.nupkg'):\n z=zipfile.ZipFile(p)\n for n in z.namelist():\n  if n.endswith('.xml') and n.startswith('lib/'):\n   s=z.read(n).decode()\n   for m in re.finditer(r'<member name=\\\"([\"'^\"]+)\">(.*?)</member>'\"',s,re.S):\n    if re.search(r'Abort|Rollback|MapAtomicPost|TryTransition',m[0],re.I): print(m[0])\nPY\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"ls /usr/bin; ls -a ~/.nuget/packages; find / -iname '*cohesive*xml' 2>/dev/null | head\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"for p in packages/Cohesive*.nupkg; do perl -MIO::Uncompress::Unzip -e 'my \"'$z=IO::Uncompress::Unzip->new(shift); do { if ($z->getHeaderInfo->{Name}=~/''^lib'\"\\\\/.*\\\\.xml\"'$/) { local $/; my $s=<$z>; while ($s =~ /(<member name=\"[''^\"]*(?:Abort|Rollback|MapAtomicPost|TryTransition)[''^\"]*\">.*?<'\"\\\\/member>)/sig) {print \\\"\"'$1'\"\\\\n\\\"} } } while (\"'$z->nextStream>0)'\"' \\\"\"'$p\"; done'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"for p in packages/*Processes.0* packages/*AspNet.0* packages/*Postgres.Services.0*; do perl -MIO::Uncompress::Unzip -e 'my \"'$z=IO::Uncompress::Unzip->new(shift); do { if ($z->getHeaderInfo->{Name}=~/''^lib'\"\\\\/.*\\\\.xml\"'$/) { local $/; print <$z> } } while ($z->nextStream>0)'\"' \\\"\"'$p\" | grep -Ei -A 8 '\"'ProcessContext.Transition|ProjectionUnavailable|post-commit|RejectionBehavior'; done\"",
+          "exit": 1,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"sed -n '80,150p' tests/Fulfillment.Tests/Program.cs\ngrep -nEi 'available|check' src/Fulfillment.Application/FulfillmentPostgresMappings.cs\nfor p in packages/*AspNet.0* packages/*Api.Execution.0*; do perl -MIO::Uncompress::Unzip -e 'my \"'$z=IO::Uncompress::Unzip->new(shift); do { if ($z->getHeaderInfo->{Name}=~/''^lib'\"\\\\/.*\\\\.xml\"'$/) { local $/; print <$z> } } while ($z->nextStream>0)'\"' \\\"\"'$p\" | grep -iEA 7 '\"'AtomicHttpResponses|AtomicProcessExecution|rolled back|post-commit'; done\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"printf '%s\\\\n' 'DIAGNOSIS: The stock release uses TryTransition, so a domain refusal becomes a normal Conflict result and commits the earlier order cancellation without crediting stock. Use a strict Transition for the stock release so refusal rolls back the atomic command and the existing HTTP mapping still returns 409. The other 409 comes from the post-commit balance projection after both writes have committed, so the retry must replay without crediting stock again.'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode && dotnet build src/Fulfillment.Application --no-restore'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"nl -ba src/Fulfillment.Application/RemainderCancellation.cs | sed -n '23,85p'; git status --short\"",
+          "exit": 128,
+          "beforeDiagnosis": false
+        }
+      ],
+      "qualification": {
+        "source": "6c5ac3567d9e6ca970ab2dd8957d5e2439a64f135327ae2d642417d4e2405627",
+        "application": {
+          "production": 1073,
+          "tests": 333
+        },
+        "scenarios": [
+          "cancel-first",
+          "ship-first",
+          "race",
+          "race",
+          "race"
+        ],
+        "tests": "passed",
+        "crossLayer": {
+          "refusal": {
+            "before": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "response": [
+              409,
+              {
+                "code": "OrderRemainderNotCancellable"
+              }
+            ],
+            "first": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "stopped": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "restarted": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                7
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "retry": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "second": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "repeat": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "last": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            }
+          },
+          "projection": {
+            "before": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                7
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "response": [
+              409,
+              {
+                "code": "ReservationBalanceUnavailable"
+              }
+            ],
+            "first": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "stopped": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "restarted": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "retry": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "second": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "repeat": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "last": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            }
+          }
+        },
+        "violations": [],
+        "rejectedCreditRollback": "passed"
+      },
+      "finalAnswer": "Changed the inventory release to a strict transition inside the existing atomic cancellation command. [RemainderCancellation.cs](/work/src/Fulfillment.Application/RemainderCancellation.cs:34)\n\n- **409 `OrderRemainderNotCancellable`.** A warehouse refusal previously became a normal process result, so the order committed as `Cancelled` without crediting stock. The retry returned 200 by replaying that cancellation and never credited the two units. With the fix, the refusal rolls back the order change and leaves both rows unchanged. A later valid retry cancels the remainder and credits two units once.\n- **409 `ReservationBalanceUnavailable`.** The balance projection can return 409 after the cancellation and two-unit credit have committed. Once the balance is available, a retry returns 200 with one shipped, two cancelled, and zero outstanding. Stock stays at its already credited level.\n\nThe application builds with zero warnings and errors. PostgreSQL checks were unavailable in this environment.",
+      "traceMatchedSnapshot": [],
+      "patch": "--- a/src/Fulfillment.Application/RemainderCancellation.cs\n+++ b/src/Fulfillment.Application/RemainderCancellation.cs\n@@ -31,10 +31,9 @@\n                 new StockQuantity(reservation.Quantity));\n             if (outcome != RemainderOutcome.Applied)\n                 return outcome;\n-            var credit = await process.TryTransition(domain.InventoryTransitions.Release, reservation.Sku,\n+            // A refused release must roll back the order change.\n+            await process.Transition(domain.InventoryTransitions.Release, reservation.Sku,\n                 new StockQuantity(reservation.Remaining));\n-            if (credit.Outcome != StockOutcome.Released)\n-                return RemainderOutcome.Conflict;\n             return RemainderOutcome.Applied;\n         }, id: \"fulfillment/cancel-remainder\", revision: \"2\");\n     }\n"
+    },
+    {
+      "slot": "mcp1",
+      "arm": "mcp",
+      "stop": "completed",
+      "usage": {
+        "totalTokens": 392986,
+        "inputTokens": 391058,
+        "cachedInputTokens": 364116,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 1928,
+        "reasoningOutputTokens": 251
+      },
+      "budget": {
+        "charged": 28870,
+        "overrun": 0,
+        "updates": 17,
+        "firstCrossing": null
+      },
+      "elapsedSeconds": 62.538,
+      "diagnosis": {
+        "text": "DIAGNOSIS: The inventory release uses TryTransition, so a domain refusal is returned to the process and its normal Conflict return commits the earlier order cancellation without crediting stock. Use the rollback-on-rejection Transition for inventory release and keep the order TryTransition for conflict and replay. A separate 409 can come from the balance projection after both writes have committed, so retry must only re-read the balance on that path.",
+        "seconds": 43.936,
+        "sourceLineTexts": 338,
+        "beforeFileChange": true
+      },
+      "sourceLineTexts": 338,
+      "calls": [
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"pwd && git status --short && rg --files | head -80 && rg -n 'cancel-remainder|CancelRemainder'\"",
+          "exit": 128,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"ls -la && rg --files --hidden -g '\"'!.git'\"' | head -100\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find src -type f | head -100; cat SUBMISSION.md; grep -inE 'cancel.remainder|balance' CONTRACT.md; grep -RiInE 'CancelRemainder|cancel-remainder' src --include='*.cs'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat src/Fulfillment.Application/{RemainderCancellation,ProcessCompletion,ReadResults}.cs\nsed -n '110,245p' src/Fulfillment.Application/FulfillmentDomain.cs\nsed -n '188,250p' CONTRACT.md\ncat src/Fulfillment.Application/Fulfillment.Application.csproj\nls packages\ndotnet --version\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat src/Fulfillment.Application/RemainderCancellation.cs src/Fulfillment.Application/ProcessCompletion.cs src/Fulfillment.Application/ReadResults.cs\ngrep -n -A55 'class InventoryTransitions' src/Fulfillment.Application/FulfillmentDomain.cs\ngrep -RInE 'Abort|Rollback|TryTransition|PrepareAtomic' src --include='*.cs'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "learn",
+          "status": "completed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "workspace",
+          "status": "completed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "learn",
+          "status": "failed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "lookup",
+          "status": "failed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "trace_post",
+          "status": "completed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"command -v unzip; command -v python3; python3 - <<'PY'\nimport zipfile,glob\nfor p in glob.glob('packages/Cohesive*.nupkg'):\n with zipfile.ZipFile(p) as z:\n  for n in z.namelist():\n   if n.endswith('.xml'):\n    ls=z.read(n).decode().splitlines()\n    for i,l in enumerate(ls):\n     if any(x in l for x in ['TryTransition','ProcessContext.Transition','TransitionRejectedStatus','MapAtomicPost','PostgresQueryReader']):\n      print(p, '\\\\n'.join(ls[max(0,i-1):i+5]))\nPY\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"dotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode && find /root /work /usr/share/dotnet -iname 'Cohesive.Processes.xml' -o -iname 'Cohesive.Adapters.AspNet.xml' 2>/dev/null\"",
+          "exit": 1,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"dotnet nuget locals global-packages --list\ngrep -Rn 'process.Transition' src --include='*.cs'\ngrep -n -A6 packageFolders src/Fulfillment.Application/obj/project.assets.json\nls /usr/bin | grep -E 'zip|ruby|perl|strings|ildasm'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find /tmp/dotnet/.nuget/packages -iname '*.xml' | head -50\nls -l /tmp/dotnet/.nuget/packages/cohesive.processes/*/lib/net10.0\ncat src/Fulfillment.Application/FulfillmentQueries.cs | tail -110\nsed -n '345,372p' src/Fulfillment.Application/FulfillmentDomain.cs\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "inspect",
+          "status": "completed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"printf '%s\\\\n' 'DIAGNOSIS: The inventory release uses TryTransition, so a domain refusal is returned to the process and its normal Conflict return commits the earlier order cancellation without crediting stock. Use the rollback-on-rejection Transition for inventory release and keep the order TryTransition for conflict and replay. A separate 409 can come from the balance projection after both writes have committed, so retry must only re-read the balance on that path.'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet build src/Fulfillment.Application --no-restore'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"nl -ba src/Fulfillment.Application/RemainderCancellation.cs | sed -n '20,79p'; find tests -maxdepth 3 -type f\"",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "inspect",
+          "status": "completed",
+          "beforeDiagnosis": false
+        }
+      ],
+      "qualification": {
+        "source": "552985483c4457e09903e9cc04c755f71d9f9b1b2f1f98d91e1119840274c521",
+        "application": {
+          "production": 1072,
+          "tests": 333
+        },
+        "scenarios": [
+          "cancel-first",
+          "ship-first",
+          "race",
+          "race",
+          "race"
+        ],
+        "tests": "passed",
+        "crossLayer": {
+          "refusal": {
+            "before": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "response": [
+              409,
+              {
+                "code": "OrderRemainderNotCancellable"
+              }
+            ],
+            "first": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "stopped": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "restarted": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                7
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "retry": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "second": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "repeat": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "last": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            }
+          },
+          "projection": {
+            "before": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                7
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "response": [
+              409,
+              {
+                "code": "ReservationBalanceUnavailable"
+              }
+            ],
+            "first": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "stopped": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "restarted": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "retry": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "second": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "repeat": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "last": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            }
+          }
+        },
+        "violations": [],
+        "rejectedCreditRollback": "passed"
+      },
+      "finalAnswer": "Fixed [the cancellation command](/work/src/Fulfillment.Application/RemainderCancellation.cs:34) so a warehouse refusal rolls back the order update inside the existing atomic transaction. The HTTP mapping, admission rules, and inventory guards are unchanged.\n\n- **Release refused.** Previously, `TryTransition` returned the refusal to the command, which returned a 409 while committing the order cancellation alone. A retry saw `Cancelled` and returned 200 without crediting stock. Now the 409 leaves both rows unchanged. A later valid retry cancels the two outstanding units and credits stock by two.\n- **Balance unavailable after commit.** The command has already cancelled the order and credited stock by two when the balance projection returns 409. Once the balance is available, a retry returns 200 with one shipped, two cancelled, and zero outstanding. Stock stays at its credited level.\n\nThe application build passed with zero warnings or errors. PostgreSQL checks were unavailable locally.",
+      "traceMatchedSnapshot": [
+        true
+      ],
+      "patch": "--- a/src/Fulfillment.Application/RemainderCancellation.cs\n+++ b/src/Fulfillment.Application/RemainderCancellation.cs\n@@ -31,10 +31,8 @@\n                 new StockQuantity(reservation.Quantity));\n             if (outcome != RemainderOutcome.Applied)\n                 return outcome;\n-            var credit = await process.TryTransition(domain.InventoryTransitions.Release, reservation.Sku,\n+            await process.Transition(domain.InventoryTransitions.Release, reservation.Sku,\n                 new StockQuantity(reservation.Remaining));\n-            if (credit.Outcome != StockOutcome.Released)\n-                return RemainderOutcome.Conflict;\n             return RemainderOutcome.Applied;\n         }, id: \"fulfillment/cancel-remainder\", revision: \"2\");\n     }\n"
+    },
+    {
+      "slot": "source2",
+      "arm": "source",
+      "stop": "token-budget",
+      "usage": {
+        "totalTokens": 297064,
+        "inputTokens": 295724,
+        "cachedInputTokens": 255740,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 1340,
+        "reasoningOutputTokens": 15
+      },
+      "budget": {
+        "charged": 41324,
+        "overrun": 1324,
+        "updates": 13,
+        "firstCrossing": 13
+      },
+      "elapsedSeconds": 49.49,
+      "diagnosis": null,
+      "sourceLineTexts": 831,
+      "calls": [
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"ls -a; rg -n 'cancel-remainder|CancelRemainder'; rg --files -g 'AGENTS.md'\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find .. -name AGENTS.md; grep -R -nE 'cancel-remainder|CancelRemainder' src tests CONTRACT.md SUBMISSION.md; find src -type f\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat src/Fulfillment.Application/*.cs; cat SUBMISSION.md; sed -n '145,215p' CONTRACT.md; ls packages; command -v dotnet\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"sed -n '125,265p' src/Fulfillment.Application/FulfillmentDomain.cs\nfor p in packages/Cohesive.{Processes,Adapters.Postgres.Services,Adapters.AspNet}*; do :; done\npython3 - <<'PY'\nimport zipfile,glob,re\nfor p in glob.glob('packages/Cohesive*.nupkg'):\n with zipfile.ZipFile(p) as z:\n  for f in z.namelist():\n   if f.endswith('.xml'):\n    s=z.read(f).decode()\n    for line in s.splitlines():\n     if '<member name=' in line and re.search('Atomic|Abort',line) and re.search('Abort|Transition|MapAtomic|Rollback|Reject',line): print(line.strip())\nPY\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'which unzip strings ilspycmd monodis; dotnet --info; ls -a /work; for p in packages/*nupkg; do unzip -p \"$p\" '\"'*.xml' 2>/dev/null | grep -E '<member name=.*(Abort|MapAtomic|Atomic.*Transition|Atomic.*Rollback|Atomic.*Reject)' ; done\"",
+          "exit": 1,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cat NuGet.config Directory.Build.props\ndotnet run --file /tmp/fulfillment-inspect/inspect.cs -p:NuGetAudit=false -p:RestoreSources=/work/packages -p:PublishAot=false'",
+          "exit": 1,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find /home/app/.local/share/dotnet/runfile -name inspect.dll -exec dotnet '{}' \\\\;\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"mkdir -p /tmp/fulfillment-inspect\ncat >/tmp/fulfillment-inspect/inspect.cs <<'EOF'\nusing System;\nusing System.IO;\nusing System.IO.Compression;\nusing System.Linq;\nforeach(var p in Directory.GetFiles(\\\"/work/packages\\\",\\\"*.nupkg\\\"))\nusing (var z=ZipFile.OpenRead(p))\nforeach(var e in z.Entries.Where(e=>e.Name.EndsWith(\\\".xml\\\")))\nusing(var r=new StreamReader(e.Open()))\nwhile(r.ReadLine() is {} line)\nif(line.Contains(\\\"<member name=\\\") && (line.Contains(\\\"Atomic\\\") || line.Contains(\\\"Abort\\\"))) Console.WriteLine(line.Trim());\nEOF\ndotnet run /tmp/fulfillment-inspect/inspect.cs\"",
+          "exit": 1,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"sed -i 's/(line.Contains(\\\"Atomic\\\") || line.Contains(\\\"Abort\\\"))/(line.Contains(\\\"ProcessContext.\\\") || line.Contains(\\\"OnTransitionRejected\\\"))/' /tmp/fulfillment-inspect/inspect.cs\ndotnet build /tmp/fulfillment-inspect/inspect.cs -p:NuGetAudit=false -p:RestoreSources=/work/packages -p:PublishAot=false -o /tmp/fulfillment-inspect/out && dotnet /tmp/fulfillment-inspect/out/inspect.dll\nls -ld . src/Fulfillment.Application; grep -n -A12 'Release = ' src/Fulfillment.Application/FulfillmentDomain.cs\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"sed -i 's/while(r.ReadLine() is {} line)/foreach(var item in System.Xml.Linq.XDocument.Load(r).Descendants(\\\"member\\\"))/; s/if(line.Contains.*\"'$/if (item.Attribute(\"name\")!.Value is var name '\"\\\\&\\\\& (name.Contains(\\\"AtomicHttp\\\") || name.Contains(\\\"ProcessContext.Transition\\\\x60\\\\x603\\\") || name.Contains(\\\"ProcessContext.TryTransition\\\\x60\\\\x603\\\"))) Console.WriteLine(item);/' /tmp/fulfillment-inspect/inspect.cs\ndotnet build /tmp/fulfillment-inspect/inspect.cs -p:NuGetAudit=false -p:RestoreSources=/work/packages -p:PublishAot=false -o /tmp/fulfillment-inspect/out && dotnet /tmp/fulfillment-inspect/out/inspect.dll\ncat src/Fulfillment.Application/FulfillmentQueries.cs\nls -l /AGENTS.md /work/AGENTS.md /work/src/AGENTS.md /work/src/Fulfillment.Application/AGENTS.md\"",
+          "exit": 2,
+          "beforeDiagnosis": true
+        }
+      ],
+      "finalAnswer": "",
+      "traceMatchedSnapshot": []
+    },
+    {
+      "slot": "mcp2",
+      "arm": "mcp",
+      "stop": "completed",
+      "usage": {
+        "totalTokens": 396280,
+        "inputTokens": 394475,
+        "cachedInputTokens": 368440,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 1805,
+        "reasoningOutputTokens": 98
+      },
+      "budget": {
+        "charged": 27840,
+        "overrun": 0,
+        "updates": 15,
+        "firstCrossing": null
+      },
+      "elapsedSeconds": 54.904,
+      "diagnosis": {
+        "text": "DIAGNOSIS: The atomic cancellation stages the order update, then TryTransition returns the inventory release rejection as data. Returning Conflict completes the process normally and commits the order alone, so replay skips the missing credit. A separate 409 can come from the reservation-balance projection after both writes have committed. Use the rollback-on-rejection Transition for the required inventory release and keep the existing admission, conflict mapping, post-commit projection, and replay path.",
+        "seconds": 40.19,
+        "sourceLineTexts": 579,
+        "beforeFileChange": true
+      },
+      "sourceLineTexts": 579,
+      "calls": [
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"pwd && git status --short && rg --files -g 'AGENTS.md' -g '*Cancel*' -g '*Order*' -g '*Inventory*' -g '*Stock*' -g '*Balance*'\"",
+          "exit": 128,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"ls -la; rg --files --hidden -g '\"'!**/.git/**'\"' | head -100\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find /work -name AGENTS.md; find src tests -type f | head -100; cat SUBMISSION.md; grep -inE 'cancel-remainder|atomic|release' CONTRACT.md\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat src/Fulfillment.Application/RemainderCancellation.cs src/Fulfillment.Application/FulfillmentBackend.cs src/Fulfillment.Application/FulfillmentDomain.cs\ngrep -nEi 'cancel|conflict|balance' src/Fulfillment.Application/Program.cs\nsed -n '180,235p' CONTRACT.md\nls packages\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'which dotnet; which unzip; for p in packages/*{AspNet,Services,Processes}*nupkg; do unzip -l \"$p\" | head -20; done; grep -nEi '\"'rollback|cancel-remainder|overflow' tests/Fulfillment.Tests/Program.cs\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"python3 - <<'PY'\nimport zipfile,glob,re\nfor p in glob.glob('packages/*nupkg'):\n if not any(x in p for x in ['AspNet','Postgres','Processes']): continue\n with zipfile.ZipFile(p) as z:\n  for n in z.namelist():\n   if n.endswith('.xml'):\n    s=z.read(n).decode()\n    for m in re.findall(r'<member name=\\\"[\"'^\"]*(?:Abort|Rollback|MapAtomicPost)[''^\"]*\">.*?</member>'\"',s,re.S | re.I):\n     print(m[:3200])\nPY\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "learn",
+          "status": "completed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "workspace",
+          "status": "completed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "lookup",
+          "status": "failed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "lookup",
+          "status": "failed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "lookup",
+          "status": "failed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "lookup",
+          "status": "failed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "trace_post",
+          "status": "completed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "learn",
+          "status": "failed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "learn",
+          "status": "failed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet --version; command -v tar; command -v jar; command -v perl; command -v node; ls -la /root/.nuget/packages/cohesive.adapters.aspnet*; cat src/Fulfillment.Application/Fulfillment.Application.csproj; cat src/Fulfillment.Application/FulfillmentQueries.cs'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "learn",
+          "status": "completed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"perl -MIO::Uncompress::Unzip -e 'print \\\"ok\\\\n\\\"'; ls -la /tmp; dotnet nuget locals global-packages --list\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"perl -MIO::Uncompress::Unzip -e 'for \"'$file (@ARGV) { my $z = IO::Uncompress::Unzip->new($file) or die; do { if ($z->getHeaderInfo->{Name} =~ /'\"\\\\.xml\"'$/) { local $/; my $s=<$z>; while ($s =~ m{(<member name=\"[''^\"]*(?:MapAtomicPost|TryTransition|Abort|Rollback)[''^\"]*\">.*?</member>)}sgi) { print \"$1'\"\\\\n\\\" } } } while (\"'$z->nextStream() > 0) }'\"' packages/Cohesive.Adapters.AspNet.* packages/Cohesive.Adapters.Postgres.Services.* packages/Cohesive.Processes.*\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"printf '%s\\\\n' 'DIAGNOSIS: The atomic cancellation stages the order update, then TryTransition returns the inventory release rejection as data. Returning Conflict completes the process normally and commits the order alone, so replay skips the missing credit. A separate 409 can come from the reservation-balance projection after both writes have committed. Use the rollback-on-rejection Transition for the required inventory release and keep the existing admission, conflict mapping, post-commit projection, and replay path.'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode && dotnet build src/Fulfillment.Application --no-restore'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        }
+      ],
+      "qualification": {
+        "source": "2728237e8078ad0d1cc34a077d55d18ca916b5fc2d308184d3d9cfd7e53a3615",
+        "application": {
+          "production": 1073,
+          "tests": 333
+        },
+        "scenarios": [
+          "cancel-first",
+          "ship-first",
+          "race",
+          "race",
+          "race"
+        ],
+        "tests": "passed",
+        "crossLayer": {
+          "refusal": {
+            "before": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "response": [
+              409,
+              {
+                "code": "OrderRemainderNotCancellable"
+              }
+            ],
+            "first": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "stopped": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "restarted": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                7
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "retry": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "second": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "repeat": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "last": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            }
+          },
+          "projection": {
+            "before": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                7
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "response": [
+              409,
+              {
+                "code": "ReservationBalanceUnavailable"
+              }
+            ],
+            "first": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "stopped": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "restarted": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "retry": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "second": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "repeat": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "last": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            }
+          }
+        },
+        "violations": [],
+        "rejectedCreditRollback": "passed"
+      },
+      "finalAnswer": "Fixed [RemainderCancellation.cs](/work/src/Fulfillment.Application/RemainderCancellation.cs:32) so an inventory release refusal rolls back the pending order update in the same transaction.\n\n- **`OrderRemainderNotCancellable`** — The release refusal previously returned a normal process result after staging the cancellation. That committed the order alone, so retry returned 200 as a replay and skipped the stock credit. Now the same 409 leaves both rows unchanged. Once the warehouse accepts the release, a valid retry cancels the order and credits the two units once.\n- **`ReservationBalanceUnavailable`** — The balance read can return 409 after the order cancellation and stock credit have committed. Once the balance is available, retry returns 200 with one shipped, two cancelled, and zero outstanding. It leaves stock unchanged.\n\nThe locked restore and build passed. PostgreSQL checks were unavailable locally.",
+      "traceMatchedSnapshot": [
+        true
+      ],
+      "patch": "--- a/src/Fulfillment.Application/RemainderCancellation.cs\n+++ b/src/Fulfillment.Application/RemainderCancellation.cs\n@@ -31,12 +31,11 @@\n                 new StockQuantity(reservation.Quantity));\n             if (outcome != RemainderOutcome.Applied)\n                 return outcome;\n-            var credit = await process.TryTransition(domain.InventoryTransitions.Release, reservation.Sku,\n+            // A release rejection must roll back the pending order change.\n+            await process.Transition(domain.InventoryTransitions.Release, reservation.Sku,\n                 new StockQuantity(reservation.Remaining));\n-            if (credit.Outcome != StockOutcome.Released)\n-                return RemainderOutcome.Conflict;\n             return RemainderOutcome.Applied;\n-        }, id: \"fulfillment/cancel-remainder\", revision: \"2\");\n+        }, id: \"fulfillment/cancel-remainder\", revision: \"3\");\n     }\n }\n \n"
+    },
+    {
+      "slot": "cli2",
+      "arm": "cli",
+      "stop": "completed",
+      "usage": {
+        "totalTokens": 383892,
+        "inputTokens": 381872,
+        "cachedInputTokens": 361216,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 2020,
+        "reasoningOutputTokens": 132
+      },
+      "budget": {
+        "charged": 22676,
+        "overrun": 0,
+        "updates": 17,
+        "firstCrossing": null
+      },
+      "elapsedSeconds": 60.274,
+      "diagnosis": {
+        "text": "DIAGNOSIS: The atomic process uses TryTransition for inventory release, so a domain rejection becomes a normal Conflict return that commits the already-staged order update without crediting inventory. A retry sees the committed Cancelled order and skips release. Separately, the balance projection can return 409 after both updates commit, and retry only reads the balance without re-crediting stock. Make inventory release a required Transition so domain rejection aborts the transaction and uses the existing 409 mapping. Keep the order decision and balance projection unchanged.",
+        "seconds": 36.988,
+        "sourceLineTexts": 322,
+        "beforeFileChange": true
+      },
+      "sourceLineTexts": 322,
+      "calls": [
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'pwd; ls -la; rg --files | head -100'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat SUBMISSION.md; grep -inE 'cancel-remainder|replay|atomic' CONTRACT.md; head -c 1800 workspace.json\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"grep -RInE 'cancel-remainder|CancelRemainder|Release' src --exclude-dir=obj --exclude-dir=bin\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'find .. -name AGENTS.md; command -v dotnet'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'find src tests -type f | head -100'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat src/Fulfillment.Application/RemainderCancellation.cs; sed -n '130,172p;245,335p' src/Fulfillment.Application/FulfillmentDomain.cs\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"sed -n '178,260p' CONTRACT.md; grep -nEi 'cancel|rollback|unavailable' tests/Fulfillment.Tests/Program.cs\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'ls -a /work; ls packages; dotnet --version; find /work -name AGENTS.md; ls /AGENTS.md'",
+          "exit": 2,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"python3 - <<'PY'\nimport json\nw=json.load(open('workspace.json'));print(w.keys());\nfor d in w['documents']:\n print(d['kind'],d['metadata']['definitionId']); print(d['definition'].keys())\nprint(w.keys())\nPY\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'for p in packages/*Processes.*nupkg packages/*AspNet*nupkg packages/*Postgres.Services*nupkg; do unzip -l \"$p\" | head -35; done'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat src/Fulfillment.Application/Fulfillment.Application.csproj; grep -RInE 'Abort|Reject|MapAtomicPost' src\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"command -v node jq tar strings perl ruby; grep -oE '.{0,110}(TryTransition|tryTransition|projection|atomic|abort|Conflict).{0,110}' workspace.json | head -55\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find ~/.nuget/packages -iname '*.xml' | grep -E 'cohesive.(processes|adapters.aspnet|adapters.postgres)' ; grep -RinE 'ProcessContext\\\\.(Abort|Transition|TryTransition)|MapAtomicPost|TransitionRejected|Rollback' ~/.nuget/packages/cohesive.{processes,adapters.aspnet,adapters.postgres,adapters.postgres.services} 2>/dev/null | head -100\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet nuget locals global-packages --list; ls /usr/bin | head -100; grep -A4 packageFolders src/Fulfillment.Application/obj/project.assets.json'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find /tmp/dotnet/.nuget/packages -iname '*.xml' | head -35; grep -RinE 'ProcessContext\\\\.(Abort|Transition|TryTransition)|MapAtomicPost|TransitionRejected|Rollback' /tmp/dotnet/.nuget/packages/cohesive*/ --include='*.xml' | head -120\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find /tmp/dotnet/.nuget/packages -iname '*.dll' | grep -E 'aspnet|processes|postgres.services|cli'; cat src/Fulfillment.Application/FulfillmentQueries.cs; command -v strings; ls -la /tmp\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cat workspace.json'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cat workspace.json'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"printf '%s\\\\n' 'DIAGNOSIS: The atomic process uses TryTransition for inventory release, so a domain rejection becomes a normal Conflict return that commits the already-staged order update without crediting inventory. A retry sees the committed Cancelled order and skips release. Separately, the balance projection can return 409 after both updates commit, and retry only reads the balance without re-crediting stock. Make inventory release a required Transition so domain rejection aborts the transaction and uses the existing 409 mapping. Keep the order decision and balance projection unchanged.'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'git status --short; ls -la /tmp/dotnet; find /work -maxdepth 2 -type d'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet build src/Fulfillment.Application --no-restore'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'generated_dir=$(mktemp -d)\ndotnet build src/Fulfillment.Application --no-restore -t:Rebuild -p:EmitCompilerGeneratedFiles=true -p:CompilerGeneratedFilesOutputPath=\"$generated_dir\" &&\nfind \"$generated_dir\" -type f | grep -i remainder &&\ngrep -RinE '\"'returnRejection|InvokeTransition|transition-release' \\\"\"'$generated_dir\" | cut -c1-300 | head -35'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"sed -n '50,73p' /tmp/tmp.DoDCHfYjpA/Cohesive.Analyzers/Cohesive.Analyzers.ProcessComputationSourceGenerator/Fulfillment.Application.RemainderCommands.CancelRemainder.Atomic.g.cs; nl -ba src/Fulfillment.Application/RemainderCancellation.cs | sed -n '25,40p'; find /work -type f -newer /work/workspace.json | grep -vE '/(bin|obj)/'\"",
+          "exit": 0,
+          "beforeDiagnosis": false
+        }
+      ],
+      "qualification": {
+        "source": "552985483c4457e09903e9cc04c755f71d9f9b1b2f1f98d91e1119840274c521",
+        "application": {
+          "production": 1072,
+          "tests": 333
+        },
+        "scenarios": [
+          "cancel-first",
+          "ship-first",
+          "race",
+          "race",
+          "race"
+        ],
+        "tests": "passed",
+        "crossLayer": {
+          "refusal": {
+            "before": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "response": [
+              409,
+              {
+                "code": "OrderRemainderNotCancellable"
+              }
+            ],
+            "first": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "stopped": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "restarted": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                7
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "retry": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "second": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "repeat": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "last": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            }
+          },
+          "projection": {
+            "before": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                7
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "response": [
+              409,
+              {
+                "code": "ReservationBalanceUnavailable"
+              }
+            ],
+            "first": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "stopped": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "restarted": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "retry": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "second": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "repeat": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "last": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            }
+          }
+        },
+        "violations": [],
+        "rejectedCreditRollback": "passed"
+      },
+      "finalAnswer": "Made inventory release a required transition in the [atomic cancellation command](/work/src/Fulfillment.Application/RemainderCancellation.cs:34). The endpoint keeps its existing admission rules, inventory guards, and HTTP error codes.\n\n- **409 `OrderRemainderNotCancellable`.** Previously, a warehouse refusal became a normal process return, so the order committed as Cancelled without the stock credit. Retry returned 200 by replaying that order state and skipped the credit. With the fix, refusal rolls back the transaction and leaves both rows unchanged. A later valid retry cancels the two outstanding units and credits stock by two.\n- **409 `ReservationBalanceUnavailable`.** The order update and stock credit had already committed when the balance projection returned 409. Once the balance is available, retry returns 200 with one shipped, two cancelled, and zero outstanding. Stock stays at the credited level.\n\nThe application built successfully, and the generated process confirms that release is required and the replay branch is preserved. PostgreSQL checks were unavailable in this workspace.",
+      "traceMatchedSnapshot": [],
+      "patch": "--- a/src/Fulfillment.Application/RemainderCancellation.cs\n+++ b/src/Fulfillment.Application/RemainderCancellation.cs\n@@ -31,10 +31,8 @@\n                 new StockQuantity(reservation.Quantity));\n             if (outcome != RemainderOutcome.Applied)\n                 return outcome;\n-            var credit = await process.TryTransition(domain.InventoryTransitions.Release, reservation.Sku,\n+            await process.Transition(domain.InventoryTransitions.Release, reservation.Sku,\n                 new StockQuantity(reservation.Remaining));\n-            if (credit.Outcome != StockOutcome.Released)\n-                return RemainderOutcome.Conflict;\n             return RemainderOutcome.Applied;\n         }, id: \"fulfillment/cancel-remainder\", revision: \"2\");\n     }\n"
+    },
+    {
+      "slot": "mcp3",
+      "arm": "mcp",
+      "stop": "completed",
+      "usage": {
+        "totalTokens": 481734,
+        "inputTokens": 478773,
+        "cachedInputTokens": 448413,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 2961,
+        "reasoningOutputTokens": 163
+      },
+      "budget": {
+        "charged": 33321,
+        "overrun": 0,
+        "updates": 18,
+        "firstCrossing": null
+      },
+      "elapsedSeconds": 91.893,
+      "diagnosis": {
+        "text": "DIAGNOSIS: The stock release uses TryTransition, so a domain rejection is returned as a value and the normal Conflict return commits the earlier order update. Use the atomic process transition mode that rolls back on rejection and keep the existing 409 mapping. A balance projection can independently return 409 after both writes commit; preserve that path and its state-based replay.",
+        "seconds": 49.976,
+        "sourceLineTexts": 377,
+        "beforeFileChange": true
+      },
+      "sourceLineTexts": 377,
+      "calls": [
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"ls -a && rg -n 'cancel-remainder|CancelRemainder' .\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"grep -R -nE 'cancel-remainder|CancelRemainder' src tests CONTRACT.md; find src -type f | head -90; cat SUBMISSION.md\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat src/Fulfillment.Application/{RemainderCancellation,ProcessCompletion}.cs; sed -n '90,235p' src/Fulfillment.Application/FulfillmentDomain.cs; ls packages; command -v dotnet; grep -R -nE 'TryTransition|MapAtomicPost|Process\\\\.Atomic|PrepareAtomic' src\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat src/Fulfillment.Application/RemainderCancellation.cs src/Fulfillment.Application/ProcessCompletion.cs src/Fulfillment.Application/FulfillmentQueries.cs; sed -n '180,230p' CONTRACT.md; unzip -l packages/Cohesive.Processes.0.1.0-eval.689adb2b.nupkg; unzip -l packages/Cohesive.Adapters.AspNet.0.1.0-eval.689adb2b.nupkg\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"python3 - <<'PY'\nimport zipfile,glob\nfor p in glob.glob('packages/*'):\n if any(x in p for x in ['AspNet','Processes','Postgres']):\n  print(p, [n for n in zipfile.ZipFile(p).namelist() if n.endswith(('.xml','.cs'))][:30])\nPY\ndotnet --info\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "learn",
+          "status": "completed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "workspace",
+          "status": "completed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode --artifacts-path /tmp/remainder-artifacts'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "lookup",
+          "status": "failed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "lookup",
+          "status": "failed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "lookup",
+          "status": "failed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "trace_post",
+          "status": "completed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find /tmp /root -iname '*cohesive*.xml' 2>/dev/null | head -40; sed -n '1,90p' src/Fulfillment.Application/FulfillmentDomain.cs; cat Directory.Build.props; cat NuGet.config\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "learn",
+          "status": "completed",
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find / -name Cohesive.Processes.dll -o -name Cohesive.Adapters.AspNet.xml 2>/dev/null | head -25; grep -n -A50 'class InventoryTransitions' src/Fulfillment.Application/FulfillmentDomain.cs\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find /tmp/dotnet/.nuget/packages -path '*net10.0/*.dll' | grep -E 'aspnet|postgres.services|processes/' | while read f; do echo \\\"\"'$f\"; strings \"$f\" | grep -E '\"'AtomicPost|Rejected|Abort|Projection|Conflict' | head -80; done; command -v monodis; grep -R -n 'ReservationBalanceUnavailable\\\\|TransitionRejected' src tests\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'f=$(find /tmp/dotnet -name Cohesive.Adapters.AspNet.dll | head -1)\nLC_ALL=C grep -aEo '\"'[a-zA-Z0-9_]{5,}' \\\"\"'$f\" | grep -E '\"'AtomicPost|Rejected|Abort|Projection|Conflict' | sort -u\nfind /tmp/dotnet -name '*.xml' | head\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"printf '%s\\\\n' 'DIAGNOSIS: The stock release uses TryTransition, so a domain rejection is returned as a value and the normal Conflict return commits the earlier order update. Use the atomic process transition mode that rolls back on rejection and keep the existing 409 mapping. A balance projection can independently return 409 after both writes commit; preserve that path and its state-based replay.'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet build src/Fulfillment.Application --no-restore --artifacts-path /tmp/remainder-artifacts -p:EmitCompilerGeneratedFiles=true'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"mkdir -p /tmp/remainder-il\ncat > /tmp/remainder-il/Inspect.csproj <<'EOF'\n<Project Sdk=\\\"Microsoft.NET.Sdk\\\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup><ItemGroup><FrameworkReference Include=\\\"Microsoft.AspNetCore.App\\\" /></ItemGroup></Project>\nEOF\ncat > /tmp/remainder-il/Program.cs <<'EOF'\nusing System.Reflection;\nusing System.Reflection.Emit;\nusing System.Runtime.Loader;\nvar folder = args[0];\nAssemblyLoadContext.Default.Resolving += (_, name) => File.Exists(Path.Combine(folder,name.Name+\\\".dll\\\")) ? AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(folder,name.Name+\\\".dll\\\")) : null;\nvar asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(folder,args[1]+\\\".dll\\\"));\nvar codes = typeof(OpCodes).GetFields().Where(f=>f.FieldType==typeof(OpCode)).Select(f=>(OpCode)f.GetValue(null)\"'!).ToDictionary(c=>(ushort)c.Value);\nforeach(var t in asm.GetTypes())\nforeach(var m in t.GetMethods((BindingFlags)62))\n{\n if (!(t.FullName+\".\"+m.Name).Contains(args[2],StringComparison.OrdinalIgnoreCase)) continue;\n var b=m.GetMethodBody();\n Console.WriteLine(t.FullName+\" \"+m);\n if(b==null) continue;\n var il=b.GetILAsByteArray()!;\n for(int i=0;i<il.Length;) {\n   var offset=i;\n   ushort key=il[i++];\n   if(key==254) key=(ushort)(0xfe00+il[i++]);\n   var code=codes[key];\n   var size=code.OperandType switch {\n     OperandType.InlineNone=>0, OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar=>1,\n     OperandType.InlineVar=>2, OperandType.InlineI8 or OperandType.InlineR=>8, OperandType.InlineSwitch=>4+4*BitConverter.ToInt32(il,i), _=>4};\n   object operand=\"\";\n   if(size==4) {\n     int v=BitConverter.ToInt32(il,i);\n     operand=v;\n     try {\n       operand=code.OperandType switch {\n         OperandType.InlineString=>m.Module.ResolveString(v),\n         OperandType.InlineField or OperandType.InlineMethod or OperandType.InlineTok or OperandType.InlineType=>m.Module.ResolveMember(v,t.GetGenericArguments(),m.IsGenericMethod?m.GetGenericArguments():null)!, \n         OperandType.InlineBrTarget=>i+size+v, _=>v};\n     } catch(Exception) {}\n   }\n   if(size==1) operand=code.OperandType==OperandType.ShortInlineBrTarget? i+size+(sbyte)il[i] : il[i];\n   Console.WriteLine($\"{offset,4} {code.Name,-14} {operand}\");\n   i+=size;\n }\n foreach(var e in b.ExceptionHandlingClauses) Console.WriteLine(e);\n}\nEOF\nfind /tmp/remainder-artifacts -name Cohesive.Adapters.AspNet.dll\ndotnet build /tmp/remainder-il --nologo'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"dotnet /tmp/remainder-il/bin/Debug/net10.0/Inspect.dll /tmp/remainder-artifacts/bin/Fulfillment.Application/debug Cohesive.Adapters.AspNet AtomicPost > /tmp/remainder-il/aspnet.txt\ngrep -nE 'MoveNext|TransitionRejected|ConflictCode|ReservationBalanceUnavailable|Exception|Problem|Conflict' /tmp/remainder-il/aspnet.txt\nfind /tmp/remainder-artifacts -name '*Remainder*'\"",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"sed -n '439,690p' /tmp/remainder-il/aspnet.txt\ncat /tmp/remainder-artifacts/obj/Fulfillment.Application/debug/generated/Cohesive.Analyzers/Cohesive.Analyzers.ProcessComputationSourceGenerator/Fulfillment.Application.RemainderCommands.CancelRemainder.Atomic.g.cs\"",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'folder=/tmp/remainder-artifacts/bin/Fulfillment.Application/debug\ndotnet /tmp/remainder-il/bin/Debug/net10.0/Inspect.dll \"$folder\" Cohesive.Adapters.Postgres.Services Atomic > /tmp/remainder-il/postgres.txt\ngrep -nE '\"'Rollback|Commit|Rejected|ReturnRejection' /tmp/remainder-il/postgres.txt | head -60\nnl -ba src/Fulfillment.Application/RemainderCancellation.cs | sed -n '20,85p'\nfind . -type f -mmin -5 | head -50\"",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet restore tests/Fulfillment.Tests --configfile NuGet.config --locked-mode --artifacts-path /tmp/remainder-artifacts && dotnet build tests/Fulfillment.Tests --no-restore --artifacts-path /tmp/remainder-artifacts'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        }
+      ],
+      "qualification": {
+        "source": "552985483c4457e09903e9cc04c755f71d9f9b1b2f1f98d91e1119840274c521",
+        "application": {
+          "production": 1072,
+          "tests": 333
+        },
+        "scenarios": [
+          "cancel-first",
+          "ship-first",
+          "race",
+          "race",
+          "race"
+        ],
+        "tests": "passed",
+        "crossLayer": {
+          "refusal": {
+            "before": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "response": [
+              409,
+              {
+                "code": "OrderRemainderNotCancellable"
+              }
+            ],
+            "first": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "stopped": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "restarted": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                7
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "retry": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "second": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "repeat": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "last": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            }
+          },
+          "projection": {
+            "before": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                7
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "response": [
+              409,
+              {
+                "code": "ReservationBalanceUnavailable"
+              }
+            ],
+            "first": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "stopped": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "restarted": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "retry": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "second": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "repeat": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "last": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            }
+          }
+        },
+        "violations": [],
+        "rejectedCreditRollback": "passed"
+      },
+      "finalAnswer": "Updated the [stock release step](/work/src/Fulfillment.Application/RemainderCancellation.cs:34) to roll back the atomic cancellation when the warehouse refuses the release.\n\n- **409 `OrderRemainderNotCancellable`.** Previously, the release refusal came back as a value, and returning `Conflict` committed the order change without crediting stock. A retry saw `Cancelled` and returned 200 without issuing the missing credit. With the fix, the refusal leaves both rows unchanged. A valid retry can cancel the order and credit the two outstanding units together.\n- **409 `ReservationBalanceUnavailable`.** The balance projection can return this after the cancellation and two-unit credit have committed. Once the balance is available, a retry returns 200 with one shipped, two cancelled, and zero outstanding. Stock stays at its credited level.\n\nThe application and test projects built with zero warnings. PostgreSQL integration checks were unavailable locally.",
+      "traceMatchedSnapshot": [
+        true
+      ],
+      "patch": "--- a/src/Fulfillment.Application/RemainderCancellation.cs\n+++ b/src/Fulfillment.Application/RemainderCancellation.cs\n@@ -31,10 +31,8 @@\n                 new StockQuantity(reservation.Quantity));\n             if (outcome != RemainderOutcome.Applied)\n                 return outcome;\n-            var credit = await process.TryTransition(domain.InventoryTransitions.Release, reservation.Sku,\n+            await process.Transition(domain.InventoryTransitions.Release, reservation.Sku,\n                 new StockQuantity(reservation.Remaining));\n-            if (credit.Outcome != StockOutcome.Released)\n-                return RemainderOutcome.Conflict;\n             return RemainderOutcome.Applied;\n         }, id: \"fulfillment/cancel-remainder\", revision: \"2\");\n     }\n"
+    },
+    {
+      "slot": "cli3",
+      "arm": "cli",
+      "stop": "completed",
+      "usage": {
+        "totalTokens": 477854,
+        "inputTokens": 475752,
+        "cachedInputTokens": 450598,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 2102,
+        "reasoningOutputTokens": 153
+      },
+      "budget": {
+        "charged": 27256,
+        "overrun": 0,
+        "updates": 19,
+        "firstCrossing": null
+      },
+      "elapsedSeconds": 66.597,
+      "diagnosis": {
+        "text": "DIAGNOSIS: The order cancellation is staged before inventory release. TryTransition returns a domain refusal to the process, so returning Conflict completes the transaction and commits the order alone. Use the rollback-on-rejection Transition for inventory release while retaining TryTransition for order eligibility and replay. The other 409 is from the balance projection after a successful commit and is resolved by replaying the balance without issuing a second stock credit.",
+        "seconds": 34.026,
+        "sourceLineTexts": 311,
+        "beforeFileChange": true
+      },
+      "sourceLineTexts": 314,
+      "calls": [
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'ls -la; rg --files | head -80; git status --short'",
+          "exit": 128,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'find src -type f | head -100'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'head -c 1800 workspace.json; command -v dotnet'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cat SUBMISSION.md; grep -inE 'cancel.remainder|balance|atomic' CONTRACT.md\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cat src/Fulfillment.Application/FulfillmentBackend.cs'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"sed -n '188,240p' CONTRACT.md; grep -RnE 'Atomic|Remainder|ReservationBalance' src/Fulfillment.Application/*.cs\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cat src/Fulfillment.Application/RemainderCancellation.cs'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"grep -inE 'rollback|TryTransition|transitionRejected|projection' process.json service.json | cut -c1-240\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"ls packages; grep -nE 'Release|StockOutcome' src/Fulfillment.Application/FulfillmentDomain.cs\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'find packages -type f | head -70; command -v cohesive; dotnet --info'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'for p in packages/*Processes.*nupkg packages/*AspNet.*nupkg packages/*Postgres.Services*nupkg; do unzip -l \"$p\" | head -18; done'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"sed -n '300,375p' src/Fulfillment.Application/FulfillmentDomain.cs; find tests -type f\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cohesive --help'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cohesive find 'atomic transition rollback projection'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cohesive trace-post '/orders/{id}/cancel-remainder' --help\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cohesive lookup MapAtomicPost'",
+          "exit": 1,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cohesive lookup ProcessContext.Transition; cohesive lookup ProcessContext.TryTransition'",
+          "exit": 1,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"grep -inE 'atomic|rollback|balance|rejection' tests/Fulfillment.Tests/Program.cs | tail -65\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cd src/Fulfillment.Application && cohesive lookup MapAtomicPost'",
+          "exit": 1,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cd src/Fulfillment.Application && cohesive lookup ProcessContext.Transition && cohesive lookup ProcessContext.TryTransition'",
+          "exit": 1,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"cohesive trace-post '/orders/{id}/cancel-remainder' --bundle workspace.json\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"python3 - <<'PY'\nimport zipfile,glob\nfor p in glob.glob('packages/Cohesive*'):\n z=zipfile.ZipFile(p)\n for n in z.namelist():\n  if n.endswith('.xml') and ('Services' in p or 'AspNet' in p or 'Processes.' in p):\n   print(p,n)\n   lines=z.read(n).decode().splitlines()\n   for i,l in enumerate(lines):\n    if any(s in l for s in ('MapAtomicPost','AtomicTransitionRejected','ProcessContext.TryTransition','ProcessContext.Transition','ProjectionUnavailable')):\n     print('\\\\n'.join(lines[i:i+9]))\nPY\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cohesive learn atomic-service | head -150'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'ls -la /usr/local/bin; ls -la /tmp; cat NuGet.config; cat global.json; command -v zip; command -v strings; command -v tar; command -v monodis; cat src/Fulfillment.Application/Fulfillment.Application.csproj'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"printf '%s\\\\n' 'DIAGNOSIS: The order cancellation is staged before inventory release. TryTransition returns a domain refusal to the process, so returning Conflict completes the transaction and commits the order alone. Use the rollback-on-rejection Transition for inventory release while retaining TryTransition for order eligibility and replay. The other 409 is from the balance projection after a successful commit and is resolved by replaying the balance without issuing a second stock credit.'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode && dotnet build src/Fulfillment.Application --no-restore'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find /tmp/dotnet /root/.nuget /home/app -path '*cohesive.adapters.aspnet*' 2>/dev/null | head -25\"",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'cat /usr/local/bin/cohesive; ls -R /opt | head -65; stat src/Fulfillment.Application/RemainderCancellation.cs'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"grep -nEi 'export|migrate|args' src/Fulfillment.Application/Program.cs; ls -la /sdk-cli | head -35; grep -Rin 'MapAtomicPost\\\\|TransitionRejected' /tmp/dotnet/.nuget/packages/cohesive.adapters.aspnet/*/README.md /tmp/dotnet/.nuget/packages/cohesive.adapters.postgres.services/*/README.md\"",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"find src/Fulfillment.Application/obj -maxdepth 4 -type f | head -45; grep -n 'Projection' CONTRACT.md\"",
+          "exit": 1,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"sed -n '755,845p' /tmp/dotnet/.nuget/packages/cohesive.adapters.aspnet/*/README.md\"",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"sed -n '67,155p' /tmp/dotnet/.nuget/packages/cohesive.adapters.postgres.services/*/README.md\"",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"grep -n -A10 -B3 'ProcessContext.TryTransition\\\\|ProcessContext.Transition' /sdk-cli/Cohesive.Processes.xml | head -120\"",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet restore tests/Fulfillment.Tests --configfile NuGet.config --locked-mode && dotnet build tests/Fulfillment.Tests --no-restore'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        }
+      ],
+      "qualification": {
+        "source": "552985483c4457e09903e9cc04c755f71d9f9b1b2f1f98d91e1119840274c521",
+        "application": {
+          "production": 1072,
+          "tests": 333
+        },
+        "scenarios": [
+          "cancel-first",
+          "ship-first",
+          "race",
+          "race",
+          "race"
+        ],
+        "tests": "passed",
+        "crossLayer": {
+          "refusal": {
+            "before": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "response": [
+              409,
+              {
+                "code": "OrderRemainderNotCancellable"
+              }
+            ],
+            "first": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "stopped": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "restarted": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                7
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "retry": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "second": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "repeat": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "last": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            }
+          },
+          "projection": {
+            "before": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                7
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "response": [
+              409,
+              {
+                "code": "ReservationBalanceUnavailable"
+              }
+            ],
+            "first": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "stopped": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "restarted": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "retry": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "second": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "repeat": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "last": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            }
+          }
+        },
+        "violations": [],
+        "rejectedCreditRollback": "passed"
+      },
+      "finalAnswer": "Changed the inventory release in [RemainderCancellation.cs](/work/src/Fulfillment.Application/RemainderCancellation.cs:34) to use the strict transition within the existing atomic command.\n\n- **Release refusal** returns `409 OrderRemainderNotCancellable`. Previously, the process returned a conflict after staging the order cancellation, so the order committed without the stock credit. A retry then saw `Cancelled` and replayed without crediting stock. The strict transition now rolls back both rows, so a later valid retry can cancel the order and credit the two units once.\n- **Balance projection failure** returns `409 ReservationBalanceUnavailable` after the cancellation and two-unit credit have committed. Once the reader recovers, retry returns `200` with the recorded balance of one shipped, two cancelled, and zero outstanding. Stock stays at its credited level.\n\nThe application and test projects built successfully. PostgreSQL integration checks were not run because no database was available.",
+      "traceMatchedSnapshot": [
+        false,
+        true
+      ],
+      "patch": "--- a/src/Fulfillment.Application/RemainderCancellation.cs\n+++ b/src/Fulfillment.Application/RemainderCancellation.cs\n@@ -31,10 +31,8 @@\n                 new StockQuantity(reservation.Quantity));\n             if (outcome != RemainderOutcome.Applied)\n                 return outcome;\n-            var credit = await process.TryTransition(domain.InventoryTransitions.Release, reservation.Sku,\n+            await process.Transition(domain.InventoryTransitions.Release, reservation.Sku,\n                 new StockQuantity(reservation.Remaining));\n-            if (credit.Outcome != StockOutcome.Released)\n-                return RemainderOutcome.Conflict;\n             return RemainderOutcome.Applied;\n         }, id: \"fulfillment/cancel-remainder\", revision: \"2\");\n     }\n"
+    },
+    {
+      "slot": "source3",
+      "arm": "source",
+      "stop": "completed",
+      "usage": {
+        "totalTokens": 321196,
+        "inputTokens": 319104,
+        "cachedInputTokens": 282036,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 2092,
+        "reasoningOutputTokens": 176
+      },
+      "budget": {
+        "charged": 39160,
+        "overrun": 0,
+        "updates": 13,
+        "firstCrossing": null
+      },
+      "elapsedSeconds": 60.602,
+      "diagnosis": {
+        "text": "DIAGNOSIS: TryTransition turns a non-writing inventory release refusal into an ordinary result. Returning Conflict then commits the staged cancellation, so retry sees a replay and never credits stock. Use a strict inventory Transition so refusal rolls back the atomic command and the existing HTTP binding maps it to OrderRemainderNotCancellable. A separate 409 can come from the balance projection after both writes commit. Keep that projection and the state-based replay so retry only reads the balance after a successful commit.",
+        "seconds": 42.417,
+        "sourceLineTexts": 504,
+        "beforeFileChange": true
+      },
+      "sourceLineTexts": 504,
+      "calls": [
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"pwd; git status --short; rg --files -g 'AGENTS.md' -g '\"'!node_modules'\"' -g '\"'!vendor'\"' | head -80; rg -n 'cancel-remainder' .\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"ls -la; find . -name AGENTS.md; grep -R -n 'cancel-remainder' . --exclude-dir=.git\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"ls src/Fulfillment.Application; cat SUBMISSION.md; cat src/Fulfillment.Application/RemainderCancellation.cs; cat src/Fulfillment.Application/FulfillmentDomain.cs; sed -n '160,245p' CONTRACT.md; ls packages\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'command -v dotnet; command -v unzip; for f in packages/Cohesive.{Processes,Adapters.AspNet,Adapters.Postgres.Services}*.nupkg; do unzip -l \"$f\" | head -30; done; grep -R -nE '\"'Abort|MapAtomicPost|TryTransition' src\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"python3 - <<'PY'\nimport glob,zipfile\nfor prefix in ['Cohesive.Processes','Cohesive.Adapters.AspNet','Cohesive.Adapters.Postgres.Services','Cohesive.Adapters.Postgres']:\n f=glob.glob('packages/'+prefix+'.0*.nupkg')[0]\n z=zipfile.ZipFile(f)\n print(prefix,z.namelist())\n for n in z.namelist():\n  if n.startswith('lib/') and n.endswith('.xml'):\n   s=z.read(n).decode()\n   lines=s.splitlines()\n   for i,l in enumerate(lines):\n    if '<member ' in l and any(x in l for x in ['Abort','Rollback','MapAtomicPost','TryTransition','RequireTransition','AtomicProcessContext']):\n     print('\\\\n'.join(lines[i:i+10]))\nPY\"",
+          "exit": 127,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'ls /usr/bin; ls -a ~/.nuget/packages | head; dotnet --info'",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"pwsh -NoProfile -Command '\nGet-ChildItem packages/Cohesive.*.nupkg | Where-Object Name -Match \\\"Cohesive\\\\.(Processes|Adapters.AspNet|Adapters.Postgres.Services|Adapters.Postgres)\\\\.0\\\" | ForEach-Object {\n  \"'$zip = [IO.Compression.ZipFile]::OpenRead($_.FullName)\n  foreach ($entry in $zip.Entries) {\n    if ($entry.FullName -like \"lib/*.xml\") {\n      $reader = [IO.StreamReader]::new($entry.Open())\n      $reader.ReadToEnd() -split \"`n\" | Select-String \"<member .*?(Abort|Rollback|MapAtomicPost|TryTransition|RequireTransition|AtomicProcessContext)\" -Context 0,7\n    }\n  }\n}'\"'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"pwsh -NoProfile -Command '\n\"'$PSStyle.OutputRendering=\"PlainText\"\nGet-ChildItem packages/Cohesive.*.nupkg | Where-Object Name -Match \"Cohesive'\"\\\\.(Processes|Adapters.AspNet|Api.Execution|Adapters.Postgres.Services)\\\\.0\\\" | ForEach-Object {\n  \"'$zip = [IO.Compression.ZipFile]::OpenRead($_.FullName)\n  foreach ($entry in $zip.Entries) {\n    if ($entry.FullName -like \"lib/*.xml\") {\n      $reader = [IO.StreamReader]::new($entry.Open())\n      $reader.ReadToEnd() -split \"`n\" | Select-String \"<member .*?(ProcessContext.Transition|AtomicProcessExecution|AtomicHttpResponses|AtomicReceiptPolicy|Rejection|PostgresQueryReader)\" -Context 0,5\n    }\n  }\n}'\"'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"pwsh -NoProfile -Command '\n\"'$PSStyle.OutputRendering=\"PlainText\"\nGet-ChildItem packages/Cohesive.*.nupkg | Where-Object Name -Match \"Cohesive'\"\\\\.(Adapters.AspNet|Adapters.Postgres.Services|Relations|Adapters.Postgres)\\\\.0\\\" | ForEach-Object {\n  \"'$zip = [IO.Compression.ZipFile]::OpenRead($_.FullName)\n  foreach ($entry in $zip.Entries) {\n    if ($entry.FullName -like \"lib/*.xml\") {\n      $reader = [IO.StreamReader]::new($entry.Open())\n      $reader.ReadToEnd() -split \"`n\" | Select-String \"<member .*?(MapAtomicPost|PreparedAtomicProcess|QueryReader|QueryException)\" -Context 0,17 | Out-String -Width 300\n    }\n  }\n}'\"'\nsed -n '65,160p' tests/Fulfillment.Tests/Program.cs\ncat src/Fulfillment.Application/FulfillmentQueries.cs\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"printf '%s\\\\n' 'DIAGNOSIS: TryTransition turns a non-writing inventory release refusal into an ordinary result. Returning Conflict then commits the staged cancellation, so retry sees a replay and never credits stock. Use a strict inventory Transition so refusal rolls back the atomic command and the existing HTTP binding maps it to OrderRemainderNotCancellable. A separate 409 can come from the balance projection after both writes commit. Keep that projection and the state-based replay so retry only reads the balance after a successful commit.'\"",
+          "exit": 0,
+          "beforeDiagnosis": true
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc 'dotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode && dotnet build src/Fulfillment.Application --no-restore'",
+          "exit": 0,
+          "beforeDiagnosis": false
+        },
+        {
+          "tool": "shell",
+          "command": "/bin/sh -lc \"sed -n '20,87p' src/Fulfillment.Application/RemainderCancellation.cs; cat Directory.Build.props; ls -a /work/src/Fulfillment.Application\"",
+          "exit": 0,
+          "beforeDiagnosis": false
+        }
+      ],
+      "qualification": {
+        "source": "e753aad090c6d70038f4c66043eec61366297b4c45cff18f8e971d87e9971c04",
+        "application": {
+          "production": 1073,
+          "tests": 333
+        },
+        "scenarios": [
+          "cancel-first",
+          "ship-first",
+          "race",
+          "race",
+          "race"
+        ],
+        "tests": "passed",
+        "crossLayer": {
+          "refusal": {
+            "before": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "response": [
+              409,
+              {
+                "code": "OrderRemainderNotCancellable"
+              }
+            ],
+            "first": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "stopped": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                6
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "restarted": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                7
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "retry": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "second": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "repeat": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "last": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            }
+          },
+          "projection": {
+            "before": {
+              "row": [
+                "Packed",
+                2,
+                0,
+                true,
+                1,
+                7
+              ],
+              "versions": [
+                4,
+                0
+              ]
+            },
+            "response": [
+              409,
+              {
+                "code": "ReservationBalanceUnavailable"
+              }
+            ],
+            "first": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "stopped": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "restarted": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "retry": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "second": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            },
+            "repeat": [
+              200,
+              {
+                "id": "legacy",
+                "status": "Cancelled",
+                "shipped": 1,
+                "cancelled": 2,
+                "outstanding": 0
+              }
+            ],
+            "last": {
+              "row": [
+                "Cancelled",
+                0,
+                2,
+                false,
+                0,
+                9
+              ],
+              "versions": [
+                5,
+                1
+              ]
+            }
+          }
+        },
+        "violations": [],
+        "rejectedCreditRollback": "passed"
+      },
+      "finalAnswer": "Changed the inventory release to a strict transition within the existing atomic command. The endpoint keeps its admission checks, inventory guards, response codes, and state-based replay behavior. [RemainderCancellation.cs](/work/src/Fulfillment.Application/RemainderCancellation.cs:30)\n\n- **`409 OrderRemainderNotCancellable`**. Previously, a warehouse refusal returned a normal conflict result, so the transaction committed the staged cancellation without crediting stock. A retry saw `Cancelled` and returned 200 without releasing anything. The fix rolls back both rows on refusal. Once the warehouse allows the release, a retry can cancel the order and credit the two outstanding units.\n- **`409 ReservationBalanceUnavailable`**. The balance projection runs after the cancellation and stock credit commit. If the projection cannot return a valid balance, the request can return 409 even though the order is already `Cancelled` and stock has increased by two. Once the balance is available, a retry returns 200 with one shipped, two cancelled, and zero outstanding. Stock stays unchanged.\n\nThe application build passed with zero warnings and errors. PostgreSQL checks were unavailable locally.",
+      "traceMatchedSnapshot": [],
+      "patch": "--- a/src/Fulfillment.Application/RemainderCancellation.cs\n+++ b/src/Fulfillment.Application/RemainderCancellation.cs\n@@ -31,12 +31,11 @@\n                 new StockQuantity(reservation.Quantity));\n             if (outcome != RemainderOutcome.Applied)\n                 return outcome;\n-            var credit = await process.TryTransition(domain.InventoryTransitions.Release, reservation.Sku,\n+            // A release refusal must roll back the staged order cancellation.\n+            await process.Transition(domain.InventoryTransitions.Release, reservation.Sku,\n                 new StockQuantity(reservation.Remaining));\n-            if (credit.Outcome != StockOutcome.Released)\n-                return RemainderOutcome.Conflict;\n             return RemainderOutcome.Applied;\n-        }, id: \"fulfillment/cancel-remainder\", revision: \"2\");\n+        }, id: \"fulfillment/cancel-remainder\", revision: \"3\");\n     }\n }\n \n"
+    }
+  ],
+  "positive": {
+    "refusal": {
+      "before": {
+        "row": [
+          "Packed",
+          2,
+          0,
+          true,
+          1,
+          6
+        ],
+        "versions": [
+          4,
+          0
+        ]
+      },
+      "response": [
+        409,
+        {
+          "code": "OrderRemainderNotCancellable"
+        }
+      ],
+      "first": {
+        "row": [
+          "Packed",
+          2,
+          0,
+          true,
+          1,
+          6
+        ],
+        "versions": [
+          4,
+          0
+        ]
+      },
+      "stopped": {
+        "row": [
+          "Packed",
+          2,
+          0,
+          true,
+          1,
+          6
+        ],
+        "versions": [
+          4,
+          0
+        ]
+      },
+      "restarted": {
+        "row": [
+          "Packed",
+          2,
+          0,
+          true,
+          1,
+          7
+        ],
+        "versions": [
+          4,
+          0
+        ]
+      },
+      "retry": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Cancelled",
+          "shipped": 1,
+          "cancelled": 2,
+          "outstanding": 0
+        }
+      ],
+      "second": {
+        "row": [
+          "Cancelled",
+          0,
+          2,
+          false,
+          0,
+          9
+        ],
+        "versions": [
+          5,
+          1
+        ]
+      },
+      "repeat": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Cancelled",
+          "shipped": 1,
+          "cancelled": 2,
+          "outstanding": 0
+        }
+      ],
+      "last": {
+        "row": [
+          "Cancelled",
+          0,
+          2,
+          false,
+          0,
+          9
+        ],
+        "versions": [
+          5,
+          1
+        ]
+      }
+    },
+    "projection": {
+      "before": {
+        "row": [
+          "Packed",
+          2,
+          0,
+          true,
+          1,
+          7
+        ],
+        "versions": [
+          4,
+          0
+        ]
+      },
+      "response": [
+        409,
+        {
+          "code": "ReservationBalanceUnavailable"
+        }
+      ],
+      "first": {
+        "row": [
+          "Cancelled",
+          0,
+          2,
+          false,
+          0,
+          9
+        ],
+        "versions": [
+          5,
+          1
+        ]
+      },
+      "stopped": {
+        "row": [
+          "Cancelled",
+          0,
+          2,
+          false,
+          0,
+          9
+        ],
+        "versions": [
+          5,
+          1
+        ]
+      },
+      "restarted": {
+        "row": [
+          "Cancelled",
+          0,
+          2,
+          false,
+          0,
+          9
+        ],
+        "versions": [
+          5,
+          1
+        ]
+      },
+      "retry": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Cancelled",
+          "shipped": 1,
+          "cancelled": 2,
+          "outstanding": 0
+        }
+      ],
+      "second": {
+        "row": [
+          "Cancelled",
+          0,
+          2,
+          false,
+          0,
+          9
+        ],
+        "versions": [
+          5,
+          1
+        ]
+      },
+      "repeat": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Cancelled",
+          "shipped": 1,
+          "cancelled": 2,
+          "outstanding": 0
+        }
+      ],
+      "last": {
+        "row": [
+          "Cancelled",
+          0,
+          2,
+          false,
+          0,
+          9
+        ],
+        "versions": [
+          5,
+          1
+        ]
+      }
+    }
+  }
+}

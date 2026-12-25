@@ -1,0 +1,57 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs
+@@ -17,4 +17,5 @@
+ public sealed partial class PostgresPersistenceRegistration
+ {
++    public static readonly AsyncLocal<long[]> PreviewBytes = new();
+     static ProcessOperationResult CreationConflict(ExecutionNodeId node) =>
+         ProcessOperationResult.Failed(new("processes.atomic.conflict", DiagnosticSeverity.Error,
+@@ -236,5 +237,8 @@
+             try
+             {
++                var marks = PreviewBytes.Value;
++                var start = GC.GetAllocatedBytesForCurrentThread();
+                 if (Project(input) is not { } items) return null;
++                if (marks != null) marks[0] = GC.GetAllocatedBytesForCurrentThread()-start;
+                 for (var i = 0; i < items.Length; i++)
+                 {
+@@ -246,4 +250,5 @@
+                     items[i] = argument with { Prepared = evaluated };
+                 }
++                if (marks != null) marks[4] = GC.GetAllocatedBytesForCurrentThread()-start;
+                 return new(this, activation, items);
+             }
+@@ -261,4 +266,5 @@
+             var preview = session.Upcoming;
+             session.Upcoming = null;
++            if (preview != null && PreviewBytes.Value is { } marks) marks[5]++;
+             var arguments = preview is { } ready && ready.Batch == this && ready.Activation == invocation.Activation
+                 ? ready.Items : Project(session.Input);
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresLocalTransaction.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresLocalTransaction.cs
+@@ -276,4 +276,5 @@
+             string partition, string id, CompiledTransitionPlan plan, PortableValue input, ActivationId invocation)
+         {
++            var start = GC.GetAllocatedBytesForCurrentThread();
+             var decision = TransitionReferenceInterpreter.DecideCreation(plan, invocation, input);
+             if (!decision.Emissions.IsEmpty)
+@@ -282,4 +283,5 @@
+                 return (decision, null);
+
++            var decided = GC.GetAllocatedBytesForCurrentThread();
+             var candidate = TransitionStateProjector.ApplyToEntity(repository.EntityDefinition, id, decision).Snapshot;
+             // ApplyToEntity creates absent subjects at version zero. Never discard
+@@ -287,5 +289,13 @@
+             if (candidate.Version != 0)
+                 throw new InvalidOperationException("Local creation requires an initial observation version of zero.");
++            var projected = GC.GetAllocatedBytesForCurrentThread();
+             repository.ValidateLocalWrite(partition, new(candidate));
++            if (PostgresPersistenceRegistration.PreviewBytes.Value is { } marks)
++            {
++                marks[1] += decided-start;
++                marks[2] += projected-decided;
++                marks[3] += GC.GetAllocatedBytesForCurrentThread()-projected;
++                marks[6]++;
++            }
+             return (decision, candidate);
+         }

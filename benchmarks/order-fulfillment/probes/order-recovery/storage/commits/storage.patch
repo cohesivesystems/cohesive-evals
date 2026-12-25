@@ -1,0 +1,114 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStore.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStore.cs
+@@ -282,4 +282,5 @@
+         var loaded = root is null ? null
+             : await LoadAggregateAsync(execute, instanceId, root, cancellationToken).ConfigureAwait(false);
++        CommitClock.Mark("readRootAndPages");
+         var reference = loaded is null
+             ? new InMemoryProcessDurableStore()
+@@ -289,4 +290,5 @@
+         var providerNow = await ReadProviderNowAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+         var providerContext = context with { TimeProvider = new FixedTimeProvider(providerNow) };
++        CommitClock.Mark("restoreAndClock");
+         var result = await operation(reference, providerContext).ConfigureAwait(false);
+         var replacement = reference.CaptureDocument().Aggregates;
+@@ -317,6 +319,9 @@
+         }
+
++        CommitClock.Mark("capture");
+         var paged = PostgresProcessDurableStorePaging.Page(replacement[0], options);
++        CommitClock.Mark("page");
+         await PersistMissingPagesAsync(execute, paged, cancellationToken).ConfigureAwait(false);
++        CommitClock.Mark("writePages");
+         var stored = await execute(
+                 root is null
+@@ -325,4 +330,5 @@
+                 cancellationToken)
+             .ConfigureAwait(false);
++        CommitClock.Mark("writeRoot");
+         if (stored.Rows.Length != 1)
+             throw new PostgresProcessDurableStoreConcurrencyException(instanceId);
+--- a/src/Cohesive.Storage/Processes/InMemoryProcessDurableStore.cs
++++ b/src/Cohesive.Storage/Processes/InMemoryProcessDurableStore.cs
+@@ -422,4 +422,5 @@
+                 }
+
++                CommitClock.Mark("preconditions");
+                 if (!IsValidSuccessor(aggregate.Checkpoint, commit.Checkpoint))
+                 {
+@@ -427,4 +428,5 @@
+                 }
+
++                CommitClock.Mark("closure");
+                 if (!TryApplyLocalMutations(
+                         aggregate,
+@@ -436,4 +438,5 @@
+                 }
+
++                CommitClock.Mark("localMutations");
+                 var revision = aggregate.Revision.Next();
+                 var updated = aggregate with
+@@ -450,5 +453,7 @@
+                         new(commit.IntentFingerprint, updated.Snapshot()))
+                 };
++                CommitClock.Mark("receipt");
+                 Publish(instanceId, ProcessStoreMutationKind.AggregateCommit, updated);
++                CommitClock.Mark("publish");
+                 return Task.FromResult(Result(ProcessStoreMutationDisposition.Applied, updated));
+             }
+@@ -569,12 +574,20 @@
+             || current.CreatedAtUtc != replacement.CreatedAtUtc
+             || replacement.UpdatedAtUtc < current.UpdatedAtUtc
++            || CommitClock.Mark("identity")
+             || !IsContinuationSuccessor(current, replacement)
++            || CommitClock.Mark("continuation")
+             || !IsControlSuccessor(current.Control, replacement.Control)
++            || CommitClock.Mark("control")
+             || !IsCanonicalPrefix(current.Activations, replacement.Activations)
++            || CommitClock.Mark("activations")
+             || !IsOperationReceiptSuccessor(current.Operations, replacement.Operations)
++            || CommitClock.Mark("operations")
+             || !IsInboxSuccessor(current.Inbox, replacement.Inbox)
+             || FailsToClosePendingInboxOnAttemptReplacement(current, replacement)
++            || CommitClock.Mark("inbox")
+             || !IsEmissionSuccessor(current.Emissions, replacement.Emissions)
++            || CommitClock.Mark("emissions")
+             || !IsDurableOperationSuccessor(current.DurableOperations, replacement.DurableOperations)
++            || CommitClock.Mark("durableOperations")
+             || AppendsPhysicalAttemptAcrossBlockedControlCut(current, replacement)
+             || AppendsEvidenceToClosedAttempt(current, replacement))
+@@ -1308,2 +1321,34 @@
+     internal ProcessStoreCrashContext Context { get; } = context;
+ }
++
++// Diagnostic only. The worker enforces one outstanding store call.
++public static class CommitClock
++{
++    static long start;
++    static long bytes;
++    static readonly List<object> Phases = [];
++
++    public static void Start()
++    {
++        bytes = GC.GetTotalAllocatedBytes(true);
++        start = System.Diagnostics.Stopwatch.GetTimestamp();
++    }
++
++    public static bool Mark(string name)
++    {
++        if (start == 0) return false;
++        long elapsed = System.Diagnostics.Stopwatch.GetTimestamp() - start;
++        long allocated = GC.GetTotalAllocatedBytes(true) - bytes;
++        Phases.Add(new { name, elapsed, allocated });
++        Start();
++        return false;
++    }
++
++    public static object[] Take()
++    {
++        start = 0;
++        var result = Phases.ToArray();
++        Phases.Clear();
++        return result;
++    }
++}

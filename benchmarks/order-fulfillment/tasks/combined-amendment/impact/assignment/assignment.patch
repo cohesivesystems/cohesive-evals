@@ -1,0 +1,53 @@
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -1,4 +1,5 @@
+ using System.Security.Claims;
++using Cohesive.Integrations.Authoring;
+ using Cohesive.Transitions.Execution;
+ using Cohesive.Adapters.Postgres;
+ using Cohesive.Api.Execution.Services;
+@@ -51,7 +52,9 @@
+
+     void MapDelivery(WebApplication app, PostgresPersistenceRegistration persistence)
+     {
+-        var preview = OfflineTransition.Prepare(assign);
++        var preview = OfflineTransition.Prepare(assign).WhenChanged(
++            order => order.Warehouse, domain.Intake.Event<WarehouseChange>(),
++            (before, after) => new WarehouseChange(before.Partner, before.Warehouse, after.Warehouse));
+         var orders = persistence.Repository(domain.Intake);
+         var decisions = persistence.Repository(domain.Decisions);
+         var reschedule = persistence.PrepareAtomic(RescheduleOrder, new("fulfillment", Partition),
+@@ -84,7 +87,7 @@
+             return row is null ? Results.NotFound() : Results.Ok(Explain(row));
+         });
+         var fulfillment = persistence.Repository(domain.Orders);
+-        var planner = new AmendmentPlanner(Policy.Load(app.Configuration), domain.Intake);
++        var planner = new AmendmentPlanner(Policy.Load(app.Configuration), preview.Subscribe);
+         app.MapGet("/orders/{id}/warehouse/decisions/{revision:int}/preview",
+             (string id, int revision, ClaimsPrincipal user, OperationContext context) =>
+                 Review(id, revision, user, context, includeImpact: false));
+@@ -101,7 +103,7 @@
+             if (order is null) return Results.NotFound();
+
+             var edit = new WarehouseEdit(id, skipped.Requested, user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+-            var result = preview.Execute(order, edit, new("warehouse/preview"));
++            var (result, move) = preview.Execute(order, edit, new("warehouse/preview"));
+             if (!result.IsAccepted || !result.Outcome) return Results.Conflict();
+
+             var before = AssignmentOf(order);
+@@ -111,13 +114,13 @@
+                 orderId = id, order.Partner, order.ExternalId,
+                 decisionRevision = revision, currentRevision = order.Revision,
+                 decision = Explain(skipped), before, after,
+-                warehouseChanged = before.Warehouse != after.Warehouse,
++                warehouseChanged = move is not null,
+                 ownerChanged = before.ProtectedBy != after.ProtectedBy
+             };
+             if (!includeImpact) return Results.Ok(assignment);
+             var live = await fulfillment.TryGetEntity(context, id, new(partitionKey: Partition));
+             if (live is null) return Results.NotFound();
+-            return Results.Ok(planner.Plan(assignment, order, live.Remaining, after));
++            return Results.Ok(planner.Plan(assignment, live.Remaining, move));
+         }
+
+         app.MapPost("/orders/{id}/delivery", async (string id, Reschedule input, OperationContext context) =>

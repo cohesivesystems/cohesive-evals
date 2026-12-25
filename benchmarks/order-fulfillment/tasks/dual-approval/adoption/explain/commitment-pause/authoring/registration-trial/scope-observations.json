@@ -1,0 +1,111 @@
+{
+  "1-source": {
+    "requests": [
+      {
+        "port": 5089,
+        "expected": 409,
+        "policies": [
+          "local|t"
+        ]
+      },
+      {
+        "port": 5088,
+        "expected": 409,
+        "policies": [
+          "local|t"
+        ]
+      },
+      {
+        "port": 5090,
+        "expected": 202,
+        "policies": [
+          "local|t"
+        ]
+      }
+    ],
+    "result": {
+      "kind": "behavioral",
+      "assertion": "reserve.202",
+      "expected": [
+        202,
+        null
+      ],
+      "observed": [
+        409,
+        null
+      ]
+    }
+  },
+  "1-cli": {
+    "requests": [
+      {
+        "port": 5089,
+        "expected": 409,
+        "policies": [
+          "local|t"
+        ]
+      },
+      {
+        "port": 5088,
+        "expected": 409,
+        "policies": [
+          "local|t"
+        ]
+      },
+      {
+        "port": 5090,
+        "expected": 202,
+        "policies": [
+          "local|t"
+        ]
+      },
+      {
+        "port": 5088,
+        "expected": 202,
+        "policies": [
+          "local|f"
+        ]
+      }
+    ],
+    "result": {
+      "kind": "passed"
+    }
+  },
+  "2-source": {
+    "requests": [
+      {
+        "port": 5089,
+        "expected": 409,
+        "policies": [
+          "local|t"
+        ]
+      },
+      {
+        "port": 5088,
+        "expected": 409,
+        "policies": [
+          "local|t"
+        ]
+      },
+      {
+        "port": 5090,
+        "expected": 202,
+        "policies": [
+          "local|t"
+        ]
+      }
+    ],
+    "result": {
+      "kind": "behavioral",
+      "assertion": "reserve.202",
+      "expected": [
+        202,
+        null
+      ],
+      "observed": [
+        409,
+        null
+      ]
+    }
+  }
+}

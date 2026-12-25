@@ -1,6 +1,9 @@
 # Cohesive evaluations
 
-New to order fulfillment? [Follow one held order from reservation through cancellation](cross-layer/order-fulfillment/DOMAIN.md).
+Start with the [benchmark layout](benchmarks/README.md), the [shared harness](cohesive_evals/harness/README.md)
+or the [SDK discovery experiment](experiments/sdk-discovery-v1.json).
+
+New to order fulfillment? [Follow one held order from reservation through cancellation](benchmarks/order-fulfillment/domain/DOMAIN.md).
 
 This repository contains controlled evaluations of whether Cohesive's semantic
 representations help a coding agent make correct software changes. It keeps the
@@ -8,9 +11,9 @@ experimental protocol, matched application fixtures, private scoring oracles,
 runner, and run evidence together without making any one evaluation a general
 claim about Cohesive.
 
-**December 2026.** The [fulfillment task graph](cross-layer/order-fulfillment/TASK-GRAPH.md) covers 22 development tasks.
-The [obligation graph](cross-layer/order-fulfillment/OBLIGATION-GRAPH.md) explains which behaviors depend on each other.
-The [scoring guide](cross-layer/order-fulfillment/scoring/README.md) summarizes 66 author sessions. The pilot is for calibration.
+**December 2026.** The [fulfillment task graph](benchmarks/order-fulfillment/sequences/TASK-GRAPH.md) covers 22 development tasks.
+The [obligation graph](benchmarks/order-fulfillment/sequences/OBLIGATION-GRAPH.md) explains which behaviors depend on each other.
+The [scoring guide](benchmarks/order-fulfillment/scoring/README.md) summarizes 66 author sessions. The pilot is for calibration.
 A scored comparison requires a frozen SDK, qualified graders and fresh runs.
 
 New to the terminology? See the [evaluation glossary](GLOSSARY.md) for short
@@ -25,7 +28,7 @@ candidate evaluation measures.
 | Pilot | Question | Status |
 |---|---|---|
 | [Relations](relations/protocol.md) | Can a single small change be compared fairly between idiomatic C# and `Cohesive.Relations`? | Protocol v0.1 and oracle approved; oracle qualified; runner validated without an agent. Baseline/oracle freeze, agent driving, calibration, and runs pending. |
-| [Order fulfillment](cross-layer/order-fulfillment/protocol.md) | Does Cohesive help preserve interacting obligations, and does that change after accumulated evolution? | Protocol defined, not frozen. G0 fixtures and E1–E3 references (G1–G3) implemented and qualified in both conditions. Independent conventional review, hold/review-marker references and oracle qualification, acceptance-breadth review, campaign admission, calibration, and runs pending. |
+| [Order fulfillment](benchmarks/order-fulfillment/protocol.md) | Does Cohesive help preserve interacting obligations, and does that change after accumulated evolution? | Protocol defined, not frozen. G0 fixtures and E1–E3 references (G1–G3) implemented and qualified in both conditions. Independent conventional review, hold/review-marker references and oracle qualification, acceptance-breadth review, campaign admission, calibration, and runs pending. |
 
 ### Relations
 
@@ -45,19 +48,19 @@ fixture; cross-layer runner integration follows separately.
 The broader pilot compares an order-hold change (H) with an informational
 review-marker control (L) at fresh (G0) and aged (G3) checkpoints, using quantity
 limits (E1), cancellation (E2), and inventory quarantine (E3) as the evolution
-sequence. The [matched G0 fixtures](cross-layer/order-fulfillment/README.md) pass
+sequence. The [matched G0 fixtures](benchmarks/order-fulfillment/README.md) pass
 52 shared HTTP checks per condition. Each evolution step has reference solutions
 in both conditions, cumulative checks of earlier obligations, and application-defect
 qualification.
 
 Supporting work, outside the scored matrix:
 
-- [Durability qualification](cross-layer/order-fulfillment/durability/README.md):
+- [Durability qualification](benchmarks/order-fulfillment/durability/README.md):
   recovery and invariant checks under controlled worker crashes.
-- [Portable-validation probes](cross-layer/order-fulfillment/probes/portable-validation/protocol.md):
+- [Portable-validation probes](benchmarks/order-fulfillment/probes/portable-validation/protocol.md):
   single-item/batch validation reuse (PV1) followed by a shared request ID length
   rule (PV2), each with references and qualification.
-- [Typed input validation](cross-layer/order-fulfillment/probes/portable-validation/typed-input/README.md)
+- [Typed input validation](benchmarks/order-fulfillment/probes/portable-validation/typed-input/README.md)
   exercises the same request ID limit using Cohesive's model constraints after PV2.
 
 Shared MV1 tooling and adapter contracts are documented in
@@ -72,7 +75,7 @@ relations/
 ├── oracle/                      # maintainer-only
 ├── runner/
 └── results/
-cross-layer/order-fulfillment/
+benchmarks/order-fulfillment/
 ├── protocol.md
 ├── conditions/                  # G0 conventional and cohesive starting applications
 ├── verification/                # shared HTTP checks and invariant sequences

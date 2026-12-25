@@ -1,0 +1,136 @@
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -1,4 +1,5 @@
+ import { parseBody } from "./input.js";
++import { registerShippable, rebuildShippable } from "./shippable.js";
+ import { registerCatalog } from "./catalog.js";
+ import { registerFulfillment } from "./fulfillment.js";
+ import { seed } from "./seed.js";
+@@ -11,12 +12,14 @@
+ if (process.argv[2] === "--seed") {
+   await seed(db, process.argv[3]);
+   await install(db);
++  await rebuildShippable(db, true);
+   await db.end();
+   process.exit(0);
+ }
+ 
+ await install(db);
+-if (process.argv[2] === "--migrate") {
++if (process.argv[2] === "--migrate" || process.argv[2] === "--resync-shippable") {
++  await rebuildShippable(db, process.argv[2] === "--migrate");
+   await db.end();
+   process.exit(0);
+ }
+@@ -41,6 +44,7 @@
+ });
+ app.setNotFoundHandler((_, reply) => reply.code(404).send());
+ registerCatalog(app, db);
++registerShippable(app, db);
+ registerFulfillment(app, db);
+ 
+ function conflict(action: string, status: string) {
+--- /dev/null
++++ b/src/shippable.ts
+@@ -0,0 +1,101 @@
++import type { FastifyInstance } from "fastify";
++import pg from "pg";
++
++function quantity(row: "NEW" | "source") {
++  return `CASE WHEN ${row}.status <> 'Packed' THEN 0
++               WHEN ${row}.shipping_hold THEN ${row}.released
++               ELSE ${row}.remaining END`;
++}
++
++export async function rebuildShippable(db: pg.Pool, migrate: boolean) {
++  const connection = await db.connect();
++  try {
++    await connection.query("BEGIN ISOLATION LEVEL READ COMMITTED");
++    const { rows: [source] } = await connection.query<{ schema: string }>(`
++      SELECT n.nspname AS schema
++      FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
++      WHERE c.oid = pg_catalog.to_regclass('orders')
++    `);
++    if (!source) throw Error("The orders table must exist before publishing shippable quantities");
++    const schema = pg.escapeIdentifier(source.schema);
++    const orders = `${schema}.orders`;
++    const published = `${schema}.order_shippable`;
++    const publishChange = `${schema}.publish_order_shippable`;
++
++    // Serialize rebuilds with each other and with source writes, before touching the projection.
++    const sourceLock = migrate ? "ACCESS EXCLUSIVE" : "SHARE ROW EXCLUSIVE";
++    await connection.query(`LOCK TABLE ${orders} IN ${sourceLock} MODE`);
++    if (migrate) {
++      await connection.query(`
++        ALTER TABLE ${orders} ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0
++          CHECK (released >= 0 AND released <= remaining AND (shipping_hold OR released = 0))
++      `);
++    }
++    await connection.query(`
++      CREATE TABLE IF NOT EXISTS ${published} (
++        order_id text COLLATE "C" PRIMARY KEY,
++        quantity integer NOT NULL CHECK (quantity >= 0)
++      );
++      LOCK TABLE ${published} IN SHARE ROW EXCLUSIVE MODE;
++    `);
++    if (migrate) {
++      await connection.query(`
++        CREATE OR REPLACE FUNCTION ${publishChange}() RETURNS trigger
++          LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
++        AS $publish$
++        BEGIN
++          IF TG_OP = 'TRUNCATE' THEN
++            DELETE FROM ${published};
++            RETURN NULL;
++          END IF;
++
++          IF TG_OP = 'DELETE' OR (TG_OP = 'UPDATE' AND OLD.id <> NEW.id) THEN
++            DELETE FROM ${published} WHERE order_id = OLD.id;
++          END IF;
++
++          IF TG_OP <> 'DELETE' THEN
++            INSERT INTO ${published} AS existing (order_id, quantity)
++            VALUES (NEW.id, ${quantity("NEW")})
++            ON CONFLICT (order_id) DO UPDATE SET quantity = EXCLUDED.quantity
++            WHERE existing.quantity IS DISTINCT FROM EXCLUDED.quantity;
++          END IF;
++          RETURN NULL;
++        END;
++        $publish$;
++        REVOKE EXECUTE ON FUNCTION ${publishChange}() FROM PUBLIC;
++
++        DROP TRIGGER IF EXISTS publish_order_shippable_row ON ${orders};
++        CREATE TRIGGER publish_order_shippable_row AFTER INSERT OR UPDATE OR DELETE ON ${orders}
++          FOR EACH ROW EXECUTE FUNCTION ${publishChange}();
++        DROP TRIGGER IF EXISTS publish_order_shippable_truncate ON ${orders};
++        CREATE TRIGGER publish_order_shippable_truncate AFTER TRUNCATE ON ${orders}
++          FOR EACH STATEMENT EXECUTE FUNCTION ${publishChange}();
++      `);
++    }
++    await connection.query(`
++      INSERT INTO ${published} AS existing (order_id, quantity)
++      SELECT source.id, ${quantity("source")} FROM ${orders} AS source
++      ON CONFLICT (order_id) DO UPDATE SET quantity = EXCLUDED.quantity
++      WHERE existing.quantity IS DISTINCT FROM EXCLUDED.quantity;
++
++      DELETE FROM ${published} AS existing
++      WHERE NOT EXISTS (SELECT 1 FROM ${orders} AS source WHERE source.id = existing.order_id);
++    `);
++    await connection.query("COMMIT");
++  } catch (error) {
++    await connection.query("ROLLBACK");
++    throw error;
++  } finally {
++    connection.release();
++  }
++}
++
++export function registerShippable(app: FastifyInstance, db: pg.Pool) {
++  app.get<{ Params: { id: string } }>("/orders/:id/shippable", async (request, reply) => {
++    const { rows: [published] } = await db.query<{ orderId: string; quantity: number }>(
++      'SELECT order_id AS "orderId", quantity FROM order_shippable WHERE order_id = $1',
++      [request.params.id]
++    );
++    return published ?? reply.code(404).send();
++  });
++}

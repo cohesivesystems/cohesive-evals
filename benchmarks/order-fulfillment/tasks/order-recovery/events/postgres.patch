@@ -1,0 +1,12 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -155,7 +155,6 @@
+         app.MapPost("/orders/{id}/cancel-remainder", (string id, [FromServices] OperationContext context, CancellationToken ct) =>
+             CancelRemainder(id, context, ct));
+-        app.MapGet("/orders/{id}/shipping", async (string id) =>
+-            await orders.TryGetEntity(Context(), id, new(partitionKey: FulfillmentStoragePolicy.LocalPartition)) is { } order
+-                ? Results.Ok(ShippingState.From(order)) : Results.NotFound());
++        app.MapGet("/orders/{id}/shipping", (string id, CancellationToken ct) =>
++            ShippingRead.FromStream(database, id, ct));
+ 
+         app.MapEntityApi<Order>(domain.Orders.Definition, orders, FulfillmentStoragePolicy.LocalPartition, bindings =>

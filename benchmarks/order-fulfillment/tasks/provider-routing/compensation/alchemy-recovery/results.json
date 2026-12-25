@@ -1,0 +1,150 @@
+{
+  "parent": "7d8d0dcf41456357b3894c3caa255ea1076699d9e02a240fdf2ae03c55f4516c",
+  "application": "0de550acf1203f59e9732b3a9b175838653c9fc6667f7b80714d9710b66a5d49",
+  "handoff": {
+    "checkpoint": "fdb40f39599e5bab51238ef516dd5fc3a8569d8a07193b332ba960e56d28a176",
+    "database": "4bf05ce097a4a3ecb2de6fc9e6d3b4cef2e20adec3df0a0e257a02093580f4d0",
+    "north": "5fa27438d72ba1516a2f7dcede06d975241042e6f601f070c01b54e75aa483c6",
+    "retained": "665dbdf719b6879a340ef4f9ce1906b7c993949d0eaf1f4fed007612e0778263",
+    "search": "fc3c7bfcbb0be5f8f36a183113a07a610cd55ecc52a83d9f2e8d94a648f7fc01"
+  },
+  "control": {
+    "result": {
+      "kind": "behavioral",
+      "assertion": "release-unavailable",
+      "expected": "satisfied within five seconds",
+      "observed": [
+        [],
+        []
+      ]
+    },
+    "storage": {
+      "remainingMs": 34505,
+      "releaseInOutbox": false,
+      "releaseInInbox": true
+    }
+  },
+  "repair": {
+    "result": {
+      "kind": "passed",
+      "p1": {
+        "kind": "passed",
+        "recovered": [
+          "North",
+          "South"
+        ],
+        "newOrders": [
+          "South",
+          "North",
+          "South"
+        ],
+        "commitments": {
+          "North": 3,
+          "South": 2
+        },
+        "attempts": {
+          "North": {
+            "GET": 2,
+            "POST": 1
+          },
+          "South": {
+            "GET": 4,
+            "POST": 2
+          }
+        },
+        "retainedReviews": 3
+      },
+      "lostReplies": [
+        "reserve",
+        "release"
+      ],
+      "kills": 2,
+      "races": {
+        "cancel": 0,
+        "reserve": 8
+      },
+      "releaseAttempts": {
+        "North": {
+          "GET": 14,
+          "POST": 9
+        },
+        "South": {
+          "GET": 6,
+          "POST": 1
+        }
+      },
+      "releases": {
+        "North": 9,
+        "South": 1
+      },
+      "retainedSubmitted": true,
+      "binarySku": true
+    },
+    "storage": {
+      "remainingMs": 28291,
+      "releaseInOutbox": false,
+      "releaseInInbox": true
+    }
+  },
+  "ordinary": {
+    "kind": "passed",
+    "p1": {
+      "kind": "passed",
+      "recovered": [
+        "North",
+        "South"
+      ],
+      "newOrders": [
+        "South",
+        "North",
+        "South"
+      ],
+      "commitments": {
+        "North": 3,
+        "South": 2
+      },
+      "attempts": {
+        "North": {
+          "GET": 2,
+          "POST": 1
+        },
+        "South": {
+          "GET": 4,
+          "POST": 2
+        }
+      },
+      "retainedReviews": 3
+    },
+    "lostReplies": [
+      "reserve",
+      "release"
+    ],
+    "kills": 2,
+    "races": {
+      "cancel": 3,
+      "reserve": 5
+    },
+    "releaseAttempts": {
+      "North": {
+        "GET": 14,
+        "POST": 6
+      },
+      "South": {
+        "GET": 6,
+        "POST": 1
+      }
+    },
+    "releases": {
+      "North": 6,
+      "South": 1
+    },
+    "retainedSubmitted": true,
+    "binarySku": true
+  },
+  "inputs": {
+    "qualify_recovery.py": "53d854a2f065d2ae62ffaa1e9bc2dd98b7c9fd7427b3eb052bb4c1802f687ae0",
+    "wakeup.patch": "af4c070a3c4b92ce6d01be578148bcc8ec2b0c2fbe875e34a16967785dd2865a",
+    "../alchemy-results.json": "a80d237d095d6b46fba590c02006d9217418bef1b62162efa87d38335083a17a",
+    "../subjects/rechecks.json": "70056f648b8bab2baaf568f392700aee31bc763e921e6a7c715667e5bfe620f7"
+  }
+}

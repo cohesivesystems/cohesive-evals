@@ -1,0 +1,56 @@
+--- a/src/Cohesive/Model/ObservationValue.cs
++++ b/src/Cohesive/Model/ObservationValue.cs
+@@ -1159,7 +1159,10 @@
+
+     static ObservationValue FromClrObjectProperties(object value, ref HashSet<object>? visited)
+     {
++        var start = GC.GetAllocatedBytesForCurrentThread();
+         var entered = TryEnterReference(value, ref visited);
++        ProjectionTraffic.Paths += GC.GetAllocatedBytesForCurrentThread() - start;
++        ProjectionTraffic.Calls++;
+         try
+         {
+             var properties = GetProjectionProperties(value.GetType());
+@@ -1170,7 +1173,9 @@
+             {
+                 // Read every getter in source order, even when JSON aliases collide.
+                 // As with the sorted builder below, the last property wins.
++                start = GC.GetAllocatedBytesForCurrentThread();
+                 var fields = new KeyValuePair<string, ObservationValue>[properties.Length];
++                ProjectionTraffic.Vectors += GC.GetAllocatedBytesForCurrentThread() - start;
+                 var count = 0;
+                 foreach (var property in properties)
+                 {
+@@ -1178,7 +1183,10 @@
+                     fields[index] = new(property.Name, FromPropertyValue(value, property, ref visited));
+                     if (index == count) count++;
+                 }
+-                return FromObject(SmallObservationFields.FromOwnedProperties(fields, count));
++                start = GC.GetAllocatedBytesForCurrentThread();
++                var result = FromObject(SmallObservationFields.FromOwnedProperties(fields, count));
++                ProjectionTraffic.Wrappers += GC.GetAllocatedBytesForCurrentThread() - start;
++                return result;
+             }
+
+             var values = ImmutableSortedDictionary.CreateBuilder<string, ObservationValue>(StringComparer.Ordinal);
+@@ -1197,7 +1205,9 @@
+
+     static ObservationValue FromPropertyValue(object source, ClrProjectionProperty property, ref HashSet<object>? visited)
+     {
++        var start = GC.GetAllocatedBytesForCurrentThread();
+         var value = property.Property.GetValue(source);
++        ProjectionTraffic.Getters += GC.GetAllocatedBytesForCurrentThread() - start;
+         if (value is null)
+             return Null;
+
+@@ -2515,3 +2525,10 @@
+
+     IEnumerator IEnumerable.GetEnumerator() => fields.GetEnumerator();
+ }
++
++// Single-threaded allocation diagnostic in the baseline export only.
++public static class ProjectionTraffic
++{
++    public static long Calls, Paths, Vectors, Wrappers, Getters;
++    public static void Reset() => Calls = Paths = Vectors = Wrappers = Getters = 0;
++}

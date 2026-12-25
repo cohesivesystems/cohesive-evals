@@ -1,0 +1,45 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -21,5 +21,8 @@
+         app.MapGet("/orders/{id}/shipping", (string id, CancellationToken ct) =>
+             ShippingRead.FromStream(database, id, ct));
+-        app.MapPost("/orders/{id}/hold", (string id) => Shipping(id, OrderCommand.Hold));
++        app.MapGet("/orders/{id}/revisions/{revision}/hold", HoldHistory.Read);
++        app.MapPost("/orders/{id}/hold", (string id, HoldRequest body) =>
++            body.Reason is "Quality" or "Address" ? Shipping(id, OrderCommand.Hold, reason: body.Reason)
++                : Task.FromResult<IResult>(Results.BadRequest()));
+         app.MapPost("/orders/{id}/release", (string id) => Shipping(id, OrderCommand.Release));
+         app.MapPost("/orders/{id}/release-quantity", (string id, ReleaseQuantityRequest body) =>
+@@ -39,6 +42,6 @@
+     }
+
+-    async Task<IResult> Shipping(string id, OrderCommand command, int quantity = 1) =>
+-        quantity <= 0 ? Results.BadRequest() : await store.Apply(id, command, quantity: quantity) switch
++    async Task<IResult> Shipping(string id, OrderCommand command, int quantity = 1, string? reason = null) =>
++        quantity <= 0 ? Results.BadRequest() : await store.Apply(id, command, quantity: quantity, reason: reason) switch
+         {
+             null => Results.NotFound(),
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -169,5 +169,5 @@
+         await transaction.CommitAsync(); return result;
+     }
+-    public Task<OrderDecision?> Apply(string id, OrderCommand trigger, string? key = null, int quantity = 1) =>
++    public Task<OrderDecision?> Apply(string id, OrderCommand trigger, string? key = null, int quantity = 1, string? reason = null) =>
+         Step<OrderDecision?>(key, id, async (connection, transaction) =>
+     {
+@@ -183,4 +183,14 @@
+         if (next is not null && next != order)
+         {
++            if (trigger == OrderCommand.Hold)
++            {
++                // The append trigger consumes this transaction-local payload on the order update.
++                await using var fact = new NpgsqlCommand("""
++                    SELECT set_config('app.hold', jsonb_build_object('reason', $1::text,
++                        'action', current_setting('app.action')::jsonb->>'ChangeId')::text, true)
++                    """, connection, transaction);
++                fact.Parameters.AddWithValue(reason ?? throw new InvalidOperationException("Missing hold reason."));
++                await fact.ExecuteNonQueryAsync();
++            }
+             await using var write = new NpgsqlCommand("UPDATE orders SET status=$2,shipping_hold=$3,remaining=$4,released=$5 WHERE id=$1", connection, transaction);
+             write.Parameters.AddWithValue(id);

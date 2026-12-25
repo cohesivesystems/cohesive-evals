@@ -1,7 +1,7 @@
 # Evaluation glossary
 
 Quick reference for this repository. Pilot-specific meanings are marked below; the
-[protocol](cross-layer/order-fulfillment/protocol.md) defines the actual rules.
+[protocol](benchmarks/order-fulfillment/protocol.md) defines the actual rules.
 
 ## Shared terms
 

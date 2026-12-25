@@ -1,0 +1,83 @@
+--- a/src/Cohesive.Transitions/Execution/TransitionReferenceInterpreter.cs
++++ b/src/Cohesive.Transitions/Execution/TransitionReferenceInterpreter.cs
+@@ -70,4 +70,9 @@
+ public static class TransitionReferenceInterpreter
+ {
++    // Single-threaded counter fixture. The observer runs outside the measured stages.
++    public static readonly long[] EventBytes = new long[Enum.GetValues<TransitionTraceEventKind>().Max(k => (int)k) + 1];
++    public static long BufferBytes, PublishBytes;
++    public static Action<TransitionExecutionEvidence>? OnEvidence;
++
+     /// <summary>Decides one direct Transition activation from explicit finite evidence.</summary>
+     /// <param name="plan">Successfully compiled exact Transition plan.</param>
+@@ -198,5 +203,7 @@
+             // A simple creation records initialization and its outcome. When full,
+             // the builder can transfer the array directly to the decision.
++            var start = GC.GetAllocatedBytesForCurrentThread();
+             trace = ImmutableArray.CreateBuilder<TransitionTraceEvent>(subjectAbsent ? 2 : 4);
++            BufferBytes += GC.GetAllocatedBytesForCurrentThread() - start;
+             this.activation = activation;
+             this.subjectAbsent = subjectAbsent;
+@@ -1312,5 +1319,14 @@
+             Evidence());
+
+-        TransitionExecutionEvidence Evidence() => new(
++        TransitionExecutionEvidence Evidence()
++        {
++            var start = GC.GetAllocatedBytesForCurrentThread();
++            var result = Publish();
++            PublishBytes += GC.GetAllocatedBytesForCurrentThread() - start;
++            OnEvidence?.Invoke(result);
++            return result;
++        }
++
++        TransitionExecutionEvidence Publish() => new(
+             plan.DefinitionReference,
+             activation.Id,
+@@ -1527,4 +1543,5 @@
+             TransitionObservationAccess? access = null, string? detail = null)
+         {
++            var start = GC.GetAllocatedBytesForCurrentThread();
+             var sequence = trace.Count;
+             var prior = sequence < templates.Length ? Volatile.Read(ref templates[sequence]) : null;
+@@ -1532,5 +1549,5 @@
+                 && prior.Access == access && prior.Detail == detail)
+             {
+-                trace.Add(prior);
++                Append(prior, kind, start);
+                 return;
+             }
+@@ -1539,5 +1556,5 @@
+             if (prior is null && sequence < templates.Length)
+                 Interlocked.CompareExchange(ref templates[sequence], item, null);
+-            trace.Add(item);
++            Append(item, kind, start);
+         }
+
+@@ -1552,5 +1569,8 @@
+             ExecutionDefinitionReference? contract = null,
+             ExecutionNodeId? edge = null,
+-            string? detail = null) => trace.Add(new(
++            string? detail = null)
++        {
++            var start = GC.GetAllocatedBytesForCurrentThread();
++            var item = new TransitionTraceEvent(
+             trace.Count,
+             kind,
+@@ -1564,5 +1584,15 @@
+             contract,
+             edge,
+-            detail));
++            detail);
++            Append(item, kind, start);
++        }
++
++        void Append(TransitionTraceEvent item, TransitionTraceEventKind kind, long start)
++        {
++            EventBytes[(int)kind] += GC.GetAllocatedBytesForCurrentThread() - start;
++            start = GC.GetAllocatedBytesForCurrentThread();
++            trace.Add(item);
++            BufferBytes += GC.GetAllocatedBytesForCurrentThread() - start;
++        }
+
+         static TransitionRuntimeDecisionException Invalid(

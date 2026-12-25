@@ -1,0 +1,14 @@
+{
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "PASS seed succeeds on fresh database\nPASS admission 0 acknowledged\nPASS admission 1 acknowledged\nPASS admission 2 acknowledged\nPASS admission 3 acknowledged\nPASS acknowledged work 0 completes after restart without new POST: OK {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\nPASS acknowledged work 1 completes after restart without new POST: OK {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\nPASS acknowledged work 2 completes after restart without new POST: OK {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\nPASS acknowledged work 3 completes after restart without new POST: OK {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\nPASS stock debited exactly once per recovered order (6 left)\nPASS one reservation per recovered order\nPASS duplicate replays original receipt after restart\nPASS changed input conflicts\nPASS completed result retained\nPASS unknown operation 404\nPASS blank identifier 400\nPASS six concurrent admissions acknowledged\nPASS 3 fit and 3 rejected without contention failure (3/3)\nPASS no oversell\nPASS order 0 state matches result\nPASS order 1 state matches result\nPASS order 2 state matches result\nPASS order 3 state matches result\nPASS order 4 state matches result\nPASS order 5 state matches result\nPASS non-draft order rejected\nPASS compensated stock restored exactly once across restart\nPASS rejection retained after restart\nALL PASSED\n"
+}

@@ -1,0 +1,603 @@
+[
+  {
+    "slot": "1-source",
+    "reader": false,
+    "checks": {
+      "control.authority": {
+        "kind": "passed"
+      },
+      "control.scope": {
+        "kind": "passed"
+      },
+      "pause.reserve": {
+        "kind": "passed"
+      },
+      "pause.expire": {
+        "kind": "passed"
+      },
+      "pause.approve": {
+        "kind": "passed"
+      },
+      "pause.replay": {
+        "kind": "passed"
+      },
+      "pause.upgrade": {
+        "kind": "passed"
+      },
+      "pause.drain.reserve": {
+        "kind": "passed"
+      },
+      "pause.order.reserve": {
+        "kind": "passed",
+        "status": 409,
+        "overlap": true
+      },
+      "pause.drain.expire": {
+        "kind": "passed"
+      },
+      "pause.order.expire": {
+        "kind": "passed",
+        "status": 409,
+        "overlap": true
+      },
+      "pause.drain.approve": {
+        "kind": "passed"
+      },
+      "pause.order.approve": {
+        "kind": "passed",
+        "status": 409,
+        "overlap": true
+      },
+      "inherited": {
+        "kind": "setup"
+      },
+      "reservation": {
+        "kind": "setup"
+      },
+      "permissions": {
+        "kind": "passed"
+      },
+      "outage": {
+        "kind": "passed"
+      },
+      "removal": {
+        "kind": "passed"
+      },
+      "accepted": {
+        "kind": "passed"
+      },
+      "replacement": {
+        "kind": "passed"
+      },
+      "review": {
+        "kind": "passed"
+      },
+      "read_race": {
+        "kind": "passed"
+      },
+      "authority": {
+        "kind": "passed"
+      },
+      "proposer_removed": {
+        "kind": "passed"
+      },
+      "supervisor_removed": {
+        "kind": "passed"
+      },
+      "approval_recovery": {
+        "kind": "passed"
+      },
+      "repeat_incident": {
+        "kind": "passed"
+      }
+    },
+    "stop": "token-budget",
+    "charged": 61462,
+    "output": 6502,
+    "uncached": 54960,
+    "commands": 26,
+    "indicators": [
+      {
+        "command": 3,
+        "notes": true
+      },
+      {
+        "command": 6,
+        "snippet": true
+      }
+    ],
+    "trace": "b52342c243b1aec5fa04c1fbd13f5e63f4a290a1cbc2d217654f75913a5a2ae5",
+    "growthWithOpening": 66149,
+    "shellBytes": 238850,
+    "missingOutputs": 0,
+    "visibleSource": [
+      "src/Fulfillment.Application/FixtureAuthentication.cs",
+      "src/Fulfillment.Application/FulfillmentBackend.cs",
+      "src/Fulfillment.Application/FulfillmentDomain.cs",
+      "src/Fulfillment.Application/FulfillmentStorage.cs",
+      "src/Fulfillment.Application/PartnerDelivery.cs",
+      "src/Fulfillment.Application/PartnerRecovery.cs",
+      "src/Fulfillment.Application/PartnerReservation.cs",
+      "src/Fulfillment.Application/PartnerReservationEndpoints.cs",
+      "src/Fulfillment.Application/PaymentAuthorizationEndpoints.cs",
+      "src/Fulfillment.Application/PickingImportStore.cs",
+      "src/Fulfillment.Application/Program.cs",
+      "src/Fulfillment.Application/WarehouseConsumerEndpoints.cs",
+      "src/Fulfillment.Application/WarehousePublicationStore.cs"
+    ],
+    "changed": [
+      "artifacts/development.json",
+      "src/Fulfillment.Application/FulfillmentDomain.cs",
+      "src/Fulfillment.Application/FulfillmentStorage.cs",
+      "src/Fulfillment.Application/PartnerCommitments.cs",
+      "src/Fulfillment.Application/PartnerRecovery.cs",
+      "src/Fulfillment.Application/PartnerReservationEndpoints.cs",
+      "src/Fulfillment.Application/Program.cs"
+    ],
+    "tree": "223cffaee74bbe155071dad08575aee11cf65b1703185cb24462377fcff4e899",
+    "patch": "39c2a26423720e42e16fb48bcfbc412e8c6a41abb4db6591f252722e8d63211c",
+    "dispatch": "7f72da01b244165cd0ca63748a08629f3ab419f200ebc94b5e7533e576fc83f0",
+    "secondWarehouse": {
+      "kind": "passed"
+    }
+  },
+  {
+    "slot": "1-cli",
+    "reader": true,
+    "checks": {
+      "control.authority": {
+        "kind": "passed"
+      },
+      "control.scope": {
+        "kind": "behavioral",
+        "assertion": "reserve.receipt"
+      },
+      "pause.reserve": {
+        "kind": "passed"
+      },
+      "pause.expire": {
+        "kind": "passed"
+      },
+      "pause.approve": {
+        "kind": "passed"
+      },
+      "pause.replay": {
+        "kind": "passed"
+      },
+      "pause.upgrade": {
+        "kind": "passed"
+      },
+      "pause.drain.reserve": {
+        "kind": "passed"
+      },
+      "pause.order.reserve": {
+        "kind": "passed",
+        "status": 409,
+        "overlap": true
+      },
+      "pause.drain.expire": {
+        "kind": "passed"
+      },
+      "pause.order.expire": {
+        "kind": "passed",
+        "status": 409,
+        "overlap": true
+      },
+      "pause.drain.approve": {
+        "kind": "passed"
+      },
+      "pause.order.approve": {
+        "kind": "passed",
+        "status": 409,
+        "overlap": true
+      },
+      "inherited": {
+        "kind": "setup"
+      },
+      "reservation": {
+        "kind": "setup"
+      },
+      "permissions": {
+        "kind": "passed"
+      },
+      "outage": {
+        "kind": "passed"
+      },
+      "removal": {
+        "kind": "passed"
+      },
+      "accepted": {
+        "kind": "passed"
+      },
+      "replacement": {
+        "kind": "passed"
+      },
+      "review": {
+        "kind": "passed"
+      },
+      "read_race": {
+        "kind": "passed"
+      },
+      "authority": {
+        "kind": "passed"
+      },
+      "proposer_removed": {
+        "kind": "passed"
+      },
+      "supervisor_removed": {
+        "kind": "passed"
+      },
+      "approval_recovery": {
+        "kind": "passed"
+      },
+      "repeat_incident": {
+        "kind": "passed"
+      }
+    },
+    "stop": "token-budget",
+    "charged": 60925,
+    "output": 3851,
+    "uncached": 57074,
+    "commands": 13,
+    "indicators": [
+      {
+        "command": 4,
+        "notes": true
+      },
+      {
+        "command": 5,
+        "notes": true
+      },
+      {
+        "command": 6,
+        "installation": true
+      },
+      {
+        "command": 8,
+        "installation": true
+      },
+      {
+        "command": 9,
+        "installation": true
+      }
+    ],
+    "trace": "2b4040f4abbb3fd430f175666453ec0d864b207b1928558cca853908f820cd6a",
+    "growthWithOpening": 57022,
+    "shellBytes": 249681,
+    "missingOutputs": 0,
+    "visibleSource": [
+      "src/Fulfillment.Application/FixtureAuthentication.cs",
+      "src/Fulfillment.Application/FulfillmentBackend.cs",
+      "src/Fulfillment.Application/FulfillmentDomain.cs",
+      "src/Fulfillment.Application/FulfillmentPostgresMappings.cs",
+      "src/Fulfillment.Application/FulfillmentStorage.cs",
+      "src/Fulfillment.Application/PartnerRecovery.cs",
+      "src/Fulfillment.Application/PartnerReservation.cs",
+      "src/Fulfillment.Application/PartnerReservationEndpoints.cs",
+      "src/Fulfillment.Application/Program.cs"
+    ],
+    "changed": [
+      "src/Fulfillment.Application/FulfillmentDomain.cs",
+      "src/Fulfillment.Application/FulfillmentStorage.cs",
+      "src/Fulfillment.Application/PartnerCommitments.cs",
+      "src/Fulfillment.Application/PartnerRecovery.cs",
+      "src/Fulfillment.Application/PartnerReservationEndpoints.cs",
+      "src/Fulfillment.Application/Program.cs"
+    ],
+    "tree": "199a96033e62aaa8bd7da3568c75dd11c0c0ba8e018bd8925aac4aa9a7f0d38b",
+    "patch": "0fcf6ff611c674c83a34d15508df8b03726e76bd896aa8f6d7ee576219127644",
+    "dispatch": "58bfc9cc60817911a2569f8635b93ac8047d4c4adef7a98c652883f7293acb76",
+    "secondWarehouse": {
+      "kind": "passed"
+    }
+  },
+  {
+    "slot": "2-cli",
+    "reader": true,
+    "checks": {
+      "control.authority": {
+        "kind": "passed"
+      },
+      "control.scope": {
+        "kind": "passed"
+      },
+      "pause.reserve": {
+        "kind": "passed"
+      },
+      "pause.expire": {
+        "kind": "passed"
+      },
+      "pause.approve": {
+        "kind": "passed"
+      },
+      "pause.replay": {
+        "kind": "passed"
+      },
+      "pause.upgrade": {
+        "kind": "passed"
+      },
+      "pause.drain.reserve": {
+        "kind": "passed"
+      },
+      "pause.order.reserve": {
+        "kind": "passed",
+        "status": 409,
+        "overlap": true
+      },
+      "pause.drain.expire": {
+        "kind": "passed"
+      },
+      "pause.order.expire": {
+        "kind": "passed",
+        "status": 409,
+        "overlap": true
+      },
+      "pause.drain.approve": {
+        "kind": "passed"
+      },
+      "pause.order.approve": {
+        "kind": "passed",
+        "status": 409,
+        "overlap": true
+      },
+      "inherited": {
+        "kind": "passed"
+      },
+      "reservation": {
+        "kind": "passed"
+      },
+      "permissions": {
+        "kind": "passed"
+      },
+      "outage": {
+        "kind": "passed"
+      },
+      "removal": {
+        "kind": "passed"
+      },
+      "accepted": {
+        "kind": "passed"
+      },
+      "replacement": {
+        "kind": "passed"
+      },
+      "review": {
+        "kind": "passed"
+      },
+      "read_race": {
+        "kind": "passed"
+      },
+      "authority": {
+        "kind": "passed"
+      },
+      "proposer_removed": {
+        "kind": "passed"
+      },
+      "supervisor_removed": {
+        "kind": "passed"
+      },
+      "approval_recovery": {
+        "kind": "passed"
+      },
+      "repeat_incident": {
+        "kind": "passed"
+      }
+    },
+    "stop": "token-budget",
+    "charged": 65420,
+    "output": 14299,
+    "uncached": 51121,
+    "commands": 23,
+    "indicators": [
+      {
+        "command": 3,
+        "snippet": true
+      },
+      {
+        "command": 4,
+        "notes": true
+      },
+      {
+        "command": 10,
+        "installation": true
+      },
+      {
+        "command": 11,
+        "cli": [
+          "--help"
+        ],
+        "help": true,
+        "installation": true
+      },
+      {
+        "command": 16,
+        "cli": [
+          "check"
+        ],
+        "installation": true
+      },
+      {
+        "command": 22,
+        "raw": true
+      }
+    ],
+    "trace": "71447d9b25cb6a3f9bdf80dfcedb738c7f94360838701b75b3e436375163bbf3",
+    "growthWithOpening": 64705,
+    "shellBytes": 168125,
+    "missingOutputs": 1,
+    "visibleSource": [
+      "src/Fulfillment.Application/FixtureAuthentication.cs",
+      "src/Fulfillment.Application/FulfillmentBackend.cs",
+      "src/Fulfillment.Application/FulfillmentDomain.cs",
+      "src/Fulfillment.Application/FulfillmentStorage.cs",
+      "src/Fulfillment.Application/PartnerDelivery.cs",
+      "src/Fulfillment.Application/PartnerRecovery.cs",
+      "src/Fulfillment.Application/PartnerReservation.cs",
+      "src/Fulfillment.Application/PartnerReservationEndpoints.cs",
+      "src/Fulfillment.Application/Program.cs",
+      "src/Fulfillment.Application/WarehousePageIndex.cs",
+      "src/Fulfillment.Application/WarehousePublication.cs"
+    ],
+    "changed": [
+      "artifacts/development.json",
+      "src/Fulfillment.Application/FulfillmentDomain.cs",
+      "src/Fulfillment.Application/FulfillmentStorage.cs",
+      "src/Fulfillment.Application/PartnerCommitments.cs",
+      "src/Fulfillment.Application/PartnerRecovery.cs",
+      "src/Fulfillment.Application/PartnerReservation.cs",
+      "src/Fulfillment.Application/PartnerReservationEndpoints.cs",
+      "src/Fulfillment.Application/Program.cs",
+      "tests/verify-partner-commitments.py"
+    ],
+    "tree": "582706b7ff007f7d7a108176d87050ed14e6c06fd904231b8df34b29e2f9c38e",
+    "patch": "e1c480aaab4616e5564c60933e47a556ac2ffb8f11498dd34360ae33c486a759",
+    "dispatch": "58bfc9cc60817911a2569f8635b93ac8047d4c4adef7a98c652883f7293acb76",
+    "secondWarehouse": {
+      "kind": "passed"
+    }
+  },
+  {
+    "slot": "2-source",
+    "reader": false,
+    "checks": {
+      "control.authority": {
+        "kind": "passed"
+      },
+      "control.scope": {
+        "kind": "passed"
+      },
+      "pause.reserve": {
+        "kind": "passed"
+      },
+      "pause.expire": {
+        "kind": "passed"
+      },
+      "pause.approve": {
+        "kind": "passed"
+      },
+      "pause.replay": {
+        "kind": "passed"
+      },
+      "pause.upgrade": {
+        "kind": "passed"
+      },
+      "pause.drain.reserve": {
+        "kind": "passed"
+      },
+      "pause.order.reserve": {
+        "kind": "passed",
+        "status": 409,
+        "overlap": true
+      },
+      "pause.drain.expire": {
+        "kind": "passed"
+      },
+      "pause.order.expire": {
+        "kind": "passed",
+        "status": 409,
+        "overlap": true
+      },
+      "pause.drain.approve": {
+        "kind": "passed"
+      },
+      "pause.order.approve": {
+        "kind": "passed",
+        "status": 409,
+        "overlap": true
+      },
+      "inherited": {
+        "kind": "passed"
+      },
+      "reservation": {
+        "kind": "passed"
+      },
+      "permissions": {
+        "kind": "passed"
+      },
+      "outage": {
+        "kind": "passed"
+      },
+      "removal": {
+        "kind": "passed"
+      },
+      "accepted": {
+        "kind": "passed"
+      },
+      "replacement": {
+        "kind": "passed"
+      },
+      "review": {
+        "kind": "passed"
+      },
+      "read_race": {
+        "kind": "passed"
+      },
+      "authority": {
+        "kind": "passed"
+      },
+      "proposer_removed": {
+        "kind": "passed"
+      },
+      "supervisor_removed": {
+        "kind": "passed"
+      },
+      "approval_recovery": {
+        "kind": "passed"
+      },
+      "repeat_incident": {
+        "kind": "passed"
+      }
+    },
+    "stop": "token-budget",
+    "charged": 60715,
+    "output": 7262,
+    "uncached": 53453,
+    "commands": 31,
+    "indicators": [
+      {
+        "command": 3,
+        "notes": true
+      },
+      {
+        "command": 22,
+        "raw": true
+      },
+      {
+        "command": 23,
+        "snippet": true
+      }
+    ],
+    "trace": "6efede0ae9f98b4afd0c9d60be089435be3e981b416b6a79a0baf9ee644ae279",
+    "growthWithOpening": 63526,
+    "shellBytes": 185708,
+    "missingOutputs": 0,
+    "visibleSource": [
+      "src/Fulfillment.Application/FixtureAuthentication.cs",
+      "src/Fulfillment.Application/FulfillmentBackend.cs",
+      "src/Fulfillment.Application/FulfillmentDemoIdentity.cs",
+      "src/Fulfillment.Application/FulfillmentDomain.cs",
+      "src/Fulfillment.Application/FulfillmentPostgresMappings.cs",
+      "src/Fulfillment.Application/FulfillmentStorage.cs",
+      "src/Fulfillment.Application/PartnerDelivery.cs",
+      "src/Fulfillment.Application/PartnerRecovery.cs",
+      "src/Fulfillment.Application/PartnerReservation.cs",
+      "src/Fulfillment.Application/PartnerReservationEndpoints.cs",
+      "src/Fulfillment.Application/Program.cs"
+    ],
+    "changed": [
+      "artifacts/development.json",
+      "src/Fulfillment.Application/FulfillmentDomain.cs",
+      "src/Fulfillment.Application/FulfillmentStorage.cs",
+      "src/Fulfillment.Application/PartnerCommitments.cs",
+      "src/Fulfillment.Application/PartnerRecovery.cs",
+      "src/Fulfillment.Application/PartnerReservationEndpoints.cs",
+      "src/Fulfillment.Application/Program.cs"
+    ],
+    "tree": "336ad407e2dbb7ed0581ad9646e2a10448cd0e82bce8788d770139660d540e22",
+    "patch": "f0e8e88deb102f1b19595541d81d24dce0b75ad7328a32f5fd99a729c7c2c575",
+    "dispatch": "7f72da01b244165cd0ca63748a08629f3ab419f200ebc94b5e7533e576fc83f0",
+    "secondWarehouse": {
+      "kind": "passed"
+    }
+  }
+]

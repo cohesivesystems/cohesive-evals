@@ -1,0 +1,14 @@
+{
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "PASS seed command succeeds on empty database\nPASS POST /fulfillment returns 202\nPASS acknowledged work completes autonomously after kill\nPASS stock decremented exactly once (10 -> 7)\nPASS exactly one reservation, order submitted\nPASS duplicate POST replays 202\nPASS duplicate POST replays 202\nPASS duplicate POST replays 202\nPASS duplicate POST replays 202\nPASS duplicate POST replays 202\nPASS duplicate POST replays 202\nPASS duplicate POST replays 202\nPASS duplicate POST replays 202\nPASS duplicates return the original operationId\nPASS changed input -> 409 RequestIdentityConflict\nPASS duplicates did not re-apply stock\nPASS blank identifier -> 400\nPASS unknown operation -> 404\nPASS OrderRejected after restart\nPASS compensation restored stock exactly once (5)\nPASS InsufficientStock outcome\nPASS InventoryMissing outcome\nPASS rejections leave stock unchanged\nPASS retained result ReservedAndSubmitted after restart\nPASS retained result OrderRejected after restart\nPASS retained result InsufficientStock after restart\nPASS replay after restart returns original admission\nPASS later order completes (s1 -> 6)\nALL PASSED in 10s\n"
+}

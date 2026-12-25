@@ -1,0 +1,88 @@
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -1,5 +1,5 @@
+ <Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><AssemblyName>Fulfillment.Application</AssemblyName><RootNamespace>Fulfillment.Application</RootNamespace></PropertyGroup><ItemGroup><PackageReference Include="Npgsql" Version="[10.0.3]" /></ItemGroup><ItemGroup>
+-<PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.a84bf476]" />
+-<PackageReference Include="Cohesive.Adapters.AspNet" Version="[0.1.0-eval.a84bf476]" />
+-<PackageReference Include="Cohesive.Analyzers" Version="[0.1.0-eval.a84bf476]" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
++<PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.5e0d8be7]" />
++<PackageReference Include="Cohesive.Adapters.AspNet" Version="[0.1.0-eval.5e0d8be7]" />
++<PackageReference Include="Cohesive.Analyzers" Version="[0.1.0-eval.5e0d8be7]" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+ </ItemGroup></Project>
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -15,7 +15,7 @@
+ 
+ namespace Fulfillment.Application;
+ 
+-public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillmentBackend
++public sealed class FulfillmentBackend(NpgsqlDataSource database, IServiceProvider services) : IFulfillmentBackend
+ {
+     readonly FulfillmentDomain domain = new();
+     IEntityRepository<Order> orders = null!;
+@@ -39,15 +39,15 @@
+                     .Check(domain.Inventory, item => item.Available, SqlBinaryOperator.GreaterThanOrEqual, 0)
+                     .Check(domain.Inventory, item => item.MaxPerOrder, SqlBinaryOperator.GreaterThan, 0);
+             });
++            storage.TransitionReceipts(new("public", "cohesive_process_receipts", "local"),
++                PostgresSchemaInitialization.CreateIfMissing);
+             storage.Entity(domain.Orders, mappings.Orders);
+             storage.Entity(domain.Inventory, mappings.Inventory);
+             storage.Entity(domain.Reservations, mappings.Reservations);
+         });
+-        await bindings.PrepareSchemaAsync(database);
+-        var receipts = new PostgresTransitionReceiptOptions("public", "cohesive_process_receipts", "local");
+-        await using (var command = database.CreateCommand(receipts.SchemaSql)) await command.ExecuteNonQueryAsync();
+-        var receiptStorage = await receipts.BindAsync(database);
+-        var persistence = bindings.Bind(database, authority: "fulfillment");
++        var prepared = await bindings.PrepareAsync(services, database, "fulfillment");
++        var persistence = prepared.Persistence;
++        var receiptStorage = prepared.Receipts;
+         orders = persistence.Repository(domain.Orders, transitionReceipts: receiptStorage);
+         inventory = persistence.Repository(domain.Inventory, transitionReceipts: receiptStorage);
+         reservations = persistence.Repository(domain.Reservations, transitionReceipts: receiptStorage);
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -141,31 +141,31 @@
+     {
+         Cancel = orders.Transition<CancellationOutcome>(new("example/order/cancel"), new("3"), t => t
+             .Requires((order, input) => order.Status == OrderStatus.Draft || order.Status == OrderStatus.Cancelled, (_, _) => CancellationOutcome.NotCancellable)
+-            .Set(new("cancel/status"), order => order.Status, (order, input) => OrderStatus.Cancelled)
++            .Set(order => order.Status, (order, input) => OrderStatus.Cancelled)
+             .Return(CancellationOutcome.Cancelled));
+-        ChangeHold = orders.Transition<HoldSetting, bool>(new("example/order/change-hold"), new("1"), t => t
++        ChangeHold = orders.Command<HoldSetting, bool>(t => t
+             .Requires((order, input) => order.Status == OrderStatus.Packed, (_, _) => false)
+-            .Set(new("hold/set"), order => order.ShippingHold, (_, input) => input.Held)
+-            .Return(true));
+-        Ship = orders.Transition<ShipQuantity, bool>(new("example/order/ship"), new("2"), t => t
++            .Set(order => order.ShippingHold, (_, input) => input.Held)
++            .Return(true), id: "example/order/change-hold", revision: "1").Transition;
++        Ship = orders.Command<ShipQuantity, bool>(t => t
+             .Requires((order, input) => !order.ShippingHold, (_, _) => false)
+             .Requires((order, input) => input.Quantity > 0, (_, _) => false)
+             .Requires((order, input) => order.Status == OrderStatus.Packed && input.Quantity <= order.Remaining, (_, _) => false)
+-            .Set(new("ship/status"), order => order.Status, (order, input) => input.Quantity == order.Remaining ? OrderStatus.Shipped : OrderStatus.Packed)
+-            .Set(new("ship/remaining"), order => order.Remaining, (order, input) => order.Remaining - input.Quantity)
+-            .Return(true));
++            .Set(order => order.Status, (order, input) => input.Quantity == order.Remaining ? OrderStatus.Shipped : OrderStatus.Packed)
++            .Set(order => order.Remaining, (order, input) => order.Remaining - input.Quantity)
++            .Return(true), id: "example/order/ship", revision: "2").Transition;
+         Pack = orders.Transition<bool>(new("example/order/pack"), new("3"), t => t
+             .Requires((order, input) => order.Status == OrderStatus.Submitted || order.Status == OrderStatus.Packed, (_, _) => false)
+-            .Set(new("pack/status"), order => order.Status, (order, input) => OrderStatus.Packed)
++            .Set(order => order.Status, (order, input) => OrderStatus.Packed)
+             .Return(true));
+         Unpack = orders.Transition<bool>(new("example/order/unpack"), new("3"), t => t
+             .Requires((order, input) => order.Status == OrderStatus.Packed || order.Status == OrderStatus.Submitted, (_, _) => false)
+-            .Set(new("unpack/status"), order => order.Status, (order, input) => OrderStatus.Submitted)
++            .Set(order => order.Status, (order, input) => OrderStatus.Submitted)
+             .Return(true));
+         Submit = orders.Transition<SubmitOrderResult>(new("example/order/submit"), new("7"), t => t
+             .Requires(order => order.Status != OrderStatus.Cancelled, order => new SubmitOrderResult(order.Status, SubmissionOutcome.OrderCancelled, FulfillmentOutcome.OrderCancelled))
+             .Requires((order, input) => order.Status == OrderStatus.Draft, (order, _) => new SubmitOrderResult(order.Status, SubmissionOutcome.NotDraft, FulfillmentOutcome.OrderRejected))
+-            .Set(new("submit/status"), order => order.Status, (order, input) => OrderStatus.Submitted)
++            .Set(order => order.Status, (order, input) => OrderStatus.Submitted)
+             .Return(new SubmitOrderResult(OrderStatus.Submitted, SubmissionOutcome.Submitted, FulfillmentOutcome.ReservedAndSubmitted)));
+ 
+     }

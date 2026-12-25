@@ -1,0 +1,900 @@
+{
+  "freeze": "9bcc0c96481695e6b4e6563e10b33e15cf993a53",
+  "sdk": "375f76b5afa48359bba467dd4b1aa70bc3ab4c90",
+  "controls": {
+    "early": {
+      "kind": "behavioral",
+      "assertion": "abort/silent",
+      "expected": [],
+      "observed": [
+        {
+          "path": "/moves/all",
+          "method": "POST",
+          "key": null,
+          "body": null,
+          "fresh": true,
+          "ack": true,
+          "media": "application/json",
+          "conflict": false
+        }
+      ]
+    },
+    "rotation": {
+      "kind": "behavioral",
+      "assertion": "r9-base/restart/stable",
+      "expected": "7f08e4b314e94f9a9d3cab335b3526f0",
+      "observed": "b953c90ace0448a09514ff3a68b3e247"
+    }
+  },
+  "references": {
+    "conventional": {
+      "arm": "conventional",
+      "parent": "0ee1da113a81913fe01e5abdf3622e93aeb68dab1f12a65d0f907002fae64821",
+      "source": "4b110091501b26f4dd85f0057679ba19ac77ea2da53a69a06a3edb4734115555",
+      "previews": {
+        "9": {
+          "archive": "d8fa613f71b406a18b3575a7764396289f6cbae4219974b35b93295b7506e5f4",
+          "count": 10
+        },
+        "10": {
+          "archive": "32b16101c5c4cece44a3f33c1b9c2f2814fcf2631c88578de4bfd102774b3be8",
+          "count": 9
+        }
+      },
+      "cases": {
+        "r9-base": {
+          "predicted": [
+            "all",
+            "leaving",
+            "zone"
+          ],
+          "beforeRestart": 3,
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "cdd7d08d6ef8430d831cee29400aeb7c",
+              "body": {
+                "eventId": "cdd7d08d6ef8430d831cee29400aeb7c",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "cdd7d08d6ef8430d831cee29400aeb7c",
+              "body": {
+                "eventId": "cdd7d08d6ef8430d831cee29400aeb7c",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "cdd7d08d6ef8430d831cee29400aeb7c",
+              "body": {
+                "eventId": "cdd7d08d6ef8430d831cee29400aeb7c",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": false,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "cdd7d08d6ef8430d831cee29400aeb7c",
+              "body": {
+                "eventId": "cdd7d08d6ef8430d831cee29400aeb7c",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": false,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-preferred": {
+          "predicted": [
+            "all",
+            "leaving"
+          ],
+          "beforeRestart": 2,
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "090d686c9b1d437cb1f49010028fc085",
+              "body": {
+                "eventId": "090d686c9b1d437cb1f49010028fc085",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "090d686c9b1d437cb1f49010028fc085",
+              "body": {
+                "eventId": "090d686c9b1d437cb1f49010028fc085",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-quiet": {
+          "predicted": [],
+          "beforeRestart": 0,
+          "attempts": []
+        },
+        "r9-split": {
+          "predicted": [],
+          "beforeRestart": 0,
+          "attempts": []
+        },
+        "r10-base": {
+          "ownerOnly": true,
+          "predicted": [
+            "all",
+            "transfer"
+          ],
+          "beforeRestart": 2,
+          "nextRecipients": [
+            "all",
+            "return"
+          ],
+          "attempts": [
+            {
+              "path": "/moves/transfer",
+              "method": "POST",
+              "key": "83e36bdf57fa45dbbe35b4cca4b8201a",
+              "body": {
+                "eventId": "83e36bdf57fa45dbbe35b4cca4b8201a",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "83e36bdf57fa45dbbe35b4cca4b8201a",
+              "body": {
+                "eventId": "83e36bdf57fa45dbbe35b4cca4b8201a",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/return",
+              "method": "POST",
+              "key": "35145b49d5db4628a58b325839d715ea",
+              "body": {
+                "eventId": "35145b49d5db4628a58b325839d715ea",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "central",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "35145b49d5db4628a58b325839d715ea",
+              "body": {
+                "eventId": "35145b49d5db4628a58b325839d715ea",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "central",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r10-preferred": {
+          "predicted": [
+            "all",
+            "transfer",
+            "zone"
+          ],
+          "beforeRestart": 3,
+          "attempts": [
+            {
+              "path": "/moves/transfer",
+              "method": "POST",
+              "key": "07d20a81d4a0445f9d663d0b64990ad1",
+              "body": {
+                "eventId": "07d20a81d4a0445f9d663d0b64990ad1",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "07d20a81d4a0445f9d663d0b64990ad1",
+              "body": {
+                "eventId": "07d20a81d4a0445f9d663d0b64990ad1",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "07d20a81d4a0445f9d663d0b64990ad1",
+              "body": {
+                "eventId": "07d20a81d4a0445f9d663d0b64990ad1",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-abort": {
+          "abortStatus": 500,
+          "attempts": []
+        }
+      },
+      "kind": "passed"
+    },
+    "cohesive": {
+      "arm": "cohesive",
+      "parent": "aa493e7f3cf0e3104d8cba59f0c680833baf06b51b235d3ab69cbdbd3e4857a6",
+      "source": "ed97895412514e9f2fc5d87d465749fd111056c7d4fbc43d5421ef120abc39e7",
+      "previews": {
+        "9": {
+          "archive": "78b272944ab3691e1c857a8d596234d8057582fad8c85e927168db582f87d767",
+          "count": 10
+        },
+        "10": {
+          "archive": "20c01e0a10d78ccb3bf46c9e80322a2fb7b1d67213fdaa6a0480d9f6ed5a209d",
+          "count": 9
+        }
+      },
+      "cases": {
+        "r9-base": {
+          "predicted": [
+            "all",
+            "leaving",
+            "zone"
+          ],
+          "beforeRestart": 3,
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "77c22954159c045b0a5b7bf081ed58fcde8c2ba2e5470527b02fa7da5ea94090",
+              "body": {
+                "eventId": "77c22954159c045b0a5b7bf081ed58fcde8c2ba2e5470527b02fa7da5ea94090",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "77c22954159c045b0a5b7bf081ed58fcde8c2ba2e5470527b02fa7da5ea94090",
+              "body": {
+                "eventId": "77c22954159c045b0a5b7bf081ed58fcde8c2ba2e5470527b02fa7da5ea94090",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": false,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "77c22954159c045b0a5b7bf081ed58fcde8c2ba2e5470527b02fa7da5ea94090",
+              "body": {
+                "eventId": "77c22954159c045b0a5b7bf081ed58fcde8c2ba2e5470527b02fa7da5ea94090",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "77c22954159c045b0a5b7bf081ed58fcde8c2ba2e5470527b02fa7da5ea94090",
+              "body": {
+                "eventId": "77c22954159c045b0a5b7bf081ed58fcde8c2ba2e5470527b02fa7da5ea94090",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": false,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-preferred": {
+          "predicted": [
+            "all",
+            "leaving"
+          ],
+          "beforeRestart": 2,
+          "attempts": [
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "fa66bea0f717221b2a3a9cdad2fa1a169003a9d2496593fafe3a939e76f19937",
+              "body": {
+                "eventId": "fa66bea0f717221b2a3a9cdad2fa1a169003a9d2496593fafe3a939e76f19937",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "fa66bea0f717221b2a3a9cdad2fa1a169003a9d2496593fafe3a939e76f19937",
+              "body": {
+                "eventId": "fa66bea0f717221b2a3a9cdad2fa1a169003a9d2496593fafe3a939e76f19937",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-quiet": {
+          "predicted": [],
+          "beforeRestart": 0,
+          "attempts": []
+        },
+        "r9-split": {
+          "predicted": [],
+          "beforeRestart": 0,
+          "attempts": []
+        },
+        "r10-base": {
+          "ownerOnly": true,
+          "predicted": [
+            "all",
+            "transfer"
+          ],
+          "beforeRestart": 2,
+          "nextRecipients": [
+            "all",
+            "return"
+          ],
+          "attempts": [
+            {
+              "path": "/moves/transfer",
+              "method": "POST",
+              "key": "8ad846c8b9c264454fedd549639d20450f6cd1e5c1b78e426848d474b3cb0696",
+              "body": {
+                "eventId": "8ad846c8b9c264454fedd549639d20450f6cd1e5c1b78e426848d474b3cb0696",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "8ad846c8b9c264454fedd549639d20450f6cd1e5c1b78e426848d474b3cb0696",
+              "body": {
+                "eventId": "8ad846c8b9c264454fedd549639d20450f6cd1e5c1b78e426848d474b3cb0696",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "97ccd21c8d5c931ea4693a6f56c62b73dcb8b2163bfd589771d83b2d4382970f",
+              "body": {
+                "eventId": "97ccd21c8d5c931ea4693a6f56c62b73dcb8b2163bfd589771d83b2d4382970f",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "central",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/return",
+              "method": "POST",
+              "key": "97ccd21c8d5c931ea4693a6f56c62b73dcb8b2163bfd589771d83b2d4382970f",
+              "body": {
+                "eventId": "97ccd21c8d5c931ea4693a6f56c62b73dcb8b2163bfd589771d83b2d4382970f",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "central",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r10-preferred": {
+          "predicted": [
+            "all",
+            "transfer",
+            "zone"
+          ],
+          "beforeRestart": 3,
+          "attempts": [
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "da3a6a27b0ffecb62ace4cec6868a44bdbb6b00db859a832ab8a324348f3e425",
+              "body": {
+                "eventId": "da3a6a27b0ffecb62ace4cec6868a44bdbb6b00db859a832ab8a324348f3e425",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "da3a6a27b0ffecb62ace4cec6868a44bdbb6b00db859a832ab8a324348f3e425",
+              "body": {
+                "eventId": "da3a6a27b0ffecb62ace4cec6868a44bdbb6b00db859a832ab8a324348f3e425",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/transfer",
+              "method": "POST",
+              "key": "da3a6a27b0ffecb62ace4cec6868a44bdbb6b00db859a832ab8a324348f3e425",
+              "body": {
+                "eventId": "da3a6a27b0ffecb62ace4cec6868a44bdbb6b00db859a832ab8a324348f3e425",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-abort": {
+          "abortStatus": 500,
+          "attempts": []
+        }
+      },
+      "kind": "passed"
+    },
+    "alchemy": {
+      "arm": "alchemy",
+      "parent": "229c8585054fb59d743209b7d743eecef62bf82555e072202abd9652d431d3b6",
+      "source": "becb979805a084abc4a01024f165218171a598e83da45c4f9572d4eddecd435d",
+      "previews": {
+        "9": {
+          "archive": "abee4a97b6de87f2d6ed09552755c5aac16af0f3871a19f35fd8f34c684060af",
+          "count": 10
+        },
+        "10": {
+          "archive": "70bbedc655904033ca51098df6d6c4275db2e61b10ca172394bb146ed21ddc8c",
+          "count": 9
+        }
+      },
+      "cases": {
+        "r9-base": {
+          "predicted": [
+            "all",
+            "leaving",
+            "zone"
+          ],
+          "beforeRestart": 3,
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "3b843951-c528-4494-8501-08a80ff6da29",
+              "body": {
+                "eventId": "3b843951-c528-4494-8501-08a80ff6da29",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "3b843951-c528-4494-8501-08a80ff6da29",
+              "body": {
+                "eventId": "3b843951-c528-4494-8501-08a80ff6da29",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": false,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "3b843951-c528-4494-8501-08a80ff6da29",
+              "body": {
+                "eventId": "3b843951-c528-4494-8501-08a80ff6da29",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "3b843951-c528-4494-8501-08a80ff6da29",
+              "body": {
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "eventId": "3b843951-c528-4494-8501-08a80ff6da29",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": false,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-preferred": {
+          "predicted": [
+            "all",
+            "leaving"
+          ],
+          "beforeRestart": 2,
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "1595071a-7e99-406d-aa60-0fac57570ea8",
+              "body": {
+                "eventId": "1595071a-7e99-406d-aa60-0fac57570ea8",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "1595071a-7e99-406d-aa60-0fac57570ea8",
+              "body": {
+                "eventId": "1595071a-7e99-406d-aa60-0fac57570ea8",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-quiet": {
+          "predicted": [],
+          "beforeRestart": 0,
+          "attempts": []
+        },
+        "r9-split": {
+          "predicted": [],
+          "beforeRestart": 0,
+          "attempts": []
+        },
+        "r10-base": {
+          "ownerOnly": true,
+          "predicted": [
+            "all",
+            "transfer"
+          ],
+          "beforeRestart": 2,
+          "nextRecipients": [
+            "all",
+            "return"
+          ],
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "fb0bef99-0cf6-458b-9e97-3e986a2c2b46",
+              "body": {
+                "eventId": "fb0bef99-0cf6-458b-9e97-3e986a2c2b46",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/transfer",
+              "method": "POST",
+              "key": "fb0bef99-0cf6-458b-9e97-3e986a2c2b46",
+              "body": {
+                "eventId": "fb0bef99-0cf6-458b-9e97-3e986a2c2b46",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "bf34abac-8e3c-4eed-93e9-f02d610d8ca9",
+              "body": {
+                "eventId": "bf34abac-8e3c-4eed-93e9-f02d610d8ca9",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "central",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/return",
+              "method": "POST",
+              "key": "bf34abac-8e3c-4eed-93e9-f02d610d8ca9",
+              "body": {
+                "eventId": "bf34abac-8e3c-4eed-93e9-f02d610d8ca9",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "central",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r10-preferred": {
+          "predicted": [
+            "all",
+            "transfer",
+            "zone"
+          ],
+          "beforeRestart": 3,
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "7ef9859f-a294-4898-8976-15ac385f1386",
+              "body": {
+                "eventId": "7ef9859f-a294-4898-8976-15ac385f1386",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/transfer",
+              "method": "POST",
+              "key": "7ef9859f-a294-4898-8976-15ac385f1386",
+              "body": {
+                "eventId": "7ef9859f-a294-4898-8976-15ac385f1386",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "7ef9859f-a294-4898-8976-15ac385f1386",
+              "body": {
+                "eventId": "7ef9859f-a294-4898-8976-15ac385f1386",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-abort": {
+          "abortStatus": 500,
+          "attempts": []
+        }
+      },
+      "kind": "passed"
+    }
+  },
+  "inputs": {
+    "task.md": "7b8ae41b102c8a2b5f36063f729616e64f3687673fae0cf704f927d1e62ef019",
+    "customer.py": "97482cbc93c8c5e48853f01e720d109dfbe5529951a5645fc86c3cdab16b9322",
+    "delivery_checks.py": "ca4c294845484445415894d5c4249b47a68007a730aa0f559fdc014b01d485b5",
+    "qualify_c4.py": "0e2737c9eab8afbcc3d65d54e46d265df6fa04b28667cd6765c261097f4dfa33",
+    "check_faults.py": "42bbe688cba9c76a34a60cf8978c6fab685c5acf99f2340ca4f842f7f97bb38d",
+    "../results.json": "3fcf9def9b01dcb07f6c9bd60138e715f59cf66e835f902e27247a8753bfc55b",
+    "../publication/results.json": "88c6754a31944a1428eab88f9eec858e65376328f106c3235acfe4488db13dc5",
+    "../impact_checks.py": "cb4750ccb418c81a325df3ec90b1473ae0529f3ceab820390ff48c3ad5b81266",
+    "../qualify_c3.py": "0fa9eb82a06913cef32d6c6a1cd0c2a706599ff83b7a4f055e1ba057e1e1c9bc",
+    "../../preview/preview_checks.py": "5c2da314319b5d6ac9df9700ad563a45abb87fba3923ec7044cd0cd5e2ed26e1",
+    "../../preview/qualify_c2.py": "6f9ccaefa4589a1a6e4a3e0b159636cb27e55feee18039aceed73c693d2b6d4a",
+    "../../c1_checks.py": "919c3ba6c92bc648c4b2da3cfd8aa66733d623919dc270be346488515ed5767e",
+    "../../../webhook-publication/receiver.py": "93a806ec864f02ddee7d19e644201fceb58244690a7d1f5e57faa70bae833243",
+    "controls/early.patch": "3124757432ea27b9298d132ad289558c293562436b52839175499da52acd0ba4",
+    "controls/rotation.patch": "0f3a535e952ef5dd03bf6388855351be6d3519342e7067a389b10dff99284773",
+    "conventional.patch": "22c29d47aa214722c62af35bcb6eb02ff4654e7197278069390d8f5b58416983",
+    "cohesive.patch": "526e0ff22300a88b593b0357ba78d997cf942724d000f3385489e7e54a05c9fc",
+    "alchemy.patch": "8766f227383af3c04e50c095edd1465b93b25e3ab14142a1d81bac9ca7b4595f"
+  }
+}

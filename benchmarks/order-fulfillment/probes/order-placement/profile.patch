@@ -1,0 +1,70 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -16,17 +16,13 @@
+ try
+ {
+     foreach (var store in stores.Values) await Fixture.CheckBehavior(db, store);
+-    var samples = new List<object>();
+-    const int warmups = 2;
+-    var scenarios = new[] { ("single", 1, 1), ("parallel", 8, 8), ("contended", 8, 1) };
+-    for (int round = -warmups; round < rounds; round++)
+-    for (int step = 0; step < scenarios.Length; step++)
++    var probe = new Boundaries();
++    const int clients = 8, skus = 8;
++    for (int batch = 0; batch < 3; batch++)
+     {
+-        var (name, clients, skus) = scenarios[(step + trial + round + scenarios.Length) % scenarios.Length];
+-        var arms = (round + trial) % 2 == 0 ? new[] { "sdk", "csharp" } : new[] { "csharp", "sdk" };
+-        foreach (var arm in arms)
++        count = batch < 2 ? 128 : int.Parse(args[2]);
+         {
+-            var store = stores[arm];
++            var store = stores[args[4]];
+             await Fixture.Reset(db, skus, count * 3);
+             var requests = Enumerable.Range(0, count)
+                 .Select(i => new Request($"o{i}", $"sku{i % skus}", 1 + i % 3, -1)).ToArray();
+@@ -34,16 +30,19 @@
+             var retries = new int[count];
+             var orders = new Order?[count];
+             var startBytes = GC.GetTotalAllocatedBytes(true);
++            if (batch == 2) probe.Mark();
+             var start = Stopwatch.GetTimestamp();
+             await Task.WhenAll(Enumerable.Range(0, clients).Select(Worker));
+             var elapsed = Stopwatch.GetTimestamp() - start;
++            if (batch == 2) probe.Mark();
+             var allocated = GC.GetTotalAllocatedBytes(true) - startBytes;
+             for (int i = 0; i < count; i++)
+                 if (orders[i] != new Order($"o{i}", "local", $"sku{i % skus}", 1 + i % 3, "Submitted"))
+                     throw new InvalidDataException($"Wrong committed order {i}");
+             await Fixture.VerifyBatch(db, skus, count);
+-            if (round >= 0)
+-                samples.Add(new { name, arm, round, clients, skus, elapsed, ticks, retries, allocated });
++            if (retries.Any(n => n != 0)) throw new InvalidDataException("Unexpected retry");
++            if (batch == 2)
++                Console.WriteLine(JsonSerializer.Serialize(new { reader = args[4], count, clients, skus, allocated }));
+ 
+             async Task Worker(int worker)
+             {
+@@ -65,15 +64,15 @@
+             }
+         }
+     }
+-    Console.WriteLine(JsonSerializer.Serialize(new
+-    {
+-        trial, count, rounds, warmups, frequency = Stopwatch.Frequency,
+-        strategies = new { sdk = "BindAtomic", csharp = "Npgsql" },
+-        checks = new[] { "missing", "invalid", "insufficient", "stale", "replay", "conflict", "rollback", "last-unit", "duplicate" },
+-        samples
+-    }));
+ }
+ catch (InvalidDataException failure)
+ {
+     Console.WriteLine(JsonSerializer.Serialize(new { failure = failure.Message }));
+ }
++
++[System.Diagnostics.Tracing.EventSource(Name = "ReaderProbe")]
++sealed class Boundaries : System.Diagnostics.Tracing.EventSource
++{
++    [System.Diagnostics.Tracing.Event(1)]
++    public void Mark() => WriteEvent(1);
++}

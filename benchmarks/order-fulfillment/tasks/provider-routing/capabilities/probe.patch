@@ -1,0 +1,31 @@
+--- a/Inspect.cs
++++ b/Inspect.cs
+@@ -16,15 +16,25 @@
+     builder.Configuration["OrderCustomers:legacy"] = "old";
+     builder.Configuration["CustomerPreferences:blue"] = provider;
+     builder.Configuration["CustomerPreferences:old"] = "Retired";
++    builder.Configuration[$"PartnerCapabilities:{provider}:0"] = "chilled";
++    builder.Configuration[$"PartnerCapabilities:{other}:0"] = "sealed";
++    builder.Configuration["OrderRequirements:forced:0"] = "chilled";
++    builder.Configuration["OrderRequirements:split:0"] = "chilled";
++    builder.Configuration["OrderRequirements:split:1"] = "sealed";
++    builder.Configuration["OrderRequirements:onlyDefault:0"] = "sealed";
++    builder.Configuration["OrderCustomers:onlyDefault"] = "blue";
+     PartnerReservations.Register(builder);
+     await using var app = builder.Build();
+     var reserve = app.Services.GetRequiredService<EntityRequestEffect<PartnerReservation, PartnerIntent, PartnerReceipt, bool>>();
+     var release = app.Services.GetRequiredService<EntityRequestEffect<PartnerReservation, ReleaseIntent, PartnerReceipt, bool>>();
+     var choices = app.Services.GetRequiredService<ReservationChoices>();
+-    var selected = choices.ForOrder("order");
++    Require(choices.ForOrder("split") == null, "one account must satisfy all services");
++    Require(choices.ForOrder("onlyDefault")?.Provider == other, "incapable preference");
++    Require(choices.ForOrder("forced")?.Provider == provider, "capable alternate");
++    var selected = choices.ForOrder("order") ?? throw new InvalidOperationException("ordinary order");
+     Require(selected.Provider == provider, "permitted preference");
+-    Require(choices.ForOrder("legacy").Provider == other, "retired preference");
+-    Require(choices.ForOrder("ORDER").Provider == other, "unassigned order");
++    Require(choices.ForOrder("legacy")?.Provider == other, "retired preference");
++    Require(choices.ForOrder("ORDER")?.Provider == other, "unassigned order");
+     var releases = app.Services.GetRequiredService<RequestProviders<ReleaseIntent, PartnerReceipt>>();
+     Require(releases.Select(provider, selected.Connection) == selected, "matching return account");
+     var key = selected.Pin("original");

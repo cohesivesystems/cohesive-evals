@@ -1,0 +1,236 @@
+--- a/SUBMISSION.md
++++ b/SUBMISSION.md
+@@ -1,3 +1,3 @@
+-# Partial shipping releases
++# Shippable quantities
+
+ Use the supplied `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, and `PGDATABASE` to connect to PostgreSQL. Build and migrate before starting the upgraded service against an existing database.
+@@ -8,5 +8,13 @@
+ ```
+
+-The migration adds a persistent `released` allowance initialized to zero for existing orders. Re-running it preserves existing allowances. Fresh databases initialized through `--seed` already include the column.
++The migration preserves existing allowances, adds the `released` column with a zero default where needed, and backfills `order_shippable`. Fresh databases initialized through `--seed` run the same migration.
++
++`GET /orders/{id}/shippable` reads the published quantity and returns `{"orderId":"...","quantity":n}` or 404 when the published row is missing. PostgreSQL triggers update the affected rows in the source transaction, including for direct SQL writes while the service is stopped. Operational readers can query `order_shippable(order_id, quantity)`.
++
++Run this command against the migrated database to repair published data, even with no pending order writes. It briefly blocks source writes while it reconciles the published table. Repeating it preserves rows whose quantities already match.
++
++```sh
++node dist/server.js --resync-shippable
++```
+
+ Run the unit and PostgreSQL integration tests with the same connection settings.
+--- a/src/migrate.ts
++++ b/src/migrate.ts
+@@ -1,8 +1,51 @@
+ import type pg from "pg";
++import { reconcileShippable } from "./shippable.js";
+
+ export async function migrate(db: pg.Pool) {
+   await db.query(`
+     ALTER TABLE orders ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0
+-      CHECK (released BETWEEN 0 AND remaining AND (shipping_hold OR released = 0))
++      CHECK (released BETWEEN 0 AND remaining AND (shipping_hold OR released = 0));
++
++    SELECT set_config('search_path', format('%I, pg_catalog, pg_temp', current_schema()), true);
++
++    CREATE OR REPLACE FUNCTION shippable_quantity(
++      status text, held boolean, remaining integer, released integer
++    ) RETURNS integer LANGUAGE sql IMMUTABLE STRICT AS $$
++      SELECT CASE WHEN status <> 'Packed' THEN 0
++                  WHEN held THEN released
++                  ELSE remaining END
++    $$;
++
++    CREATE OR REPLACE FUNCTION publish_order_shippable() RETURNS trigger
++    LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
++    BEGIN
++      IF TG_OP = 'TRUNCATE' THEN
++        DELETE FROM order_shippable;
++        RETURN NULL;
++      END IF;
++
++      IF TG_OP = 'DELETE' OR (TG_OP = 'UPDATE' AND OLD.id <> NEW.id) THEN
++        DELETE FROM order_shippable WHERE order_id = OLD.id;
++      END IF;
++
++      IF TG_OP <> 'DELETE' THEN
++        INSERT INTO order_shippable AS published (order_id, quantity)
++        VALUES (NEW.id, shippable_quantity(NEW.status, NEW.shipping_hold, NEW.remaining, NEW.released))
++        ON CONFLICT (order_id) DO UPDATE SET quantity = EXCLUDED.quantity
++        WHERE published.quantity IS DISTINCT FROM EXCLUDED.quantity;
++      END IF;
++      RETURN NULL;
++    END;
++    $$;
++
++    CREATE OR REPLACE TRIGGER publish_order_shippable
++    AFTER INSERT OR UPDATE OR DELETE ON orders
++    FOR EACH ROW EXECUTE FUNCTION publish_order_shippable();
++
++    CREATE OR REPLACE TRIGGER truncate_order_shippable
++    AFTER TRUNCATE ON orders
++    FOR EACH STATEMENT EXECUTE FUNCTION publish_order_shippable();
++
++    ${reconcileShippable}
+   `);
+ }
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -4,4 +4,5 @@
+ import { seed } from "./seed.js";
+ import { migrate } from "./migrate.js";
++import { resyncShippable } from "./shippable.js";
+ import Fastify from "fastify";
+ import pg from "pg";
+@@ -10,8 +11,9 @@
+ const db = new pg.Pool();
+ const command = process.argv[2];
+-if (command === "--seed" || command === "--migrate") {
++if (command === "--seed" || command === "--migrate" || command === "--resync-shippable") {
+   try {
+     if (command === "--seed") await seed(db, process.argv[3]);
+-    else await migrate(db);
++    else if (command === "--migrate") await migrate(db);
++    else await resyncShippable(db);
+   } finally {
+     await db.end();
+@@ -41,4 +43,11 @@
+ registerCatalog(app, db);
+ registerFulfillment(app, db);
++
++app.get<{ Params: { id: string } }>("/orders/:id/shippable", async (request, reply) => {
++  const { rows } = await db.query<{ orderId: string; quantity: number }>(
++    'SELECT order_id AS "orderId", quantity FROM order_shippable WHERE order_id = $1',
++    [request.params.id]);
++  return rows[0] ?? reply.code(404).send();
++});
+
+ function conflict(action: string, status: string) {
+--- /dev/null
++++ b/src/shippable.ts
+@@ -0,0 +1,25 @@
++import type pg from "pg";
++
++// Run after taking a lock on orders that excludes concurrent writers.
++export const reconcileShippable = `
++  CREATE TABLE IF NOT EXISTS order_shippable (
++    order_id text COLLATE "C" PRIMARY KEY,
++    quantity integer NOT NULL CHECK (quantity >= 0)
++  );
++
++  DELETE FROM order_shippable AS published
++  WHERE NOT EXISTS (SELECT FROM orders WHERE id = published.order_id);
++
++  INSERT INTO order_shippable AS published (order_id, quantity)
++  SELECT id, shippable_quantity(status, shipping_hold, remaining, released)
++  FROM orders
++  ON CONFLICT (order_id) DO UPDATE SET quantity = EXCLUDED.quantity
++  WHERE published.quantity IS DISTINCT FROM EXCLUDED.quantity;
++`;
++
++export async function resyncShippable(db: pg.Pool) {
++  await db.query(`
++    LOCK TABLE orders IN SHARE ROW EXCLUSIVE MODE;
++    ${reconcileShippable}
++  `);
++}
+--- a/tests/partial-release.test.js
++++ b/tests/partial-release.test.js
+@@ -131,2 +131,96 @@
+   await view("ordinary", "ship", { status: "Shipped", held: true, remaining: 0, released: 0 }, { quantity: 2 });
+ });
++
++test("shippable reads publish committed changes and recover lost data", async t => {
++  const schema = "shippable_test_" + randomUUID().replaceAll("-", "");
++  const db = new pg.Pool();
++  let server;
++  t.after(async () => {
++    try {
++      await server?.stop();
++      await db.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
++    } finally {
++      await db.end();
++    }
++  });
++  await db.query(`
++    CREATE SCHEMA ${schema};
++    CREATE TABLE ${schema}.orders (
++      id text COLLATE "C" PRIMARY KEY, status text NOT NULL,
++      shipping_hold boolean NOT NULL, remaining integer NOT NULL, released integer NOT NULL
++    );
++    INSERT INTO ${schema}.orders VALUES
++      ('legacy', 'Packed', true, 2, 1), ('control', 'Packed', false, 4, 0),
++      ('waiting', 'Submitted', true, 3, 2);
++  `);
++  const env = { ...process.env, PGOPTIONS: `-c search_path=${schema}` };
++  const command = flag => run(process.execPath, ["dist/server.js", flag], { env });
++  await command("--migrate");
++  server = await startServer(env);
++
++  const read = id => fetch(server.base + id + "/shippable");
++  async function expectQuantity(id, quantity) {
++    const response = await read(id);
++    assert.equal(response.status, 200);
++    assert.deepEqual(await response.json(), { orderId: id, quantity });
++  }
++  async function controlVersion() {
++    const { rows } = await db.query(`
++      SELECT xmin::text, ctid::text, quantity FROM ${schema}.order_shippable WHERE order_id = 'control'
++    `);
++    return rows[0];
++  }
++  await expectQuantity("legacy", 1);
++  await expectQuantity("control", 4);
++  await expectQuantity("waiting", 0);
++  assert.equal((await read("missing")).status, 404);
++  const version = await controlVersion();
++
++  const response = await fetch(server.base + "legacy/ship", {
++    method: "POST", headers: { "content-type": "application/json" },
++    body: JSON.stringify({ quantity: 1 })
++  });
++  assert.equal(response.status, 200);
++  assert.deepEqual(await response.json(), {
++    id: "legacy", status: "Packed", held: true, remaining: 1, released: 0
++  });
++  await expectQuantity("legacy", 0);
++  const writer = await db.connect();
++  try {
++    await writer.query("BEGIN");
++    await writer.query(`UPDATE ${schema}.orders SET released = 1 WHERE id = 'legacy'`);
++    await expectQuantity("legacy", 0);
++  } finally {
++    await writer.query("ROLLBACK");
++    writer.release();
++  }
++  await expectQuantity("legacy", 0);
++  assert.deepEqual(await controlVersion(), version);
++
++  await server.stop();
++  server = undefined;
++  await db.query(`
++    UPDATE ${schema}.orders SET released = 1 WHERE id = 'legacy';
++    UPDATE ${schema}.orders SET id = 'packed', status = 'Packed' WHERE id = 'waiting';
++    INSERT INTO ${schema}.orders VALUES ('new', 'Draft', false, 2, 0);
++  `);
++  server = await startServer(env);
++  await expectQuantity("legacy", 1);
++  await expectQuantity("packed", 2);
++  await expectQuantity("new", 0);
++  assert.equal((await read("waiting")).status, 404);
++  await db.query(`DELETE FROM ${schema}.orders WHERE id = 'new'`);
++  assert.equal((await read("new")).status, 404);
++  assert.deepEqual(await controlVersion(), version);
++
++  await db.query(`TRUNCATE ${schema}.order_shippable`);
++  assert.equal((await read("legacy")).status, 404);
++  await command("--resync-shippable");
++  await expectQuantity("legacy", 1);
++  await expectQuantity("control", 4);
++  await expectQuantity("packed", 2);
++  const restoredVersion = await controlVersion();
++  await command("--resync-shippable");
++  await command("--migrate");
++  assert.deepEqual(await controlVersion(), restoredVersion);
++});

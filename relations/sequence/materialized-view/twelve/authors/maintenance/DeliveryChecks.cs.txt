@@ -1,0 +1,95 @@
+    // Five independent reports. Rebuild between them so that over-refresh cannot mask a stale row.
+    await Sql("create table receipts(id text primary key)");
+    async Task Packet(string id, params Search.IChange[] changes)
+    {
+        await using var dbConnection = await live.OpenConnectionAsync();
+        await Open(dbConnection).PublishAsync(id, changes);
+    }
+    async Task<Document> Fetch(string id)
+    {
+        await using var dbConnection = await live.OpenConnectionAsync();
+        return await Open(dbConnection).GetAsync(id) ?? throw new Mismatch($"missing {id}");
+    }
+    Task<string[]> Written() => Keys("select distinct root from writes");
+    async Task ResetDelivery()
+    {
+        await Build();
+        await Sql("truncate writes");
+        probe.Reset();
+    }
+    bool bounded = true;
+    void Bounds()
+    {
+        CheckProbe();
+        bounded &= probe.Scans.Count == 0 && probe.Roots.All(ids => ids.Length <= 2)
+            && probe.ReverseLimits.All(limit => limit <= 2);
+    }
+
+    var firstStop = new Stop("a", "A", 1, "late");
+    var b = firstStop with { LoadId = "B" };
+    var z = firstStop with { LoadId = "Z" };
+    await Sql("truncate writes; update stops set load_id='Z' where id='a'");
+    probe.Reset();
+    await Packet("route", new Search.Change<Stop>("a", firstStop, b), new Search.Change<Stop>("a", b, z));
+    Bounds();
+    var relay = await Written();
+    var ownerChanged = !(await Fetch("A")).Stops.Any(s => s.Id == "a") && (await Fetch("Z")).Stops.Single().Id == "a";
+    await Sql("update stops set load_id='A' where id='a'; insert into dispatch_notes values('A','Z','before')");
+    await ResetDelivery();
+    await Sql("update stops set sequence=4 where id='A'; update dispatch_notes set name='after' where id='A'");
+    await Packet("both", new Search.Change<Stop>("A", new("A","A",3,"x"), new("A","A",4,"x")),
+        new Search.Change<DispatchNote>("A", new("A","Z","before"), new("A","Z","after")));
+    Bounds();
+    var overlap = await Written();
+    var projected = (await Fetch("A")).Stops.Single(s => s.Id == "A").Sequence == 4
+        && (await Fetch("Z")).Notes.Single().Name == "after";
+
+    await Sql("update stops set sequence=3 where id='A'; delete from dispatch_notes where id='A'; update loads set carrier_id=null where id in ('C','D','E')");
+    await ResetDelivery();
+    await profiles.DeleteOneAsync(p => p.Id == "x");
+    await Packet("gone", new Search.Change<Profile>("x", new("x","Trusted"), null));
+    Bounds();
+    var removal = await Written();
+    var removed = (await Fetch("A")).Profile is null && (await Fetch("B")).Profile is null;
+    await profiles.InsertOneAsync(new("x","Trusted"));
+    await Sql("update loads set carrier_id='x' where id in ('C','D','E'); insert into shipments values ('t','Z','one')");
+    await ResetDelivery();
+    var note = new Search.Change<DispatchNote>("1", new("1","A","left"), new("1","A","revised"));
+    var parcel = new Search.Change<Shipment>("t", new("t","Z","one"), new("t","Z","revised"));
+    await Sql("update dispatch_notes set name='revised' where id='1'; update shipments set name='revised' where id='t'; insert into faults values('Z')");
+    bool rejected = false;
+    try { await Packet("pair", note, parcel); }
+    catch (PostgresException error) when (error.SqlState == "P0166") { rejected = true; }
+    var fault = await Written();
+    var rolledBack = rejected && (await Keys("select id from receipts where id='pair'")).Length == 0
+        && (await Fetch("A")).Notes.First().Name == "left";
+    await Sql("truncate faults, writes");
+    await Packet("pair", note, parcel);
+    var retried = (await Written()).SequenceEqual(["A","Z"])
+        && (await Fetch("A")).Notes.First().Name == "revised" && (await Fetch("Z")).Shipments.Single().Name == "revised";
+    await Sql("delete from shipments where id='t'; update dispatch_notes set name='left' where id='1'");
+    await ResetDelivery();
+    await Sql("update dispatch_notes set name='revised' where id='1'");
+    await Packet("once", note);
+    var original = (await Written()).SequenceEqual(["A"]) && (await Fetch("A")).Notes.First().Name == "revised";
+    await Sql("truncate writes");
+    await Packet("once", note);
+    var repeat = await Written();
+    var observed = new { relay, overlap, removal, fault, repeat };
+    Require(relay.SequenceEqual(["A","B","Z"]) && overlap.SequenceEqual(["A","Z"]) && removal.SequenceEqual(["A","B"])
+        && fault.Length == 0 && repeat.Length == 0, JsonSerializer.Serialize(observed));
+    Require(ownerChanged && projected && removed && rolledBack && retried && original && bounded, "delivery state, retry or bounds");
+
+    // Held-out races, new keys and late arrivals are checked after collecting the independent predictions.
+    await Sql("truncate writes; update dispatch_notes set name='left' where id='1'");
+    var undo = new Search.Change<DispatchNote>("1", note.After, note.Before);
+    await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Packet("race", undo)));
+    Require((await Keys("select root from writes")).SequenceEqual(["A"])
+        && (await Fetch("A")).Notes.First().Name == "left", "concurrent receipt");
+    await Sql("truncate writes");
+    await facilities.InsertOneAsync(new("late", "Pier"));
+    await Packet("late", new Search.Change<Facility>("late", null, new("late","Pier")));
+    Require((await Written()).SequenceEqual(["A"]) && (await Fetch("A")).Stops.First().FacilityName == "Pier",
+        "missing lookup");
+    await facilities.DeleteOneAsync(f => f.Id == "late");
+    await Build();
