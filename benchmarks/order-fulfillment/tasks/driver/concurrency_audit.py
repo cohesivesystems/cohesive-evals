@@ -69,14 +69,14 @@ def admit(client):
     return saved
 
 
-def complete(host, receipts):
+def complete(read, receipts):
     """Poll all acknowledged results under one recovery deadline before any replay."""
     deadline = time.monotonic() + 120
 
     def poll(key):
         """Read through pending responses and reject a late completion."""
         while True:
-            reply = recovery.get(host, receipts[key]["resultUrl"])
+            reply = read(receipts[key]["resultUrl"])
             recovery.expect(time.monotonic() <= deadline, True, "deadline-" + key)
             if reply[0] != 202:
                 return reply
@@ -92,22 +92,29 @@ def scenario(host, db, case, arm):
     runtime = DOTNET if arm in DOTNET_ARMS else NODE
     seed_orders(host, db, arm, {key: "Draft" for key in ORDERS}, stock)
     client = recovery.Client(host)
-    with recovery.serve(host, runtime=runtime):
+    exercise(case, client, start=lambda: recovery.serve(host, runtime=runtime),
+             stop=lambda: recovery.kill(host), read=lambda path: recovery.get(host, path),
+             facts=lambda: ledger(db, arm), inherited=arm not in DOTNET_ARMS)
+
+
+def exercise(case, client, *, start, stop, read, facts, inherited=False):
+    """Share the simultaneous admissions, restart timing and exact replay gate across runtimes."""
+    with start():
         saved = admit(client)
         case["receipts"] = saved
-        recovery.kill(host)
-    with recovery.serve(host, runtime=runtime):
-        replies = complete(host, saved)
-        case.update(results=replies, ledger=ledger(db, arm))
-        case["winners"] = verify(stock, replies, case["ledger"], inherited=arm not in DOTNET_ARMS)
-        recovery.kill(host)
-    with recovery.serve(host, runtime=runtime):
+        stop()
+    with start():
+        replies = complete(read, saved)
+        case.update(results=replies, ledger=facts())
+        case["winners"] = verify(case["initial"], replies, case["ledger"], inherited=inherited)
+        stop()
+    with start():
         for key, receipt in saved.items():
-            recovery.expect(recovery.get(host, receipt["resultUrl"]), replies[key], "retained-" + key)
+            recovery.expect(read(receipt["resultUrl"]), replies[key], "retained-" + key)
             recovery.expect(client.post(recovery.intent(key, QUANTITY)), (202, receipt), "replay-" + key)
             recovery.expect(client.post(recovery.intent(key, QUANTITY + 1)),
                             (409, {"code": "RequestIdentityConflict"}), "conflict-" + key)
-        case["afterReplay"] = ledger(db, arm)
+        case["afterReplay"] = facts()
         recovery.expect(case["afterReplay"], case["ledger"], "stable-effects")
 
 
