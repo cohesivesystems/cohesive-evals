@@ -1,0 +1,17 @@
+--- a/src/Cohesive.Processes/Execution/ProcessReferenceInterpreter.cs
++++ b/src/Cohesive.Processes/Execution/ProcessReferenceInterpreter.cs
+@@ -66,4 +66,5 @@
+ public static partial class ProcessReferenceInterpreter
+ {
++    public static bool ForceIndex { get; set; }
+     /// <summary>Creates initial execution state from durable Process-start acceptance evidence.</summary>
+     /// <param name="plan">Successfully compiled canonical Process plan.</param>
+--- a/src/Cohesive.Processes/Execution/ProcessExpressionReferenceEvaluation.cs
++++ b/src/Cohesive.Processes/Execution/ProcessExpressionReferenceEvaluation.cs
+@@ -102,5 +102,5 @@
+         try
+         {
+-            if (localBinding is null && TrySelect(expression, bindings, out var match))
++            if (!ProcessReferenceInterpreter.ForceIndex && localBinding is null && TrySelect(expression, bindings, out var match))
+             {
+                 selected = match;

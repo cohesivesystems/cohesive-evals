@@ -181,7 +181,7 @@ class Linux:
 
 
 @contextmanager
-def runner(route, labels):
+def runner(route, labels, *, container_args=()):
     """Own one disposable network and runtime per trial, or use the ordinary host."""
     if route == "host":
         yield HOST
@@ -199,6 +199,7 @@ def runner(route, labels):
         capture(
             "docker",
             "run",
+            *container_args,
             "-d",
             "--name",
             name,

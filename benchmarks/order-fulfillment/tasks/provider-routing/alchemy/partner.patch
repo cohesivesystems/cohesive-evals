@@ -1,0 +1,55 @@
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -1,3 +1,4 @@
++import { registerPartner } from "./partner.js";
+ import { registerReviews } from "./reviews.js";
+ import { installPublication } from "./publication.js";
+ import { installHistory, registerHistory } from "./history.js";
+@@ -8,7 +9,7 @@
+ import { seed } from "./seed.js";
+ import Fastify from "fastify";
+ import pg from "pg";
+-import { install, runOrder, recover } from "./native.mjs";
++import { install, runOrder, recover, model } from "./native.mjs";
+ 
+ const db = new pg.Pool();
+ if (process.argv[2] === "--migrate") { await installHistory(db); await installPublication(db); }
+@@ -50,6 +51,8 @@
+ registerBalance(app, db);
+ registerFulfillment(app, db);
+ registerReviews(app, db);
++await model().context();
++await registerPartner(app, db, effect => model().runPromise(effect));
+ 
+ function conflict(action: string, status: string) {
+   switch (action) {
+--- a/src/native.mjs
++++ b/src/native.mjs
+@@ -1,6 +1,7 @@
+-import { Effect, Layer, Schema } from "effect";
++import { warehouse } from "./partner.js";
++import { Effect, Schema } from "effect";
+ import { runtimeFor } from "./host.mjs";
+-import { Action, Fulfillment, ImportOrder, Move, ReleaseQuantity, Quantity, Ship, Shipment } from "./order.js";
++import { Action, ImportOrder, Move, ReleaseQuantity, Quantity, Ship, Shipment } from "./order.js";
+ 
+ // Alchemy owns lifecycle decisions and event history. The inherited SQL table
+ // remains the catalog's read model and a transactional warehouse input.
+@@ -23,7 +24,7 @@
+ }
+ 
+ let runtime;
+-function model() {
++export function model() {
+   if (!runtime) {
+     const env = process.env;
+     const url = new URL("postgres://localhost");
+@@ -33,7 +34,7 @@
+     url.password = env.PGPASSWORD;
+     url.pathname = "/" + env.PGDATABASE;
+     env.CLUSTER_DATABASE_URL = url.href;
+-    runtime = runtimeFor(Fulfillment.layer(Layer.empty));
++    runtime = runtimeFor(warehouse);
+   }
+   return runtime;
+ }

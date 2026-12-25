@@ -1,0 +1,50 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -39,6 +39,6 @@
+ var stores = new Dictionary<string, IStore>
+ {
+-    ["sdk"] = new SdkStore(db, primaryKeys: true, fullTrace),
+-    ["guarded"] = new SdkStore(db, primaryKeys: false, fullTrace),
++    ["sdk"] = new SdkStore(db, useTag: true, fullTrace),
++    ["scalar"] = new SdkStore(db, useTag: false, fullTrace),
+     ["ef"] = new EfStore(db),
+     ["csharp"] = new ConventionalStore(db)
+@@ -80,8 +80,8 @@
+         var arms = ((round + trial + 4) % 4) switch
+         {
+-            0 => new[] { "sdk", "guarded", "csharp", "ef" },
+-            1 => new[] { "guarded", "ef", "sdk", "csharp" },
+-            2 => new[] { "ef", "csharp", "guarded", "sdk" },
+-            _ => new[] { "csharp", "sdk", "ef", "guarded" }
++            0 => new[] { "sdk", "scalar", "csharp", "ef" },
++            1 => new[] { "scalar", "ef", "sdk", "csharp" },
++            2 => new[] { "ef", "csharp", "scalar", "sdk" },
++            _ => new[] { "csharp", "sdk", "ef", "scalar" }
+         };
+         foreach (var arm in arms)
+@@ -207,5 +207,5 @@
+     {
+         trial, count, rounds, warmups, fullTrace, commands, frequency = Stopwatch.Frequency,
+-        strategies = new { sdk = "LockedUpdateAndPrimaryKeyCreations", guarded = "LockedUpdateAndCreations", csharp = "Npgsql", ef = "EF Core" },
++        strategies = new { sdk = "Tag", scalar = "Scalar", csharp = "Npgsql", ef = "EF Core" },
+         checks = new[] { "missing", "invalid", "insufficient", "stale", "replay", "conflict", "rollback", "last-unit", "duplicate" },
+         samples
+--- a/SdkStore.cs
++++ b/SdkStore.cs
+@@ -85,6 +85,7 @@
+     readonly bool fullTrace;
+
+-    public SdkStore(NpgsqlDataSource db, bool primaryKeys, bool fullTrace)
++    public SdkStore(NpgsqlDataSource db, bool useTag, bool fullTrace)
+     {
++        AppContext.SetSwitch("Placement.Tag", useTag);
+         this.fullTrace = fullTrace;
+         var storage = PostgresPersistenceBindings.Define(new("shop"), b =>
+@@ -107,6 +108,5 @@
+         executor = EphemeralProcessExecutor.BindAtomic(storage.BindAtomic(model.Definition,
+             new("shop", "local"), model.Dependencies, (_, row) => ValueTask.FromResult(row.PartitionKey == "local"),
+-            writeMode: primaryKeys ? PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations
+-                : PostgresAtomicWriteMode.LockedUpdateAndCreations));
++            writeMode: PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations));
+     }
+

@@ -1,0 +1,25 @@
+{
+  "dispatchSha256": "71c706944d2ac3a895b2fc23f459c67d94d55d497cf8c9de316a55b6ea04baae",
+  "patchSha256": "be0f49d48899d12b4cd034a79c6ee8a6ff560bd60f37444477d70bb755ae7baa",
+  "changes": {
+    "src/Fulfillment.Application/FaultHooks.cs": {
+      "before": "4de655ec467e236c460136809cd88be718b72901a6278b151b50faeb7220f177",
+      "after": "fb3e25edf7ec227c35f4ae00f3204dab02b7f4c1fcda5aefe07a9d6765722cdb",
+      "count": 1
+    }
+  },
+  "result": {
+    "kind": "failed",
+    "command": [
+      "dotnet",
+      "run",
+      "--no-build",
+      "--project",
+      "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+      "--",
+      "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+    ],
+    "exitCode": 1,
+    "output": "Checking recovery at before-admission-commit.\nwarn: Microsoft.AspNetCore.Hosting.Diagnostics[15]\n      Overriding HTTP_PORTS '8080' and HTTPS_PORTS ''. Binding to values defined by URLS instead 'http://127.0.0.1:34753/'.\nSystem.TimeoutException: Timed out waiting for before-admission-commit marker.\n   at Eventually.Until(String description, Func`1 condition, CancellationToken cancellationToken, Nullable`1 timeout) in /tmp/work/tests/Fulfillment.RecoveryTests/ApplicationHost.cs:line 127\n   at RecoverySuite.Crash(CrashCase test, Request intent) in /tmp/work/tests/Fulfillment.RecoveryTests/RecoverySuite.cs:line 84\n   at RecoverySuite.Crash(CrashCase test, Request intent) in /tmp/work/tests/Fulfillment.RecoveryTests/RecoverySuite.cs:line 105\n   at RecoverySuite.Run() in /tmp/work/tests/Fulfillment.RecoveryTests/RecoverySuite.cs:line 63\n   at Program.<Main>$(String[] args) in /tmp/work/tests/Fulfillment.RecoveryTests/Program.cs:line 18\n"
+  }
+}

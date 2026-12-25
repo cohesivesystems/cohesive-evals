@@ -1,0 +1,22 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -26,2 +26,4 @@
+ builder.Services.AddSingleton<PickingImportStore>();
++var app = await WebApplicationPreflight.BuildAsync(args, () =>
++{
+ var domain = new FulfillmentDomain();
+@@ -68,4 +70,6 @@
+ HostSetup.Configure(builder.Services, site);
+-var app = builder.Build();
+-if (await app.RunPreflightAsync(args, checks => checks
++return builder.Build();
++}, checks =>
++{
++    checks
+         .Service<PartnerApi>("partner")
+@@ -73,2 +77,4 @@
+-        .Service<PaymentApi>("payment")))
++        .Service<PaymentApi>("payment");
++});
++if (app is null)
+     return;

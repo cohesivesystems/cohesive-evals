@@ -1,0 +1,9 @@
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -269,5 +269,5 @@
+             var samples = new List<object>();
+             string[] scenarios = ["wave-even", "flow-even", "wave-clustered", "flow-clustered"];
+-            var arms = stores.Keys.ToArray();
++            var arms = stores.Keys.Reverse().ToArray();
+             const int warmups = 2;
+             for (int round = -warmups; round < rounds; ++round)

@@ -1,0 +1,144 @@
+--- a/tests/Fulfillment.RecoveryTests/Program.cs
++++ b/tests/Fulfillment.RecoveryTests/Program.cs
+@@ -51,4 +51,4 @@
+         var p = Process.Start(psi)!;
+-        _ = Task.Run(async () => { while (await p.StandardOutput.ReadLineAsync() is not null) { } });
+-        _ = Task.Run(async () => { while (await p.StandardError.ReadLineAsync() is not null) { } });
++        _ = Task.Run(async () => { while (await p.StandardOutput.ReadLineAsync() is string line) Console.WriteLine("APP " + line); });
++        _ = Task.Run(async () => { while (await p.StandardError.ReadLineAsync() is string line) Console.WriteLine("APP " + line); });
+         var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}"), Timeout = TimeSpan.FromSeconds(30) };
+@@ -98,113 +98,31 @@
+         const int N = 12;
+-        var orders = Enumerable.Range(0, N).Select(i => new { id = $"o{i}", status = "Draft" }).Append(new { id = "dup", status = "Draft" })
+-            .Append(new { id = "sub", status = "Submitted" }).ToArray();
++        var shared = Environment.GetEnvironmentVariable("BUCKET") == "shared";
++        var sequential = Environment.GetEnvironmentVariable("SCHEDULE") == "sequential";
++        var restart = Environment.GetEnvironmentVariable("RESTART") == "yes";
++        string Sku(int i) => shared ? "big" : $"item{i}";
+         await Host.Seed(dll, new
+         {
+-            orders,
+-            inventory = new[] { new { sku = "big", available = 1000 }, new { sku = "one", available = 1 } },
+-            reservations = new[] { new { id = "sub", orderId = "sub", sku = "big", quantity = 2 } }
++            orders = Enumerable.Range(0, N).Select(i => new { id = $"o{i}", status = "Draft" }),
++            inventory = Enumerable.Range(0, shared ? 1 : N).Select(i => new { sku = Sku(i), available = 1000 }),
++            reservations = Array.Empty<object>()
+         });
+-        Console.WriteLine("seeded");
+-
+-        // Round 1: acknowledge work, then kill -9 right away.
+         var host = await Host.Start(dll);
+-        var acked = new Dictionary<string, (string url, string order, int qty)>();
+-        for (var i = 0; i < N; i++)
++        var urls = new List<string>();
++        for (int i = 0; i < N; i++)
+         {
+-            var (s, b) = await host.Post($"req{i}", $"o{i}", "big", i + 1);
+-            Check.That(s == 202, $"admission {i} acknowledged");
+-            acked[$"req{i}"] = (b.GetProperty("resultUrl").GetString()!, $"o{i}", i + 1);
++            var (status, body) = await host.Post($"req{i}", $"o{i}", Sku(i), i + 1);
++            Check.That(status == 202, $"admission {i}");
++            urls.Add(body.GetProperty("resultUrl").GetString()!);
++            if (sequential) await host.Await(urls[i]);
+         }
+-        host.Kill();
+-        Console.WriteLine("host killed after acknowledgements");
+-
+-        // Round 2: restart, no new POST for acknowledged identities; kill once more mid-recovery.
+-        host = await Host.Start(dll);
+-        await Task.Delay(300);
+-        host.Kill();
+-        host = await Host.Start(dll);
+-        foreach (var (id, a) in acked)
++        if (restart)
+         {
+-            var r = await host.Await(a.url);
+-            Check.That(r.StartsWith("200 ") && r.Contains("\"outcome\":\"ReservedAndSubmitted\""), $"{id} completed after restart: {r}");
++            host.Kill();
++            host = await Host.Start(dll);
++            await Task.Delay(300);
++            host.Kill();
++            host = await Host.Start(dll);
+         }
+-        var expected = 1000 - acked.Values.Sum(a => a.qty);
+-        Check.That(await host.Stock("big") == expected, $"stock decremented exactly once per order (expected {expected})");
+-        foreach (var (_, a) in acked)
+-        {
+-            var d = await host.Details(a.order);
+-            Check.That(d.GetProperty("status").GetString() == "Submitted" && d.GetProperty("reservations").GetArrayLength() == 1
+-                && d.GetProperty("reservations")[0].GetProperty("quantity").GetInt32() == a.qty, $"{a.order} submitted with one reservation");
+-        }
+-
+-        // Duplicate / conflict replay after restart; unacknowledged retry is safe.
+-        var dup = await host.Post("req3", "o3", "big", 4);
+-        Check.That(dup.status == 202 && dup.body.GetProperty("resultUrl").GetString() == acked["req3"].url, "duplicate replays original admission after restart");
+-        var conflict = await host.Post("req3", "o3", "big", 5);
+-        Check.That(conflict.status == 409 && conflict.body.GetProperty("code").GetString() == "RequestIdentityConflict", "changed input conflicts");
+-        Check.That(await host.Stock("big") == expected, "replay did not change stock");
+-
+-        // Domain rejections, including compensation-free paths, retained across restarts.
+-        var cases = new (string id, string order, string sku, int qty, string outcome)[]
+-        {
+-            ("rej-order", "nope", "big", 1, "OrderMissing"),
+-            ("rej-sku", "dup", "nosku", 1, "InventoryMissing"),
+-            ("rej-qty", "dup", "big", 0, "InvalidQuantity"),
+-            ("rej-stock", "dup", "one", 5, "InsufficientStock"),
+-            ("rej-conflict", "sub", "big", 9, "ReservationConflict"),
+-            ("ok-existing", "sub", "big", 2, "ReservedAndSubmitted"),
+-        };
+-        var urls = new Dictionary<string, string>();
+-        foreach (var c in cases)
+-        {
+-            var (s, b) = await host.Post(c.id, c.order, c.sku, c.qty);
+-            Check.That(s == 202, $"{c.id} admitted");
+-            urls[c.id] = b.GetProperty("resultUrl").GetString()!;
+-        }
+-        // Later orders are not blocked: one more fulfillment succeeds after the rejections.
+-        var late = await host.Post("late", "dup", "big", 7);
+-        urls["late"] = late.body.GetProperty("resultUrl").GetString()!;
+-        foreach (var c in cases)
+-        {
+-            var r = await host.Await(urls[c.id]);
+-            Check.That(r.Contains($"\"outcome\":\"{c.outcome}\""), $"{c.id} -> {c.outcome}");
+-        }
+-        Check.That((await host.Await(urls["late"])).Contains("ReservedAndSubmitted"), "later order not blocked");
+-        expected -= 7;
+-        Check.That(await host.Stock("big") == expected && await host.Stock("one") == 1, "rejections left stock unchanged");
+-
+-        // Kill again; every retained result is identical after restart.
+-        var before = new Dictionary<string, string>();
+-        foreach (var (id, u) in urls) before[id] = await host.Await(u);
+-        foreach (var (id, a) in acked) before[id] = await host.Await(a.url);
+-        host.Kill();
+-        host = await Host.Start(dll);
+-        foreach (var (id, text) in before)
+-        {
+-            var url = urls.TryGetValue(id, out var u) ? u : acked[id].url;
+-            var (s, b) = await host.Result(url);
+-            Check.That($"{s} {b}" == text, $"result of {id} retained across restart");
+-        }
+-        Check.That(await host.Stock("big") == expected, "stock unchanged by restart");
+-        Check.That((await host.Result("/fulfillment/results/unknown")).status == 404, "unknown operation is 404");
+-
+-        // Persistent identity limit: 1000 total identities (we hold N + cases + 1 already).
+-        var used = N + cases.Length + 1;
+-        var rejected = 0;
+-        for (var i = used; i < 1000; i++)
+-        {
+-            var (s, _) = await host.Post($"fill{i}", "nope", "big", 1);
+-            if (s != 202) throw new Exception($"fill {i} got {s}");
+-        }
+-        Check.That((await host.Post("over", "nope", "big", 1)).status == 503, "1001st identity gets 503");
+-        host.Kill();
+-        host = await Host.Start(dll);
+-        Check.That((await host.Post("over", "nope", "big", 1)).status == 503, "limit persists across restart");
+-        var replay = await host.Post("req1", "o1", "big", 2);
+-        Check.That(replay.status == 202 && replay.body.GetProperty("resultUrl").GetString() == acked["req1"].url, "existing identity replays at capacity");
+-        var last = await host.Post($"fill999", "nope", "big", 1);
+-        Check.That(last.status == 202, "admitted identity still replayable at capacity");
+-        _ = rejected;
+-        var lastResult = await host.Await(last.body.GetProperty("resultUrl").GetString()!);
+-        Check.That(lastResult.Contains("OrderMissing"), "bulk operation completed");
++        for (int i = 0; i < N; i++)
++            Console.WriteLine($"RESULT {i} {await host.Await(urls[i])}");
+         await host.DisposeAsync();

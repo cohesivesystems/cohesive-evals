@@ -1,0 +1,14 @@
+{
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "PASS seed command exits zero\nPASS POST acknowledged with 202 (Accepted {\"operationId\":\"MUMwRkMxMjcxMjczMTQ0RkY0QkQ0NjYyRTA0RDc3QkU5MUI3RTNDQ0FDRUI1NTgxNzk2MTk1RTM4MUU4MjlEQw\",\"resultUrl\":\"/fulfillment/results/MUMwRkMxMjcxMjczMTQ0RkY0QkQ0NjYyRTA0RDc3QkU5MUI3RTNDQ0FDRUI1NTgxNzk2MTk1RTM4MUU4MjlEQw\"})\nPASS acknowledged work completes after kill -9 (OK {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"})\nPASS stock decremented exactly once\nPASS one reservation, order submitted\nPASS concurrent duplicates share one operation\nPASS operation 2 completes\nPASS concurrent duplicates reserve once\nPASS duplicate replays original admission after restart\nPASS changed input conflicts\nPASS completed outcome retained across restart\nPASS unknown operation is 404\nPASS insufficient stock rejects without effect\nPASS order rejection compensates stock ({\"status\":\"Rejected\",\"outcome\":\"OrderRejected\"})\nPASS missing order outcome\nPASS in-flight admissions converge, one effect ({\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"},{\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"},{\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"})\nPASS limit reached at exactly 1000 identities on a fresh hub (admitted 1000 in this run)\nPASS 1001st identity gets 503 (ServiceUnavailable)\nPASS limit persists across restart\nPASS existing identity replayable at capacity\nALL PASSED\n"
+}

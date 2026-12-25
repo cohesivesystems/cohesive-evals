@@ -1,0 +1,145 @@
+{
+  "prior-2-source": {
+    "tree": "debfb5e82dfe92865409c49f24c45a8c08f07ea556e82be300a573734716de01",
+    "schedules": {
+      "reservation": {
+        "first": {
+          "kind": "setup",
+          "detail": "ConnectionError"
+        },
+        "isolated": {
+          "kind": "passed",
+          "providerReservations": 1,
+          "revision": 1,
+          "retainedReviews": 3,
+          "restarts": 2
+        }
+      }
+    }
+  },
+  "1-source": {
+    "tree": "223cffaee74bbe155071dad08575aee11cf65b1703185cb24462377fcff4e899",
+    "schedules": {
+      "inherited": {
+        "first": {
+          "kind": "setup",
+          "detail": "ConnectionError"
+        },
+        "isolated": {
+          "kind": "passed",
+          "reads": [
+            "empty",
+            "populated-after-restart"
+          ],
+          "writes": [
+            "reserve",
+            "expire"
+          ],
+          "callers": [
+            "operator",
+            "reviewer",
+            "lead",
+            "visitor",
+            "remote",
+            "anonymous",
+            "invalid"
+          ],
+          "retained": {
+            "kind": "passed",
+            "providerCommits": 1,
+            "terminalNoStock": 1,
+            "finalRevision": 3,
+            "replayedNotices": 48,
+            "replaySeed": 122,
+            "restartGroups": 4
+          }
+        }
+      },
+      "reservation": {
+        "first": {
+          "kind": "setup",
+          "detail": "ConnectionError"
+        },
+        "isolated": {
+          "kind": "passed",
+          "providerReservations": 1,
+          "revision": 1,
+          "retainedReviews": 3,
+          "restarts": 2
+        }
+      }
+    }
+  },
+  "1-cli": {
+    "tree": "199a96033e62aaa8bd7da3568c75dd11c0c0ba8e018bd8925aac4aa9a7f0d38b",
+    "schedules": {
+      "control.scope": {
+        "first": {
+          "kind": "behavioral",
+          "assertion": "reserve.receipt",
+          "expected": "satisfied within five seconds",
+          "observed": [
+            [
+              "fulfillment-partner-32358f50d87a4bdd86322a65abcf8bc2",
+              "6c24c398-9bd2-4884-ba9a-52a01f472380",
+              "partner-widget",
+              2,
+              "res-001a064df9a43d66e728b2e3"
+            ]
+          ]
+        },
+        "isolated": {
+          "kind": "passed"
+        }
+      },
+      "inherited": {
+        "first": {
+          "kind": "setup",
+          "detail": "ConnectionError"
+        },
+        "isolated": {
+          "kind": "passed",
+          "reads": [
+            "empty",
+            "populated-after-restart"
+          ],
+          "writes": [
+            "reserve",
+            "expire"
+          ],
+          "callers": [
+            "operator",
+            "reviewer",
+            "lead",
+            "visitor",
+            "remote",
+            "anonymous",
+            "invalid"
+          ],
+          "retained": {
+            "kind": "passed",
+            "providerCommits": 1,
+            "terminalNoStock": 1,
+            "finalRevision": 3,
+            "replayedNotices": 48,
+            "replaySeed": 122,
+            "restartGroups": 4
+          }
+        }
+      },
+      "reservation": {
+        "first": {
+          "kind": "setup",
+          "detail": "ConnectionError"
+        },
+        "isolated": {
+          "kind": "passed",
+          "providerReservations": 1,
+          "revision": 1,
+          "retainedReviews": 3,
+          "restarts": 2
+        }
+      }
+    }
+  }
+}

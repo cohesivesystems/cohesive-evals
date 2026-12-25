@@ -1,0 +1,73 @@
+--- a/src/Fulfillment.Application/Admission.cs
++++ b/src/Fulfillment.Application/Admission.cs
+@@ -52,9 +52,11 @@
+                 return PartnerAdmission.Accepted;
+             }
+             if (order.Entity.Status == OrderStatus.Cancelled) return PartnerAdmission.Conflict;
++            // Only a new intent needs an eligible destination. A retry keeps the original key.
++            if (input.DeliveryIdentity == "") return PartnerAdmission.Conflict;
+             await process.Transition(create, input.OrderId, input);
+             return PartnerAdmission.Accepted;
+-        }, id: "partner/reserve", revision: "3");
++        }, id: "partner/reserve", revision: "4");
+
+         // Both commands lock the same existing order before inspecting the optional reservation.
+         Process.Atomic<string, CancelDecision>("CancelOrder", async (process, id) =>
+@@ -83,13 +85,13 @@
+         var choices = app.Services.GetRequiredService<ReservationChoices>();
+         var storage = app.Services.GetRequiredService<PostgresPersistenceRegistration>();
+         var access = new IdentityServiceInvocationAuthorization("demo", new("partition"));
+-        var service = Service.Define(new("partner/reservations"), new("3"), Reserve.Provenance)
++        var service = Service.Define(new("partner/reservations"), new("4"), Reserve.Provenance)
+             .Subjects<PartnerAdmission>(new("fulfillment.write"),
+                 r => r.Accepted(PartnerAdmission.Accepted).NotFound(PartnerAdmission.Missing).Conflict(PartnerAdmission.Conflict),
+                 read: new("fulfillment.read"), access: access)
+             .Post("reserve", route, Reserve, (string id, Request body) =>
+                 new PartnerReservation(id, partition, Convert.ToHexStringLower(Encoding.UTF8.GetBytes(body.Sku)), body.Quantity,
+-                    choices.ForOrder(id).Pin(Guid.NewGuid().ToString("D")), "", false, ""),
++                    choices.ForOrder(id)?.Pin(Guid.NewGuid().ToString("D")) ?? "", "", false, ""),
+                 validate: body => !string.IsNullOrWhiteSpace(body.Sku) && body.Quantity > 0)
+             .Get("status", route, reservations, row => row.ReleaseReference != ""
+                 ? new Status("Released", row.Reference, 2, row.ReleaseReference)
+--- a/src/Fulfillment.Application/ReservationChoices.cs
++++ b/src/Fulfillment.Application/ReservationChoices.cs
+@@ -4,22 +4,30 @@
+ namespace Fulfillment.Application;
+
+ internal sealed record ReservationChoices(
+-    RequestDestination Default, FrozenDictionary<string, RequestDestination> Overrides)
++    RequestDestination Default, FrozenDictionary<string, RequestDestination?> Overrides)
+ {
+-    public RequestDestination ForOrder(string id) => Overrides.GetValueOrDefault(id, Default);
++    public RequestDestination? ForOrder(string id) => Overrides.GetValueOrDefault(id, Default);
+
+     public static ReservationChoices Bind(IConfiguration config, RequestProviders<PartnerIntent, PartnerReceipt> providers)
+     {
+         var site = config["PartnerSite"];
+-        var fallback = providers.Select(config[$"PartnerRoutes:{site}"]
+-            ?? throw new InvalidOperationException("Missing warehouse assignment."));
++        var fallback = config[$"PartnerRoutes:{site}"]
++            ?? throw new InvalidOperationException("Missing warehouse assignment.");
+         var alternates = config.GetSection($"PartnerAlternates:{site}").Get<string[]>() ?? [];
+-        var allowed = alternates.ToFrozenDictionary(name => name, name => providers.Select(name), StringComparer.Ordinal);
++        var offers = config.GetSection("PartnerCapabilities").Get<Dictionary<string, string[]>>() ?? [];
++        var policy = providers.Selection(alternates.Prepend(fallback).Distinct(StringComparer.Ordinal)
++            .Select(name => new RequestProviderOffer(name, offers.GetValueOrDefault(name) ?? [])));
+         var preferences = config.GetSection("CustomerPreferences").Get<Dictionary<string, string>>() ?? [];
+         var customers = config.GetSection("OrderCustomers").Get<Dictionary<string, string>>() ?? [];
+-        var overrides = customers.Where(order => preferences.TryGetValue(order.Value, out var choice)
+-                && allowed.ContainsKey(choice))
+-            .ToFrozenDictionary(order => order.Key, order => allowed[preferences[order.Value]], StringComparer.Ordinal);
+-        return new(fallback, overrides);
++        var needs = config.GetSection("OrderRequirements").Get<Dictionary<string, string[]>>() ?? [];
++
++        RequestDestination? Select(string id)
++        {
++            var preferred = customers.TryGetValue(id, out var customer) ? preferences.GetValueOrDefault(customer) : null;
++            return policy.Choose(needs.GetValueOrDefault(id) ?? [], preferred).Destination;
++        }
++
++        var overrides = customers.Keys.Union(needs.Keys).ToFrozenDictionary(id => id, Select, StringComparer.Ordinal);
++        return new(providers.Select(fallback), overrides);
+     }
+ }

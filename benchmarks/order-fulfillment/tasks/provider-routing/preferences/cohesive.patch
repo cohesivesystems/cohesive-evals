@@ -1,0 +1,80 @@
+--- a/src/Fulfillment.Application/Admission.cs
++++ b/src/Fulfillment.Application/Admission.cs
+@@ -4,7 +4,6 @@
+ using Cohesive.Api.Execution.Services;
+ using Cohesive.Api.Services;
+ using Cohesive.Execution;
+-using Cohesive.Integrations.Authoring;
+ using Cohesive.Model;
+ using Cohesive.Processes.Authoring;
+ using Cohesive.Transitions.Authoring;
+@@ -81,16 +80,16 @@
+     {
+         const string route = "/orders/{id}/partner-reservation";
+         const string partition = FulfillmentStoragePolicy.LocalPartition;
+-        var destination = app.Services.GetRequiredService<RequestDestination>();
++        var choices = app.Services.GetRequiredService<ReservationChoices>();
+         var storage = app.Services.GetRequiredService<PostgresPersistenceRegistration>();
+         var access = new IdentityServiceInvocationAuthorization("demo", new("partition"));
+-        var service = Service.Define(new("partner/reservations"), new("2"), Reserve.Provenance)
++        var service = Service.Define(new("partner/reservations"), new("3"), Reserve.Provenance)
+             .Subjects<PartnerAdmission>(new("fulfillment.write"),
+                 r => r.Accepted(PartnerAdmission.Accepted).NotFound(PartnerAdmission.Missing).Conflict(PartnerAdmission.Conflict),
+                 read: new("fulfillment.read"), access: access)
+             .Post("reserve", route, Reserve, (string id, Request body) =>
+                 new PartnerReservation(id, partition, Convert.ToHexStringLower(Encoding.UTF8.GetBytes(body.Sku)), body.Quantity,
+-                    destination.Pin(Guid.NewGuid().ToString("D")), "", false, ""),
++                    choices.ForOrder(id).Pin(Guid.NewGuid().ToString("D")), "", false, ""),
+                 validate: body => !string.IsNullOrWhiteSpace(body.Sku) && body.Quantity > 0)
+             .Get("status", route, reservations, row => row.ReleaseReference != ""
+                 ? new Status("Released", row.Reference, 2, row.ReleaseReference)
+--- a/src/Fulfillment.Application/PartnerReservations.cs
++++ b/src/Fulfillment.Application/PartnerReservations.cs
+@@ -21,9 +21,6 @@
+     public static void Register(WebApplicationBuilder builder)
+     {
+         var services = builder.Services;
+-        var site = builder.Configuration["PartnerSite"];
+-        var selected = builder.Configuration[$"PartnerRoutes:{site}"]
+-            ?? throw new InvalidOperationException("Missing warehouse assignment.");
+         RegisterClient("North", 8181);
+         RegisterClient("South", 8182);
+
+@@ -72,7 +69,8 @@
+             return new RequestProviders<PartnerIntent, PartnerReceipt>(
+                 ("North", "north-v1", Bind("North")), ("South", "south-v1", Bind("South")));
+         });
+-        services.AddSingleton(p => p.GetRequiredService<RequestProviders<PartnerIntent, PartnerReceipt>>().Select(selected));
++        services.AddSingleton(p => ReservationChoices.Bind(p.GetRequiredService<IConfiguration>(),
++            p.GetRequiredService<RequestProviders<PartnerIntent, PartnerReceipt>>()));
+         services.AddSingleton(p =>
+         {
+             var clients = p.GetRequiredService<IHttpClientFactory>();
+--- /dev/null
++++ b/src/Fulfillment.Application/ReservationChoices.cs
+@@ -0,0 +1,25 @@
++using System.Collections.Frozen;
++using Cohesive.Integrations.Authoring;
++
++namespace Fulfillment.Application;
++
++internal sealed record ReservationChoices(
++    RequestDestination Default, FrozenDictionary<string, RequestDestination> Overrides)
++{
++    public RequestDestination ForOrder(string id) => Overrides.GetValueOrDefault(id, Default);
++
++    public static ReservationChoices Bind(IConfiguration config, RequestProviders<PartnerIntent, PartnerReceipt> providers)
++    {
++        var site = config["PartnerSite"];
++        var fallback = providers.Select(config[$"PartnerRoutes:{site}"]
++            ?? throw new InvalidOperationException("Missing warehouse assignment."));
++        var alternates = config.GetSection($"PartnerAlternates:{site}").Get<string[]>() ?? [];
++        var allowed = alternates.ToFrozenDictionary(name => name, name => providers.Select(name), StringComparer.Ordinal);
++        var preferences = config.GetSection("CustomerPreferences").Get<Dictionary<string, string>>() ?? [];
++        var customers = config.GetSection("OrderCustomers").Get<Dictionary<string, string>>() ?? [];
++        var overrides = customers.Where(order => preferences.TryGetValue(order.Value, out var choice)
++                && allowed.ContainsKey(choice))
++            .ToFrozenDictionary(order => order.Key, order => allowed[preferences[order.Value]], StringComparer.Ordinal);
++        return new(fallback, overrides);
++    }
++}

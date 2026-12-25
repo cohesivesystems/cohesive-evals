@@ -1,0 +1,22 @@
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -272,4 +272,5 @@
+         {
+             ["sdk"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.PipelinedLockedUpdates),
++            ["batched"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations),
+             ["ef"] = new EfPair(db)
+         };
+@@ -290,5 +291,5 @@
+                 for (int j = 0; j < arms.Length; ++j)
+                 {
+-                    var arm = arms[(round+4+trial+index+j)%arms.Length];
++                    var arm = arms[(round+3+trial+index+j)%arms.Length];
+                     var row = await Batch(db, stores[arm], arm, scenarios[index], trial, round, count);
+                     if (round >= 0) samples.Add(row);
+@@ -298,5 +299,5 @@
+             {
+                 trial, count, rounds, warmups, timeout, checks, frequency = Stopwatch.Frequency,
+-                strategies = new { sdk = "Pipelined", ef = "EF Core" }, samples
++                strategies = new { sdk = "Compact", batched = "Prior", ef = "EF Core" }, samples
+             }));
+         }

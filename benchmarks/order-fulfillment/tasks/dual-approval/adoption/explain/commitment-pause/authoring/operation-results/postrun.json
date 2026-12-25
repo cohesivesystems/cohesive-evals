@@ -1,0 +1,48 @@
+{
+  "export": {
+    "1-source": {
+      "tree": "418611b961bfb527acc5262fc27282277741d30ceeffec147d3d60fde7b9e517",
+      "exit": 0,
+      "checks": [
+        {
+          "name": "partner",
+          "status": "passed",
+          "code": null,
+          "message": null
+        },
+        {
+          "name": "payment",
+          "status": "passed",
+          "code": null,
+          "message": null
+        },
+        {
+          "name": "delivery-schema",
+          "status": "passed",
+          "code": null,
+          "message": null
+        }
+      ]
+    }
+  },
+  "submittedTests": {
+    "2-cli": {
+      "tree": "6222cc088bf0c7487f65a4fb387be9dd167bb18ed0025987e2dcc86fbf938add",
+      "offlineExit": 0,
+      "httpExit": 0
+    },
+    "2-source": {
+      "tree": "ed615187c066ebf9170488c560bdb7d4111ac49e1ff6cd1b3f74c967c8b6ccce",
+      "offlineExit": 0,
+      "httpExit": 1,
+      "failure": {
+        "file": "tests/verify-partner-commitments.py",
+        "line": 87,
+        "expected": 409,
+        "observed": 403,
+        "actor": "operator",
+        "suspendedAtLine": 174
+      }
+    }
+  }
+}

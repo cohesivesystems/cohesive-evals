@@ -1,0 +1,14 @@
+{
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "ok   --seed on fresh database exits 0\nok   POST admits with 202\nok   receipt has operationId\nok   basic result submitted ((200, {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}))\nok   stock debited once\nok   duplicate replays original receipt\nok   changed input conflicts\nok   conflict/replay did not change stock\nok   blank id is 400\nok   missing field is 400\nok   out-of-range quantity is 400\nok   unknown operation 404\nok   OrderMissing\nok   InventoryMissing\nok   InvalidQuantity\nok   OrderRejected for non-Draft ({\"status\":\"Rejected\",\"outcome\":\"OrderRejected\"})\nok   compensation restored stock after OrderRejected\nok   six concurrent admissions all acknowledged\nok   all contended orders completed without failure\nok   exactly two orders fit\nok   no oversell\nok   rejected orders remain Draft\nok   concurrent duplicates share one receipt\nok   concurrent duplicates reserved once\nok   pre-crash admissions acknowledged\n     recovered in 0.4s\nok   acknowledged work completed after restart without a new POST\nok   stock 3 / 4 orders: three fit, one rejected\nok   stock effects applied exactly once across restart\nok   completed results retained across restart\nok   replay after restart returns original receipt\nok   conflict after restart\nok   replay did not repeat effects\nok   first-run result still retained\nok   capacity: over-limit identities get 503\nok   capacity limit of 1000 identities reached\nok   limit persists across restart for new identity\nok   existing identity replays at capacity after restart\nALL PASSED\n"
+}

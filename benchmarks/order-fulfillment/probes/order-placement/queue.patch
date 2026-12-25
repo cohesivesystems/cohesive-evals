@@ -1,0 +1,46 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -40,6 +40,10 @@
+             var ticks = new long[count];
+             var retries = new int[count];
+             var orders = new Order?[count];
++            var wait = new long[count];
++            var read = new long[count];
++            var commit = new long[count];
++            var readback = new long[count];
+             var startBytes = GC.GetTotalAllocatedBytes(true);
+             var start = Stopwatch.GetTimestamp();
+             await Task.WhenAll(Enumerable.Range(0, clients).Select(Worker));
+@@ -51,7 +55,7 @@
+                     throw new InvalidDataException($"Wrong committed order {i}");
+             await Fixture.VerifyBatch(db, skus, count);
+             if (round >= 0)
+-                samples.Add(new { name, arm, round, clients, skus, elapsed, ticks, retries, allocated });
++                samples.Add(new { name, arm, round, clients, skus, elapsed, ticks, retries, allocated, wait, read, commit, readback });
+
+             async Task Worker(int worker)
+             {
+@@ -70,8 +74,13 @@
+                         {
+                             using var lease = groups != 0 && arm == "sdk"
+                                 ? await gates[group].AcquireAsync(("local", request.Sku)) : null;
++                            var entered = Stopwatch.GetTimestamp();
++                            wait[i] = entered - begin;
+                             var stock = await store.ReadStock(request.Sku) ?? throw new InvalidDataException("Missing SKU");
++                            var loaded = Stopwatch.GetTimestamp();
++                            read[i] = loaded - entered;
+                             outcome = await store.Commit(request with { Expected = stock.Revision });
++                            commit[i] = Stopwatch.GetTimestamp() - loaded;
+                         }
+                         finally
+                         {
+@@ -79,7 +88,9 @@
+                         }
+                         if (outcome == Outcome.Stale && ++retries[i] < count) continue;
+                         if (outcome != Outcome.Placed) throw new InvalidDataException($"Expected placement, got {outcome}");
++                        var released = Stopwatch.GetTimestamp();
+                         orders[i] = await store.ReadOrder(request.Id);
++                        readback[i] = Stopwatch.GetTimestamp() - released;
+                         break;
+                     }
+                     ticks[i] = Stopwatch.GetTimestamp() - begin;

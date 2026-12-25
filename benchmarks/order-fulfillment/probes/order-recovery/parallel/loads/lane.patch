@@ -1,0 +1,15 @@
+--- a/Worker.cs
++++ b/Worker.cs
+@@ -87,9 +87,10 @@
+             var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+             // Each lane has independent evidence clocks and a stable worker identity.
+-            // They share the provider, connection pool, HTTP client and compiled model.
++            // They share the connection pool, HTTP client and compiled model.
+             async Task<List<object>> Lane(int lane)
+             {
+                 var remote = new Remote(model.Plan, client, false);
+-                var store = new MeasuredStore(postgres);
++                // Same data source, schema and authority. Give each lane its own paging history.
++                var store = new MeasuredStore(new PostgresProcessDurableStore(db, new("orders")));
+                 var runtime = Bind(store, remote, lane);
+                 var operation = OperationContext.Create();

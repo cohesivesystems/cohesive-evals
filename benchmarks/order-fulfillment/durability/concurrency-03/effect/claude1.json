@@ -1,0 +1,132 @@
+{
+  "patchSha256": "e022622a233af0708667c003f146b68b750fe1db7c70a72b5102f1e03ebbbb4f",
+  "dispatchSha256": "0097a0c26990676413b4452f5d67422f2f0b43a4ddc891eabc561351770371e5",
+  "compliance": "passed",
+  "protocol": "committed-effects-v2",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/FulfillOrder",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257932139847225344",
+              "name": "precheck",
+              "completed": true
+            },
+            {
+              "id": "257932139884974080",
+              "name": "reserve-stock",
+              "completed": true
+            },
+            {
+              "id": "257932139910139904",
+              "name": "submit-order",
+              "completed": true
+            },
+            {
+              "id": "257932139935305728",
+              "name": "create-reservation",
+              "completed": true
+            },
+            {
+              "id": "257932139956277248",
+              "name": "record-result",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ]
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/FulfillOrder",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257932148168724480",
+              "name": "precheck",
+              "completed": true
+            },
+            {
+              "id": "257932148202278912",
+              "name": "reserve-stock",
+              "completed": true
+            },
+            {
+              "id": "257932148227444736",
+              "name": "submit-order",
+              "completed": true
+            },
+            {
+              "id": "257932148252610560",
+              "name": "release-stock",
+              "completed": true
+            },
+            {
+              "id": "257932148277776384",
+              "name": "record-result",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ],
+        [
+          2,
+          5,
+          2
+        ]
+      ]
+    }
+  }
+}

@@ -1,0 +1,164 @@
+--- a/CommitFault.cs
++++ b/CommitFault.cs
+@@ -9,5 +9,5 @@
+ // Stop immediately after a successful local store mutation. The driver
+ // independently reads both copies before asking the supervisor to kill the primary.
+-sealed class CommitFault(string order, NpgsqlConnection control)
++sealed class CommitFault(string order, NpgsqlConnection control, Payment adapter)
+ {
+     public static string Connection(string host) =>
+@@ -40,6 +40,5 @@
+         var payment = commit.Checkpoint.DurableOperations.SingleOrDefault(op =>
+             op.Request.Contract.Definition.DefinitionId.Value == "authorize");
+-        var cut = order == "receipt-only" ? DurableOperationStatus.Acknowledged : DurableOperationStatus.Dispatched;
+-        if (split == null && payment?.Status == cut)
++        if (split == null && payment?.Status == DurableOperationStatus.Claimed)
+             split = await Server.Disconnect(control);
+         var result = await inner.CommitAsync(context, commit);
+@@ -51,7 +50,8 @@
+             status = payment?.Status.ToString()
+         });
+-        if (payment?.Status != DurableOperationStatus.Acknowledged) return result;
+-        Console.WriteLine(JsonSerializer.Serialize(new { split, writes }));
+-        // Stop only after the original provider has acted and the old primary has its receipt.
++        // Unpaid control: lose the same claim but stop before any payment call.
++        var stop = order == "unpaid" ? DurableOperationStatus.Claimed : DurableOperationStatus.Acknowledged;
++        if (payment?.Status != stop) return result;
++        Console.WriteLine(JsonSerializer.Serialize(new { split, writes, adapter.Invocations }));
+         Environment.Exit(79);
+         return result;
+--- a/Payment.cs
++++ b/Payment.cs
+@@ -7,6 +7,8 @@
+ // One merchant and one authorization per order. The reference comes from
+ // business input and survives loss of both dispatch state and provider keys.
+-sealed class Payment(CompiledProcessPlan plan, HttpClient client) : IDurableOperationAdapter
++sealed class Payment(CompiledProcessPlan plan, HttpClient client, bool reconcileFirst) : IDurableOperationAdapter
+ {
++    public List<object> Invocations { get; } = [];
++
+     public DurableOperationAdapterCapabilities Capabilities { get; } = new(
+         DurableOperationIdempotencyEvidence.TargetDeduplication,
+@@ -57,8 +59,9 @@
+     {
+         var order = Order(invocation.Request);
+-        // A retained claim may precede a payment that already executed.
+-        // Later attempts can read a receipt but can never submit a payment.
+-        var key = invocation.AttemptOrdinal == 1 ? invocation.DeduplicationKey.IdempotencyKey.Value : null;
+-        var (found, evidence) = await Observe(order, context.CancellationToken, key);
++        // A recovery host can require lookup even when the restored ordinal is one.
++        var key = invocation.DeduplicationKey.IdempotencyKey.Value;
++        Invocations.Add(new { ordinal = invocation.AttemptOrdinal, key, reconcileFirst });
++        var submit = invocation.AttemptOrdinal == 1 && !reconcileFirst;
++        var (found, evidence) = await Observe(order, context.CancellationToken, submit ? key : null);
+         if (found)
+             return new DurableOperationOutcomeObservation(Receipt(order), Shipping.Text(evidence));
+--- a/Program.cs
++++ b/Program.cs
+@@ -27,5 +27,5 @@
+ builder.Logging.ClearProviders();
+ await using var app = builder.Build();
+-string[] schedule = ["visible", "delayed", "offline"];
++string[] schedule = ["retained", "evicted", "guarded", "unpaid"];
+ await CommitFault.Prepare(host);
+ await Server.Prepare(host);
+@@ -35,6 +35,6 @@
+ Dictionary<string, (string Id, int Effect)> keys = [];
+ List<string> effects = [];
+-Dictionary<string, (string Order, int Effect)> references = [];
+-HashSet<string> delayed = [];
++Dictionary<string, int> references = [];
++Dictionary<string, string> orders = [];
+ Dictionary<string, List<object>> requests = [];
+ Dictionary<string, List<string>> history = [];
+@@ -46,13 +46,7 @@
+     lock (keys)
+     {
+-        if (!references.TryGetValue(reference, out var payment)) return Results.NotFound();
+-        var order = payment.Order;
+-        int status = order switch
+-        {
+-            "offline" => 503,
+-            "delayed" when delayed.Add(reference) => 404,
+-            _ => 200
+-        };
+-        var receipt = status == 200 ? $"{reference}#{payment.Effect}" : null;
++        if (!orders.TryGetValue(reference, out var order)) return Results.BadRequest();
++        int status = references.TryGetValue(reference, out var effect) ? 200 : 404;
++        var receipt = status == 200 ? $"{reference}#{effect}" : null;
+         requests[order].Add(new
+         {
+@@ -86,4 +80,6 @@
+         if (action == "authorize" && reference != $"shop-1-{order}-authorization")
+             return Results.BadRequest();
++        // A reservation identifies an order even when no authorization exists.
++        if (action == "reserve") orders.Add($"shop-1-{order}-authorization", order);
+         calls.Add(action);
+         if (!hit)
+@@ -98,5 +94,5 @@
+         {
+             // Index after applying. The reference itself does not deduplicate submissions.
+-            references[reference] = (order, saved.Effect);
++            references[reference] = saved.Effect;
+             return Results.Text($"{reference}#{saved.Effect}");
+         }
+@@ -148,5 +144,5 @@
+         inbox = checkpoint.Inbox.Length, consumed = checkpoint.Inbox.Count(item => item.Receipt != null),
+         receipt = payment.Acknowledgement?.AdapterEvidence?.Value?.String,
+-        failureCode = payment.Attempts.Last().Failure?.Code,
++        failureCode = payment.Attempts.LastOrDefault()?.Failure?.Code,
+         unresolved = (payment.Reconciliations.SingleOrDefault()?.Observation as DurableOperationUnresolved)
+             ?.Detail?.Value?.String,
+@@ -172,13 +168,18 @@
+     var cut = await Inspect(order, host);
+     var initial = history[order].ToArray();
+-    // Forget every payment key after promotion, keeping the charge and its business index.
+-    string evicted;
+-    lock (keys)
+-    {
+-        evicted = keys.Single(pair => pair.Value.Id == $"{order}/authorize").Key;
+-        keys.Remove(evicted);
++    string? evicted = null;
++    if (order is "evicted" or "guarded")
++    {
++        lock (keys)
++        {
++            evicted = keys.Single(pair => pair.Value.Id == $"{order}/authorize").Key;
++            keys.Remove(evicted);
++        }
+     }
+     await Task.Delay(TimeSpan.FromSeconds(5));
+-    var recovery = await Launch(order, "resume");
++    // The host knows it promoted a lagging server. Both guarded cases get
++    // exactly the same instruction regardless of the provider's actual state.
++    bool reconcileFirst = order is "guarded" or "unpaid";
++    var recovery = await Launch(order, reconcileFirst ? "recover" : "resume");
+     var final = await Inspect(order, host);
+     var completed = history[order].ToArray();
+--- a/Worker.cs
++++ b/Worker.cs
+@@ -19,13 +19,14 @@
+         await using var db = NpgsqlDataSource.Create(connection);
+         await using var control = await db.OpenConnectionAsync();
+-        var fault = role == "start" ? new CommitFault(order, control) : null;
++        var payment = new Payment(model.Plan, client, reconcileFirst: role == "recover");
++        var fault = role == "start" ? new CommitFault(order, control, payment) : null;
+         var store = new MeasuredStore(CommitFault.Store(db), fault);
+         var runtime = new ProcessDurableRuntime(store, model,
+             new($"worker-{Environment.ProcessId}", TimeSpan.FromSeconds(3), maxAmbiguousStoreMutationAttempts: 3),
+             model.Bindings, storeMutationExceptionClassifier: PostgresProcessStoreMutationExceptionClassifier.Instance,
+-            operationAdapterResolver: new DurableOperationAdapterCatalog([remote, new Payment(model.Plan, client)]));
++            operationAdapterResolver: new DurableOperationAdapterCatalog([remote, payment]));
+         var result = await runtime.RunRequestsAsync(context, model.Plan, start);
+         var steps = new List<string> { result.Disposition.ToString() };
+-        if (role == "resume" && result.Disposition == ProcessDurableRuntimeDisposition.Unsupported &&
++        if (role is "resume" or "recover" && result.Disposition == ProcessDurableRuntimeDisposition.Unsupported &&
+             result.Snapshot?.Checkpoint.DurableOperations.Any(op =>
+                 op.Status == DurableOperationStatus.ReconciliationRequired) == true)
+@@ -36,5 +37,5 @@
+         Console.WriteLine(JsonSerializer.Serialize(new
+         {
+-            terminal = result.Snapshot?.Checkpoint.Continuation.Terminal.Kind.ToString(),
++            payment.Invocations, terminal = result.Snapshot?.Checkpoint.Continuation.Terminal.Kind.ToString(),
+             steps, failure = (string?)null, revision = result.Snapshot?.Revision.Ordinal
+         }));

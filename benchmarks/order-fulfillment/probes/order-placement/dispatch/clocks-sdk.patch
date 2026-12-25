@@ -1,0 +1,37 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
+@@ -22,4 +22,21 @@
+     public static PlacementSpans? Current;
+     public static string Mode = "sdk";
++    static NpgsqlCommand? measuring;
++    long last;
++    public Dictionary<string, long> Clock { get; } = new()
++    {
++        ["Entry"] = 0, ["Bind"] = 0, ["Sql"] = 0, ["Prepare"] = 0,
++        ["BeforeWrite"] = 0, ["Encode"] = 0, ["Flush"] = 0, ["Reader"] = 0
++    };
++    public int Marks { get; set; }
++    public static void Mark(NpgsqlCommand command, string phase)
++    {
++        if (Current is not { } spans || !ReferenceEquals(measuring, command)) return;
++        var now = Now;
++        if (phase == "Entry") spans.Clock[phase] += now;
++        else spans.Clock[phase] += now - spans.last;
++        spans.last = now;
++        spans.Marks++;
++    }
+     public long Setup { get; set; }
+     public int Parameters { get; set; }
+@@ -29,4 +46,5 @@
+     {
+         if (Current is not { } spans) return;
++        measuring = command;
+         spans.Setup += Now - start;
+         spans.Parameters += command.Parameters.Count;
+@@ -42,4 +60,6 @@
+         if (Current is not { } spans) return;
+         spans.Dispatch += Now - start;
++        measuring = null;
++        spans.Clock["Entry"] -= start;
+         spans.Submissions++;
+     }

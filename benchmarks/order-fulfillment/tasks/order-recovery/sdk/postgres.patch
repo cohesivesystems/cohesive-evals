@@ -1,0 +1,15 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -31,9 +31,11 @@
+     static OperationContext Context() => OperationContext.Create().WithIdentityContext(FulfillmentDemoIdentity.Context);
+ 
++    public IEntityRecovery Recovery => persistence.Recovery(domain.Orders);
++
+     public async Task Initialize()
+     {
+         var stockRuntime = EntityRuntime.For(domain.Inventory).Audit(a => a.WithAttribution()
+             .Field(x => x.Available, "Available"));
+-        var orderRuntime = EntityRuntime.For(domain.Orders).Audit(a => a.WithAttribution()
++        var orderRuntime = EntityRuntime.For(domain.Orders).Recoverable().Audit(a => a.WithAttribution()
+             .Field(x => x.Status, "Status")
+             .Field(x => x.ShippingHold, "Held", name: "held")

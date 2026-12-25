@@ -1,0 +1,55 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStore.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStore.cs
+@@ -512,4 +512,5 @@
+         CancellationToken cancellationToken)
+     {
++        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+         var unique = aggregate.Pages
+             .DistinctBy(static page => page.Fingerprint, StringComparer.Ordinal)
+@@ -517,8 +518,12 @@
+             .ToArray();
+         ImmutableArray<string> fingerprints = [.. unique.Select(static page => page.Fingerprint)];
++        long lookup = System.Diagnostics.Stopwatch.GetTimestamp();
+         var retained = await execute(
+                 sql.FindPages(options.AuthorityId, fingerprints),
+                 cancellationToken)
+             .ConfigureAwait(false);
++        long lookupDone = System.Diagnostics.Stopwatch.GetTimestamp();
++        long build = 0, submit = 0, bytes = 0;
++        int inserted = 0, submissions = 0;
+         var existing = retained.Rows.Select(static row => (string)row[0]!).ToHashSet(StringComparer.Ordinal);
+         // All writers acquire page keys in the same order, including across batch boundaries.
+@@ -528,9 +533,21 @@
+         {
+             cancellationToken.ThrowIfCancellationRequested();
++            long prepare = System.Diagnostics.Stopwatch.GetTimestamp();
+             await using var batch = new NpgsqlBatch(transaction.Connection, transaction);
+             foreach (var page in pages)
++            {
+                 batch.BatchCommands.Add(sql.InsertPage(options.AuthorityId, page));
++                bytes += page.Content.Length;
++                inserted++;
++            }
++            long send = System.Diagnostics.Stopwatch.GetTimestamp();
+             await batch.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+-        }
++            long end = System.Diagnostics.Stopwatch.GetTimestamp();
++            build += send - prepare;
++            submit += end - send;
++            submissions++;
++        }
++        PageClock.Record(new { unique = fingerprints.Length, retained = existing.Count, missing = inserted, bytes, submissions,
++            lookup = lookupDone - lookup, build, submit, total = System.Diagnostics.Stopwatch.GetTimestamp() - start });
+     }
+
+@@ -568,2 +585,10 @@
+     : InvalidOperationException(
+         $"The PostgreSQL Process aggregate '{instanceId.Value}' changed before its root compare-and-swap.");
++
++// Diagnostic worker enforces a single outstanding operation.
++public static class PageClock
++{
++    static object? sample;
++    public static void Record(object value) => sample = value;
++    public static object? Take() => System.Threading.Interlocked.Exchange(ref sample, null);
++}

@@ -1,0 +1,31 @@
+{
+  "benchmark": "sdk-discovery",
+  "domain": "order-fulfillment",
+  "seed": 246,
+  "trials": 3,
+  "conditions": [
+    "baseline",
+    "guides",
+    "combined"
+  ],
+  "tasks": [
+    "reservation",
+    "dispatch",
+    "access",
+    "recovery",
+    "placement",
+    "verification"
+  ],
+  "models": {
+    "codex": {
+      "model": "gpt-6.2-sol",
+      "effort": null
+    }
+  },
+  "budget": {
+    "accounting": "uncached-plus-output",
+    "tokens": 60000,
+    "seconds": 2700
+  },
+  "inputs": "6f043b46092a92cf5a534b6762227abb79f268075bbf4e9dc43753f2087c0306"
+}

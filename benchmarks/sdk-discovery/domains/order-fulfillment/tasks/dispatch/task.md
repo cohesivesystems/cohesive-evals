@@ -1,0 +1,2 @@
+Implement public static Task<Manifest[]> Solution.Manifests(Shipment[] shipments, Stop[] stops).
+Return a manifest for every shipment in ordinal shipment ID order, including shipments with no stops. Each manifest lists just its own stops in ascending scheduled position, breaking ties by ordinal stop ID. Preserve the position and identifier of each stop. Input arrays have no guaranteed order. All IDs are unique within their respective arrays.

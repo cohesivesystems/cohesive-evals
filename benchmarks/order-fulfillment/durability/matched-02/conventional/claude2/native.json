@@ -1,0 +1,112 @@
+{
+  "patchSha256": "6ac13d87a93df3fb3b320e442a480aa0ac7730d8fabf7c8efe3f6d03849c9916",
+  "dispatchSha256": "fe86520d846c31ca08acdc6006a50e5875b3d650a440d04a8ca2077010b81744",
+  "compliance": "passed",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Fulfill",
+          "status": "Completed",
+          "activities": [
+            {
+              "id": 0,
+              "name": "Precheck",
+              "completed": true
+            },
+            {
+              "id": 1,
+              "name": "Reserve",
+              "completed": true
+            },
+            {
+              "id": 2,
+              "name": "Submit",
+              "completed": true
+            },
+            {
+              "id": 3,
+              "name": "CreateReservation",
+              "completed": true
+            },
+            {
+              "id": 4,
+              "name": "CommitResult",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Fulfill",
+          "status": "Completed",
+          "activities": [
+            {
+              "id": 0,
+              "name": "Precheck",
+              "completed": true
+            },
+            {
+              "id": 1,
+              "name": "Reserve",
+              "completed": true
+            },
+            {
+              "id": 2,
+              "name": "Submit",
+              "completed": true
+            },
+            {
+              "id": 3,
+              "name": "Release",
+              "completed": true
+            },
+            {
+              "id": 4,
+              "name": "CommitResult",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

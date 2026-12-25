@@ -1,0 +1,65 @@
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -91,4 +91,5 @@
+         }
+
++        long pauseStart = GC.GetTotalPauseDuration().Ticks;
+         long memory = GC.GetTotalAllocatedBytes(true), cpu = CpuClock.Now();
+         start = Stopwatch.GetTimestamp();
+@@ -113,4 +114,5 @@
+         long elapsed = Stopwatch.GetTimestamp() - start, cpuNs = CpuClock.Now() - cpu;
+         long allocated = GC.GetTotalAllocatedBytes(true) - memory;
++        long pauseNs = (GC.GetTotalPauseDuration().Ticks - pauseStart) * 100;
+         await Fixture.VerifyMix(db, mix, placed);
+         for (int i = 0; i < reads.Length; ++i)
+@@ -152,5 +154,5 @@
+             commands = clocks is null ? null : Enumerable.Range(0, count)
+                 .Select(i => clocks[i].FinishOrder(placed[i])).ToArray(),
+-            orders, stocks, horizon, stalls, scenario = mix.Name, stock = mix.Stock, arm, round, ticks, starts, elapsed, cpuNs, allocated,
++            orders, stocks, pauseNs, horizon, stalls, scenario = mix.Name, stock = mix.Stock, arm, round, ticks, starts, elapsed, cpuNs, allocated,
+             reads = new
+             {
+@@ -190,17 +192,11 @@
+     {
+         int trial = int.Parse(args[1]);
+-        // Alternate the logging order across trials. Each block owns a new
+-        // data source, warms all stores and resets the same tables before timing.
+-        (int Size, bool Trace)[][] orders =
+-        [
+-            [(12,false), (12,true)],
+-            [(12,true), (12,false)],
+-            [(12,false), (12,true)]
+-        ];
++        // Each database sees one schedule twice, with the three arms in reverse
++        // order on the second pass. All six permutations lead once.
+         try
+         {
+             var blocks = new List<object>();
+-            foreach (var (size, trace) in orders[trial])
+-                blocks.Add(await Block(args, trial, size, trace, blocks.Count == 0));
++            foreach (bool reverse in new[] { trial >= 3, trial < 3 })
++                blocks.Add(await Block(args, trial, 12, false, blocks.Count == 0, reverse));
+             JsonSerializer.Serialize(Console.OpenStandardOutput(), new
+             {
+@@ -214,5 +210,5 @@
+     }
+
+-    static async Task<object> Block(string[] args, int trial, int size, bool traced, bool first)
++    static async Task<object> Block(string[] args, int trial, int size, bool traced, bool first, bool reverse)
+     {
+         const int seconds = 16, rounds = 1;
+@@ -267,5 +263,6 @@
+                 {
+                     int direction = round % 2 == 0 ? 1 : -1;
+-                    string arm = Arms[(round + trial + index + direction * j + 6) % Arms.Length];
++                    int position = reverse ? Arms.Length - 1 - j : j;
++                    string arm = Arms[(round + trial + index + direction * position + 6) % Arms.Length];
+                     if (round >= 0) Console.Error.WriteLine($"Trial {trial}, {size}, trace={traced}, {arm}, {mix.Name}");
+                     var row = await Batch(db, stores, arm, mix, attempts, round, readers[arm], trial, traced);
+@@ -279,5 +276,5 @@
+             return new
+             {
+-                trial, traced, seconds, rounds, warmups, warmCount, clients = Clients, pool = options.MaxPoolSize, frequency = Stopwatch.Frequency,
++                trial, traced, reverse, seconds, rounds, warmups, warmCount, clients = Clients, pool = options.MaxPoolSize, frequency = Stopwatch.Frequency,
+                 strategies = new { sdk = "Ordered", ef = "EF Core", csharp = "Npgsql" },
+                 conflicts, checks, samples, profiles

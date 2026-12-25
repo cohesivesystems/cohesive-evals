@@ -1,0 +1,94 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -21,7 +21,6 @@
+ builder.Services.AddSingleton<IFulfillmentBackend>(provider => provider.GetRequiredService<FulfillmentBackend>());
+ builder.Services.AddSingleton<OperationQueue>();
+ builder.Services.AddSingleton<PickingImportStore>();
+-builder.Services.AddSingleton<PartnerRecoveryStore>();
+ var domain = new FulfillmentDomain();
+ builder.Services.AddSingleton(domain);
+ builder.Services.AddCohesiveServices(new PartnerApi(domain, site, new PostgresMembershipDirectory(database)), (sp, _) =>
+@@ -128,7 +127,6 @@
+     warehouse.IsActive ? Results.Ok(await index.ReadItems(id, ct)) : Results.Ok(await backend.GetPickList(id, ct)));
+ app.MapPickingImports();
+ await app.MapServicesAsync<PartnerApi>();
+-app.MapPartnerRecovery(site);
+ await app.MapServicesAsync<PaymentApi>();
+ app.MapWarehouseConsumers();
+ app.MapPost("/fulfillment", (FulfillmentRequest request, OperationQueue queue) => queue.Admit(request));
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -25,16 +25,26 @@
+     public FulfillmentDomain() : base(revision: "13")
+     {
+         var lifecycle = new OrderLifecycle();
+-        (Orders, Inventory, Reservations, PartnerReservations, PaymentAuthorizations) =
++        (Orders, Inventory, Reservations, PartnerReservations, PaymentAuthorizations, Incidents) =
+             Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding), entities =>
+                 (entities.Entity<Order>(), entities.Entity<InventoryItem>(), entities.Entity<Reservation>(),
+-                    entities.Entity<PartnerReservation>(), entities.Entity<PaymentAuthorization>()));
++                    entities.Entity<PartnerReservation>(), entities.Entity<PaymentAuthorization>(), entities.Entity<RecoveryIncident>()));
+         PartnerReservationOrder = PartnerReservations.References(reservation => reservation.OrderId, Orders);
+         AdmitPartnerReservation = PartnerReservation.DefineAdmission(PartnerReservations);
+         CompletePartnerReservation = PartnerReservation.DefineCompletion(PartnerReservations);
+         ExpirePartnerReservation = PartnerReservation.DefineExpiry(PartnerReservations);
+         CompletePartnerReplacement = PartnerReservation.DefineReplacement(PartnerReservations);
+         CompletePartnerRecovery = PartnerReservation.DefineRecovery(PartnerReservations);
++        Propose = RecoveryIncident.Propose(Incidents);
++        Approve = RecoveryIncident.Approve(Incidents);
++        StartRecovery = PartnerReservations.Transition<RecoveryCommand, bool>(
++            new("partner-reservation/start-recovery"), new("1"), t => t
++                .Requires((row, x) => row.RecoveryState == PartnerRecoveryState.NeedsReview &&
++                    row.Reference == x.Reference && !row.RecoveryPending && x.Key != "", (_, _) => false)
++                .Set(new("recovery-key"), row => row.RecoveryKey, (_, x) => x.Key)
++                .Set(row => row.RecoveryReceipt, "")
++                .Set(row => row.RecoveryPending, true)
++                .Return(true));
+         PaymentReservation = PaymentAuthorizations.References(payment => payment.OrderId, PartnerReservations);
+         AdmitPaymentAuthorization = PaymentAuthorization.DefineAdmission(PaymentAuthorizations);
+         CompletePaymentAuthorization = PaymentAuthorization.DefineCompletion(PaymentAuthorizations);
+@@ -45,6 +55,10 @@
+         ReservationTransitions = new(Reservations);
+     }
+
++    public DomainEntity<RecoveryIncident> Incidents { get; }
++    public Transition<RecoveryIncident, RecoveryCommand, bool> Propose { get; }
++    public Transition<RecoveryIncident, RecoveryCommand, bool> Approve { get; }
++    public Transition<PartnerReservation, RecoveryCommand, bool> StartRecovery { get; }
+     public DomainEntity<PartnerReservation> PartnerReservations { get; }
+     public RelationQueryExpressionRelationship<PartnerReservation, Order> PartnerReservationOrder { get; }
+     public Transition<PartnerReservation, ReservePartner, bool> AdmitPartnerReservation { get; }
+--- a/src/Fulfillment.Application/FulfillmentStorage.cs
++++ b/src/Fulfillment.Application/FulfillmentStorage.cs
+@@ -26,6 +26,9 @@
+             MapCore(storage);
+             storage.Entity(domain.PartnerReservations,
+                 columns.For(domain.PartnerReservations, "public", "cohesive_partner_reservations").Build());
++            var incidents = new PostgresEntityMappingConvention(JsonNamingPolicy.SnakeCaseLower,
++                nameof(RecoveryIncident.Id), FulfillmentDomain.PartitionField, "partition_key");
++            storage.Entity(domain.Incidents, incidents.For(domain.Incidents, "public", "recovery_incidents").Build());
+             storage.Entity(domain.PaymentAuthorizations,
+                 columns.For(domain.PaymentAuthorizations, "public", "cohesive_payment_authorizations").Build());
+             var ordinal = new PostgresRelationQueryColumnOptions(
+@@ -91,14 +94,17 @@
+                 ON public.cohesive_partner_reservations (partition_key, order_id)
+                 WHERE recovery_state = 'NeedsReview';
+
+-            CREATE TABLE IF NOT EXISTS public.cohesive_partner_recoveries (
++            CREATE TABLE IF NOT EXISTS public.recovery_incidents (
+                 partition_key text NOT NULL,
++                id text COLLATE "C" NOT NULL,
+                 order_id text COLLATE "C" NOT NULL,
+                 expired_reference text COLLATE "C" NOT NULL,
+                 proposed_by text COLLATE "C" NOT NULL,
+-                approved_by text COLLATE "C",
+-                PRIMARY KEY (partition_key, order_id, expired_reference),
++                approved_by text COLLATE "C" NOT NULL,
++                observation_version bigint NOT NULL DEFAULT 1,
++                PRIMARY KEY (partition_key, id),
++                UNIQUE (partition_key, order_id, expired_reference),
+                 FOREIGN KEY (partition_key, order_id)
+-                    REFERENCES public.cohesive_partner_reservations (partition_key, order_id),
++                    REFERENCES public.cohesive_partner_reservations(partition_key, order_id),
+                 CHECK (approved_by <> proposed_by)
+             );

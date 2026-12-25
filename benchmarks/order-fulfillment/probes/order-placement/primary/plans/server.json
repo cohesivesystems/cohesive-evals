@@ -1,0 +1,571 @@
+{
+  "image": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "queries": {
+    "baseline": "WITH w0 AS (UPDATE \"public\".\"stock\" SET \"id\" = $1, \"tenant\" = $2, \"available\" = $3, \"revision\" = $4, \"observation_version\" = $5 WHERE (\"id\" = $1) AND (\"tenant\" = $2) AND (\"xmin\" = $6) RETURNING \"xmin\" AS \"concurrency_token\"), w1 AS (INSERT INTO \"public\".\"orders\" (\"id\", \"tenant\", \"sku\", \"quantity\", \"status\", \"observation_version\") SELECT $7, $8, $9, $10, $11, 0::bigint FROM w0 WHERE TRUE ON CONFLICT (\"tenant\", \"id\") DO NOTHING RETURNING 1), w2 AS (INSERT INTO \"public\".\"reservations\" (\"id\", \"tenant\", \"sku\", \"quantity\", \"observation_version\") SELECT $12, $13, $14, $15, 0::bigint FROM w1 WHERE TRUE ON CONFLICT (\"tenant\", \"id\") DO NOTHING RETURNING 1), w3 AS (INSERT INTO \"public\".\"outbox\" (\"id\", \"tenant\", \"sku\", \"quantity\", \"kind\", \"observation_version\") SELECT $16, $17, $18, $19, $20, 0::bigint FROM w2 WHERE TRUE ON CONFLICT (\"tenant\", \"id\") DO NOTHING RETURNING 1) SELECT (SELECT count(*) FROM w0) + (SELECT count(*) FROM w1) + (SELECT count(*) FROM w2) + (SELECT count(*) FROM w3)",
+    "plain": "WITH w0 AS (UPDATE \"public\".\"stock\" SET \"id\" = $1, \"tenant\" = $2, \"available\" = $3, \"revision\" = $4, \"observation_version\" = $5 WHERE (\"id\" = $1) AND (\"tenant\" = $2) AND (\"xmin\" = $6) RETURNING \"xmin\" AS \"concurrency_token\"), w1 AS (INSERT INTO \"public\".\"orders\" (\"id\", \"tenant\", \"sku\", \"quantity\", \"status\", \"observation_version\") SELECT $7, $8, $9, $10, $11, 0::bigint FROM w0 WHERE TRUE RETURNING 1), w2 AS (INSERT INTO \"public\".\"reservations\" (\"id\", \"tenant\", \"sku\", \"quantity\", \"observation_version\") SELECT $12, $13, $14, $15, 0::bigint FROM w1 WHERE TRUE RETURNING 1), w3 AS (INSERT INTO \"public\".\"outbox\" (\"id\", \"tenant\", \"sku\", \"quantity\", \"kind\", \"observation_version\") SELECT $16, $17, $18, $19, $20, 0::bigint FROM w2 WHERE TRUE RETURNING 1) SELECT (SELECT count(*) FROM w0) + (SELECT count(*) FROM w1) + (SELECT count(*) FROM w2) + (SELECT count(*) FROM w3)",
+    "unlinked": "WITH w0 AS (UPDATE \"public\".\"stock\" SET \"id\" = $1, \"tenant\" = $2, \"available\" = $3, \"revision\" = $4, \"observation_version\" = $5 WHERE (\"id\" = $1) AND (\"tenant\" = $2) AND (\"xmin\" = $6) RETURNING \"xmin\" AS \"concurrency_token\"), w1 AS (INSERT INTO \"public\".\"orders\" (\"id\", \"tenant\", \"sku\", \"quantity\", \"status\", \"observation_version\") SELECT $7, $8, $9, $10, $11, 0::bigint RETURNING 1), w2 AS (INSERT INTO \"public\".\"reservations\" (\"id\", \"tenant\", \"sku\", \"quantity\", \"observation_version\") SELECT $12, $13, $14, $15, 0::bigint RETURNING 1), w3 AS (INSERT INTO \"public\".\"outbox\" (\"id\", \"tenant\", \"sku\", \"quantity\", \"kind\", \"observation_version\") SELECT $16, $17, $18, $19, $20, 0::bigint RETURNING 1) SELECT (SELECT count(*) FROM w0) + (SELECT count(*) FROM w1) + (SELECT count(*) FROM w2) + (SELECT count(*) FROM w3)",
+    "lookup": "WITH w0 AS (UPDATE \"public\".\"stock\" SET \"id\" = $1, \"tenant\" = $2, \"available\" = $3, \"revision\" = $4, \"observation_version\" = $5 WHERE (\"id\" = $1) AND (\"tenant\" = $2) AND (\"xmin\" = $6) RETURNING \"xmin\" AS \"concurrency_token\"), w1 AS (INSERT INTO \"public\".\"orders\" (\"id\", \"tenant\", \"sku\", \"quantity\", \"status\", \"observation_version\") SELECT $7, $8, $9, $10, $11, 0::bigint FROM w0 WHERE TRUE RETURNING 1), w2 AS (INSERT INTO \"public\".\"reservations\" (\"id\", \"tenant\", \"sku\", \"quantity\", \"observation_version\") SELECT $12, $13, $14, $15, 0::bigint FROM w1 WHERE TRUE RETURNING 1), w3 AS (INSERT INTO \"public\".\"outbox\" (\"id\", \"tenant\", \"sku\", \"quantity\", \"kind\", \"observation_version\") SELECT $16, $17, $18, $19, $20, 0::bigint FROM w2 WHERE TRUE RETURNING 1) SELECT COALESCE((SELECT 4::bigint FROM w3), (SELECT 3::bigint FROM w2), (SELECT 2::bigint FROM w1), (SELECT 1::bigint FROM w0), 0)"
+  },
+  "samples": [
+    {
+      "arm": "unlinked",
+      "round": -2,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 1.18034375,
+      "execUs": 27.406515624999994,
+      "hits": 1314,
+      "wal": 74050
+    },
+    {
+      "arm": "lookup",
+      "round": -2,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.45475000000000004,
+      "execUs": 19.30248437499999,
+      "hits": 1308,
+      "wal": 73998
+    },
+    {
+      "arm": "plain",
+      "round": -2,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.403640625,
+      "execUs": 27.03879687499999,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "baseline",
+      "round": -2,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.9173203124999999,
+      "execUs": 48.12890625,
+      "hits": 2081,
+      "wal": 92430
+    },
+    {
+      "arm": "lookup",
+      "round": -1,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.365890625,
+      "execUs": 19.001320312499995,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "baseline",
+      "round": -1,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.9537734375,
+      "execUs": 40.124078125000004,
+      "hits": 2080,
+      "wal": 92430
+    },
+    {
+      "arm": "unlinked",
+      "round": -1,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.405921875,
+      "execUs": 19.504523437499987,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "plain",
+      "round": -1,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.41796875,
+      "execUs": 20.400164062500004,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "baseline",
+      "round": 0,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.921546875,
+      "execUs": 39.119710937499995,
+      "hits": 2080,
+      "wal": 92430
+    },
+    {
+      "arm": "plain",
+      "round": 0,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.4404296875,
+      "execUs": 19.292976562499998,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "lookup",
+      "round": 0,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.374671875,
+      "execUs": 20.158125000000005,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "unlinked",
+      "round": 0,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.375328125,
+      "execUs": 19.55721874999999,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "plain",
+      "round": 1,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.3697890625,
+      "execUs": 20.662726562499998,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "unlinked",
+      "round": 1,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.3896484375,
+      "execUs": 22.669562499999998,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "baseline",
+      "round": 1,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 1.0732421875,
+      "execUs": 40.64414062500002,
+      "hits": 2080,
+      "wal": 92430
+    },
+    {
+      "arm": "lookup",
+      "round": 1,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.372390625,
+      "execUs": 25.6642421875,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "unlinked",
+      "round": 2,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.4609375,
+      "execUs": 21.7542734375,
+      "hits": 1312,
+      "wal": 73998
+    },
+    {
+      "arm": "lookup",
+      "round": 2,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.3603515625,
+      "execUs": 23.923367187500006,
+      "hits": 1311,
+      "wal": 73998
+    },
+    {
+      "arm": "plain",
+      "round": 2,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.432296875,
+      "execUs": 22.010390625000003,
+      "hits": 1310,
+      "wal": 73998
+    },
+    {
+      "arm": "baseline",
+      "round": 2,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.8824921875,
+      "execUs": 39.57586718750002,
+      "hits": 2080,
+      "wal": 92430
+    },
+    {
+      "arm": "lookup",
+      "round": 3,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.3541640625,
+      "execUs": 17.9593359375,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "baseline",
+      "round": 3,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.8658828125,
+      "execUs": 41.283085937500026,
+      "hits": 2080,
+      "wal": 92430
+    },
+    {
+      "arm": "unlinked",
+      "round": 3,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.4134140625,
+      "execUs": 19.462609374999996,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "plain",
+      "round": 3,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.3736953125,
+      "execUs": 19.3205703125,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "baseline",
+      "round": 4,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.859046875,
+      "execUs": 38.1866015625,
+      "hits": 2080,
+      "wal": 92430
+    },
+    {
+      "arm": "plain",
+      "round": 4,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.3571015625,
+      "execUs": 18.874328124999984,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "lookup",
+      "round": 4,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.3671875,
+      "execUs": 17.661515625000014,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "unlinked",
+      "round": 4,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.34765625,
+      "execUs": 17.867234375,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "plain",
+      "round": 5,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.3844375,
+      "execUs": 17.8206328125,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "unlinked",
+      "round": 5,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.3678359375,
+      "execUs": 18.987992187499998,
+      "hits": 1310,
+      "wal": 73998
+    },
+    {
+      "arm": "baseline",
+      "round": 5,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.7750625,
+      "execUs": 37.29846875,
+      "hits": 2080,
+      "wal": 92430
+    },
+    {
+      "arm": "lookup",
+      "round": 5,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.366859375,
+      "execUs": 17.85512499999999,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "unlinked",
+      "round": 6,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.363609375,
+      "execUs": 18.23210156250001,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "lookup",
+      "round": 6,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.3876953125,
+      "execUs": 18.526992187499996,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "plain",
+      "round": 6,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.5514374999999999,
+      "execUs": 20.44863281250001,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "baseline",
+      "round": 6,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 1.150390625,
+      "execUs": 36.61789062499998,
+      "hits": 2080,
+      "wal": 92430
+    },
+    {
+      "arm": "lookup",
+      "round": 7,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.37109375,
+      "execUs": 19.759828125000002,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "baseline",
+      "round": 7,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.8603515625,
+      "execUs": 37.6676953125,
+      "hits": 2080,
+      "wal": 92430
+    },
+    {
+      "arm": "unlinked",
+      "round": 7,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.38509375,
+      "execUs": 18.92446093749999,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "plain",
+      "round": 7,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.39615625000000004,
+      "execUs": 17.878929687499994,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "baseline",
+      "round": 8,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.8235703125,
+      "execUs": 38.11132812499999,
+      "hits": 2080,
+      "wal": 92430
+    },
+    {
+      "arm": "plain",
+      "round": 8,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.365890625,
+      "execUs": 19.046585937499994,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "lookup",
+      "round": 8,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.3802109375,
+      "execUs": 17.694609375,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "unlinked",
+      "round": 8,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.3798828125,
+      "execUs": 17.650078125000004,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "plain",
+      "round": 9,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.36165625,
+      "execUs": 17.796226562500003,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "unlinked",
+      "round": 9,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.4111328125,
+      "execUs": 18.46688281249999,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "baseline",
+      "round": 9,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.8876953125,
+      "execUs": 39.08747656250001,
+      "hits": 2080,
+      "wal": 92430
+    },
+    {
+      "arm": "lookup",
+      "round": 9,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.359703125,
+      "execUs": 19.53840624999999,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "unlinked",
+      "round": 10,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.6022109375,
+      "execUs": 23.041585937500003,
+      "hits": 1310,
+      "wal": 73998
+    },
+    {
+      "arm": "lookup",
+      "round": 10,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.3447265625,
+      "execUs": 18.2258515625,
+      "hits": 1311,
+      "wal": 73998
+    },
+    {
+      "arm": "plain",
+      "round": 10,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.46354687499999997,
+      "execUs": 22.331453125,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "baseline",
+      "round": 10,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.873375,
+      "execUs": 35.901375,
+      "hits": 2080,
+      "wal": 92430
+    },
+    {
+      "arm": "lookup",
+      "round": 11,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.366859375,
+      "execUs": 17.386710937500002,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "baseline",
+      "round": 11,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.8333359375,
+      "execUs": 37.77119531249999,
+      "hits": 2080,
+      "wal": 92430
+    },
+    {
+      "arm": "unlinked",
+      "round": 11,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.38509375,
+      "execUs": 21.00618750000001,
+      "hits": 1309,
+      "wal": 73998
+    },
+    {
+      "arm": "plain",
+      "round": 11,
+      "calls": 128,
+      "rows": 128,
+      "planUs": 0.39681249999999996,
+      "execUs": 19.735703124999997,
+      "hits": 1310,
+      "wal": 73998
+    }
+  ]
+}

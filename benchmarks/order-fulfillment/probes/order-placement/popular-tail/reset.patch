@@ -1,0 +1,9 @@
+--- a/Fixture.cs
++++ b/Fixture.cs
+@@ -15,5 +15,5 @@
+
+     public static Task Reset(NpgsqlDataSource db, int skus, int available) => Execute(db, $"""
+-        TRUNCATE stock, orders, reservations, outbox;
++        DELETE FROM reservations; DELETE FROM outbox; DELETE FROM orders; DELETE FROM stock;
+         INSERT INTO stock SELECT 'sku'||n, 'local', {available}, 0, 0 FROM generate_series(0, {skus-1}) n;
+         INSERT INTO stock VALUES ('sku0','other',99,0,0);

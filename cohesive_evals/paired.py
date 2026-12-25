@@ -5,6 +5,12 @@ from statistics import mean, median
 TRIALS = ("first", "second", "third")
 
 
+def runtime_schedule(count):
+    """Reverse the two process launches on alternate pairs to balance startup order."""
+    for i in range(count):
+        yield ("candidate", "baseline") if i % 2 else ("baseline", "candidate")
+
+
 def compare(batches, baseline):
     """Return the median ratio of paired batch medians and the number of faster batches."""
     ratios = [new / old for new, old in zip(batches, baseline, strict=True)]

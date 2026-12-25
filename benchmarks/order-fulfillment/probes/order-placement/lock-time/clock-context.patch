@@ -1,0 +1,10 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs
+@@ -324,5 +324,6 @@
+                 command.Transaction = transaction;
++                var PrimaryKeys = UseCommandTag;
+                 var length = Steps.Length + (update is null ? 0 : 1);
+                 long count;
+-                if (UseCommandTag)
++                if (PrimaryKeys)
+                 {

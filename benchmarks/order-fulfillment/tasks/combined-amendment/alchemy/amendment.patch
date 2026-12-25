@@ -1,0 +1,140 @@
+--- a/src/feeds.ts
++++ b/src/feeds.ts
+@@ -2,13 +2,13 @@
+ import { type Context, Effect } from "effect";
+ import type { FastifyInstance, FastifyRequest } from "fastify";
+ import type pg from "pg";
+-import { Import, Intake, Reschedule } from "./intake.js";
++import { Assign, Import, Intake, Reschedule } from "./intake.js";
+
+ type Run = <A>(effect: Effect.Effect<A, never, Context.Service.Identifier<typeof Intake>>) => Promise<A>;
+ type Order = { externalId: string; revision: number; quantity: number; sku: string;
+-  requestedShipDate?: string; deliveryNote?: string };
++  warehouse?: string; requestedShipDate?: string; deliveryNote?: string };
+ type Carton = { number: string; version: number; item: string; pack: { cartons: number; unitsPerCarton: number };
+-  requestedShipDate?: string; deliveryNote?: string };
++  warehouse?: string; requestedShipDate?: string; deliveryNote?: string };
+ type Change = { externalId: string; revision: number; publishedAt: number };
+ type Page = { after: string; changes: Change[] };
+ type Path = { Params: { id: string; revision: string } };
+@@ -66,7 +66,7 @@
+     return yield* orders.get(Intake.ref(id));
+   }));
+
+-  async function accept(partner: string, row: Order) {
++  async function accept(partner: string, row: Order, warehouse?: string) {
+     const { externalId, revision, quantity, sku, requestedShipDate = "", deliveryNote = "" } = row;
+     const id = createHash("sha256").update(JSON.stringify([partner, externalId])).digest("hex");
+     const tx = await db.connect();
+@@ -83,7 +83,7 @@
+       if (revision > prior.revision) {
+         await run(Effect.gen(function* () {
+           const orders = yield* Intake;
+-          yield* orders.send(new Import({ id, partner, externalId, revision, quantity, requestedShipDate, deliveryNote }));
++          yield* orders.send(new Import({ id, warehouse, partner, externalId, revision, quantity, requestedShipDate, deliveryNote }));
+         }));
+       }
+       if (delta) {
+@@ -120,7 +120,7 @@
+           await db.query("INSERT INTO feed_issues(partner,external_id,revision) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
+             [partner, row.number, row.version]);
+         } else {
+-          await accept(partner, { ...row, externalId: row.number, revision: row.version, sku: row.item, quantity });
++          await accept(partner, { ...row, externalId: row.number, revision: row.version, sku: row.item, quantity }, row.warehouse);
+         }
+       }
+       next = page.continuation;
+@@ -165,6 +165,26 @@
+       const { partner, externalId, revision } = await state(id);
+       return revision ? { orderId: id, partner, externalId, revision } : reply.code(404).send();
+     });
++    api.get<Path>("/orders/:id/warehouse", async ({ params }, reply) => {
++      const { revision, warehouse = "east", warehouseOwner = "" } = await state(params.id);
++      return revision ? { warehouse, protectedBy: warehouseOwner } : reply.code(404).send();
++    });
++    api.get<Path>("/orders/:id/warehouse/decisions/:revision", async ({ params }, reply) => {
++      const value = (await state(params.id)).conflicts?.[params.revision];
++      return value ? { ...value, reason: "ManualOverride", field: "warehouse" } : reply.code(404).send();
++    });
++    api.post<Path & { Body: { warehouse: string } }>("/orders/:id/warehouse", async (req, reply) => {
++      const id = req.params.id;
++      const { warehouse } = req.body;
++      if (!["east", "west", "central"].includes(warehouse)) return reply.code(400).send();
++      if (!(await state(id)).revision) return reply.code(404).send();
++      const operator = actors.get(credential(req)!)!;
++      await run(Effect.gen(function* () {
++        const orders = yield* Intake;
++        yield* orders.send(new Assign({ id, operator, warehouse }));
++      }));
++      return reply.code(204).send();
++    });
+     api.get<Path>("/orders/:id/delivery", async ({ params: { id } }, reply) => {
+       const { revision, requestedShipDate, deliveryNote, protectedBy } = await state(id);
+       return revision ? { requestedShipDate, deliveryNote, protectedBy } : reply.code(404).send();
+--- a/src/intake.ts
++++ b/src/intake.ts
+@@ -3,14 +3,21 @@
+
+ const origin = { partner: Schema.String, externalId: Schema.String, revision: Schema.Int };
+ const delivery = { requestedShipDate: Schema.String, deliveryNote: Schema.String };
+-const fields = { ...origin, ...delivery, quantity: Schema.Int };
++const fields = { warehouse: Schema.optional(Schema.String), ...origin, ...delivery, quantity: Schema.Int };
+ const decision = Schema.Struct({
+   requested: Schema.String, retained: Schema.String, protectedBy: Schema.String
+ });
+ const state = Schema.Struct({
+   ...fields, protectedBy: Schema.String, original: Schema.Int,
++  warehouseOwner: Schema.optional(Schema.String),
++  conflicts: Schema.optional(Schema.Record(Schema.String, decision)),
+   dates: Schema.Record(Schema.String, decision)
+ });
++const assignment = { operator: Schema.String, warehouse: Schema.String };
++export class Assigned extends Domain.Event("Assigned", assignment) {}
++export class Assign extends Domain.Command("Assign", {
++  input: { id: Schema.String, ...assignment }, events: [Assigned]
++}) {}
+ const edit = { operator: Schema.String, date: Schema.String };
+ const id = Schema.String;
+ export class ImportedOrder extends Domain.Event("ImportedOrder", fields) {}
+@@ -21,11 +28,17 @@
+ function amend(prior: typeof state.Type, event: ImportedOrder): typeof state.Type {
+   const { partner, externalId, revision, quantity, requestedShipDate, deliveryNote } = event;
+   const { protectedBy, dates } = prior;
++  const { warehouse = "east", warehouseOwner = "", conflicts = {} } = prior;
++  const denied = warehouseOwner && event.warehouse && event.warehouse !== warehouse;
+   const blocked = protectedBy && requestedShipDate && requestedShipDate !== prior.requestedShipDate;
+   return {
+     ...prior, partner, externalId, revision, quantity, original: prior.original || quantity,
+     requestedShipDate: protectedBy ? prior.requestedShipDate : requestedShipDate || prior.requestedShipDate,
+     deliveryNote: deliveryNote || prior.deliveryNote,
++    warehouse: warehouseOwner ? warehouse : event.warehouse || warehouse,
++    conflicts: denied ? { ...conflicts, [revision]: {
++      requested: event.warehouse!, retained: warehouse, protectedBy: warehouseOwner
++    } } : conflicts,
+     dates: blocked ? { ...dates, [revision]: {
+       requested: requestedShipDate, retained: prior.requestedShipDate, protectedBy
+     } } : dates
+@@ -33,19 +46,21 @@
+ }
+
+ export class Intake extends Domain.Aggregate("Intake", {
+-  id, state, commands: [Import, Reschedule],
++  id, state, commands: [Import, Reschedule, Assign],
+   initial: { partner: "", externalId: "", revision: 0, quantity: 0, original: 0,
+     requestedShipDate: "", deliveryNote: "", protectedBy: "", dates: {} },
+   keyOf: command => command.id,
+   decide: {
+     Import: (prior, next) => next.revision <= prior.revision ? [] : [new ImportedOrder({
+       partner: next.partner, externalId: next.externalId, revision: next.revision,
+-      quantity: next.quantity, requestedShipDate: next.requestedShipDate, deliveryNote: next.deliveryNote
++      warehouse: next.warehouse, quantity: next.quantity, requestedShipDate: next.requestedShipDate, deliveryNote: next.deliveryNote
+     })],
++    Assign: (_, { operator, warehouse }) => [new Assigned({ operator, warehouse })],
+     Reschedule: (_, { date, operator }) => [new DateAssigned({ date, operator })]
+   },
+   evolve: {
+     ImportedOrder: amend,
++    Assigned: (prior, event) => ({ ...prior, warehouse: event.warehouse, warehouseOwner: event.operator }),
+     DateAssigned: (prior, event) => ({ ...prior, protectedBy: event.operator, requestedShipDate: event.date })
+   }
+ }) {}

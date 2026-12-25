@@ -1,0 +1,102 @@
+{
+  "patchSha256": "c4f5ee1d02fec0c234f3d31de6f7b61f3f6cc1669381a399de2f6b551c2b3a5f",
+  "dispatchSha256": "12cbba067c2b008b8b076d8724dda35c50b552a0d10caaf006d16daddcbe7092",
+  "compliance": "passed",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "fulfillmentWorkflow",
+          "status": "WORKFLOW_EXECUTION_STATUS_COMPLETED",
+          "activities": [
+            {
+              "id": "5",
+              "name": "reserve",
+              "completed": true
+            },
+            {
+              "id": "11",
+              "name": "submit",
+              "completed": true
+            },
+            {
+              "id": "17",
+              "name": "createReservation",
+              "completed": true
+            },
+            {
+              "id": "23",
+              "name": "recordResult",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "fulfillmentWorkflow",
+          "status": "WORKFLOW_EXECUTION_STATUS_COMPLETED",
+          "activities": [
+            {
+              "id": "5",
+              "name": "reserve",
+              "completed": true
+            },
+            {
+              "id": "11",
+              "name": "submit",
+              "completed": true
+            },
+            {
+              "id": "17",
+              "name": "release",
+              "completed": true
+            },
+            {
+              "id": "23",
+              "name": "recordResult",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

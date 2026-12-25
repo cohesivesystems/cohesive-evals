@@ -1,0 +1,12 @@
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -75,7 +75,8 @@
+         {
+             if (!http.User.HasClaim("origin", "console")) return Results.StatusCode(403);
+             var row = await decisions.TryGetEntity(context, WarehouseKey(id, revision), new(partitionKey: Partition));
+-            return row is null ? Results.NotFound() : Results.Ok(new BlockedWarehouse(row.Requested, row.Retained, row.ProtectedBy));
++            return row is null ? Results.NotFound() : Results.Ok(new BlockedWarehouse(row.Requested, row.Retained,
++                    (await orders.TryGetEntity(context, id, new(partitionKey: Partition)))!.WarehouseOwner));
+         });
+         app.MapPost("/orders/{id}/delivery", async (string id, Reschedule input, OperationContext context) =>
+         {
