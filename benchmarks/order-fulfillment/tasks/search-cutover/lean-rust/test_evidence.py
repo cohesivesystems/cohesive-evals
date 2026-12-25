@@ -26,7 +26,7 @@ class Cutover(unittest.TestCase):
         self.assertEqual(self.data["build"]["sdk"], SDK)
         self.assertEqual(self.data["image"], warehouse_search.IMAGE)
         self.assertEqual(self.data["entry"], sha(HERE / "Cutover.lean"))
-        self.assertEqual(self.data["grader"], sha(HERE.parent / "verify.py"))
+        self.assertEqual(self.data["grader"], sha(HERE / "verifier/verify.py.txt"))
         self.assertEqual(self.data["oracle"], sha(HERE.parent / "cutover_pages.py"))
 
     def test_visibility_and_replay(self):

@@ -62,3 +62,5 @@ status survived. A deferred constraint then aborted the PostgreSQL
 checkpoint after a replacement had been acknowledged. The page advanced
 from version 3 to 4, remained dirty and replayed with identical content at
 version 5 after restart.
+
+The archived report pins the verifier from `caa4cd5c6`. The [original source](verifier/verify.py.txt) is retained for digest checks. New runs use the current verifier.
