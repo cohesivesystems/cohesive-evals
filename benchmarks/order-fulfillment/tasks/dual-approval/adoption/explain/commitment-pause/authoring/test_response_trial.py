@@ -2,6 +2,7 @@
 from unittest import TestCase
 
 from cohesive_evals.evidence import read_json, sha
+from test_registration_trial import check_trial_inputs
 from response_trial import DATA, PRIOR, baseline, inputs, site
 
 
@@ -29,8 +30,7 @@ class ResponseTrialTests(TestCase):
         self.assertEqual(old["sdk"]["revision"][:8], new["sdk"]["previous"])
         self.assertNotEqual(old["digest"], new["digest"])
         self.assertEqual(sha(PRIOR / "DEVELOPMENT.md"), old["hashes"]["starter-guide/DEVELOPMENT.md"])
-        for name, digest in new["hashes"].items():
-            self.assertEqual(sha(DATA.parent / name), digest, name)
+        check_trial_inputs(self, DATA)
 
     def test_replay(self):
         """Only the SDK changes in the maintainer replay. Preserve the original startup block."""

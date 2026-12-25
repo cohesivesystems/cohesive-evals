@@ -2,6 +2,7 @@
 from unittest import TestCase, skipUnless
 
 from cohesive_evals.evidence import read_json, sha
+from test_registration_trial import check_trial_inputs
 from set_trial import DATA, PRIOR, configuration, trial
 
 
@@ -21,8 +22,7 @@ class SetTrialTests(TestCase):
         self.assertNotEqual(new["digest"], old["digest"])
         self.assertEqual(new["hashes"]["starter-guide/DEVELOPMENT.md"],
                          old["hashes"]["starter-guide/DEVELOPMENT.md"])
-        for name, digest in new["hashes"].items():
-            self.assertEqual(sha(DATA.parent / name), digest, name)
+        check_trial_inputs(self, DATA)
         with configuration(), trial.inputs():
             self.assertEqual(trial.baseline.ORIGINAL, PRIOR)
             self.assertEqual((trial.baseline.DATA / "starter.patch").read_bytes(), b"")
