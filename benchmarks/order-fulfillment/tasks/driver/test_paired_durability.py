@@ -17,7 +17,7 @@ class PairedTests(TestCase):
 
     def test_complete_pair(self):
         """Both arms meet the same gates without ranking different valid winner sets."""
-        summary = paired_report.compare(REPORT)
+        summary = paired_report.compare(REPORT, archived=True)
         self.assertEqual(set(summary), {"lean-rust", "conventional"})
         for arm, grade in summary.items():
             with self.subTest(arm=arm):
@@ -25,6 +25,18 @@ class PairedTests(TestCase):
                 self.assertEqual(grade["recovery"]["passed"], 11)
                 self.assertEqual(grade["winners"], [6, 2])
                 self.assertEqual(grade["native"], "passed")
+
+    def test_live_oracle_rejects_an_unrelated_input(self):
+        """The live path must reject a changed digest even when every recorded outcome passes."""
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "lean"
+            shutil.copytree(REPORT / "lean-rust", folder)
+            run = read_json(folder / "run.json")
+            run["oracle"] = paired_report.oracle()
+            run["oracle"]["tasks/driver/native_history.py"] = "0" * 64
+            dump(folder / "run.json", run)
+            with self.assertRaisesRegex(ValueError, "Stale"):
+                paired_report.score(folder, "lean-rust")
 
     def test_observed_pair(self):
         """Compare the retained observations, allowing engine-specific IDs and activity lists."""
@@ -46,7 +58,7 @@ class PairedTests(TestCase):
             report["cases"].pop()
             dump(folder / "grade.json", report)
             with self.assertRaisesRegex(ValueError, "Stale"):
-                paired_report.score(folder, "lean-rust")
+                paired_report.score(folder, "lean-rust", archived=True)
 
     def test_deployment_identity(self):
         """Reject the host-local deployment even with the correct runtime pin."""

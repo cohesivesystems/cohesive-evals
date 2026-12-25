@@ -48,10 +48,20 @@ def inventory(report):
     return winners
 
 
-def score(folder, arm):
+def measured_oracle():
+    """Recover the three inputs changed since the paired run, keeping other provenance checks live."""
+    expected = oracle()
+    archive = Path(__file__).resolve().parents[2] / "durability/lean-rust-paired/verifier"
+    for name in ("tasks/driver/native_history.py", "tasks/driver/author_database.py", "durability/verify.py"):
+        expected[name] = sha(archive / (Path(name).name + ".txt"))
+    return expected
+
+
+def score(folder, arm, *, archived=False):
     """Check provenance, then apply the matched recovery and native-history rules."""
     run = read_json(folder / "run.json")
-    if (run["arm"] != arm or run["oracle"] != oracle() or run["postgres"] != SPEC["postgres"]
+    expected = measured_oracle() if archived else oracle()
+    if (run["arm"] != arm or run["oracle"] != expected or run["postgres"] != SPEC["postgres"]
             or run["results"] != {name: sha(folder / name) for name in REPORTS}):
         raise ValueError("Stale paired evidence")
     verify_source(arm, run["source"])
@@ -74,13 +84,14 @@ def score(folder, arm):
                 passed=grade["kind"] == verdict == "passed" and None not in winners)
 
 
-def compare(root):
+def compare(root, *, archived=False):
     """Require both named arms from the registered experiment, including any behavioral misses."""
-    return {arm: score(root / arm, arm) for arm in SPEC["arms"]}
+    return {arm: score(root / arm, arm, archived=archived) for arm in SPEC["arms"]}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
+    parser.add_argument("--archived", action="store_true", help="Verify the retained #349 pair with its measured inputs")
     args = parser.parse_args()
-    print(json.dumps(compare(args.folder), indent=2))
+    print(json.dumps(compare(args.folder, archived=args.archived), indent=2))

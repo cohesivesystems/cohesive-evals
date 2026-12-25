@@ -103,6 +103,8 @@ An interrupted setup without a complete manifest cannot earn a pass.
 To check the committed evidence without Docker, run the following.
 
 ```sh
-PYTHONPATH=. python3.13 -B benchmarks/order-fulfillment/tasks/driver/paired_report.py \
+PYTHONPATH=. python3.13 -B benchmarks/order-fulfillment/tasks/driver/paired_report.py --archived \
   benchmarks/order-fulfillment/durability/lean-rust-paired
 ```
+
+The archived check uses the measured history, database and durability verifier sources from `e654e9e91` in [verifier](verifier/). New runs use the live sources by default. The result manifests are unchanged.
