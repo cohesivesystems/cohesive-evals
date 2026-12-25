@@ -1,14 +1,20 @@
 # Reassignment on Lean and Rust
 
-[Task](../task.md) · [Entry](Reassignment.lean) · [SDK #1171](https://github.com/cohesivesystems/cohesive/pull/1171) · [Evidence](report.json)
+[Task](../task.md) · [Entry](Reassignment.lean) · [SDK #1174](https://github.com/cohesivesystems/cohesive/pull/1174) · [Evidence](report.json)
 
-The [declaration](https://github.com/cohesivesystems/cohesive/blob/af8da0f83e530e8f7b8b19254fb138d16d1076bb/lean/Examples/Reassignment.lean)
-names the line key, the parent reference, the assignment key, three
-review labels and the consumer routes. The author asserts that each line
-contributes only through its assigned order. The host checks those bindings
-and keeps two different kinds of state. Every committed reassignment gets
-its own review identity. Repeated changes to a location can share one
-page refresh. Other sources retain broad invalidation.
+The [declaration](https://github.com/cohesivesystems/cohesive/blob/c086e284d6f2016ca17a613fd825aac933a5051d/lean/Examples/Reassignment.lean)
+selects a committed change of order on a line, projects three fields
+from the two row images, materializes by occurrence and binds the
+collection through a named API. The application supplies no page
+dependency hints. The SDK compiles page impact independently from the
+original picking query.
+
+[Streams.lean](Streams.lean) runs a second deployment with no search
+resource. A single transaction moves a line and changes an assignment's
+location. The line review is delivered while the location collection is
+paused. A restart, resume and replay preserve the two distinct payloads
+and identities. This checks that neither capture nor delivery needs a
+publisher and that stores are matched by reference across declaration order.
 
 ## Carry and upgrade
 
@@ -22,11 +28,16 @@ cold HTTP reads, the active alias and a 404 from the missing review route.
 
 Stop writers and hosts. Obtain the target pin by seeding an empty deployment
 on a disposable database containing the original warehouse schema. Check
-that the only addition is `reassignment`. Run the ranked offline pin migration
-and [reassignment.sql](https://github.com/cohesivesystems/cohesive/blob/af8da0f83e530e8f7b8b19254fb138d16d1076bb/rust/src/host/postgres/reassignment.sql).
-The probe runs both steps twice and checks the existing ledgers. The
-[adapter notes](https://github.com/cohesivesystems/cohesive/blob/af8da0f83e530e8f7b8b19254fb138d16d1076bb/rust/PUBLICATION.md)
+that only `changeStreams` and `pageImpact` are added. Check the exact
+physical routes against the expected direct, through-parent and full
+refresh strategies. Run the ranked offline pin migration, then apply
+[changes.sql](https://github.com/cohesivesystems/cohesive/blob/c086e284d6f2016ca17a613fd825aac933a5051d/rust/src/host/postgres/changes.sql)
+and [impact.sql](https://github.com/cohesivesystems/cohesive/blob/c086e284d6f2016ca17a613fd825aac933a5051d/rust/src/host/postgres/impact.sql).
+The probe runs each step twice and checks the existing ledgers. The
+[adapter notes](https://github.com/cohesivesystems/cohesive/blob/c086e284d6f2016ca17a613fd825aac933a5051d/rust/PUBLICATION.md)
 describe writer privileges, recovery and the serial-writer constraint.
+This upgrade starts at cutover. Conversion of an existing experimental
+review ledger from SDK #1171 is outside this test.
 
 ## Observations
 
@@ -40,8 +51,14 @@ no review. A paused replay queued 69 occurrences and drained across the
 64-row batch boundary. A delayed receipt commit was visible by the time
 pause returned.
 
+After those checks, a stock change at B advanced only its version from
+7 to 8. A and H stayed at 7 and 3. With search paused, an assignment
+update followed by a stock edit retained the broader pending work. All
+three documents advanced to version 9 on resume. The exact version numbers
+may vary. The independent test checks which documents changed.
+
 A second restore exercised the [deferred failure](../commit_fault.py)
-against the SDK receipt table. The initial fixture used an unqualified
+against the SDK receipt table. An earlier fixture used an unqualified
 marker sequence and timed out under the host's restricted search path.
 Qualifying it in public made the intended deferred exception observable.
 Both pages converged during the failure. Exactly one pending delivery

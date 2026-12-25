@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "search-cutover/lean-rust"))
 import run as cutover
 
-SDK = "af8da0f83e530e8f7b8b19254fb138d16d1076bb"
+SDK = "c086e284d6f2016ca17a613fd825aac933a5051d"
 oracle = cutover.oracle
 search = cutover.warehouse_search
 Service = cutover.Service
@@ -30,7 +30,7 @@ def load_grader():
 
 
 moves = load_grader()
-QUEUE_EMPTY = "SELECT NOT EXISTS (SELECT FROM cohesive.review_pending)"
+QUEUE_EMPTY = "SELECT NOT EXISTS (SELECT FROM cohesive.stream_pending)"
 REPLAY = "/warehouse-consumers/reviews/replay"
 
 
@@ -40,7 +40,7 @@ def commit_fault(app, db):
         CREATE SEQUENCE public.failed_review_commit;
         CREATE FUNCTION fail_review_commit() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN PERFORM nextval('public.failed_review_commit'); RAISE EXCEPTION 'injected failure at commit'; END $$;
-        CREATE CONSTRAINT TRIGGER fail_review AFTER INSERT ON cohesive.reviews
+        CREATE CONSTRAINT TRIGGER fail_review AFTER INSERT ON cohesive.stream_receipts
         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_review_commit();
     """)
     with app.serve():
@@ -50,9 +50,9 @@ def commit_fault(app, db):
             moves.eventually("independent-" + key, lambda: moves.app(app, "/locations/" + key + "/pick-list"),
                              (200, moves.wanted(key, True)))
         equal("uncommitted-review", [], moves.reviews(app))
-    pending = int(app.sql("SELECT count(*) FROM cohesive.review_pending"))
+    pending = int(app.sql("SELECT count(*) FROM cohesive.stream_pending"))
     equal("pending-through-crash", 1, pending)
-    app.sql("DROP TRIGGER fail_review ON cohesive.reviews")
+    app.sql("DROP TRIGGER fail_review ON cohesive.stream_receipts")
     with app.serve():
         cutover.eventually(app, QUEUE_EMPTY)
         rows = moves.reviews(app)
@@ -82,7 +82,7 @@ def backlog(app, baseline):
             END $$;
         """)
         equal("replay-while-paused", 202, moves.app(app, REPLAY, "POST")[0])
-        count = int(app.sql("SELECT count(*) FROM cohesive.review_pending"))
+        count = int(app.sql("SELECT count(*) FROM cohesive.stream_pending"))
         equal("all-occurrences", len(baseline) + 66, count)
         equal("still-paused", baseline, moves.reviews(app))
         equal("resume", 200, moves.app(app, control + "resume", "POST")[0])
@@ -105,7 +105,7 @@ def pause_barrier(app, db):
             PERFORM pg_sleep(0.8);
             RETURN NULL;
         END $$;
-        CREATE CONSTRAINT TRIGGER delay_receipt AFTER INSERT ON cohesive.reviews
+        CREATE CONSTRAINT TRIGGER delay_receipt AFTER INSERT ON cohesive.stream_receipts
         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.delay_receipt();
     """)
     with app.serve():
@@ -118,7 +118,73 @@ def pause_barrier(app, db):
         equal("committed-at-pause", (moves.NEW, moves.OLD), (last["previousOrderId"], last["orderId"]))
 
 
-def exercise(session, sdk, checkpoint, prior, schema, *, fault=False):
+def independent_streams(session, sdk):
+    """Bind two projected update streams to the coordinator with no search resource."""
+    session.condition = "independent-streams"
+    app = Service(session, sdk, "streams", "Streams")
+    app.sql((cutover.TASKS / "ranked/writer.sql").read_text())
+    app.seed(dict(orders=[], inventory=[], reservations=[]))
+    equal("without-pages", False, "pagePublication" in app.pin())
+    with app.serve():
+        equal("pause-sites", 200, app.request("POST", "/site-control/pause")[0])
+        app.sql("""
+            INSERT INTO picking_assignment VALUES ('left','A',10);
+            INSERT INTO picking_line VALUES ('line','left','x',1);
+            BEGIN;
+            UPDATE picking_assignment SET location='B';
+            UPDATE picking_line SET order_id='right';
+            COMMIT;
+        """)
+        cutover.eventually(app, "SELECT count(*)=1 FROM cohesive.stream_receipts")
+        equal("sites-paused", (200, []), app.get("/sites"))
+        status, rows = app.get("/fulfillment-reviews")
+        equal("stream-active", (200, 1), (status, len(rows)))
+        equal("line-payload", dict(id=rows[0]["id"], lineId="line", previousOrderId="left",
+                                   orderId="right"), rows[0])
+    with app.serve():
+        equal("paused-on-restart", (200, []), app.get("/sites"))
+        equal("resume-sites", 200, app.request("POST", "/site-control/resume")[0])
+        cutover.eventually(app, QUEUE_EMPTY)
+        status, sites = app.get("/sites")
+        equal("site-count", (200, 1), (status, len(sites)))
+        equal("site-payload", dict(id=sites[0]["id"], origin="A", destination="B"), sites[0])
+        equal("replay-sites", 202, app.request("POST", "/site-control/replay")[0])
+        cutover.eventually(app, QUEUE_EMPTY)
+        equal("site-id", (200, sites), app.get("/sites"))
+        equal("line-id", (200, rows), app.get("/fulfillment-reviews"))
+    return dict(sites=sites, lines=rows, search=False, artifact=sha(app.model))
+
+
+def page_routes(app, node):
+    """Witness direct, then broad plus selective invalidation independently of stream delivery."""
+    def versions():
+        """Observe acknowledged document replacements without asking the application."""
+        return {k: search.request(node, "/warehouse-pick-pages/_doc/" + k)[1]["_version"]
+                for k in ("A", "B", "H")}
+
+    settled = "SELECT published=epoch FROM cohesive.page_publication CROSS JOIN cohesive.page_epoch"
+    with app.serve():
+        before = versions()
+        app.sql("UPDATE picking_stock SET units=1 WHERE location='B' AND sku='x'")
+        cutover.eventually(app, settled)
+        direct = versions()
+        equal("direct-stock", ["B"], [k for k in before if before[k] < direct[k]])
+        oracle.check_page(app, "B", [])
+        control = "/warehouse-consumers/search/"
+        equal("pause-pages", 200, app.request("POST", control + "pause")[0])
+        app.sql("""
+            UPDATE picking_assignment SET priority=priority+1 WHERE order_id='P001';
+            UPDATE picking_stock SET units=2 WHERE location='B' AND sku='x';
+        """)
+        equal("paused-versions", direct, versions())
+        equal("resume-pages", 200, app.request("POST", control + "resume")[0])
+        cutover.eventually(app, settled)
+        broad = versions()
+        equal("broad-before-selective", True, all(broad[k] > direct[k] for k in direct))
+    return dict(before=before, direct=direct, broad=broad)
+
+
+def exercise(session, sdk, checkpoint, prior, scripts, *, fault=False):
     """Start fresh PostgreSQL and Elasticsearch instances for each independent schedule."""
     stores = prior["stores"]
     session.condition = "restore"
@@ -146,10 +212,18 @@ def exercise(session, sdk, checkpoint, prior, schema, *, fault=False):
         template.sql((cutover.TASKS / "ranked/writer.sql").read_text())
         template.seed(dict(orders=[], inventory=[], reservations=[]))
         original, target = app.pin(), template.pin()
-        equal("only-reassignment-added", original, {k: v for k, v in target.items() if k != "reassignment"})
+        equal("only-streams-and-impact-added", original,
+              {k: v for k, v in target.items() if k not in ("changeStreams", "pageImpact")})
+        equal("compiled-impact", {
+            "picking_assignment": dict(strategy="all"),
+            "picking_line": dict(strategy="through", column="order_id", parent="picking_assignment",
+                                 key="order_id", page="location"),
+            "picking_stock": dict(strategy="direct", column="location"),
+        }, target["pageImpact"])
         cutover.migrate(app, original, target)
         for _ in range(2):
-            app.sql(schema.read_text())
+            for script in scripts:
+                app.sql(script.read_text())
         app.model = template.model
         if fault:
             session.condition = "aborted-review-commit"
@@ -160,9 +234,12 @@ def exercise(session, sdk, checkpoint, prior, schema, *, fault=False):
         pending = backlog(app, result["items"])
         equal("unrelated-after-batches", stores["versions"]["H"],
               search.request(node, "/warehouse-pick-pages/_doc/H")[1]["_version"])
+        session.condition = "impact-routes"
+        versions = page_routes(app, node)
         session.condition = "pause-barrier"
         pause_barrier(app, session.container)
-        return dict(observations=result, replayBatch=pending, settledAtPause=True, previousStatus=404)
+        return dict(observations=result, replayBatch=pending, settledAtPause=True, previousStatus=404,
+                    impact=target["pageImpact"], versions=versions)
 
 
 def main():
@@ -184,20 +261,22 @@ def main():
         builder.prepare(args.prepare.resolve(), sdk)
     cutover.compile_models(sdk)
     run("lake", "build", "Examples.Reassignment", cwd=sdk / "lean", timeout=600)
-    for entry in (cutover.HERE / "Cutover.lean", HERE / "Reassignment.lean"):
+    for entry in (cutover.HERE / "Cutover.lean", HERE / "Reassignment.lean", HERE / "Streams.lean"):
         cutover.export_model(sdk, entry)
     if sha(sdk / "Cutover.cohesive") != prior["artifact"]:
         raise ValueError("Carried deployment changed")
     info = builder.checked(sdk)
-    schema = sdk / "rust/src/host/postgres/reassignment.sql"
+    scripts = [sdk / "rust/src/host/postgres" / name for name in ("changes.sql", "impact.sql")]
     with verification_run(output, "lean-moves", oracle.WrongObservation) as session:
-        result = exercise(session, sdk, checkpoint, prior, schema)
+        streams = independent_streams(session, sdk)
+        result = exercise(session, sdk, checkpoint, prior, scripts)
         session.condition = "independent-fault-restore"
         with verification_run(output / "fault", "lean-fault", oracle.WrongObservation) as sibling:
-            fault = exercise(sibling, sdk, checkpoint, prior, schema, fault=True)
+            fault = exercise(sibling, sdk, checkpoint, prior, scripts, fault=True)
         equal("stable-build", info, builder.checked(sdk))
         session.report(dict(build=info, predecessor=prior["build"]["sdk"], stores=prior["stores"],
-                            image=search.IMAGE, entry=sha(HERE / "Reassignment.lean"), migration=sha(schema),
+                            image=search.IMAGE, entry=sha(HERE / "Reassignment.lean"), migrations={p.name: sha(p) for p in scripts},
+                            independent=streams, streamEntry=sha(HERE / "Streams.lean"),
                             grader=sha(HERE.parent / "verify_moves.py"), artifact=sha(sdk / "Reassignment.cohesive"),
                             priorArtifact=prior["artifact"], fault=fault, **result))
 
