@@ -1,0 +1,1833 @@
+{
+  "manifest": "43b63b2e6016ff79f67c7b5191d256464897e54e51aff342c75def0ba4d40d06",
+  "runs": [
+    {
+      "name": "Conventional-2-1",
+      "arm": "Conventional",
+      "trial": 2,
+      "repeat": 1,
+      "stage": 14,
+      "condition": "exercise",
+      "change": {
+        "initial": {
+          "sloc": 428,
+          "domain_sloc": 15,
+          "tangled_sloc": 294,
+          "wiring_sloc": 8,
+          "infra_sloc": 85,
+          "cognitive": 77,
+          "query_lines": 89,
+          "positional_reads": 47,
+          "entity_sites": 46
+        },
+        "counts": {
+          "sloc": 455,
+          "domain_sloc": 16,
+          "tangled_sloc": 316,
+          "wiring_sloc": 8,
+          "infra_sloc": 89,
+          "cognitive": 81,
+          "query_lines": 98,
+          "positional_reads": 51,
+          "entity_sites": 46
+        },
+        "added": [
+          "Store.ReadVisits(string[],IReadOnlyDictionary<string, string?>,IReadOnlyDictionary<string, string?>?)",
+          "Inputs.Visits(IReadOnlyList<string>,IReadOnlyDictionary<string, string?>,IReadOnlyDictionary<string, string?>?)",
+          "Inputs.VisitName(string?,string?,string,IReadOnlyDictionary<string, string>,IReadOnlyDictionary<(string, string), string>,IReadOnlyDictionary<string, string>,string?,IReadOnlyDictionary<(string, string), string>?)"
+        ],
+        "edited": [
+          "Search.ApplyAsync(T?,T?)",
+          "RouteSearch.ApplyAsync(T?,T?)",
+          "RouteSearch.Replace(Guid,string[])",
+          "Inputs.RefreshDerived(T?,T?,Func<string[], Task>)"
+        ],
+        "dropped": [
+          "Store.ReadVisits(string[],IReadOnlyDictionary<string, string?>)",
+          "Inputs.Visits(IReadOnlyList<string>,IReadOnlyDictionary<string, string?>)",
+          "Inputs.VisitName(string?,string?,string,IReadOnlyDictionary<string, string>,IReadOnlyDictionary<(string, string), string>,IReadOnlyDictionary<string, string>)"
+        ]
+      },
+      "draft": {
+        "source": "0731259ee4485937262d23f62c22b710ed4129ac77ce7612fd1631be2abace02",
+        "scope": {
+          "added": 35,
+          "removed": 10,
+          "rawRegions": 12,
+          "regions": 12
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "final": {
+        "source": "75cd3c8f452119e8e25cbfa0b29aea92759eb05208b6d80ff49332f17da0cced",
+        "scope": {
+          "added": 38,
+          "removed": 11,
+          "rawRegions": 14,
+          "regions": 14
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "writing": {
+        "openingUncached": 5116,
+        "shellBytes": 31421,
+        "missingOutputs": 0,
+        "uncached": 13944,
+        "cached": 106791,
+        "output": 1475,
+        "charged": 15419,
+        "commands": 4,
+        "fileChanges": 1,
+        "seconds": 34.303,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "review": {
+        "shellBytes": 10578,
+        "missingOutputs": 0,
+        "uncached": 5826,
+        "cached": 185101,
+        "output": 2510,
+        "charged": 8336,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 57.955,
+        "failedCommands": 0,
+        "successfulBuildCommands": 2,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [
+          0,
+          0
+        ],
+        "runCommands": 1,
+        "runOutcomes": [
+          "success"
+        ]
+      },
+      "seal": {
+        "events": "289eea795273706c3815a22fafcd718fbe76d9cee7efe75c365129f505e1cef8",
+        "source": "0731259ee4485937262d23f62c22b710ed4129ac77ce7612fd1631be2abace02"
+      },
+      "stop": "completed",
+      "seconds": 92.258,
+      "charged": 23755
+    },
+    {
+      "name": "Cohesive-2-1",
+      "arm": "Cohesive",
+      "trial": 2,
+      "repeat": 1,
+      "stage": 14,
+      "condition": "exercise",
+      "change": {
+        "initial": {
+          "sloc": 116,
+          "domain_sloc": 63,
+          "tangled_sloc": 0,
+          "wiring_sloc": 33,
+          "infra_sloc": 0,
+          "cognitive": 1,
+          "query_lines": 0,
+          "positional_reads": 0,
+          "entity_sites": 19
+        },
+        "counts": {
+          "sloc": 122,
+          "domain_sloc": 68,
+          "tangled_sloc": 0,
+          "wiring_sloc": 34,
+          "infra_sloc": 0,
+          "cognitive": 1,
+          "query_lines": 0,
+          "positional_reads": 0,
+          "entity_sites": 19
+        },
+        "added": [],
+        "edited": [
+          "LoadSearch.OpenRoutes(NpgsqlConnection,IMongoDatabase,string,int,NpgsqlDataSource)",
+          "LoadSearch.Visits(RootedBranch<Load>,RootedBinding<Load, Customer>,Expression<Func<Stop, bool>>,bool)"
+        ],
+        "dropped": []
+      },
+      "draft": {
+        "source": "88c2bde84cf4a4d22427b4fe80c03ef9cc33170c82c8a4ad20208acf7afe9155",
+        "scope": {
+          "added": 7,
+          "removed": 1,
+          "rawRegions": 3,
+          "regions": 3
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "final": {
+        "source": "88c2bde84cf4a4d22427b4fe80c03ef9cc33170c82c8a4ad20208acf7afe9155",
+        "scope": {
+          "added": 7,
+          "removed": 1,
+          "rawRegions": 3,
+          "regions": 3
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "writing": {
+        "openingUncached": 5003,
+        "shellBytes": 35917,
+        "missingOutputs": 0,
+        "uncached": 14692,
+        "cached": 124253,
+        "output": 641,
+        "charged": 15333,
+        "commands": 5,
+        "fileChanges": 1,
+        "seconds": 20.224,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "review": {
+        "shellBytes": 4012,
+        "missingOutputs": 0,
+        "uncached": 3852,
+        "cached": 182953,
+        "output": 2003,
+        "charged": 5855,
+        "commands": 3,
+        "fileChanges": 0,
+        "seconds": 51.322,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 2,
+        "runOutcomes": [
+          "success",
+          "success"
+        ]
+      },
+      "seal": {
+        "events": "537795452baab03528f79952e9e4ad450e885b948dafabc82f5aa975490e9d0f",
+        "source": "88c2bde84cf4a4d22427b4fe80c03ef9cc33170c82c8a4ad20208acf7afe9155"
+      },
+      "stop": "completed",
+      "seconds": 71.546,
+      "charged": 21188
+    },
+    {
+      "name": "Cohesive-3-1",
+      "arm": "Cohesive",
+      "trial": 3,
+      "repeat": 1,
+      "stage": 14,
+      "condition": "build",
+      "change": {
+        "initial": {
+          "sloc": 116,
+          "domain_sloc": 63,
+          "tangled_sloc": 0,
+          "wiring_sloc": 33,
+          "infra_sloc": 0,
+          "cognitive": 1,
+          "query_lines": 0,
+          "positional_reads": 0,
+          "entity_sites": 19
+        },
+        "counts": {
+          "sloc": 121,
+          "domain_sloc": 67,
+          "tangled_sloc": 0,
+          "wiring_sloc": 34,
+          "infra_sloc": 0,
+          "cognitive": 1,
+          "query_lines": 0,
+          "positional_reads": 0,
+          "entity_sites": 19
+        },
+        "added": [],
+        "edited": [
+          "LoadSearch.OpenRoute(NpgsqlConnection,IMongoDatabase,string,int,NpgsqlDataSource)",
+          "LoadSearch.Visits(RootedBranch<Load>,RootedBinding<Load, Customer>,Expression<Func<Stop, bool>>,bool)"
+        ],
+        "dropped": []
+      },
+      "draft": {
+        "source": "b54beb66f53bf6baa0eb630567c90bbf5a75f4d8e3be25eb08f9dbc90d10b275",
+        "scope": {
+          "added": 6,
+          "removed": 1,
+          "rawRegions": 3,
+          "regions": 3
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "final": {
+        "source": "b54beb66f53bf6baa0eb630567c90bbf5a75f4d8e3be25eb08f9dbc90d10b275",
+        "scope": {
+          "added": 6,
+          "removed": 1,
+          "rawRegions": 3,
+          "regions": 3
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "writing": {
+        "openingUncached": 139,
+        "shellBytes": 37090,
+        "missingOutputs": 0,
+        "uncached": 10120,
+        "cached": 151516,
+        "output": 637,
+        "charged": 10757,
+        "commands": 6,
+        "fileChanges": 1,
+        "seconds": 18.927,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "review": {
+        "shellBytes": 9354,
+        "missingOutputs": 0,
+        "uncached": 2944,
+        "cached": 100777,
+        "output": 286,
+        "charged": 3230,
+        "commands": 2,
+        "fileChanges": 0,
+        "seconds": 9.616,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "seal": {
+        "events": "906ed2ee38ceb2c611eea6c6e533c6685cb508fcd60e1c79bcc52d62b11855d4",
+        "source": "b54beb66f53bf6baa0eb630567c90bbf5a75f4d8e3be25eb08f9dbc90d10b275"
+      },
+      "stop": "completed",
+      "seconds": 28.543,
+      "charged": 13987
+    },
+    {
+      "name": "Conventional-3-1",
+      "arm": "Conventional",
+      "trial": 3,
+      "repeat": 1,
+      "stage": 14,
+      "condition": "build",
+      "change": {
+        "initial": {
+          "sloc": 454,
+          "domain_sloc": 13,
+          "tangled_sloc": 318,
+          "wiring_sloc": 8,
+          "infra_sloc": 89,
+          "cognitive": 78,
+          "query_lines": 91,
+          "positional_reads": 45,
+          "entity_sites": 48
+        },
+        "counts": {
+          "sloc": 482,
+          "domain_sloc": 14,
+          "tangled_sloc": 345,
+          "wiring_sloc": 8,
+          "infra_sloc": 89,
+          "cognitive": 84,
+          "query_lines": 102,
+          "positional_reads": 49,
+          "entity_sites": 48
+        },
+        "added": [
+          "Store.ReadVisits(string[],IReadOnlyDictionary<string, string?>,IReadOnlyDictionary<string, string?>?)",
+          "Inputs.Visits(IReadOnlyList<string>,IReadOnlyDictionary<string, string?>,IReadOnlyDictionary<string, string?>?)"
+        ],
+        "edited": [
+          "Search.Handles(object)",
+          "RouteSearch.Handles(object)",
+          "RouteSearch.ReadDocuments(string[])",
+          "RouteSearch.ReadLoadRoutes(string[])",
+          "Inputs.RefreshDerived(T?,T?,Func<string[], Task>)"
+        ],
+        "dropped": [
+          "Store.ReadVisits(string[],IReadOnlyDictionary<string, string?>)",
+          "Inputs.Visits(IReadOnlyList<string>,IReadOnlyDictionary<string, string?>)"
+        ]
+      },
+      "draft": {
+        "source": "aa3884a428abda1d00f6e80f0cbf2ad70c299a3e64d41d1ee912a3a2d098079f",
+        "scope": {
+          "added": 39,
+          "removed": 10,
+          "rawRegions": 14,
+          "regions": 14
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "final": {
+        "source": "aa3884a428abda1d00f6e80f0cbf2ad70c299a3e64d41d1ee912a3a2d098079f",
+        "scope": {
+          "added": 39,
+          "removed": 10,
+          "rawRegions": 14,
+          "regions": 14
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "writing": {
+        "openingUncached": 5116,
+        "shellBytes": 31687,
+        "missingOutputs": 0,
+        "uncached": 14761,
+        "cached": 146939,
+        "output": 2430,
+        "charged": 17191,
+        "commands": 6,
+        "fileChanges": 1,
+        "seconds": 55.132,
+        "failedCommands": 2,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "review": {
+        "shellBytes": 15016,
+        "missingOutputs": 0,
+        "uncached": 3791,
+        "cached": 99816,
+        "output": 328,
+        "charged": 4119,
+        "commands": 2,
+        "fileChanges": 0,
+        "seconds": 10.716,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "seal": {
+        "events": "5f599179d8a4c48abbba9e24bbd0a1e8039a6075129f33da10d2c44fd8367199",
+        "source": "aa3884a428abda1d00f6e80f0cbf2ad70c299a3e64d41d1ee912a3a2d098079f"
+      },
+      "stop": "completed",
+      "seconds": 65.848,
+      "charged": 21310
+    },
+    {
+      "name": "Cohesive-1-1",
+      "arm": "Cohesive",
+      "trial": 1,
+      "repeat": 1,
+      "stage": 14,
+      "condition": "exercise",
+      "change": {
+        "initial": {
+          "sloc": 117,
+          "domain_sloc": 64,
+          "tangled_sloc": 0,
+          "wiring_sloc": 33,
+          "infra_sloc": 0,
+          "cognitive": 1,
+          "query_lines": 0,
+          "positional_reads": 0,
+          "entity_sites": 19
+        },
+        "counts": {
+          "sloc": 123,
+          "domain_sloc": 69,
+          "tangled_sloc": 0,
+          "wiring_sloc": 34,
+          "infra_sloc": 0,
+          "cognitive": 1,
+          "query_lines": 0,
+          "positional_reads": 0,
+          "entity_sites": 19
+        },
+        "added": [],
+        "edited": [
+          "LoadSearch.OpenRoute(NpgsqlConnection,IMongoDatabase,string,int,NpgsqlDataSource)",
+          "LoadSearch.Visits(RootedBranch<Load>,RootedBinding<Load, Customer>,Expression<Func<Stop, bool>>,bool)"
+        ],
+        "dropped": []
+      },
+      "draft": {
+        "source": "8779e2d9e02c53c5edee76278e918a242d0d107a2aec4ca56fcd833fca10e5e0",
+        "scope": {
+          "added": 7,
+          "removed": 1,
+          "rawRegions": 3,
+          "regions": 3
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "final": {
+        "source": "8779e2d9e02c53c5edee76278e918a242d0d107a2aec4ca56fcd833fca10e5e0",
+        "scope": {
+          "added": 7,
+          "removed": 1,
+          "rawRegions": 3,
+          "regions": 3
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "writing": {
+        "openingUncached": 139,
+        "shellBytes": 27851,
+        "missingOutputs": 0,
+        "uncached": 7199,
+        "cached": 102539,
+        "output": 562,
+        "charged": 7761,
+        "commands": 4,
+        "fileChanges": 1,
+        "seconds": 15.819,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "review": {
+        "shellBytes": 3585,
+        "missingOutputs": 0,
+        "uncached": 2960,
+        "cached": 115801,
+        "output": 1374,
+        "charged": 4334,
+        "commands": 2,
+        "fileChanges": 0,
+        "seconds": 32.99,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 1,
+        "runOutcomes": [
+          "success"
+        ]
+      },
+      "seal": {
+        "events": "21442fd2c6e103b09443bc24801e9024108580b1247b7703aaa52557d407cd6a",
+        "source": "8779e2d9e02c53c5edee76278e918a242d0d107a2aec4ca56fcd833fca10e5e0"
+      },
+      "stop": "completed",
+      "seconds": 48.809,
+      "charged": 12095
+    },
+    {
+      "name": "Conventional-1-1",
+      "arm": "Conventional",
+      "trial": 1,
+      "repeat": 1,
+      "stage": 14,
+      "condition": "exercise",
+      "change": {
+        "initial": {
+          "sloc": 450,
+          "domain_sloc": 17,
+          "tangled_sloc": 307,
+          "wiring_sloc": 8,
+          "infra_sloc": 94,
+          "cognitive": 81,
+          "query_lines": 94,
+          "positional_reads": 48,
+          "entity_sites": 51
+        },
+        "counts": {
+          "sloc": 477,
+          "domain_sloc": 18,
+          "tangled_sloc": 330,
+          "wiring_sloc": 8,
+          "infra_sloc": 97,
+          "cognitive": 86,
+          "query_lines": 103,
+          "positional_reads": 53,
+          "entity_sites": 51
+        },
+        "added": [
+          "Store.ReadVisits(string[],IReadOnlyDictionary<string, string?>,IReadOnlyDictionary<string, string?>?)",
+          "Inputs.Visits(IReadOnlyList<string>,IReadOnlyDictionary<string, string?>,IReadOnlyDictionary<string, string?>?)",
+          "Inputs.VisitName(string?,string?,string?,string,IReadOnlyDictionary<(string, string), string>,IReadOnlyDictionary<string, string>,IReadOnlyDictionary<string, string>,IReadOnlyDictionary<(string, string), string>)"
+        ],
+        "edited": [
+          "Search.ApplyAsync(T?,T?)",
+          "RouteSearch.ApplyAsync(T?,T?)",
+          "RouteSearch.Replace(Guid,string[])",
+          "Store.RefreshRouteChange(Guid,T?,T?)",
+          "Inputs.RefreshDerived(T?,T?,Func<string[], Task>)"
+        ],
+        "dropped": [
+          "Store.ReadVisits(string[],IReadOnlyDictionary<string, string?>)",
+          "Inputs.Visits(IReadOnlyList<string>,IReadOnlyDictionary<string, string?>)",
+          "Inputs.VisitName(string?,string?,string,IReadOnlyDictionary<string, string>,IReadOnlyDictionary<string, string>,IReadOnlyDictionary<(string, string), string>)"
+        ]
+      },
+      "draft": {
+        "source": "9701220676519103698321b22922886faa85b913bda7c9bc0d19f47d22c764ea",
+        "scope": {
+          "added": 35,
+          "removed": 12,
+          "rawRegions": 13,
+          "regions": 13
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "final": {
+        "source": "113b698a4a6f8ad97c76f4346b0dae47cd62f764e2d0b4f3fdbb15f821524480",
+        "scope": {
+          "added": 40,
+          "removed": 13,
+          "rawRegions": 15,
+          "regions": 15
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "writing": {
+        "openingUncached": 252,
+        "shellBytes": 38574,
+        "missingOutputs": 0,
+        "uncached": 10896,
+        "cached": 127864,
+        "output": 1516,
+        "charged": 12412,
+        "commands": 5,
+        "fileChanges": 1,
+        "seconds": 36.622,
+        "failedCommands": 0,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "review": {
+        "shellBytes": 911,
+        "missingOutputs": 0,
+        "uncached": 2874,
+        "cached": 159788,
+        "output": 2079,
+        "charged": 4953,
+        "commands": 2,
+        "fileChanges": 1,
+        "seconds": 48.445,
+        "failedCommands": 0,
+        "successfulBuildCommands": 2,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [
+          0,
+          0
+        ],
+        "runCommands": 1,
+        "runOutcomes": [
+          "success"
+        ]
+      },
+      "seal": {
+        "events": "5a664248014cd2a25196827dab0c5b612f56e09c317ff436e86b58914bc4dd67",
+        "source": "9701220676519103698321b22922886faa85b913bda7c9bc0d19f47d22c764ea"
+      },
+      "stop": "completed",
+      "seconds": 85.067,
+      "charged": 17365
+    },
+    {
+      "name": "Conventional-4-1",
+      "arm": "Conventional",
+      "trial": 4,
+      "repeat": 1,
+      "stage": 14,
+      "condition": "build",
+      "change": {
+        "initial": {
+          "sloc": 438,
+          "domain_sloc": 12,
+          "tangled_sloc": 308,
+          "wiring_sloc": 8,
+          "infra_sloc": 84,
+          "cognitive": 74,
+          "query_lines": 93,
+          "positional_reads": 45,
+          "entity_sites": 45
+        },
+        "counts": {
+          "sloc": 463,
+          "domain_sloc": 13,
+          "tangled_sloc": 332,
+          "wiring_sloc": 8,
+          "infra_sloc": 84,
+          "cognitive": 79,
+          "query_lines": 102,
+          "positional_reads": 49,
+          "entity_sites": 45
+        },
+        "added": [
+          "Store.ReadVisits(string[],IReadOnlyDictionary<string, string?>,IReadOnlyDictionary<string, string?>?)",
+          "Inputs.Visits(IReadOnlyList<string>,IReadOnlyDictionary<string, string?>,IReadOnlyDictionary<string, string?>?)"
+        ],
+        "edited": [
+          "Search.SupportsChange(object?)",
+          "RouteSearch.SupportsChange(object?)",
+          "RouteSearch.Replace(Guid,string[])",
+          "Inputs.RefreshDerived(T?,T?,Func<string[], Task>)"
+        ],
+        "dropped": [
+          "Store.ReadVisits(string[],IReadOnlyDictionary<string, string?>)",
+          "Inputs.Visits(IReadOnlyList<string>,IReadOnlyDictionary<string, string?>)"
+        ]
+      },
+      "draft": {
+        "source": "f249e4f4fefdee0bd6b191b9f387f931bc95675e7656c967c9d7d59e78e92382",
+        "scope": {
+          "added": 35,
+          "removed": 9,
+          "rawRegions": 12,
+          "regions": 12
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "final": {
+        "source": "f249e4f4fefdee0bd6b191b9f387f931bc95675e7656c967c9d7d59e78e92382",
+        "scope": {
+          "added": 35,
+          "removed": 9,
+          "rawRegions": 12,
+          "regions": 12
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "writing": {
+        "openingUncached": 252,
+        "shellBytes": 37004,
+        "missingOutputs": 0,
+        "uncached": 11159,
+        "cached": 131723,
+        "output": 2489,
+        "charged": 13648,
+        "commands": 5,
+        "fileChanges": 1,
+        "seconds": 56.105,
+        "failedCommands": 2,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "review": {
+        "shellBytes": 27862,
+        "missingOutputs": 0,
+        "uncached": 7659,
+        "cached": 118890,
+        "output": 216,
+        "charged": 7875,
+        "commands": 2,
+        "fileChanges": 0,
+        "seconds": 8.44,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "seal": {
+        "events": "528859db009d267b9f18969ad2e87d9d097e2b1dab61c0df268e9baf64e410a3",
+        "source": "f249e4f4fefdee0bd6b191b9f387f931bc95675e7656c967c9d7d59e78e92382"
+      },
+      "stop": "completed",
+      "seconds": 64.545,
+      "charged": 21523
+    },
+    {
+      "name": "Cohesive-4-1",
+      "arm": "Cohesive",
+      "trial": 4,
+      "repeat": 1,
+      "stage": 14,
+      "condition": "build",
+      "change": {
+        "initial": {
+          "sloc": 116,
+          "domain_sloc": 64,
+          "tangled_sloc": 0,
+          "wiring_sloc": 33,
+          "infra_sloc": 0,
+          "cognitive": 1,
+          "query_lines": 0,
+          "positional_reads": 0,
+          "entity_sites": 21
+        },
+        "counts": {
+          "sloc": 121,
+          "domain_sloc": 68,
+          "tangled_sloc": 0,
+          "wiring_sloc": 34,
+          "infra_sloc": 0,
+          "cognitive": 1,
+          "query_lines": 0,
+          "positional_reads": 0,
+          "entity_sites": 21
+        },
+        "added": [],
+        "edited": [
+          "LoadSearch.OpenRoute(NpgsqlConnection,IMongoDatabase,string,int,NpgsqlDataSource)",
+          "LoadSearch.Visits(RootedBranch<Load>,RootedBinding<Load, Customer>,RootedChildren<Load, Stop>,bool)"
+        ],
+        "dropped": []
+      },
+      "draft": {
+        "source": "90615746cef96a68a4dff195a6f92970c9af18bb1dcb95df2354247d206f42f9",
+        "scope": {
+          "added": 6,
+          "removed": 1,
+          "rawRegions": 3,
+          "regions": 3
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "final": {
+        "source": "90615746cef96a68a4dff195a6f92970c9af18bb1dcb95df2354247d206f42f9",
+        "scope": {
+          "added": 6,
+          "removed": 1,
+          "rawRegions": 3,
+          "regions": 3
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "writing": {
+        "openingUncached": 5003,
+        "shellBytes": 35497,
+        "missingOutputs": 0,
+        "uncached": 14443,
+        "cached": 108175,
+        "output": 566,
+        "charged": 15009,
+        "commands": 4,
+        "fileChanges": 1,
+        "seconds": 16.068,
+        "failedCommands": 0,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "review": {
+        "shellBytes": 15430,
+        "missingOutputs": 0,
+        "uncached": 4216,
+        "cached": 73712,
+        "output": 235,
+        "charged": 4451,
+        "commands": 2,
+        "fileChanges": 0,
+        "seconds": 7.918,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "seal": {
+        "events": "0882f18576186f5bd6f7c058a80c4d9ee74c9bc8f1fb4fb54d846667f12b7893",
+        "source": "90615746cef96a68a4dff195a6f92970c9af18bb1dcb95df2354247d206f42f9"
+      },
+      "stop": "completed",
+      "seconds": 23.986,
+      "charged": 19460
+    },
+    {
+      "name": "Cohesive-2-2",
+      "arm": "Cohesive",
+      "trial": 2,
+      "repeat": 2,
+      "stage": 14,
+      "condition": "build",
+      "change": {
+        "initial": {
+          "sloc": 116,
+          "domain_sloc": 63,
+          "tangled_sloc": 0,
+          "wiring_sloc": 33,
+          "infra_sloc": 0,
+          "cognitive": 1,
+          "query_lines": 0,
+          "positional_reads": 0,
+          "entity_sites": 19
+        },
+        "counts": {
+          "sloc": 121,
+          "domain_sloc": 67,
+          "tangled_sloc": 0,
+          "wiring_sloc": 34,
+          "infra_sloc": 0,
+          "cognitive": 1,
+          "query_lines": 0,
+          "positional_reads": 0,
+          "entity_sites": 19
+        },
+        "added": [],
+        "edited": [
+          "LoadSearch.OpenRoutes(NpgsqlConnection,IMongoDatabase,string,int,NpgsqlDataSource)",
+          "LoadSearch.Visits(RootedBranch<Load>,RootedBinding<Load, Customer>,Expression<Func<Stop, bool>>,bool)"
+        ],
+        "dropped": []
+      },
+      "draft": {
+        "source": "2344cd1c73303b578eedb9014a5128544cac7dd9752e2bda53dc6202bdeb633d",
+        "scope": {
+          "added": 6,
+          "removed": 1,
+          "rawRegions": 3,
+          "regions": 3
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "final": {
+        "source": "2344cd1c73303b578eedb9014a5128544cac7dd9752e2bda53dc6202bdeb633d",
+        "scope": {
+          "added": 6,
+          "removed": 1,
+          "rawRegions": 3,
+          "regions": 3
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "writing": {
+        "openingUncached": 5003,
+        "shellBytes": 44492,
+        "missingOutputs": 0,
+        "uncached": 16398,
+        "cached": 135166,
+        "output": 670,
+        "charged": 17068,
+        "commands": 5,
+        "fileChanges": 1,
+        "seconds": 19.619,
+        "failedCommands": 0,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "review": {
+        "shellBytes": 19581,
+        "missingOutputs": 0,
+        "uncached": 5376,
+        "cached": 106423,
+        "output": 274,
+        "charged": 5650,
+        "commands": 2,
+        "fileChanges": 0,
+        "seconds": 9.913,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "seal": {
+        "events": "18e9360cd39c9859733408d0577ef28662e1a935dc54ff675db77d6cecb5f09d",
+        "source": "2344cd1c73303b578eedb9014a5128544cac7dd9752e2bda53dc6202bdeb633d"
+      },
+      "stop": "completed",
+      "seconds": 29.532,
+      "charged": 22718
+    },
+    {
+      "name": "Conventional-2-2",
+      "arm": "Conventional",
+      "trial": 2,
+      "repeat": 2,
+      "stage": 14,
+      "condition": "build",
+      "change": {
+        "initial": {
+          "sloc": 428,
+          "domain_sloc": 15,
+          "tangled_sloc": 294,
+          "wiring_sloc": 8,
+          "infra_sloc": 85,
+          "cognitive": 77,
+          "query_lines": 89,
+          "positional_reads": 47,
+          "entity_sites": 46
+        },
+        "counts": {
+          "sloc": 454,
+          "domain_sloc": 16,
+          "tangled_sloc": 319,
+          "wiring_sloc": 8,
+          "infra_sloc": 85,
+          "cognitive": 82,
+          "query_lines": 100,
+          "positional_reads": 51,
+          "entity_sites": 46
+        },
+        "added": [
+          "Store.ReadVisits(string[],IReadOnlyDictionary<string, string?>,IReadOnlyDictionary<string, string?>?)",
+          "Inputs.Visits(IReadOnlyList<string>,IReadOnlyDictionary<string, string?>,IReadOnlyDictionary<string, string?>?)"
+        ],
+        "edited": [
+          "Search.ApplyAsync(T?,T?)",
+          "RouteSearch.ApplyAsync(T?,T?)",
+          "RouteSearch.Replace(Guid,string[])",
+          "Inputs.RefreshDerived(T?,T?,Func<string[], Task>)"
+        ],
+        "dropped": [
+          "Store.ReadVisits(string[],IReadOnlyDictionary<string, string?>)",
+          "Inputs.Visits(IReadOnlyList<string>,IReadOnlyDictionary<string, string?>)"
+        ]
+      },
+      "draft": {
+        "source": "a6f9dd38d48ab8240f3a78b27e220608edf04c4376e1a4cc2aa0fcc4ae07dc2c",
+        "scope": {
+          "added": 36,
+          "removed": 10,
+          "rawRegions": 12,
+          "regions": 12
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "final": {
+        "source": "a6f9dd38d48ab8240f3a78b27e220608edf04c4376e1a4cc2aa0fcc4ae07dc2c",
+        "scope": {
+          "added": 36,
+          "removed": 10,
+          "rawRegions": 12,
+          "regions": 12
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "writing": {
+        "openingUncached": 252,
+        "shellBytes": 37395,
+        "missingOutputs": 0,
+        "uncached": 11184,
+        "cached": 131538,
+        "output": 2343,
+        "charged": 13527,
+        "commands": 5,
+        "fileChanges": 1,
+        "seconds": 53.848,
+        "failedCommands": 2,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "review": {
+        "shellBytes": 27706,
+        "missingOutputs": 0,
+        "uncached": 7654,
+        "cached": 118986,
+        "output": 211,
+        "charged": 7865,
+        "commands": 2,
+        "fileChanges": 0,
+        "seconds": 8.472,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "seal": {
+        "events": "eae9b2808c6be272df45dc2a29f55543504dd995571520496752b7d120bdf3cc",
+        "source": "a6f9dd38d48ab8240f3a78b27e220608edf04c4376e1a4cc2aa0fcc4ae07dc2c"
+      },
+      "stop": "completed",
+      "seconds": 62.32,
+      "charged": 21392
+    },
+    {
+      "name": "Conventional-1-2",
+      "arm": "Conventional",
+      "trial": 1,
+      "repeat": 2,
+      "stage": 14,
+      "condition": "build",
+      "change": {
+        "initial": {
+          "sloc": 450,
+          "domain_sloc": 17,
+          "tangled_sloc": 307,
+          "wiring_sloc": 8,
+          "infra_sloc": 94,
+          "cognitive": 81,
+          "query_lines": 94,
+          "positional_reads": 48,
+          "entity_sites": 51
+        },
+        "counts": {
+          "sloc": 473,
+          "domain_sloc": 18,
+          "tangled_sloc": 329,
+          "wiring_sloc": 8,
+          "infra_sloc": 94,
+          "cognitive": 86,
+          "query_lines": 103,
+          "positional_reads": 53,
+          "entity_sites": 51
+        },
+        "added": [
+          "Store.ReadVisits(string[],IReadOnlyDictionary<string, string?>,IReadOnlyDictionary<string, string?>?)",
+          "Inputs.Visits(IReadOnlyList<string>,IReadOnlyDictionary<string, string?>,IReadOnlyDictionary<string, string?>?)"
+        ],
+        "edited": [
+          "Search.ApplyAsync(T?,T?)",
+          "RouteSearch.ApplyAsync(T?,T?)",
+          "RouteSearch.Replace(Guid,string[])",
+          "Store.RefreshRouteChange(Guid,T?,T?)",
+          "Inputs.RefreshDerived(T?,T?,Func<string[], Task>)"
+        ],
+        "dropped": [
+          "Store.ReadVisits(string[],IReadOnlyDictionary<string, string?>)",
+          "Inputs.Visits(IReadOnlyList<string>,IReadOnlyDictionary<string, string?>)"
+        ]
+      },
+      "draft": {
+        "source": "998c09ee33fa61512b0cbe6e268693e1fcbb2f0e1645dd0de338c2e4bdb54d0b",
+        "scope": {
+          "added": 35,
+          "removed": 12,
+          "rawRegions": 13,
+          "regions": 13
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "final": {
+        "source": "998c09ee33fa61512b0cbe6e268693e1fcbb2f0e1645dd0de338c2e4bdb54d0b",
+        "scope": {
+          "added": 35,
+          "removed": 12,
+          "rawRegions": 13,
+          "regions": 13
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "writing": {
+        "openingUncached": 5116,
+        "shellBytes": 31382,
+        "missingOutputs": 0,
+        "uncached": 13792,
+        "cached": 100725,
+        "output": 1526,
+        "charged": 15318,
+        "commands": 4,
+        "fileChanges": 1,
+        "seconds": 35.634,
+        "failedCommands": 0,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "review": {
+        "shellBytes": 16334,
+        "missingOutputs": 0,
+        "uncached": 4181,
+        "cached": 96029,
+        "output": 277,
+        "charged": 4458,
+        "commands": 2,
+        "fileChanges": 0,
+        "seconds": 9.476,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "seal": {
+        "events": "59dc2913ad298f00668617d0b4c2ce6430deb4622b810dadfebc08decddd4ee0",
+        "source": "998c09ee33fa61512b0cbe6e268693e1fcbb2f0e1645dd0de338c2e4bdb54d0b"
+      },
+      "stop": "completed",
+      "seconds": 45.11,
+      "charged": 19776
+    },
+    {
+      "name": "Cohesive-1-2",
+      "arm": "Cohesive",
+      "trial": 1,
+      "repeat": 2,
+      "stage": 14,
+      "condition": "build",
+      "change": {
+        "initial": {
+          "sloc": 117,
+          "domain_sloc": 64,
+          "tangled_sloc": 0,
+          "wiring_sloc": 33,
+          "infra_sloc": 0,
+          "cognitive": 1,
+          "query_lines": 0,
+          "positional_reads": 0,
+          "entity_sites": 19
+        },
+        "counts": {
+          "sloc": 122,
+          "domain_sloc": 68,
+          "tangled_sloc": 0,
+          "wiring_sloc": 34,
+          "infra_sloc": 0,
+          "cognitive": 1,
+          "query_lines": 0,
+          "positional_reads": 0,
+          "entity_sites": 19
+        },
+        "added": [],
+        "edited": [
+          "LoadSearch.OpenRoute(NpgsqlConnection,IMongoDatabase,string,int,NpgsqlDataSource)",
+          "LoadSearch.Visits(RootedBranch<Load>,RootedBinding<Load, Customer>,Expression<Func<Stop, bool>>,bool)"
+        ],
+        "dropped": []
+      },
+      "draft": {
+        "source": "2f058dae91a8225e836c2ae891e2d74f539fc23546969294bc64e257d2d36c4c",
+        "scope": {
+          "added": 6,
+          "removed": 1,
+          "rawRegions": 3,
+          "regions": 3
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "final": {
+        "source": "2f058dae91a8225e836c2ae891e2d74f539fc23546969294bc64e257d2d36c4c",
+        "scope": {
+          "added": 6,
+          "removed": 1,
+          "rawRegions": 3,
+          "regions": 3
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "writing": {
+        "openingUncached": 139,
+        "shellBytes": 43570,
+        "missingOutputs": 0,
+        "uncached": 12079,
+        "cached": 116553,
+        "output": 647,
+        "charged": 12726,
+        "commands": 4,
+        "fileChanges": 1,
+        "seconds": 18.701,
+        "failedCommands": 0,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "review": {
+        "shellBytes": 6977,
+        "missingOutputs": 0,
+        "uncached": 2184,
+        "cached": 82872,
+        "output": 183,
+        "charged": 2367,
+        "commands": 1,
+        "fileChanges": 0,
+        "seconds": 6.815,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "seal": {
+        "events": "efa23139286aa391595c774c7fcd7b2e5c70af73e994b026c01c4c83341efad6",
+        "source": "2f058dae91a8225e836c2ae891e2d74f539fc23546969294bc64e257d2d36c4c"
+      },
+      "stop": "completed",
+      "seconds": 25.516,
+      "charged": 15093
+    },
+    {
+      "name": "Cohesive-4-2",
+      "arm": "Cohesive",
+      "trial": 4,
+      "repeat": 2,
+      "stage": 14,
+      "condition": "exercise",
+      "change": {
+        "initial": {
+          "sloc": 116,
+          "domain_sloc": 64,
+          "tangled_sloc": 0,
+          "wiring_sloc": 33,
+          "infra_sloc": 0,
+          "cognitive": 1,
+          "query_lines": 0,
+          "positional_reads": 0,
+          "entity_sites": 21
+        },
+        "counts": {
+          "sloc": 121,
+          "domain_sloc": 68,
+          "tangled_sloc": 0,
+          "wiring_sloc": 34,
+          "infra_sloc": 0,
+          "cognitive": 1,
+          "query_lines": 0,
+          "positional_reads": 0,
+          "entity_sites": 21
+        },
+        "added": [],
+        "edited": [
+          "LoadSearch.OpenRoute(NpgsqlConnection,IMongoDatabase,string,int,NpgsqlDataSource)",
+          "LoadSearch.Visits(RootedBranch<Load>,RootedBinding<Load, Customer>,RootedChildren<Load, Stop>,bool)"
+        ],
+        "dropped": []
+      },
+      "draft": {
+        "source": "90615746cef96a68a4dff195a6f92970c9af18bb1dcb95df2354247d206f42f9",
+        "scope": {
+          "added": 6,
+          "removed": 1,
+          "rawRegions": 3,
+          "regions": 3
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "final": {
+        "source": "90615746cef96a68a4dff195a6f92970c9af18bb1dcb95df2354247d206f42f9",
+        "scope": {
+          "added": 6,
+          "removed": 1,
+          "rawRegions": 3,
+          "regions": 3
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "writing": {
+        "openingUncached": 139,
+        "shellBytes": 25502,
+        "missingOutputs": 0,
+        "uncached": 6644,
+        "cached": 99039,
+        "output": 538,
+        "charged": 7182,
+        "commands": 4,
+        "fileChanges": 1,
+        "seconds": 16.357,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "review": {
+        "shellBytes": 10308,
+        "missingOutputs": 0,
+        "uncached": 4903,
+        "cached": 92161,
+        "output": 1769,
+        "charged": 6672,
+        "commands": 3,
+        "fileChanges": 0,
+        "seconds": 42.553,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 1,
+        "runOutcomes": [
+          "success"
+        ]
+      },
+      "seal": {
+        "events": "50a619c404816b5d8b4dc79376dbc0b44eac260376fd39fe09bc09c1f2cd7ed9",
+        "source": "90615746cef96a68a4dff195a6f92970c9af18bb1dcb95df2354247d206f42f9"
+      },
+      "stop": "completed",
+      "seconds": 58.91,
+      "charged": 13854
+    },
+    {
+      "name": "Conventional-4-2",
+      "arm": "Conventional",
+      "trial": 4,
+      "repeat": 2,
+      "stage": 14,
+      "condition": "exercise",
+      "change": {
+        "initial": {
+          "sloc": 438,
+          "domain_sloc": 12,
+          "tangled_sloc": 308,
+          "wiring_sloc": 8,
+          "infra_sloc": 84,
+          "cognitive": 74,
+          "query_lines": 93,
+          "positional_reads": 45,
+          "entity_sites": 45
+        },
+        "counts": {
+          "sloc": 477,
+          "domain_sloc": 28,
+          "tangled_sloc": 326,
+          "wiring_sloc": 8,
+          "infra_sloc": 87,
+          "cognitive": 78,
+          "query_lines": 103,
+          "positional_reads": 50,
+          "entity_sites": 47
+        },
+        "added": [
+          "Store.ReadVisits(string[],IReadOnlyDictionary<string, string?>,IReadOnlyDictionary<string, string?>?)",
+          "Inputs.EditionPairs(IEnumerable<VisibleVisit>)",
+          "Inputs.ProjectVisit(VisibleVisit,IReadOnlyDictionary<(string Edition, string LabelId), string>,IReadOnlyDictionary<string, string>,IReadOnlyDictionary<(string Customer, string Facility), string>,IReadOnlyDictionary<string, string>)",
+          "Inputs.Visits(IReadOnlyList<string>,IReadOnlyDictionary<string, string?>,IReadOnlyDictionary<string, string?>?)"
+        ],
+        "edited": [
+          "Search.SupportsChange(object?)",
+          "RouteSearch.SupportsChange(object?)",
+          "RouteSearch.Replace(Guid,string[])",
+          "Inputs.RefreshDerived(T?,T?,Func<string[], Task>)"
+        ],
+        "dropped": [
+          "Store.ReadVisits(string[],IReadOnlyDictionary<string, string?>)",
+          "Inputs.Visits(IReadOnlyList<string>,IReadOnlyDictionary<string, string?>)"
+        ]
+      },
+      "draft": {
+        "source": "813d8fb98504e5f882ea04dc9438a86ab72cc0ed719d8466ff5005bc5c9bd87c",
+        "scope": {
+          "added": 40,
+          "removed": 9,
+          "rawRegions": 12,
+          "regions": 12
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "final": {
+        "source": "43a7781cb6b10934f0efc96669c8daf4249d3d9837ff381770a2d3f9917f7dcd",
+        "scope": {
+          "added": 63,
+          "removed": 20,
+          "rawRegions": 13,
+          "regions": 13
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "writing": {
+        "openingUncached": 252,
+        "shellBytes": 28323,
+        "missingOutputs": 0,
+        "uncached": 7896,
+        "cached": 82397,
+        "output": 1293,
+        "charged": 9189,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 30.832,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "review": {
+        "shellBytes": 20794,
+        "missingOutputs": 0,
+        "uncached": 9489,
+        "cached": 224525,
+        "output": 3329,
+        "charged": 12818,
+        "commands": 4,
+        "fileChanges": 1,
+        "seconds": 75.222,
+        "failedCommands": 0,
+        "successfulBuildCommands": 2,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [
+          0,
+          0
+        ],
+        "runCommands": 1,
+        "runOutcomes": [
+          "success"
+        ]
+      },
+      "seal": {
+        "events": "04eeda4ec4d056d69db06deef20fb4353285aa288dc0ff23c99daeeb6408b27f",
+        "source": "813d8fb98504e5f882ea04dc9438a86ab72cc0ed719d8466ff5005bc5c9bd87c"
+      },
+      "stop": "completed",
+      "seconds": 106.054,
+      "charged": 22007
+    },
+    {
+      "name": "Conventional-3-2",
+      "arm": "Conventional",
+      "trial": 3,
+      "repeat": 2,
+      "stage": 14,
+      "condition": "exercise",
+      "change": {
+        "initial": {
+          "sloc": 454,
+          "domain_sloc": 13,
+          "tangled_sloc": 318,
+          "wiring_sloc": 8,
+          "infra_sloc": 89,
+          "cognitive": 78,
+          "query_lines": 91,
+          "positional_reads": 45,
+          "entity_sites": 48
+        },
+        "counts": {
+          "sloc": 487,
+          "domain_sloc": 14,
+          "tangled_sloc": 337,
+          "wiring_sloc": 8,
+          "infra_sloc": 102,
+          "cognitive": 82,
+          "query_lines": 100,
+          "positional_reads": 50,
+          "entity_sites": 48
+        },
+        "added": [
+          "Store.ReadVisits(string[],IReadOnlyDictionary<string, string?>,IReadOnlyDictionary<string, string?>?)",
+          "Inputs.Visits(IReadOnlyList<string>,IReadOnlyDictionary<string, string?>,IReadOnlyDictionary<string, string?>?)",
+          "Inputs.EditionPairs(IEnumerable<(string? Edition, string? Label)>)",
+          "Inputs.VisitName(string?,string?,IReadOnlyDictionary<(string Edition, string Label), string>,IReadOnlyDictionary<string, string>,string?)"
+        ],
+        "edited": [
+          "Search.Handles(object)",
+          "RouteSearch.Handles(object)",
+          "RouteSearch.ReadDocuments(string[])",
+          "RouteSearch.ReadLoadRoutes(string[])",
+          "Inputs.RefreshDerived(T?,T?,Func<string[], Task>)"
+        ],
+        "dropped": [
+          "Store.ReadVisits(string[],IReadOnlyDictionary<string, string?>)",
+          "Inputs.Visits(IReadOnlyList<string>,IReadOnlyDictionary<string, string?>)"
+        ]
+      },
+      "draft": {
+        "source": "31279468706bd9ce342b38cb095e880a383c0a400c371718f13b8de7272e3930",
+        "scope": {
+          "added": 37,
+          "removed": 11,
+          "rawRegions": 15,
+          "regions": 15
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "final": {
+        "source": "6ab7e097fed998f556d4664916b63a53d3ed210058db88b18850b9dd5f581846",
+        "scope": {
+          "added": 49,
+          "removed": 15,
+          "rawRegions": 17,
+          "regions": 17
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "writing": {
+        "openingUncached": 252,
+        "shellBytes": 40296,
+        "missingOutputs": 0,
+        "uncached": 10757,
+        "cached": 89955,
+        "output": 1585,
+        "charged": 12342,
+        "commands": 3,
+        "fileChanges": 1,
+        "seconds": 36.859,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "review": {
+        "shellBytes": 3729,
+        "missingOutputs": 0,
+        "uncached": 4074,
+        "cached": 218904,
+        "output": 2326,
+        "charged": 6400,
+        "commands": 3,
+        "fileChanges": 2,
+        "seconds": 56.159,
+        "failedCommands": 1,
+        "successfulBuildCommands": 2,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [
+          0,
+          1,
+          0
+        ],
+        "runCommands": 2,
+        "runOutcomes": [
+          "error CS",
+          "success"
+        ]
+      },
+      "seal": {
+        "events": "96d153a9304800cdb7f9a1686a91c366e2e645e05679e5649f6bf3888c7e9b9c",
+        "source": "31279468706bd9ce342b38cb095e880a383c0a400c371718f13b8de7272e3930"
+      },
+      "stop": "completed",
+      "seconds": 93.018,
+      "charged": 18742
+    },
+    {
+      "name": "Cohesive-3-2",
+      "arm": "Cohesive",
+      "trial": 3,
+      "repeat": 2,
+      "stage": 14,
+      "condition": "exercise",
+      "change": {
+        "initial": {
+          "sloc": 116,
+          "domain_sloc": 63,
+          "tangled_sloc": 0,
+          "wiring_sloc": 33,
+          "infra_sloc": 0,
+          "cognitive": 1,
+          "query_lines": 0,
+          "positional_reads": 0,
+          "entity_sites": 19
+        },
+        "counts": {
+          "sloc": 121,
+          "domain_sloc": 67,
+          "tangled_sloc": 0,
+          "wiring_sloc": 34,
+          "infra_sloc": 0,
+          "cognitive": 1,
+          "query_lines": 0,
+          "positional_reads": 0,
+          "entity_sites": 19
+        },
+        "added": [],
+        "edited": [
+          "LoadSearch.OpenRoute(NpgsqlConnection,IMongoDatabase,string,int,NpgsqlDataSource)",
+          "LoadSearch.Visits(RootedBranch<Load>,RootedBinding<Load, Customer>,Expression<Func<Stop, bool>>,bool)"
+        ],
+        "dropped": []
+      },
+      "draft": {
+        "source": "b54beb66f53bf6baa0eb630567c90bbf5a75f4d8e3be25eb08f9dbc90d10b275",
+        "scope": {
+          "added": 6,
+          "removed": 1,
+          "rawRegions": 3,
+          "regions": 3
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "final": {
+        "source": "b54beb66f53bf6baa0eb630567c90bbf5a75f4d8e3be25eb08f9dbc90d10b275",
+        "scope": {
+          "added": 6,
+          "removed": 1,
+          "rawRegions": 3,
+          "regions": 3
+        },
+        "kind": "passed",
+        "passed": 58,
+        "failed": null,
+        "reopened": true
+      },
+      "writing": {
+        "openingUncached": 139,
+        "shellBytes": 31050,
+        "missingOutputs": 0,
+        "uncached": 8113,
+        "cached": 143380,
+        "output": 627,
+        "charged": 8740,
+        "commands": 6,
+        "fileChanges": 1,
+        "seconds": 18.744,
+        "failedCommands": 1,
+        "successfulBuildCommands": 0,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [],
+        "runCommands": 0,
+        "runOutcomes": []
+      },
+      "review": {
+        "shellBytes": 2450,
+        "missingOutputs": 0,
+        "uncached": 3400,
+        "cached": 169688,
+        "output": 2094,
+        "charged": 5494,
+        "commands": 3,
+        "fileChanges": 0,
+        "seconds": 49.534,
+        "failedCommands": 0,
+        "successfulBuildCommands": 1,
+        "cleanPreviewOutputs": 0,
+        "buildCommands": [
+          0
+        ],
+        "runCommands": 2,
+        "runOutcomes": [
+          "success",
+          "success"
+        ]
+      },
+      "seal": {
+        "events": "111dcff093ebd81c4425dbdb2bae872411b0a528ca0e245d710170d791caba95",
+        "source": "b54beb66f53bf6baa0eb630567c90bbf5a75f4d8e3be25eb08f9dbc90d10b275"
+      },
+      "stop": "completed",
+      "seconds": 68.278,
+      "charged": 14234
+    }
+  ]
+}

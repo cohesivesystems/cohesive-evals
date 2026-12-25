@@ -1,0 +1,107 @@
+
+    Next("EV-20-1");
+    await Reset("""
+        truncate equipment_names,dispatch_names,dispatch_labels,label_editions;
+        insert into equipment values ('e','t');
+        insert into equipment_types values ('t','Live');
+        update loads set equipment_id='e' where id='B';
+        insert into equipment_names values ('old','e','w',100,'First'),('next','e','w',200,''),
+            ('east','e','x',100,'East'),('ghost','g','w',100,'Absent');
+        insert into equipment_names select 'f'||i,'e','w',1000+i,'Future' from generate_series(1,120) i;
+        insert into equipment_assignments values
+            ('a','A','e','w',99),('b','A','e','w',100),('c','A','e','w',150),
+            ('d','B','e','w',200),('e','B','e','x',155),('f','B','e',null,155),
+            ('g','C','e','w',175),('h','C','g','w',180),('i','C','e','w',null),
+            ('j','D','e','w',199),('k','D','e','x',180),('none','gone','e','w',175);
+        """);
+    manifestStops = expected.Keys.ToDictionary(k => k, _ => Array.Empty<Visit>());
+    void WestA(string value, string current="Live") =>
+        Extra("A",new("a","e",current),new("b","e","First"),new("c","e",value));
+    void EastB(string value, string current="Live") =>
+        Extra("B",new("d","e",""),new("e","e",value),new("f","e",current));
+    void WestC(string value, string current="Live") =>
+        Extra("C",new("g","e",value),new("h","g","Absent"),new("i","e",current));
+    void BothD(string west,string east) => Extra("D",new("j","e",west),new("k","e",east));
+    WestA("First");
+    EastB("East");
+    Primary("B","Live");
+    WestC("First");
+    BothD("First","East");
+    await Publish();
+    await RouteBuild();
+    await VerifyRoutes();
+
+    Next("EV-20-2");
+    var sale = new EquipmentName("sale","e","w",150,"Sale");
+    await Sql("insert into equipment_names values ('sale','e','w',150,'Sale'); truncate writes; insert into faults values ('D')");
+    await RouteChange(null,sale);
+    await using (var sql = await live.OpenConnectionAsync())
+    {
+        try
+        {
+            await Open(sql).ApplyAsync<EquipmentName>(null,sale);
+            throw new Mismatch("assignment correction missed the last page");
+        }
+        catch (PostgresException error) when (error.SqlState == "P0166") { }
+    }
+    Require((await Keys("select root from writes")).Length == 0,"partial assignment correction");
+    await Verify();
+    await Sql("truncate faults");
+    WestA("Sale");
+    WestC("Sale");
+    BothD("Sale","East");
+    await Change(null,sale,"A","C","D");
+    await Change(null,sale,"A","C","D");
+
+    Next("EV-20-3");
+    var shiftedSale = sale with { EffectiveFrom = 175 };
+    await Sql("update equipment_names set effective_from=175 where id='sale'");
+    WestA("First");
+    await Change(sale,shiftedSale,"A","C","D");
+    var marketSale = shiftedSale with { Market="x", EffectiveFrom=155 };
+    await Sql("update equipment_names set market='x',effective_from=155 where id='sale'");
+    EastB("Sale");
+    WestC("First");
+    BothD("First","Sale");
+    await Change(shiftedSale,marketSale,"B","C","D");
+
+    Next("EV-20-4");
+    var ghostSale = marketSale with { EquipmentId="g", Market="w" };
+    await Sql("update equipment_names set equipment_id='g',market='w' where id='sale'");
+    EastB("East");
+    BothD("First","East");
+    Extra("C",new("g","e","First"),new("h","g","Sale"),new("i","e","Live"));
+    await Change(marketSale,ghostSale,"B","C","D");
+    await Sql("delete from equipment_names where id='sale'");
+    WestC("First");
+    await Change(ghostSale,null,"C");
+    await Change(sale,null,"A","C","D");
+
+    Next("EV-20-5");
+    await Sql("update equipment_types set name='Now' where id='t'");
+    Primary("B","Now");
+    WestA("First","Now");
+    WestC("First","Now");
+    EastB("East","Now");
+    await Change(new EquipmentType("t","Live"),new EquipmentType("t","Now"),"A","B","C","D");
+    var priorAssignment = new EquipmentAssignment("c","A","e","w",150);
+    var movedAssignment = priorAssignment with { LoadId="D", Market="x", AssignedAt=99 };
+    await Sql("update equipment_assignments set load_id='D',market='x',assigned_at=99 where id='c'");
+    Extra("A",new("a","e","Now"),new("b","e","First"));
+    Extra("D",new("c","e","Now"),new("j","e","First"),new("k","e","East"));
+    await Change(priorAssignment,movedAssignment,"A","D");
+    await Sql("update equipment_assignments set assigned_at=100 where id='c'");
+    Extra("D",new("c","e","East"),new("j","e","First"),new("k","e","East"));
+    await Change(movedAssignment,movedAssignment with { AssignedAt=100 },"D");
+
+    Next("EV-20-6");
+    var eastName = new EquipmentName("east","e","x",100,"East");
+    await Sql("update equipment_names set name='Final' where id='east'");
+    EastB("Final","Now");
+    Extra("D",new("c","e","Final"),new("j","e","First"),new("k","e","Final"));
+    await Change(eastName,eastName with { Name="Final" },"B","D");
+    await Change(sale,null,"C","D");
+    await Change<EquipmentName>(null,new("unused","e","w",250,"Late"));
+    await Publish();
+    await RouteBuild();
+    await VerifyRoutes();

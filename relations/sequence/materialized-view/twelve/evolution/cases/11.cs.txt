@@ -1,0 +1,97 @@
+    Next("EV-11-1");
+    await Reset("""
+        insert into equipment values ('e','box'),('spare','box');
+        insert into equipment_types values ('box','Dry');
+        update loads set equipment_id='e' where id='A';
+        update loads set equipment_id='spare' where id='C';
+        insert into equipment_assignments values
+            ('z','A','e'),('b','A','new'),('a','A','e'),('q','B','e'),('orphan','gone','e');
+        """);
+    void Extra(string key, params AssignedUnit[] units) =>
+        expected[key] = expected[key] with { AdditionalEquipment = units };
+    void Primary(string key, string? value) => expected[key] = expected[key] with { EquipmentType = value };
+    Primary("A","Dry");
+    Primary("C","Dry");
+    var first = new AssignedUnit("a","e","Dry");
+    var last = new AssignedUnit("z","e","Dry");
+    var missing = new AssignedUnit("b","new",null);
+    Extra("A", first, missing, last);
+    Extra("B", new AssignedUnit("q","e","Dry"));
+    await Publish();
+    void LookupKeys(string source, params string[][] pages)
+    {
+        var reads = probe.Queries.Where(q => q.Sql.Contains($"from {source} ") && q.Args.FirstOrDefault() is string[])
+            .Select(q => (string[])q.Args[0]!).ToArray();
+        Require(reads.Length == pages.Length && reads.Zip(pages).All(p => p.First.Order().SequenceEqual(p.Second.Order())),
+            $"distinct page lookups for {source}");
+    }
+    Require(probe.AssignmentPages.Count == 2 && probe.AssignmentPages.SelectMany(p => p.Order(StringComparer.Ordinal)).SequenceEqual(["A","B","C","D"]),
+        "assignment lookups must follow the root pages");
+    LookupKeys("equipment", ["e","new"], ["spare"]);
+    LookupKeys("equipment_types", ["box"], ["box"]);
+
+    Next("EV-11-2");
+    await Sql("insert into equipment values ('new','late')");
+    var lateUnit = new Equipment("new","late");
+    await Change(null, lateUnit, "A");
+    await Sql("insert into equipment_types values ('late','Cold')");
+    var cold = new EquipmentType("late","Cold");
+    var chilled = missing with { TypeName = "Cold" };
+    Extra("A",first,chilled,last);
+    await Change(null, cold, "A");
+    await Sql("update equipment_types set name='Van' where id='box'");
+    first = first with { TypeName = "Van" };
+    last = last with { TypeName = "Van" };
+    Extra("A",first,chilled,last);
+    Extra("B",new AssignedUnit("q","e","Van"));
+    Primary("A","Van");
+    Primary("C","Van");
+    var van = new EquipmentType("box","Van");
+    await Change(new EquipmentType("box","Dry"), van, "A","B","C");
+    await Sql("delete from equipment_assignments where id='a'");
+    Extra("A",chilled,last);
+    await Change<EquipmentAssignment>(new("a","A","e"), null, "A");
+    await Sql("update equipment_types set name='Box' where id='box'");
+    last = last with { TypeName = "Box" };
+    Extra("A",chilled,last);
+    Extra("B",new AssignedUnit("q","e","Box"));
+    Primary("A","Box");
+    Primary("C","Box");
+    await Change(van, new EquipmentType("box","Box"), "A","B","C");
+
+    Next("EV-11-3");
+    await Sql("update equipment_assignments set load_id='D',equipment_id='spare' where id='q'");
+    Extra("B");
+    Extra("D",new AssignedUnit("q","spare","Box"));
+    var originalLink = new EquipmentAssignment("q","B","e");
+    var movedLink = new EquipmentAssignment("q","D","spare");
+    await Change(originalLink,movedLink,"B","D");
+    await Sql("delete from equipment where id='e'");
+    Primary("A",null);
+    Extra("A",chilled,last with { TypeName = null });
+    await Change<Equipment>(new("e","box"),null,"A");
+    await Sql("update equipment set type_id='late' where id='spare'");
+    Primary("C","Cold");
+    Extra("D",new AssignedUnit("q","spare","Cold"));
+    await Change(new Equipment("spare","box"),new Equipment("spare","late"),"C","D");
+    await Change(originalLink,movedLink,"B","D");
+
+    // A full assignment page plus one distinct primary is legal until the
+    // missing 101st equipment row actually arrives. At most 100 types can resolve.
+    await Reset("""
+        insert into equipment select 'e'||i,'t'||i from generate_series(1,100) i;
+        insert into equipment_types select 't'||i,'T' from generate_series(1,100) i;
+        insert into equipment_assignments select 'a'||i,'A','e'||i from generate_series(1,100) i;
+        update loads set equipment_id='overflow' where id='A';
+        """);
+    Extra("A", Enumerable.Range(1,100).Select(i => new AssignedUnit("a"+i,"e"+i,"T"))
+        .OrderBy(u => u.AssignmentId,StringComparer.Ordinal).ToArray());
+    await Publish();
+    await Sql("insert into equipment values('overflow','t1')");
+    await Overflow(() => Build());
+    await Verify();
+    await Sql("delete from equipment where id='overflow'; insert into equipment_assignments values('more','B','e1')");
+    await Overflow(() => Build());
+    await Verify();
+    await Sql("delete from equipment_assignments where id='more'");
+    await Publish();

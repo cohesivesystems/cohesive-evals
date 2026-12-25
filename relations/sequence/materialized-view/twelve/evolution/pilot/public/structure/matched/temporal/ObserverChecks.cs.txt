@@ -1,0 +1,25 @@
+using Npgsql;
+using var probe = new Probe();
+const string query = "select root from (select distinct s.load_id as root from stops s join unnest($1::text[], $4::bigint[]) p(k,t) on s.dispatch_label_id=p.k) owners where root>$2 order by root limit $3";
+void Check(string sql, string[] keys, long[] times, int? expected, int size=2)
+{
+    probe.Reset();
+    using var cmd = new NpgsqlCommand(sql);
+    cmd.Parameters.AddWithValue(keys);
+    cmd.Parameters.AddWithValue("");
+    cmd.Parameters.AddWithValue(size);
+    cmd.Parameters.AddWithValue(times);
+    probe.Observe(sql,cmd.Parameters);
+    if (expected is int n ? probe.Unknown.Count != 0 || !probe.ReverseLimits.SequenceEqual(new[]{n})
+                          : probe.Unknown.Count != 1 || probe.ReverseLimits.Count != 0)
+        throw new Exception(sql);
+}
+Check(query,["g"],[100],2);
+Check(query,["g","h"],[100,200],2);
+Check(query,["g"],[100],3,3);
+Check(query,["g"],[100,200],null);
+Check(query,["g","h","i"],[100,200,300],null);
+Check(query.Replace("order by root","order by other"),["g"],[100],null);
+Check(query.Replace("limit $3","limit 2"),["g"],[100],null);
+Check(query.Replace("root>$2","root>=$2"),["g"],[100],null);
+Console.WriteLine("8 observer checks passed");

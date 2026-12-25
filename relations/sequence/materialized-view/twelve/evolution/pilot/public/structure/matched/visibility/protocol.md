@@ -1,0 +1,3 @@
+# Stage 15 visibility study
+
+Use the four reviewed-starter stage 14 author pairs from the broad comparison. All eight have primary passes. Repeat each pair twice in fresh GPT sessions using the prevention study schedule, guide, budget and pre-build draft boundary. Preserve drafts and finals. No hidden feedback. Grade each independently. Report inherited regressions, new failures, blocked checks, setup, unsupported observation, compilation, runtime and cold readback separately. Require 38 prior checks, four additional checks and readback. Compare effort by phase, change scope against each starter and where each submission chooses visibility. The eight pairs reuse four bases.

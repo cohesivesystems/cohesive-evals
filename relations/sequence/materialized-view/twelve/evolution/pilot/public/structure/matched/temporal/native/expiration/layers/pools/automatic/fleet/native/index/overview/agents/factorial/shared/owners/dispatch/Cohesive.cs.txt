@@ -1,0 +1,23 @@
+    readonly record struct DispatchKey(string? Carrier, string? Pool) : IComparable<DispatchKey>
+    {
+        static int Compare(string? a, string? b) =>
+            a is null ? (b is null ? 0 : 1) : b is null ? -1 : string.CompareOrdinal(a, b);
+
+        public int CompareTo(DispatchKey other)
+        {
+            int byCarrier = Compare(Carrier, other.Carrier);
+            return byCarrier != 0 ? byCarrier : Compare(Pool, other.Pool);
+        }
+    }
+
+    readonly record struct Line(DispatchKey Key, AssignedUnit Unit);
+    readonly IncrementalGroups<string, Line, DispatchKey> dispatch = new(line => line.Key);
+    readonly Func<IReadOnlyList<(string?, string?, int, int, int)>> readDispatch;
+
+    void TrackDispatch(string id, Document? doc) =>
+        dispatch.Replace(id, doc is { Stops.Count: >= 2 }
+            ? doc.AdditionalEquipment.Select(u => new Line(new(doc.CarrierName, u.Pool), u)).ToArray()
+            : null);
+
+    public IReadOnlyList<(string? Carrier, string? Pool, int Loads, int UnnamedAssignments, int SharedUnnamedUnits)>
+        Dispatch() => readDispatch();

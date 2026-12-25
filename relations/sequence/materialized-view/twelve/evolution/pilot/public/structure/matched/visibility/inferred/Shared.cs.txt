@@ -1,0 +1,18 @@
+using Cohesive.Relations.Authoring;
+
+Load[] loads = [new("L","ref","T","C",null)];
+var released = new Stop("dispatch","L",1,"F",true,false);
+var held = new Stop("customer","L",2,"F",false,true);
+var carrier = new Carrier("T","Freight");
+var samples = new RootedSamples().Add(carrier).Add(new Customer("C","Acme"))
+    .Add(released,held).Add(new Facility("F","Dock")).Add(new FacilityAlias("A","C","F","Bay"))
+    .EmptyRemaining();
+var main = await LoadSearch.Plan.PreviewAsync(loads,samples);
+var route = await LoadSearch.RoutePlan.PreviewAsync(loads,samples);
+if (main.Rows.Single().Stops.Single() != new Visit("customer",2,"Bay") ||
+    route.Rows.Single().Stops.Single() != new Visit("dispatch",1,"Bay") ||
+    !main.AffectedRoots(null,carrier).SequenceEqual(["L"]) || route.AffectedRoots(null,carrier).Length != 0 ||
+    !route.AffectedRoots(null,released).SequenceEqual(["L"]) || main.AffectedRoots(null,released).Length != 0 ||
+    !main.AffectedRoots(null,held).SequenceEqual(["L"]) || route.AffectedRoots(null,held).Length != 0)
+    throw new Exception("Unexpected shared preview or routing");
+Console.WriteLine("Shared previews passed");

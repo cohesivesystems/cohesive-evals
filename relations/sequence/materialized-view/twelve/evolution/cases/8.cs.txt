@@ -1,0 +1,30 @@
+    Next("EV-08-1");
+    await Reset("""
+        insert into customers(id,name,external_reference) values ('c','Buyer',null),('d','Other',''),('e','Third','  E ');
+        update loads set customer_id=case id when 'A' then 'absent' when 'B' then 'c' when 'C' then 'd' else 'e' end;
+        """);
+    expected["B"] = expected["B"] with { CustomerName = "Buyer" };
+    expected["C"] = expected["C"] with { CustomerName = "Other", CustomerReference = "" };
+    expected["D"] = expected["D"] with { CustomerName = "Third", CustomerReference = "  E " };
+    await Publish();
+
+    Next("EV-08-2");
+    await Sql("update loads set customer_id='c'");
+    foreach (var id in expected.Keys)
+        expected[id] = expected[id] with { CustomerName = "Buyer", CustomerReference = null };
+    await Publish();
+    var buyer = new Customer("c", "Buyer");
+    var edited = buyer with { ExternalReference = "123" };
+    await Sql("update customers set external_reference='123' where id='c'");
+    foreach (var id in expected.Keys) expected[id] = expected[id] with { CustomerReference = "123" };
+    await Change(buyer, edited, "A", "B", "C", "D");
+    await Sql("update loads set customer_id='d' where id='A'");
+    expected["A"] = expected["A"] with { CustomerName = "Other", CustomerReference = "" };
+    await Change(loadA with { CustomerId = "c" }, loadA with { CustomerId = "d" }, "A");
+    await Sql("delete from customers where id='c'");
+    foreach (var id in new[] { "B","C","D" })
+        expected[id] = expected[id] with { CustomerName = null, CustomerReference = null };
+    await Change(edited, null, "B","C","D");
+    await Sql("insert into customers(id,name) values ('c','Buyer')");
+    foreach (var id in new[] { "B","C","D" }) expected[id] = expected[id] with { CustomerName = "Buyer" };
+    await Change(null, buyer, "B","C","D");

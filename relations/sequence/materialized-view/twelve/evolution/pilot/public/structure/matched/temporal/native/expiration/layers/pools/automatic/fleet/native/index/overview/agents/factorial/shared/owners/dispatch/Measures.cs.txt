@@ -1,0 +1,6 @@
+        var eligible = dispatch.CountOwners();
+        var missing = dispatch.CountWhere(line => line.Unit.TypeName is null);
+        var sharedMissing = dispatch.CountDistinctByOwnerThreshold(
+            line => line.Unit.TypeName is null ? line.Unit.EquipmentId : null, minimumOwners: 2);
+        readDispatch = () => dispatch.Snapshot((key, totals) =>
+            (key.Carrier, key.Pool, totals[eligible], totals[missing], totals[sharedMissing]));

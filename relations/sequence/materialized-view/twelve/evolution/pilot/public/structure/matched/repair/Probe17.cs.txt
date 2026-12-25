@@ -1,0 +1,31 @@
+    Next("EV-17-0");
+    await Reset("insert into stops values ('held','A',1,'X',false,true,null)");
+    manifestStops = expected.Keys.ToDictionary(k => k, _ => Array.Empty<Visit>());
+    await RouteBuild();
+    await RouteChange(new Facility("X","Masked"),new Facility("X","Masked"));
+
+    Next("EV-17-1");
+    await Reset("""
+        truncate dispatch_labels;
+        insert into customers(id,name) values ('c','Dispatch');
+        update loads set customer_id='c';
+        insert into facility_aliases values ('ax','c','X','Alias');
+        insert into dispatch_labels values ('g','Gate'), ('blank','');
+        insert into stops values ('a','A',1,'X',false,false,'g'),
+            ('b','B',1,'X',false,false,'blank'), ('c','C',1,'X',false,true,null);
+        """);
+    foreach (var id in expected.Keys) expected[id] = expected[id] with { CustomerName = "Dispatch" };
+    manifestStops = expected.Keys.ToDictionary(k => k, _ => Array.Empty<Visit>());
+    foreach (var id in new[]{"A","B","C"}) Stops(id,new Visit(id.ToLowerInvariant(),1,"Alias"));
+    Manifest("A",new Visit("a",1,"Gate"));
+    Manifest("B",new Visit("b",1,""));
+    await Publish();
+    await RouteBuild();
+    await VerifyRoutes();
+
+    Next("EV-17-2");
+    await facilities.ReplaceOneAsync(f => f.Id == "X",new Facility("X","Terminal"));
+    await RouteChange(new Facility("X","Masked"),new Facility("X","Terminal"),"A","B");
+    await Change(new Facility("X","Masked"),new Facility("X","Terminal"),"A","B","C");
+    await facilities.ReplaceOneAsync(f => f.Id == "X",new Facility("X","Masked"));
+    await Sql("truncate dispatch_labels");

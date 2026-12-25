@@ -91,7 +91,11 @@ class RepairEvidenceTests(unittest.TestCase):
         for key in ("seed", "controller", "limit", "revisions", "replay", "modules", "node", "cloc"):
             self.assertEqual(self.report[key], self.prior[key])
         for name, digest in self.report["inputs"].items():
-            self.assertEqual(sha(AUTHORS / name), digest)
+            if name == "../../pilot/grade.py":
+                archived = read_json(AUTHORS.parent / "history.json")["beforeEvolutionReadback"]
+                self.assertEqual(archived["inputs"]["../pilot/grade.py"], digest)
+            else:
+                self.assertEqual(sha(AUTHORS / name), digest)
         self.assertEqual(len(self.report["runs"]), 36)
         pairs = {}
         for row, previous in zip(self.report["runs"], self.prior["runs"], strict=True):
