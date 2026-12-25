@@ -5,6 +5,7 @@ from cohesive_evals.evidence import read_json, sha
 import grade
 import recovery
 from recovery_build import PIN
+from test_mixed import measured_inputs
 
 HERE = grade.HERE
 EVIDENCE = HERE / "evidence"
@@ -45,8 +46,8 @@ class RecoveryTests(TestCase):
         control, result = pg["conditions"], mixed["conditions"]
         self.assertEqual(result["build"], control["build"])
         self.assertEqual(result["build"]["runtime"], PIN)
-        self.assertEqual(result["verifier"], recovery.inputs())
-        self.assertEqual(control["verifier"], grade.qualify.verifier_inputs())
+        self.assertEqual(result["verifier"], measured_inputs(recovery.inputs()))
+        self.assertEqual(control["verifier"], measured_inputs(grade.qualify.verifier_inputs()))
         for name in ("recovery_build.py", "mixed_build.py"):
             self.assertEqual(result["build"]["hashes"][name], sha(HERE / name))
         for name in ("barriers.patch", "mutations.patch", "prepare.py"):
