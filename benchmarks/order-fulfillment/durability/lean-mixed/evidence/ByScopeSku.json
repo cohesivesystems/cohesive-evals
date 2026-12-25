@@ -1,0 +1,157 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "build": {
+      "runtime": "9e391323bb6d3462145fe2eff553fdd58f137d74",
+      "sourceArchive": "b160db6048a4e98842372e681b15b5bc57cdc6637bb90aa3c868252963eb4f7a",
+      "compiler": "ff06defd7e6e988e3f33896256659dd7dcb3c7f1c9b301519fc514765e3b0a29",
+      "lock": "f231a191a13764625a264a11544e77c35fc9b93f31e8912749e4292d8da0f241",
+      "lean": "Lean (version 4.36.0, arm64-apple-darwin24.6.0, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+      "rust": "rustc 1.98.1 (48a229cea 2026-09-01)",
+      "z3": "Z3 version 5.5.0 - 64 bit",
+      "hashes": {
+        "production": "fd04ec019e81113d36b846756e446858cbe93c2ef107b7e0beb114debc5739dc",
+        "probe": "22dd1372d16ebf088befac2891f63ac35224c6961dd15522a7e810a8fead9fa3",
+        "build.log": "e9d6091828f01a5e941f69960b2ca19c8c41645e6c25c1c014651b62853f82b0",
+        "rust/examples/realization.py": "cda52fe50b8c885a4cbdc3a8986b46a00057f9d5111121c2344b0b282f80c377",
+        "rust/examples/fulfillment/check.py": "46febe52c8c2a18fa55db9435ddf9cf2b86045a818f1db4e780dea75977a5cca",
+        "lean/Tests/Live.py": "0767d1195023b2a287770b25fb4b1b7632c539b9d4e564bf0fb6f8f98ac1bc97",
+        "lean/Tests/Aggregates.py": "c5300d74533b6542e34d87dc4832dadca576105a17a2e7113c32016f5bcb12b7",
+        "lean/Tests/Placement.py": "a7d7355ed4c29ecdcf0691abd443a15832e6eac6937412646bd769c01bf75b55",
+        "eng/materialization-harness/harness.sh": "35b39ed52862922a9b57d93c56577b658bba2d7e14bfabb71bf05f0d50ea924c",
+        "Mixed.cohesive": "fb22a69f0e24d2e5b8c93931319436ce13b65994e0bf1713843a1af8a42873f9",
+        "BySku.cohesive": "67bd7fd96866b8e4739bc7f8519d94725c7f0781666c088824690800329be8eb",
+        "ByScopeSku.cohesive": "c88c76c0708da3b0e3402223a80190c252341faa57832b94661b8abfaf71ff21",
+        "BenchmarkDeployment.cohesive": "a6334625e0d15c3128f5ca149903534c2d377019e2798ebfb7e11b5a6a4d6f4b",
+        "mixed_build.py": "fa6bf24dd860d84a917f6d1995fba446da97e2131653cc9f301462d01f56626a",
+        "Boundary.lean": "8e0ea80091ed37587f4d68d4dd9c4b3c3ee4735610d2219d4a4123649d6ff1e3"
+      }
+    },
+    "inputs": {
+      "cross-layer/order-fulfillment/durability/lean-rust/qualify.py": "03617eabec4620bfd30a608f81eed1d15b6e90b846125dbcbb07fa254ffb2956",
+      "cross-layer/order-fulfillment/durability/verify.py": "9129aa633653d20a32b9463e5133dfd4ec3090703c307fc398128240d79d92c9",
+      "cross-layer/order-fulfillment/verification/invariants.py": "c4ca79d0cabd59265886d5c35ff8071daecbab0516f9db70e359326fc72b2fcd",
+      "cross-layer/order-fulfillment/conditions/conventional/tests/contract_tests.py": "105e51c18dc7872fd3665367026dfea9c25d7a88aeb41df7e7646d6af77c87a3",
+      "cross-layer/order-fulfillment/durability/pilot/capacity.py": "449a4d18086d09b98b99cbc0cef5f51cfe5ff0b91546bbc3f8fc924a354ad992",
+      "cross-layer/order-fulfillment/durability/pilot/conventional/evidence/observations.json": "1a09de30b41a2f9270573aa88434c5af1aeb899e4024cce994f43c2b1ba0d355",
+      "cross-layer/order-fulfillment/durability/pilot/cohesive/evidence/observations.json": "1a09de30b41a2f9270573aa88434c5af1aeb899e4024cce994f43c2b1ba0d355",
+      "cohesive_evals/http_client.py": "f0ee168563d88b6bb448d4f96fe7f8f0a7a5541fee7dc7a828b998da9efffec7",
+      "cohesive_evals/postgres.py": "2f79ba2372a15d35a7f86064c9921a976628dbf9c4dfc8b022288cb67bdfb159",
+      "cohesive_evals/runtime.py": "b5ac5f4121ed03bd58aa3112e9a3c81eff2ae5756f51cc095092c1312a6a26ee",
+      "cohesive_evals/evidence.py": "cfa0b1a0b5c270e24fdb000747d119c9be89796bcee2f36431f881bdab675c50",
+      "cross-layer/order-fulfillment/durability/lean-mixed/grade.py": "fbae72ed26ec899b176dee25c4c46f105f61125073289fba52597721bff75639",
+      "cross-layer/order-fulfillment/durability/lean-rust/report.json": "9d40497a5c80df0c795a82667943c268ef548d22e49cb49cbeec0f685ab1020a",
+      "cross-layer/order-fulfillment/durability/lean-rust/prepare.py": "0cfc68afde12d8cbdd177d79bbafa99982cfb405d91c03f315be75d5bfc3135a",
+      "cross-layer/order-fulfillment/full-stack/checkpoint/lean-rust/evidence/invariants.json": "d80b96200f4943658007152b4e48a243cf68f36f3224182b8465aeeef5be4997"
+    },
+    "profile": "ByScopeSku",
+    "cosmosImage": {
+      "tag": "mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-EN20260810",
+      "digest": "sha256:6ce44ed4ac69cf69a6cb7982d0536cfaa22696172168fc9fe9a722a189d38f99",
+      "id": "sha256:6ce44ed4ac69cf69a6cb7982d0536cfaa22696172168fc9fe9a722a189d38f99"
+    },
+    "public": {
+      "checks": 52,
+      "observations": "bf1a72224eeacd3bf85cceeb335cc367214d7e1c197f5ff4abad31a52a54f155",
+      "inventoryReceipts": 5,
+      "sql": {
+        "orders": true,
+        "reservations": true,
+        "inventory": 0,
+        "inventoryReceipts": 0,
+        "localReceipts": 7
+      },
+      "partitions": 11,
+      "staleWrite": 412,
+      "replayPublications": 1,
+      "rejectedScans": [
+        "missing",
+        "sibling",
+        "changed"
+      ],
+      "witnesses": [
+        {
+          "obligation": {
+            "requirement": "durable-receipts",
+            "subject": {
+              "id": "example/order",
+              "revision": 4
+            }
+          },
+          "resource": "primary",
+          "strategy": "transaction"
+        },
+        {
+          "obligation": {
+            "requirement": "create-if-absent",
+            "subject": {
+              "id": "example/order",
+              "revision": 4
+            }
+          },
+          "resource": "primary",
+          "strategy": "transaction"
+        },
+        {
+          "obligation": {
+            "requirement": "durable-receipts",
+            "subject": {
+              "id": "example/inventory",
+              "revision": 4
+            }
+          },
+          "resource": "inventory",
+          "strategy": "conditionalItem"
+        },
+        {
+          "obligation": {
+            "requirement": "durable-receipts",
+            "subject": {
+              "id": "example/reservation",
+              "revision": 4
+            }
+          },
+          "resource": "primary",
+          "strategy": "transaction"
+        },
+        {
+          "obligation": {
+            "requirement": "create-if-absent",
+            "subject": {
+              "id": "example/reservation",
+              "revision": 4
+            }
+          },
+          "resource": "primary",
+          "strategy": "transaction"
+        }
+      ],
+      "rule": {
+        "assumptions": [
+          "Each partition has one conditional item with its receipts retained throughout the retry horizon. Seed membership is immutable and point reads observe current versions.",
+          "The account preserves acknowledged state and receipts across restart."
+        ],
+        "features": [
+          "conditionalReceipt",
+          "boundedRead",
+          "retainedReceipts"
+        ],
+        "requirement": "durable-receipts"
+      }
+    },
+    "inventory": {
+      "invariants": "d80b96200f4943658007152b4e48a243cf68f36f3224182b8465aeeef5be4997",
+      "commands": 180,
+      "sql": {
+        "orders": true,
+        "reservations": true,
+        "inventory": 0,
+        "inventoryReceipts": 0,
+        "localReceipts": 57
+      },
+      "partitions": 9
+    }
+  }
+}
