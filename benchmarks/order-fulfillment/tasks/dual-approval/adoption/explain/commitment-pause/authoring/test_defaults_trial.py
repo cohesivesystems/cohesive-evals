@@ -1,8 +1,9 @@
 """Check the partition-default assignment and evidence without dispatching authors."""
 from unittest import TestCase, skipUnless
 
-from cohesive_evals.evidence import read_json, sha
+from cohesive_evals.evidence import read_json
 from defaults_trial import DATA, PRIOR, SDK, trial
+from test_registration_trial import check_trial_inputs
 
 
 class PartitionDefaultsTrialTests(TestCase):
@@ -19,8 +20,7 @@ class PartitionDefaultsTrialTests(TestCase):
         self.assertEqual(old["starter"], new["previousStarter"])
         self.assertEqual(SDK["previous"], old["sdk"]["revision"][:8])
         self.assertEqual(SDK, new["sdk"])
-        for path, digest in new["hashes"].items():
-            self.assertEqual(sha(DATA.parent / path), digest, path)
+        check_trial_inputs(self, DATA)
         patch = (DATA / "starter.patch").read_text().splitlines()
         self.assertEqual([s[6:] for s in patch if s.startswith("+++ b/")],
                          ["COHESIVE-EXAMPLE.md", "src/Fulfillment.Application/Program.cs"])

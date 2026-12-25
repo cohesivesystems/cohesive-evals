@@ -5,14 +5,61 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from cohesive_evals.evidence import read_json, sha
+from cohesive_evals.evidence import dump, read_json, sha
 from registration_results import archive, changes, signals
 from registration_trial import DATA, ORDER, ORIGINAL, sandbox
 from test_repeat import submission_digest
 
 
+# Each digest identifies the entire sealed assignment at 025b556f2. The shared
+# driver later gained an opt-in VACUUM step for a different study (#427).
+SEALED_MANIFESTS = {
+    "registration-trial": "07ee17b89bed5d2a957ed67231d375e6cc8a5f7572f2d6b14384429677840ff9",
+    "second-site": "828f29618453c7e37c88be129ccaaf355f2e16fbe029363d6d818d0cd1578542",
+    "operation-results": "680c37ab4c4a2ce672b309c1d7531cd8f36b1d250ff817257a51cfb0d5f9142a",
+    "optional-reads": "adf9aca64a620fab71c0a9022eae91a68c94ead49bbe35a4490ae579ccd91d01",
+    "partition-defaults": "2a79943154901396482e076e141a8adacbc6484db4062d1f61740d2767605b85",
+    "set-input": "2bbfa626828edc847a534d1a014451dcf916003ffd637944bef87193660bd741",
+}
+DRIVER = "../../../../../driver/author_database.py"
+
+
+def check_trial_inputs(case, folder):
+    """Check the original database helper only for exact archives and all other inputs on disk."""
+    manifest = folder / "pins.json"
+    inputs = read_json(manifest)["hashes"]
+    case.assertIn(DRIVER, inputs)
+    archived = sha(manifest) == SEALED_MANIFESTS.get(folder.name)
+    for name, digest in inputs.items():
+        if name == DRIVER and archived:
+            case.assertEqual(digest, "4e0d021a833130f8d55d39c47b75c95191193777d46468142671b2b696bf8973", name)
+        else:
+            case.assertEqual(sha(folder.parent / name), digest, name)
+
+
 class RegistrationTrialTests(TestCase):
     """Check the new trial without requesting fresh model calls or live databases."""
+
+    def test_new_assignment_requires_live_driver(self):
+        """Reusing a trial directory name cannot admit stale, missing or modified inputs."""
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            folder = root / "a/b/c/d/e" / DATA.name
+            folder.mkdir(parents=True)
+            helper = root / "driver/author_database.py"
+            helper.parent.mkdir()
+            helper.write_text("current")
+            manifest = folder / "pins.json"
+            old = read_json(DATA / "pins.json")["hashes"][DRIVER]
+            for hashes in ({}, {DRIVER: old}):
+                dump(manifest, {"hashes": hashes})
+                with self.assertRaises(AssertionError):
+                    check_trial_inputs(self, folder)
+            dump(manifest, {"hashes": {DRIVER: sha(helper)}})
+            check_trial_inputs(self, folder)
+            helper.write_text("edited")
+            with self.assertRaises(AssertionError):
+                check_trial_inputs(self, folder)
 
     def test_validation_isolation(self):
         """Refuse to begin a turn with existing tables, extra grants or an unknown privilege result."""
@@ -96,8 +143,7 @@ class PublishedTrialTests(TestCase):
 
     def test_identity_and_schedule(self):
         """Compare each arm with its own #355 ordinal, keeping unrun checks visible."""
-        for path, digest in self.pins["hashes"].items():
-            self.assertEqual(sha(self.data.parent / path), digest, path)
+        check_trial_inputs(self, self.data)
         for old, new in zip(self.previous, self.current, strict=True):
             slot = new["slot"]
             self.assertEqual((old["slot"], old["reader"]), (slot, new["reader"]))

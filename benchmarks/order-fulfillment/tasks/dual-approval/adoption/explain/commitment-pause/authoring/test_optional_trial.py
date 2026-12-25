@@ -2,6 +2,7 @@
 from unittest import TestCase
 
 from cohesive_evals.evidence import read_json, sha
+from test_registration_trial import check_trial_inputs
 from optional_trial import DATA, PRIOR, baseline, inputs, site
 
 
@@ -28,8 +29,7 @@ class OptionalTrialTests(TestCase):
         self.assertEqual(new["previousStarter"], old["starter"])
         self.assertEqual(new["sdk"]["previous"], old["sdk"]["revision"][:8])
         self.assertNotEqual(new["digest"], old["digest"])
-        for name, digest in new["hashes"].items():
-            self.assertEqual(sha(DATA.parent / name), digest, name)
+        check_trial_inputs(self, DATA)
         self.assertEqual(set(new["qualification"]["reference"]), set(old["qualification"]["reference"]))
         for grade in new["qualification"]["reference"].values():
             self.assertEqual(grade["kind"], "passed")

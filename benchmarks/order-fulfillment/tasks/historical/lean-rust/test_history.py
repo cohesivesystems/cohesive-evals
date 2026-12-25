@@ -32,6 +32,7 @@ class HistoryEvidence(unittest.TestCase):
         self.assertEqual(self.data["parent"], ranked["conditions"]["artifact"])
         self.assertNotEqual(self.data["artifact"], self.data["parent"])
         self.assertEqual(self.data["source"], sha(HERE / "History.lean"))
+        self.assertEqual(self.data["runner"], sha(HERE / "run.py"))
         self.assertEqual(self.data["previousStatus"], 404)
         self.assertEqual(self.data["graders"], {
             name: sha(HERE.parent / name) for name in ("verify.py", "commit_fault.py", "fixture.py")})

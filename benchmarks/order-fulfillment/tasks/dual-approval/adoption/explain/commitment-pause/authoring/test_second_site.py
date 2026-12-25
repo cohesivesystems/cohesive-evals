@@ -7,6 +7,7 @@ from cohesive_evals.evidence import dump, read_json
 import registration_trial as baseline
 import repeat
 from second_site import DATA, PRIOR, dispatch_prompt, inputs, ticket, verify_gate
+from test_registration_trial import check_trial_inputs
 
 
 class SecondSiteTests(TestCase):
@@ -81,6 +82,7 @@ class PublishedSecondSiteTests(TestCase):
         from test_repeat import submission_digest
 
         pins = read_json(DATA / "pins.json")
+        check_trial_inputs(self, DATA)
         results = read_json(DATA / "results.json")
         previous = read_json(PRIOR / "results.json")
         comparison = read_json(DATA / "comparison.json")

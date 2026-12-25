@@ -14,6 +14,25 @@ The [development export trial](export-preflight/README.md) enables partner and p
 
 The [registration and migration trial](registration-trial/README.md) tracks which diagnostics surfaced during authoring, what changed and which live failures remained.
 
+## Historical database setup
+
+Six sealed assignments from registration through set input recorded the
+database helper before #427 added optional statistics collection for a separate
+workload. The archive tests identify each complete `pins.json` by digest and
+check its original helper hash. They read every other input from disk.
+New or edited assignments must match the live helper too. Reproduce the
+recorded hashes from the repository root with a full Git checkout.
+
+```sh
+revision=025b556f223435ae939a5e5e3ce74f6ed0c3ef45
+tasks=benchmarks/order-fulfillment/tasks
+study=$tasks/dual-approval/adoption/explain/commitment-pause/authoring
+git show "$revision:$tasks/driver/author_database.py" | shasum -a 256
+for trial in registration-trial second-site operation-results optional-reads partition-defaults set-input; do
+  git show "$revision:$study/$trial/pins.json" | shasum -a 256
+done
+```
+
 ## What changed since [#339](../README.md)
 
 **All three submissions with code used the new actor-only overload on both literal paths.** One came from the source-only arm. Neither CLI author invoked `cohesive explain` or another CLI command. The second CLI author read installed XML documentation. The new overload's summary was visible in shell output in both CLI sessions. This comparison cannot attribute adoption to CLI execution.

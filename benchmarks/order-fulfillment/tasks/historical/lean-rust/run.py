@@ -69,6 +69,7 @@ def history(db, build, checkpoint):
     info = checked(build)
     return dict(sdk=info["sdk"], archive=info["archive"], host=info["host"],
                 source=sha(HERE / "History.lean"), schema=sha(schema), artifact=sha(app.model),
+                runner=sha(HERE / "run.py"),
                 parent=checkpoint["artifact"], previousStatus=404, terminal=final,
                 graders={file: sha(HERE.parent / file) for file in ("fixture.py", "verify.py", "commit_fault.py")},
                 operating=result, fault=fault)

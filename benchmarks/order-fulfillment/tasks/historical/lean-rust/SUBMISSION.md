@@ -44,11 +44,19 @@ for fault injection.
 
 ## Results
 
-The [shared operating schedule](../verify.py) observed 92 tickets in 6.074 s
-at 16/s and 24 in 6.109 s at 4/s. All 60 foreground reads in those windows
-matched. Pause acknowledged 118 committed tickets and restart preserved that
-count. The two live changes became visible in 21 and 19 ms. After the repeat
-128/s request the remaining work finished in 9.526 s against a 60 s bound.
+After the Alchemy integration changed the shared fixture and host selection,
+we reran this qualification from the same SDK archive as the
+[original run](https://github.com/cohesivesystems/cohesive-evals/tree/3caedb907a68819a1a55ed8d43a153a8274db599/benchmarks/order-fulfillment/tasks/historical/lean-rust).
+The report records the runner and all three shared grading files. Ranked
+picking, history and Load Search used the same rebuilt executable. Only its
+hash changed in the ranked and Load Search reports. Both history runs used
+the same PostgreSQL image, parent, deployment and expected page.
+
+The [shared operating schedule](../verify.py) observed 90 tickets in 6.076 s
+at 16/s and 24 in 6.036 s at 4/s. All 59 foreground reads in those windows
+matched. Pause acknowledged 116 committed tickets and restart preserved that
+count. The two live changes became visible in 18 and 19 ms. After the repeat
+128/s request the remaining work finished in 10.422 s against a 60 s bound.
 All 1,024 assignments, lines and exact joins matched. The first 50 picks
 also matched after a cold restart, with the original inventory credit intact.
 
