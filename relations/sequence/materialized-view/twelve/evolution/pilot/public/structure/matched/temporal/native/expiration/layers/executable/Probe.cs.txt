@@ -1,0 +1,6 @@
+var version = new EquipmentName("v","truck","local",1,"Truck",10);
+var sample = new Sample(
+    [new("a","order","truck","local",5)], // assignments
+    [new("truck","type")], [new("type","Box")], // equipment, types
+    [version], [], []); // pairs, units, markets
+await sample.RunAsync((version with { Name="Van" }, version));

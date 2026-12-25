@@ -1,0 +1,67 @@
+    Next("EV-12-1");
+    await Reset("""
+        insert into customers(id,name) values('c','Buyer');
+        update loads set customer_id='c' where id='A';
+        insert into stops select 's'||i,'A',i/2,'X',false from generate_series(1,100) i;
+        insert into stops values ('h','A',1,'hidden',true),('i','A',2,'hidden',true);
+        insert into facility_aliases select 'wrong'||i,'c','other'||i,'junk' from generate_series(1,101) i;
+        """);
+    expected["A"] = expected["A"] with { CustomerName = "Buyer" };
+    Stops("A", Enumerable.Range(1,100).Select(i => new Visit("s"+i,i/2,"Latest"))
+        .OrderBy(s => s.Sequence).ThenBy(s => s.Id,StringComparer.Ordinal).ToArray());
+    await Publish();
+    Require(!probe.Facilities.SelectMany(keys => keys).Contains("hidden"), "hidden facility read");
+    await Sql("update stops set cancelled=false where id='h'");
+    var hidden = new Stop("h","A",1,"hidden",true);
+    await using (var sql = await live.OpenConnectionAsync())
+        await Overflow(() => Open(sql).ApplyAsync(hidden, hidden with { Cancelled = false }));
+    await Verify();
+
+    Next("EV-12-2");
+    await Sql("truncate stops; insert into stops values('s','A',1,'X'),('t','A',1,'X')");
+    Stops("A", new Visit("s",1,"Latest"),new Visit("t",1,"Latest"));
+    await Publish();
+    var s1 = new Stop("s","A",1,"X");
+    var s2 = new Stop("t","A",1,"X");
+    await Sql("update stops set cancelled=true where id='s'");
+    Stops("A", new Visit("t",1,"Latest"));
+    await Change(s1,s1 with { Cancelled = true },"A");
+    await facilities.ReplaceOneAsync(f => f.Id == "X",new Facility("X","Open"));
+    Stops("A",new Visit("t",1,"Open"));
+    await Change(new Facility("X","Latest"),new Facility("X","Open"),"A");
+    await Sql("insert into facility_aliases values('a','c','X','Old')");
+    Stops("A",new Visit("t",1,"Old"));
+    var masked = oldAlias with { Name = "Old" };
+    await Change(null,masked,"A");
+    await Sql("update stops set cancelled=true where id='t'");
+    Stops("A");
+    await Change(s2,s2 with { Cancelled = true },"A");
+    await facilities.ReplaceOneAsync(f => f.Id == "X",new Facility("X","Current"));
+    await Change(new Facility("X","Open"),new Facility("X","Current"));
+    await Sql("update facility_aliases set name='Current alias' where id='a'");
+    await Change(masked,masked with { Name = "Current alias" });
+
+    Next("EV-12-3");
+    await Sql("update loads set customer_id='c' where id='B'; update stops set load_id='B' where id='s'");
+    expected["B"] = expected["B"] with { CustomerName = "Buyer" };
+    await Change<Load>(new("B","ref-B",null,null,null),new("B","ref-B",null,"c",null),"B");
+    var hiddenB = s1 with { LoadId = "B", Cancelled = true };
+    await Change(s1 with { Cancelled = true },hiddenB);
+    await Sql("update stops set cancelled=false where id='s'");
+    Stops("B", new Visit("s",1,"Current alias"));
+    var activeB = hiddenB with { Cancelled = false };
+    await Change(hiddenB,activeB,"B");
+    await Sql("update stops set cancelled=true,load_id='C' where id='s'");
+    Stops("B");
+    await Change(activeB,hiddenB with { LoadId = "C" },"B");
+
+    // The alias page can reach exactly 100 pairs. Another 101 unrelated
+    // aliases must not consume the bound or contribute facility requests.
+    await Sql("""
+        truncate stops;
+        insert into stops select 'p'||i,'A',i,'p'||i,false from generate_series(1,100) i;
+        insert into facility_aliases select 'p'||i,'c','p'||i,'alias'||i from generate_series(1,100) i;
+        """);
+    await facilities.InsertManyAsync(Enumerable.Range(1,100).Select(i => new Facility("p"+i,"base")));
+    Stops("A",Enumerable.Range(1,100).Select(i => new Visit("p"+i,i,"alias"+i)).ToArray());
+    await Publish();

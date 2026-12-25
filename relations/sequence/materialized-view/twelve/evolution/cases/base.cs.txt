@@ -1,0 +1,94 @@
+    Next("EV-BASE-1");
+    async Task Unpublished(Func<Task> call)
+    {
+        try
+        {
+            await call();
+            throw new Mismatch("unpublished operation succeeded");
+        }
+        catch (InvalidOperationException e) when (e.Message.Contains("published") || e.Message.Contains("initial backfill")) { }
+    }
+    await using (var sql = await live.OpenConnectionAsync())
+    {
+        var empty = Open(sql, "unbuilt");
+        await Unpublished(() => empty.GetAsync("A"));
+        await Unpublished(() => empty.ApplyAsync<Load>(null, new("A", "A", null, null, null)));
+        Require(await Open(sql).GetAsync("D") == null, "absent root");
+#if ALIASES
+        await Unpublished(() => empty.ApplyAsync<Facility>(null, new("unused","Unused")));
+#endif
+    }
+    // Independent fixture. Expectations below are literal business outcomes,
+    // never derived from the implementation or its dependency tables.
+    async Task Reset(string extra = "")
+    {
+        await Sql("""
+            truncate loads,stops,customers,shipments,tracking_events,dispatch_notes,equipment,equipment_types;
+            insert into loads(id,reference) select id,'ref-'||id from unnest(array['A','B','C','D']) id;
+            """);
+#if MANAGERS
+        await Sql("truncate account_managers");
+#endif
+#if ALIASES
+        await Sql("truncate facility_aliases");
+#endif
+#if ASSIGNMENTS
+        await Sql("truncate equipment_assignments");
+#endif
+        if (extra.Length > 0) await Sql(extra);
+        expected.Clear();
+        foreach (var key in new[] { "A", "B", "C", "D" })
+            expected[key] = Original(key, "ref-" + key, null, null, null, null, null, [], [], [], []);
+    }
+    async Task Publish()
+    {
+        await Build();
+        await Verify();
+    }
+    await Reset();
+    await Publish();
+    probe.Reset();
+    await Verify();
+    Require(probe.Collections.Count == 0 && probe.Queries.All(q =>
+        !System.Text.RegularExpressions.Regex.IsMatch(q.Sql,
+            @"\b(from|join) (loads|customers|carriers|stops|equipment|equipment_types|shipments|tracking_events|dispatch_notes|account_managers|facility_aliases|equipment_assignments)\b")),
+        "GetAsync read source data");
+    Next("EV-BASE-2");
+    var loadA = new Load("A", "ref-A", null, null, null);
+    await Sql("update loads set reference='older' where id='A'; update loads set reference='latest' where id='A'");
+    expected["A"] = expected["A"] with { Reference = "latest" };
+    await Change(loadA with { Reference = "older" }, loadA with { Reference = "latest" }, "A");
+    await Change(loadA, loadA with { Reference = "older" }, "A");
+    await Change(loadA, loadA with { Reference = "older" }, "A");
+
+    Next("EV-BASE-3");
+    async Task Overflow(Func<Task> operation)
+    {
+        try
+        {
+            await operation();
+            throw new Mismatch("expected source overflow");
+        }
+        catch (InvalidOperationException e) when (e.Message.Contains("source row limit")) { }
+    }
+    await Sql("insert into stops select 'v'||i,'D',i,'x' from generate_series(1,101) i");
+    await Overflow(() => Build());
+    Require((await Keys("select root from observed where name='wide' and last_root is not null"))
+        .SequenceEqual(["A","B"]), "overflow page not rolled back");
+    await Verify();
+    await Sql("truncate stops");
+    await Publish();
+
+    Next("EV-BASE-4");
+    await Sql("delete from loads where id='B'; insert into faults values('D')");
+    try
+    {
+        await Build();
+        throw new Mismatch("missing replacement fault");
+    }
+    catch (PostgresException e) when (e.SqlState == "P0166") { }
+    await Verify();
+    await Sql("truncate faults");
+    expected.Remove("B");
+    await Publish();
+    Require(probe.ScanCursors.SequenceEqual(["C", "D"]), "lost replacement checkpoint");

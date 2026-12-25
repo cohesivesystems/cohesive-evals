@@ -1,0 +1,4 @@
+EquipmentName by EquipmentAssignment.EquipmentId = EquipmentName.EquipmentId, EquipmentAssignment.Market = EquipmentName.Market. Choose the latest EquipmentName.EffectiveFrom at or before EquipmentAssignment.AssignedAt. At or after EquipmentName.ExpiresAt the match is missing. A null end is open.
+Refresh distinct roots with visible children from each supplied EquipmentName.EffectiveFrom (inclusive) until the next start in that partition in current history (exclusive), even if the display is unchanged.
+Same partition and start, including a rename: restrict refresh to the union of the old and new validity windows. Exclude EquipmentAssignment.AssignedAt at or beyond the later EquipmentName.ExpiresAt unless either end is null.
+For inserts, deletes and moves, include gaps after expiration on each affected timeline.

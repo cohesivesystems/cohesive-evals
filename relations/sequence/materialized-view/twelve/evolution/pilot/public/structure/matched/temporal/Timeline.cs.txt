@@ -1,0 +1,114 @@
+
+    Next("EV-19-1");
+    await Reset("""
+        truncate dispatch_labels,label_editions,dispatch_names;
+        update loads set manifest_edition='print';
+        insert into dispatch_labels values ('g','Live');
+        insert into label_editions values ('old','print','g','Paper');
+        insert into dispatch_names values ('early','g',100,'First'), ('next','g',200,''),
+            ('later','h',180,'Later');
+        insert into dispatch_names select 'future'||i,'g',1000+i,'Future' from generate_series(1,120) i;
+        insert into stops values
+          ('a','A',1,'X',false,false,'g',99), ('b','A',2,'X',false,false,'g',100),
+          ('c','A',3,'X',false,false,'g',199), ('d','B',1,'X',false,false,'g',200),
+          ('e','B',2,'X',false,false,'g',null), ('f','B',3,'X',false,true,'g',175),
+          ('j','C',1,'X',true,false,'g',150), ('k','C',2,'X',true,false,'h',175),
+          ('m','D',1,'X',true,false,'g',160), ('n','D',2,'X',true,false,null,160);
+        """);
+    manifestStops = expected.Keys.ToDictionary(k => k, _ => Array.Empty<Visit>());
+    Stops("A",new Visit("a",1,"Depot"),new Visit("b",2,"Depot"),new Visit("c",3,"Depot"));
+    Stops("B",new Visit("d",1,"Depot"),new Visit("e",2,"Depot"),new Visit("f",3,"Depot"));
+    void TimesA(string last, string paper="Paper") =>
+        Manifest("A",new Visit("a",1,paper),new Visit("b",2,"First"),new Visit("c",3,last));
+    void TimesC(string g, string h) => Manifest("C",new Visit("j",1,g),new Visit("k",2,h));
+    void TimesD(string g) => Manifest("D",new Visit("m",1,g),new Visit("n",2,"Depot"));
+    void NoTimeline() => Require(probe.Queries.All(q => !q.Sql.Contains("dispatch_names")),
+        "main consulted dispatch history");
+    TimesA("First");
+    Manifest("B",new Visit("d",1,""),new Visit("e",2,"Paper"));
+    TimesC("First","Depot");
+    TimesD("First");
+    await Publish();
+    NoTimeline();
+    await RouteBuild();
+    await VerifyRoutes();
+
+    Next("EV-19-2");
+    var retro = new DispatchName("retro","g",150,"Mid");
+    await Sql("insert into dispatch_names values ('retro','g',150,'Mid'); insert into faults values ('D'); truncate writes");
+    await Change(null,retro);
+    NoTimeline();
+    await using (var sql = await live.OpenConnectionAsync())
+    {
+        try
+        {
+            await Route(sql).ApplyAsync<DispatchName>(null,retro);
+            throw new Mismatch("retroactive fan-out skipped the faulted owner");
+        }
+        catch (PostgresException error) when (error.SqlState == "P0166") { }
+    }
+    Require((await Keys("select root from writes")).Length == 0,"partial retroactive correction");
+    await VerifyRoutes();
+    await Sql("truncate faults");
+    TimesA("Mid");
+    TimesC("Mid","Depot");
+    TimesD("Mid");
+    await RouteChange(null,retro,"A","C","D");
+    await RouteChange(null,retro,"A","C","D");
+
+    Next("EV-19-3");
+    var shifted = retro with { EffectiveFrom=175, Name="Shift" };
+    await Sql("update dispatch_names set effective_from=175,name='Shift' where id='retro'");
+    TimesA("Shift");
+    TimesC("First","Depot");
+    TimesD("First");
+    await RouteChange(retro,shifted,"A","C","D");
+    await RouteChange(null,retro,"C","D");
+
+    Next("EV-19-4");
+    var transferred = shifted with { LabelId="h" };
+    await Sql("update dispatch_names set label_id='h' where id='retro'");
+    TimesA("First");
+    TimesC("First","Shift");
+    await RouteChange(shifted,transferred,"A","C");
+    await Sql("delete from dispatch_names where id='retro'");
+    TimesC("First","Depot");
+    await RouteChange(transferred,null,"C");
+
+    Next("EV-19-5");
+    var nextVersion = new DispatchName("next","g",200,"");
+    await Sql("delete from dispatch_names where id='next'");
+    Manifest("B",new Visit("d",1,"First"),new Visit("e",2,"Paper"));
+    await RouteChange(nextVersion,null,"B");
+    var paperName = new LabelEdition("old","print","g","Paper");
+    await Sql("update label_editions set name='Reissued' where id='old'");
+    TimesA("First","Reissued");
+    Manifest("B",new Visit("d",1,"First"),new Visit("e",2,"Reissued"));
+    await RouteChange(paperName,paperName with { Name="Reissued" },"A","B","C","D");
+
+    Next("EV-19-6");
+    var fromTime = new Stop("m","D",1,"X",true,false,"g",160);
+    var toTime = fromTime with { LoadId="B", DispatchLabelId="h", DispatchAt=180, Sequence=4 };
+    await Sql("update stops set load_id='B',dispatch_label_id='h',dispatch_at=180,sequence=4 where id='m'");
+    Manifest("D",new Visit("n",2,"Depot"));
+    Manifest("B",new Visit("d",1,"First"),new Visit("e",2,"Reissued"),new Visit("m",4,"Later"));
+    await RouteChange(fromTime,toTime,"B","D");
+    var versionH = new DispatchName("later","h",180,"Later");
+    await RouteChange(versionH,versionH,"B");
+    await Sql("update stops set dispatch_at=179 where id='m'");
+    Manifest("B",new Visit("d",1,"First"),new Visit("e",2,"Reissued"),new Visit("m",4,"Depot"));
+    await RouteChange(toTime,toTime with { DispatchAt=179 },"B");
+    await RouteChange(versionH,versionH);
+
+    Next("EV-19-7");
+    await Sql("insert into dispatch_names values ('retro','g',150,'Mid')");
+    TimesA("Mid","Reissued");
+    TimesC("Mid","Depot");
+    Manifest("B",new Visit("d",1,"Mid"),new Visit("e",2,"Reissued"),new Visit("m",4,"Depot"));
+    await RouteChange(null,retro,"A","B","C");
+    await Sql("insert into dispatch_names values ('late','g',250,'Unused')");
+    await RouteChange<DispatchName>(null,new("late","g",250,"Unused"));
+    await Publish();
+    NoTimeline();
+    await RouteBuild();
+    await VerifyRoutes();

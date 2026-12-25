@@ -1,0 +1,21 @@
+using Cohesive.Relations.Authoring;
+
+sealed class Snapshot(RootedPreview<Document> page) : IAsyncDisposable
+{
+    public IReadOnlyList<Document> Rows => page.Rows;
+
+    public static async Task<Snapshot> Open(Sample data)
+    {
+        var tables = new RootedSamples().Add(data.Assignments).Add(data.Equipment)
+            .Add(data.Types).Add(data.Pairs).EmptyRemaining();
+#if STAGE22
+        tables.Add(data.Units).Add(data.Markets);
+#endif
+        return new(await LoadSearch.Plan.PreviewAsync(data.Roots, tables));
+    }
+
+    public Task<string[]> Owners<T>(T? before, T? after) where T : class =>
+        Task.FromResult(page.AffectedRoots(before, after));
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}

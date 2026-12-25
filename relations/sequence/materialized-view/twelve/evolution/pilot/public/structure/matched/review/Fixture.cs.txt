@@ -1,0 +1,97 @@
+    // Reset before every question. Do not use the candidate's reverse index as an oracle.
+    async Task Snapshot()
+    {
+        await Reset("""
+            insert into loads(id,reference) select id,id from unnest(array['E','F','G','H']) id;
+            insert into customers(id,name) values ('c','Cee'),('d','Dee');
+            update loads set customer_id=case when id in ('A','B','F','G') then 'c'
+                when id in ('C','D') then 'd' else 'm' end;
+            insert into stops(id,load_id,sequence,facility_id) values
+                ('a2','A',2,'X'),('a1','A',1,'X'),('b1','B',1,'Y'),('c1','C',1,'X'),
+                ('d1','D',1,'Y'),('e1','E',1,'X'),('f1','F',1,'Z'),('g1','G',1,'X'),('h1','H',1,'Y');
+            insert into facility_aliases values
+                ('ac','c','X',''),('mx','m','X','North'),('my','m','Y','South'),('cz','c','Z','Annex');
+            """);
+#if ACTIVE
+        await Sql("update stops set cancelled=true where id in ('g1','h1')");
+#endif
+        await Build();
+        await Sql("truncate writes");
+        probe.Reset();
+    }
+    async Task InspectVisits(string root, params string?[] values)
+    {
+        var doc = await Open(admin).GetAsync(root);
+        Require(doc != null && doc.Stops.Select(s => s.FacilityName).SequenceEqual(values), "review visits " + root);
+    }
+    await Snapshot();
+    await InspectVisits("A", "", "");
+    await InspectVisits("E", "West");
+    await InspectVisits("F", (string?)null);
+#if ACTIVE
+    await InspectVisits("G");
+#else
+    await InspectVisits("G", "");
+#endif
+    var originalAlias = new FacilityAlias("ac","c","X","");
+    await Sql("delete from facility_aliases where id='ac'");
+    await Open(admin).ApplyAsync(originalAlias,null);
+    await InspectVisits("A","West","West");
+    await Snapshot();
+    await Sql("insert into customers(id,name) values('m','Em')");
+    await Open(admin).ApplyAsync<Customer>(null,new("m","Em"));
+    await InspectVisits("E","North");
+    await Snapshot();
+    await facilities.InsertOneAsync(new("Z","Depot"));
+    await Open(admin).ApplyAsync<Facility>(null,new("Z","Depot"));
+    await InspectVisits("F","Annex");
+    await facilities.DeleteOneAsync(f => f.Id == "Z");
+
+    async Task Impact<T>(T before, T? after, params string[] owners) where T : class
+    {
+        await using var connectionForReview = await live.OpenConnectionAsync();
+        probe.Reset();
+        await Open(connectionForReview).ApplyAsync(before,after);
+        CheckProbe();
+        await CheckRefresh(owners);
+    }
+    await Snapshot();
+    await Sql("update facility_aliases set customer_id='d',facility_id='Y',name='Port' where id='ac'");
+    var movedAlias = new FacilityAlias("ac","d","Y","Port");
+#if ACTIVE
+    await Impact(originalAlias,movedAlias,"A","D");
+#else
+    await Impact(originalAlias,movedAlias,"A","D","G");
+#endif
+    await Snapshot();
+    var westSite = new Facility("X","West");
+    var lakeSite = new Facility("X","Lake");
+    await facilities.ReplaceOneAsync(f => f.Id == "X", lakeSite);
+#if ACTIVE
+    await Impact(westSite,lakeSite,"A","C","E");
+#else
+    await Impact(westSite,lakeSite,"A","C","E","G");
+#endif
+    await facilities.ReplaceOneAsync(f => f.Id == "X", westSite);
+    await Snapshot();
+    await Sql("update facility_aliases set name='Pier' where id='mx'");
+    await Impact(new FacilityAlias("mx","m","X","North"),new FacilityAlias("mx","m","X","Pier"));
+    await Snapshot();
+    await Sql("update loads set customer_id='m' where id='C'");
+    var ownerC = new Load("C","ref-C",null,"d",null);
+    await Impact(ownerC,ownerC with { CustomerId = "m" },"C");
+    await Snapshot();
+    await Sql("update stops set load_id='B' where id='g1'");
+    var stopG = new Stop("g1","G",1,"X");
+    var firstA = new Stop("a1","A",1,"X");
+#if ACTIVE
+    await Impact(stopG with { Cancelled=true },stopG with { LoadId="B",Cancelled=true });
+    await Snapshot();
+    await Sql("update stops set load_id='B',cancelled=true where id='a1'");
+    await Impact(firstA,firstA with { LoadId="B",Cancelled=true },"A");
+#else
+    await Impact(stopG,stopG with { LoadId="B" },"B","G");
+    await Snapshot();
+    await Sql("delete from stops where id='a1'");
+    await Impact(firstA,null,"A");
+#endif

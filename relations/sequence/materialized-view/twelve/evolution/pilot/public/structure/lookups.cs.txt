@@ -1,0 +1,29 @@
+        var roots = new List<(string Id, string Reference, string? Carrier, string? Customer)>();
+        await using var command = Command("""
+            select l.id,l.reference,l.carrier_id,l.customer_id
+            from loads l where l.id=any($1)
+            """, (object)ids);
+        await using (var rows = await command.ExecuteReaderAsync())
+        {
+            while (await rows.ReadAsync())
+            {
+                roots.Add((rows.GetString(0), rows.GetString(1), rows[2] as string, rows[3] as string));
+            }
+        }
+        var carriers = (await Read("select id,name from carriers where id=any($1)",
+            roots.Select(l => l.Carrier).OfType<string>().Distinct().ToArray(),
+            r => new Carrier(r.GetString(0), r.GetString(1)))).ToDictionary(c => c.Id);
+        var customers = (await Read("select id,name,external_reference,manager_id from customers where id=any($1)",
+            roots.Select(l => l.Customer).OfType<string>().Distinct().ToArray(),
+            r => new Customer(r.GetString(0), r.GetString(1), r[2] as string, r[3] as string))).ToDictionary(c => c.Id);
+        var loads = new List<(string Id, string Reference, string? CarrierId, string? Carrier,
+            string? CustomerId, string? Customer, string? External)>();
+        Dictionary<string, string> managers = [];
+        foreach (var root in roots)
+        {
+            var carrier = root.Carrier == null ? null : carriers.GetValueOrDefault(root.Carrier);
+            var customer = root.Customer == null ? null : customers.GetValueOrDefault(root.Customer);
+            loads.Add((root.Id, root.Reference, carrier?.Id, carrier?.Name,
+                customer?.Id, customer?.Name, customer?.ExternalReference));
+            if (customer?.ManagerId is string manager) managers[root.Id] = manager;
+        }
