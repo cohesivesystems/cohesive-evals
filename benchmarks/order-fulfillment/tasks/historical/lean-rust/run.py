@@ -32,7 +32,7 @@ def history(db, build, checkpoint):
     app = Service(db, build, "orders", "Ranked")
     app.pg("pg_dump", "-Fc", "-f", "/tmp/ranked.dump", "ranked_page")
     app.pg("pg_restore", "--exit-on-error", "-d", app.name, "/tmp/ranked.dump")
-    fixture.stage(app, db.container, insert_orders=seed_orders)
+    fixture.stage(app, db.container, insert_orders=lambda _database, rows: seed_orders(app, rows))
     with app.serve():
         verify.require("prior-no-control", 404, verify.control(app, "PUT", payload={"rowsPerSecond": 0})[0])
     schema = build / "rust/src/host/postgres/backfill.sql"

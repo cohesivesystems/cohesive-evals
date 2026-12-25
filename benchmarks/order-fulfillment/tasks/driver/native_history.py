@@ -135,6 +135,14 @@ def classify(runs):
     return "separate-activities" if len(ids) >= 2 else "single-activity"
 
 
+def seed_catalog(db, orders, stock):
+    """Append fixed evaluator orders and stock to an existing TypeScript catalog without migrating."""
+    # All identities and statuses are fixed evaluator literals, independent of the submission.
+    values = ",".join(f"('{key}','{status}')" for key, status in orders.items())
+    recovery.sql(db, f"""INSERT INTO orders(id,status) VALUES {values};
+                        INSERT INTO inventory(sku,available) VALUES ('stock',{stock});""")
+
+
 def seed_orders(host, db, arm, orders, stock):
     """Seed the same fresh stock bucket through the .NET CLI or the TypeScript migration boundary."""
     if arm in DOTNET_ARMS:
@@ -143,10 +151,7 @@ def seed_orders(host, db, arm, orders, stock):
         command(host, "sh", "-ec", 'echo "$1" >/tmp/seed.json', "seed", json.dumps(seed))
         command(host, "env", "FULFILLMENT_SETUP=1", *DOTNET.program, "--seed", "/tmp/seed.json")
     else:
-        # All identities and statuses are fixed evaluator literals, independent of the submission.
-        values = ",".join(f"('{key}','{status}')" for key, status in orders.items())
-        recovery.sql(db, f"""INSERT INTO orders(id,status) VALUES {values};
-                            INSERT INTO inventory(sku,available) VALUES ('stock',{stock});""")
+        seed_catalog(db, orders, stock)
         command(host, *NODE.program, "--migrate")
 
 

@@ -67,6 +67,7 @@ Run from the order-fulfillment directory with a fresh output path.
 python3.13 verification/typescript.py /tmp/fulfillment-ts-baseline
 python3.13 verification/typescript.py /tmp/fulfillment-effect --condition effect
 python3.13 verification/typescript.py /tmp/fulfillment-alchemy --condition alchemy
+python3.13 verification/typescript.py /tmp/fulfillment-domain --condition alchemy-native
 ```
 
 Use a trusted checkout with Node 24 or later, npm and Docker. The verifier builds
