@@ -1,0 +1,604 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "revision": "109ba50181e350c9135420083d9e0d758213bf58",
+    "hosts": {
+      "conventional": {
+        "LoadSearch.dll": "77efcfb3c3e24cd80c7ee721061cecc1c8944b3a524c78d1e51450dc2b8ca06a"
+      },
+      "compiled": {
+        "LoadSearch.dll": "3e30debbfcd53306f1ad2d33b1be3ad6bf6d57ed4bf1272ae0d7138d1ef91bdf",
+        "Cohesive.Relations.dll": "7978647a97ab8728159600c3fb30e76854ad55c95e6aaf26de31766726247aa9",
+        "Cohesive.Adapters.Postgres.dll": "69bdea1e11efe847833bc3fb719721e940c2ffbf6adbfcc358b63ebdccc74b15"
+      }
+    },
+    "runs": [
+      {
+        "arm": "conventional",
+        "windows": [
+          89.78
+        ],
+        "idle": 57.06,
+        "writes": [
+          {
+            "statement": 3,
+            "calls": 12,
+            "rows": 4451,
+            "planMs": 0.508124,
+            "execMs": 7.713998999999999,
+            "walBytes": 240354
+          },
+          {
+            "statement": 5,
+            "calls": 12,
+            "rows": 4451,
+            "planMs": 23.133418,
+            "execMs": 41.509,
+            "walBytes": 3985517
+          }
+        ],
+        "wallMs": 78.393244,
+        "roots": 4451,
+        "size": 400,
+        "pages": 12,
+        "bytes": 2259745,
+        "runs": [
+          {
+            "pair": 0,
+            "parse": false,
+            "ms": 2.4602,
+            "plan": 0.365043,
+            "exec": 0.00396
+          },
+          {
+            "pair": 0,
+            "parse": true,
+            "ms": 24.4933,
+            "plan": 21.796125000000004,
+            "exec": 0.006207000000000001
+          },
+          {
+            "pair": 1,
+            "parse": true,
+            "ms": 24.31,
+            "plan": 21.634168,
+            "exec": 0.004375
+          },
+          {
+            "pair": 1,
+            "parse": false,
+            "ms": 2.408,
+            "plan": 0.36137500000000006,
+            "exec": 0.004001
+          },
+          {
+            "pair": 2,
+            "parse": false,
+            "ms": 2.3816,
+            "plan": 0.357332,
+            "exec": 0.0035889999999999997
+          },
+          {
+            "pair": 2,
+            "parse": true,
+            "ms": 25.1295,
+            "plan": 22.215664999999998,
+            "exec": 0.005501000000000001
+          },
+          {
+            "pair": 3,
+            "parse": true,
+            "ms": 24.2811,
+            "plan": 21.561626000000004,
+            "exec": 0.004416000000000001
+          },
+          {
+            "pair": 3,
+            "parse": false,
+            "ms": 2.6282,
+            "plan": 0.35474900000000004,
+            "exec": 0.003878
+          },
+          {
+            "pair": 4,
+            "parse": false,
+            "ms": 2.6148,
+            "plan": 0.36845900000000004,
+            "exec": 0.003999
+          },
+          {
+            "pair": 4,
+            "parse": true,
+            "ms": 23.7632,
+            "plan": 21.182748,
+            "exec": 0.003872
+          },
+          {
+            "pair": 5,
+            "parse": true,
+            "ms": 23.3125,
+            "plan": 20.756667999999998,
+            "exec": 0.003875000000000001
+          },
+          {
+            "pair": 5,
+            "parse": false,
+            "ms": 2.5806,
+            "plan": 0.334874,
+            "exec": 0.003082
+          },
+          {
+            "pair": 6,
+            "parse": false,
+            "ms": 2.5399,
+            "plan": 0.35671,
+            "exec": 0.003336
+          },
+          {
+            "pair": 6,
+            "parse": true,
+            "ms": 24.1465,
+            "plan": 21.495790999999997,
+            "exec": 0.004168
+          },
+          {
+            "pair": 7,
+            "parse": true,
+            "ms": 24.2544,
+            "plan": 21.47325,
+            "exec": 0.005835
+          },
+          {
+            "pair": 7,
+            "parse": false,
+            "ms": 2.6696,
+            "plan": 0.37479100000000004,
+            "exec": 0.0037500000000000003
+          }
+        ]
+      },
+      {
+        "arm": "conventional",
+        "windows": [
+          67.88,
+          64.32,
+          59.19,
+          61.05,
+          68.46,
+          79.14
+        ],
+        "idle": 67.58,
+        "writes": [
+          {
+            "statement": 3,
+            "calls": 6,
+            "rows": 4451,
+            "planMs": 0.418377,
+            "execMs": 5.059874000000001,
+            "walBytes": 240354
+          },
+          {
+            "statement": 5,
+            "calls": 6,
+            "rows": 4451,
+            "planMs": 22.007916,
+            "execMs": 43.901124,
+            "walBytes": 4016707
+          }
+        ],
+        "wallMs": 75.559125,
+        "roots": 4451,
+        "size": 800,
+        "pages": 6,
+        "bytes": 2264190,
+        "runs": [
+          {
+            "pair": 0,
+            "parse": false,
+            "ms": 2.2457,
+            "plan": 0.340124,
+            "exec": 0.0018319999999999999
+          },
+          {
+            "pair": 0,
+            "parse": true,
+            "ms": 23.6949,
+            "plan": 21.439542,
+            "exec": 0.003458
+          },
+          {
+            "pair": 1,
+            "parse": true,
+            "ms": 25.0031,
+            "plan": 22.465168000000002,
+            "exec": 0.005497
+          },
+          {
+            "pair": 1,
+            "parse": false,
+            "ms": 2.396,
+            "plan": 0.39529299999999995,
+            "exec": 0.002583
+          },
+          {
+            "pair": 2,
+            "parse": false,
+            "ms": 2.9062,
+            "plan": 0.484709,
+            "exec": 0.0070420000000000005
+          },
+          {
+            "pair": 2,
+            "parse": true,
+            "ms": 25.273,
+            "plan": 22.711374000000003,
+            "exec": 0.005624
+          },
+          {
+            "pair": 3,
+            "parse": true,
+            "ms": 23.5396,
+            "plan": 21.253332,
+            "exec": 0.0034590000000000003
+          },
+          {
+            "pair": 3,
+            "parse": false,
+            "ms": 2.1678,
+            "plan": 0.33362400000000003,
+            "exec": 0.002333
+          },
+          {
+            "pair": 4,
+            "parse": false,
+            "ms": 2.1128,
+            "plan": 0.322917,
+            "exec": 0.0019579999999999997
+          },
+          {
+            "pair": 4,
+            "parse": true,
+            "ms": 23.1769,
+            "plan": 21.074375999999997,
+            "exec": 0.0022059999999999996
+          },
+          {
+            "pair": 5,
+            "parse": true,
+            "ms": 23.1821,
+            "plan": 21.019834,
+            "exec": 0.0027510000000000004
+          },
+          {
+            "pair": 5,
+            "parse": false,
+            "ms": 2.1971,
+            "plan": 0.35950000000000004,
+            "exec": 0.001875
+          },
+          {
+            "pair": 6,
+            "parse": false,
+            "ms": 2.3744,
+            "plan": 0.37375100000000006,
+            "exec": 0.002626
+          },
+          {
+            "pair": 6,
+            "parse": true,
+            "ms": 24.9676,
+            "plan": 22.523708000000003,
+            "exec": 0.00467
+          },
+          {
+            "pair": 7,
+            "parse": true,
+            "ms": 25.7723,
+            "plan": 23.216332,
+            "exec": 0.005167
+          },
+          {
+            "pair": 7,
+            "parse": false,
+            "ms": 2.318,
+            "plan": 0.38312599999999997,
+            "exec": 0.002581
+          }
+        ]
+      },
+      {
+        "arm": "compiled",
+        "windows": [
+          89.19
+        ],
+        "idle": 79.25,
+        "writes": [
+          {
+            "statement": 16,
+            "calls": 6,
+            "rows": 4451,
+            "planMs": 22.989668,
+            "execMs": 43.79379,
+            "walBytes": 4483458
+          }
+        ],
+        "wallMs": 70.131708,
+        "roots": 4451,
+        "size": 800,
+        "pages": 6,
+        "bytes": 2371014,
+        "runs": [
+          {
+            "pair": 0,
+            "parse": false,
+            "ms": 2.289,
+            "plan": 0.36900000000000005,
+            "exec": 0.0022919999999999998
+          },
+          {
+            "pair": 0,
+            "parse": true,
+            "ms": 24.7936,
+            "plan": 22.539998999999998,
+            "exec": 0.002
+          },
+          {
+            "pair": 1,
+            "parse": true,
+            "ms": 24.1515,
+            "plan": 21.808919,
+            "exec": 0.003294
+          },
+          {
+            "pair": 1,
+            "parse": false,
+            "ms": 2.2878,
+            "plan": 0.360666,
+            "exec": 0.001667
+          },
+          {
+            "pair": 2,
+            "parse": false,
+            "ms": 2.213,
+            "plan": 0.33879099999999995,
+            "exec": 0.001624
+          },
+          {
+            "pair": 2,
+            "parse": true,
+            "ms": 24.6341,
+            "plan": 22.370000000000005,
+            "exec": 0.002709
+          },
+          {
+            "pair": 3,
+            "parse": true,
+            "ms": 24.2967,
+            "plan": 22.048708,
+            "exec": 0.002292
+          },
+          {
+            "pair": 3,
+            "parse": false,
+            "ms": 2.2641,
+            "plan": 0.355999,
+            "exec": 0.0017089999999999998
+          },
+          {
+            "pair": 4,
+            "parse": false,
+            "ms": 2.2109,
+            "plan": 0.35533300000000007,
+            "exec": 0.001666
+          },
+          {
+            "pair": 4,
+            "parse": true,
+            "ms": 24.4512,
+            "plan": 22.164584,
+            "exec": 0.002874
+          },
+          {
+            "pair": 5,
+            "parse": true,
+            "ms": 25.1776,
+            "plan": 22.807874,
+            "exec": 0.0030830000000000002
+          },
+          {
+            "pair": 5,
+            "parse": false,
+            "ms": 2.3024,
+            "plan": 0.3825,
+            "exec": 0.0019199999999999998
+          },
+          {
+            "pair": 6,
+            "parse": false,
+            "ms": 2.2458,
+            "plan": 0.35375100000000004,
+            "exec": 0.002043
+          },
+          {
+            "pair": 6,
+            "parse": true,
+            "ms": 25.3104,
+            "plan": 22.982416000000004,
+            "exec": 0.002707
+          },
+          {
+            "pair": 7,
+            "parse": true,
+            "ms": 24.586,
+            "plan": 22.236541,
+            "exec": 0.002833
+          },
+          {
+            "pair": 7,
+            "parse": false,
+            "ms": 2.2543,
+            "plan": 0.35908300000000004,
+            "exec": 0.0014990000000000001
+          }
+        ]
+      },
+      {
+        "arm": "compiled",
+        "windows": [
+          78.84
+        ],
+        "idle": 76.78,
+        "writes": [
+          {
+            "statement": 16,
+            "calls": 12,
+            "rows": 4451,
+            "planMs": 25.921789999999998,
+            "execMs": 47.26945799999999,
+            "walBytes": 4536149
+          }
+        ],
+        "wallMs": 77.9365,
+        "roots": 4451,
+        "size": 400,
+        "pages": 12,
+        "bytes": 2375471,
+        "runs": [
+          {
+            "pair": 0,
+            "parse": false,
+            "ms": 2.7349,
+            "plan": 0.415377,
+            "exec": 0.0040409999999999995
+          },
+          {
+            "pair": 0,
+            "parse": true,
+            "ms": 25.7942,
+            "plan": 23.137289999999997,
+            "exec": 0.004082
+          },
+          {
+            "pair": 1,
+            "parse": true,
+            "ms": 23.9627,
+            "plan": 21.363042000000004,
+            "exec": 0.003876
+          },
+          {
+            "pair": 1,
+            "parse": false,
+            "ms": 2.6335,
+            "plan": 0.35616600000000004,
+            "exec": 0.0028760000000000005
+          },
+          {
+            "pair": 2,
+            "parse": false,
+            "ms": 2.6619,
+            "plan": 0.35779299999999997,
+            "exec": 0.003044
+          },
+          {
+            "pair": 2,
+            "parse": true,
+            "ms": 24.23,
+            "plan": 21.653458000000004,
+            "exec": 0.003542000000000001
+          },
+          {
+            "pair": 3,
+            "parse": true,
+            "ms": 23.883,
+            "plan": 21.338585,
+            "exec": 0.003376
+          },
+          {
+            "pair": 3,
+            "parse": false,
+            "ms": 2.7482,
+            "plan": 0.3565,
+            "exec": 0.0026680000000000002
+          },
+          {
+            "pair": 4,
+            "parse": false,
+            "ms": 2.6028,
+            "plan": 0.37133600000000005,
+            "exec": 0.0026669999999999997
+          },
+          {
+            "pair": 4,
+            "parse": true,
+            "ms": 24.0165,
+            "plan": 21.440415,
+            "exec": 0.003542
+          },
+          {
+            "pair": 5,
+            "parse": true,
+            "ms": 24.0375,
+            "plan": 21.494376,
+            "exec": 0.0029590000000000007
+          },
+          {
+            "pair": 5,
+            "parse": false,
+            "ms": 2.6026,
+            "plan": 0.36645900000000003,
+            "exec": 0.002916
+          },
+          {
+            "pair": 6,
+            "parse": false,
+            "ms": 2.6127,
+            "plan": 0.372668,
+            "exec": 0.003001
+          },
+          {
+            "pair": 6,
+            "parse": true,
+            "ms": 23.8427,
+            "plan": 21.304666000000005,
+            "exec": 0.0032909999999999997
+          },
+          {
+            "pair": 7,
+            "parse": true,
+            "ms": 24.4812,
+            "plan": 21.944043999999998,
+            "exec": 0.0028320000000000003
+          },
+          {
+            "pair": 7,
+            "parse": false,
+            "ms": 2.6398,
+            "plan": 0.35870699999999994,
+            "exec": 0.002918
+          }
+        ]
+      }
+    ],
+    "linuxImageId": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+    "mongoImageId": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+    "inputs": {
+      "payload_costs.py": "096a06a846e802435f344d9fb65d9444b7ecffcf8a7ff04ce4c2f6ca5077b651",
+      "PayloadProbe.cs": "962888c89836c2f1db98c58a808052dbbc5d633d4536731984955b4abd631572",
+      "fanout_profile.py": "23443fb34f19e2cea639dd19a6981bb72a1a7f1ed54a1e0323313bbda3df350e",
+      "fanout_pages.py": "e2a8644e5fb94d83c96ae40c45c65569b64413da5f48f30c79d53d8817e7667a",
+      "fanout-pages.json": "1f93eaf27c9ce10af64d3db8fbd92971dc3f109430d96459a44543361122b779",
+      "linux_phases.py": "89b0854c30b433e47ce4323cffe0fe9059cc98f8d0a0c3c76b538d0122b70a6d",
+      "LinuxPhases.cs": "7159dbd652f0ab76db5c925e2c241d91eba899691307911334495aae4cd9223c",
+      "indexed_sources.py": "bafe2c62631c2793dce32f894a83469c640a057a83941fff97a48df7744725e2",
+      "retirement.json": "dc4c95c538f9ff9f32bcb603297e91f46678d039556ac1b7fe2d27776ede5334",
+      "skew_tail.py": "faea374c4f645a9842a75bb34e4250e20439ab2600ae7f7edce2bbad0c9f2a53",
+      "client_costs.py": "9d36a2786c89eb340371b393ee4e86278f26d2accc97f10364ca2916b2c873ec",
+      "full-refresh.json": "30600280892d17ee38b01ef38fbb5a3453d59c4fdb04721d06115242c6cda74e",
+      "current-overlap.json": "237c4b9b553d547ecb7938c54875b10d42a639dbc7edae7b384b22b6a2edcd34",
+      "retirement-allocations.json": "820e11616e41d15975b62d02f64a5c067a7d2175fda60b790dd6bd8bcd8893f8",
+      "linux_spin.py": "ba7e488219373393d1a4d74edb4437d0419220600f9c84c96f0f3efb3d21daa9"
+    }
+  }
+}

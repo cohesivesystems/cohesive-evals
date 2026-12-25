@@ -1,0 +1,706 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "parent": "08cc2820f209d9a441bf48ecd062f5779caa88ff",
+    "revision": "cdf7180bf325fcb5dc68340dcdb2e91af9aec20b",
+    "executable": {
+      "conventional": "aa2b993b27f4f95021b5e1897cd0b7c5e4d48971a04464c2eac2078128be3c23",
+      "sdk": "37cfc951a40042c86041313aa890a18787dfc6062db404ec7ea2e14c9e14855e"
+    },
+    "inputs": {
+      "first_publication.py": "821ae0446d48e0f133648b16195f432c00ce4ec8fd46cccfcf43732c44aaace3",
+      "sorted-refresh.json": "76542f20407128c6ef401f4f996187de24bf4d804d1d873ff6d4eb9fabc1427e",
+      "retirement-allocations.json": "820e11616e41d15975b62d02f64a5c067a7d2175fda60b790dd6bd8bcd8893f8",
+      "current-overlap.json": "237c4b9b553d547ecb7938c54875b10d42a639dbc7edae7b384b22b6a2edcd34",
+      "client_costs.py": "9d36a2786c89eb340371b393ee4e86278f26d2accc97f10364ca2916b2c873ec",
+      "linux_spin.py": "ba7e488219373393d1a4d74edb4437d0419220600f9c84c96f0f3efb3d21daa9",
+      "skew_tail.py": "82c8042a39fec162c37af102f235e7328cd6d0640a95e17980a4f3e5c5c0743d",
+      "retirement.py": "0aba7cfc58ce8dfedf85d678d57c070e83189a02b877d8fcfaff8e443cbd1d61"
+    },
+    "runs": [
+      {
+        "shape": "flat",
+        "batch": 0,
+        "order": [
+          "conventional",
+          "cohesive",
+          "compiled"
+        ],
+        "windows": [
+          83.77
+        ],
+        "results": {
+          "conventional": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 6805.5729,
+            "allocated": 803479048,
+            "userMs": 4736.577,
+            "kernelMs": 970.332,
+            "idle": 78.33,
+            "sqlMs": 2047.861749,
+            "writeMs": 978.8923679999991,
+            "calls": 22006,
+            "rows": 1102002,
+            "wal": 91031717
+          },
+          "cohesive": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 5929.2327,
+            "allocated": 854648680,
+            "userMs": 4812.846,
+            "kernelMs": 698.728,
+            "idle": 76.82,
+            "sqlMs": 1945.563437999999,
+            "writeMs": 1299.4159999999986,
+            "calls": 26017,
+            "rows": 1307906,
+            "wal": 91062040
+          },
+          "compiled": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 6031.5779,
+            "allocated": 832886592,
+            "userMs": 4704.459,
+            "kernelMs": 771.693,
+            "idle": 71.85,
+            "sqlMs": 1937.1762959999974,
+            "writeMs": 1300.0938109999975,
+            "calls": 26017,
+            "rows": 1307906,
+            "wal": 91054447
+          }
+        }
+      },
+      {
+        "shape": "skew",
+        "batch": 0,
+        "order": [
+          "conventional",
+          "cohesive",
+          "compiled"
+        ],
+        "windows": [
+          62.55,
+          81.86
+        ],
+        "results": {
+          "conventional": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 9162.4566,
+            "allocated": 794404240,
+            "userMs": 5638.39,
+            "kernelMs": 1317.627,
+            "idle": 57.79,
+            "sqlMs": 2378.003906000005,
+            "writeMs": 1119.6429640000024,
+            "calls": 22006,
+            "rows": 1102002,
+            "wal": 90736303
+          },
+          "cohesive": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 7467.8352,
+            "allocated": 845453368,
+            "userMs": 5502.096,
+            "kernelMs": 973.204,
+            "idle": 57.16,
+            "sqlMs": 2244.755908999998,
+            "writeMs": 1483.3663629999985,
+            "calls": 26017,
+            "rows": 1296332,
+            "wal": 90766626
+          },
+          "compiled": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 7053.9174,
+            "allocated": 826934424,
+            "userMs": 5258.96,
+            "kernelMs": 901.281,
+            "idle": 59.46,
+            "sqlMs": 2218.6273509999987,
+            "writeMs": 1484.2258039999983,
+            "calls": 26017,
+            "rows": 1296332,
+            "wal": 90759033
+          }
+        }
+      },
+      {
+        "shape": "flat",
+        "batch": 1,
+        "order": [
+          "compiled",
+          "cohesive",
+          "conventional"
+        ],
+        "windows": [
+          85.09
+        ],
+        "results": {
+          "compiled": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 6007.8086,
+            "allocated": 831610872,
+            "userMs": 4812.636,
+            "kernelMs": 697.3,
+            "idle": 73.8,
+            "sqlMs": 2007.0715949999988,
+            "writeMs": 1346.2358909999984,
+            "calls": 26017,
+            "rows": 1307906,
+            "wal": 91062040
+          },
+          "cohesive": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 6314.99,
+            "allocated": 851718200,
+            "userMs": 4838.925,
+            "kernelMs": 755.57,
+            "idle": 70.09,
+            "sqlMs": 2009.1529129999979,
+            "writeMs": 1341.5955929999973,
+            "calls": 26017,
+            "rows": 1307906,
+            "wal": 91062040
+          },
+          "conventional": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 9904.6041,
+            "allocated": 798217408,
+            "userMs": 5659.511,
+            "kernelMs": 1485.439,
+            "idle": 48.14,
+            "sqlMs": 2537.2861300000027,
+            "writeMs": 1182.1562260000023,
+            "calls": 22006,
+            "rows": 1102002,
+            "wal": 91031717
+          }
+        }
+      },
+      {
+        "shape": "skew",
+        "batch": 1,
+        "order": [
+          "compiled",
+          "cohesive",
+          "conventional"
+        ],
+        "windows": [
+          87.4
+        ],
+        "results": {
+          "compiled": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 5699.49,
+            "allocated": 829435424,
+            "userMs": 4663.744,
+            "kernelMs": 675.284,
+            "idle": 77.79,
+            "sqlMs": 1863.657614999999,
+            "writeMs": 1274.7707409999987,
+            "calls": 26017,
+            "rows": 1296332,
+            "wal": 90766626
+          },
+          "cohesive": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 5755.0128,
+            "allocated": 848536288,
+            "userMs": 4760.91,
+            "kernelMs": 703.907,
+            "idle": 77.38,
+            "sqlMs": 1883.7758150000004,
+            "writeMs": 1275.4714270000002,
+            "calls": 26017,
+            "rows": 1296332,
+            "wal": 90766626
+          },
+          "conventional": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 7894.1499,
+            "allocated": 789015760,
+            "userMs": 4734.624,
+            "kernelMs": 1094.202,
+            "idle": 71.14,
+            "sqlMs": 2108.174903000001,
+            "writeMs": 996.8563879999999,
+            "calls": 22006,
+            "rows": 1102002,
+            "wal": 90736303
+          }
+        }
+      },
+      {
+        "shape": "flat",
+        "batch": 2,
+        "order": [
+          "cohesive",
+          "compiled",
+          "conventional"
+        ],
+        "windows": [
+          68.79,
+          86.18
+        ],
+        "results": {
+          "cohesive": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 5459.752,
+            "allocated": 853393032,
+            "userMs": 4791.987,
+            "kernelMs": 638.124,
+            "idle": 79.35,
+            "sqlMs": 1615.4893880000006,
+            "writeMs": 1045.3061260000009,
+            "calls": 26017,
+            "rows": 1307906,
+            "wal": 91064236
+          },
+          "compiled": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 5696.0307,
+            "allocated": 836667240,
+            "userMs": 4618.915,
+            "kernelMs": 698.074,
+            "idle": 80.3,
+            "sqlMs": 1904.2914459999981,
+            "writeMs": 1311.3595209999983,
+            "calls": 26017,
+            "rows": 1307906,
+            "wal": 91062040
+          },
+          "conventional": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 9541.6932,
+            "allocated": 795931632,
+            "userMs": 4829.731,
+            "kernelMs": 1015.919,
+            "idle": 73.21,
+            "sqlMs": 2112.2803209999993,
+            "writeMs": 994.244261,
+            "calls": 22006,
+            "rows": 1102002,
+            "wal": 91031717
+          }
+        }
+      },
+      {
+        "shape": "skew",
+        "batch": 2,
+        "order": [
+          "cohesive",
+          "compiled",
+          "conventional"
+        ],
+        "windows": [
+          77.32
+        ],
+        "results": {
+          "cohesive": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 8195.2595,
+            "allocated": 843701504,
+            "userMs": 5002.504,
+            "kernelMs": 741.699,
+            "idle": 72.92,
+            "sqlMs": 2060.949679000004,
+            "writeMs": 1388.2287640000038,
+            "calls": 26017,
+            "rows": 1296332,
+            "wal": 90766660
+          },
+          "compiled": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 6207.547,
+            "allocated": 827970392,
+            "userMs": 4527.622,
+            "kernelMs": 659.025,
+            "idle": 81.64,
+            "sqlMs": 1739.0315880000007,
+            "writeMs": 1142.2505350000001,
+            "calls": 26017,
+            "rows": 1296332,
+            "wal": 90768767
+          },
+          "conventional": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 6584.5155,
+            "allocated": 797342624,
+            "userMs": 4431.525,
+            "kernelMs": 932.646,
+            "idle": 79.1,
+            "sqlMs": 1913.5641969999986,
+            "writeMs": 917.1689809999993,
+            "calls": 22006,
+            "rows": 1102002,
+            "wal": 90736303
+          }
+        }
+      },
+      {
+        "shape": "flat",
+        "batch": 3,
+        "order": [
+          "conventional",
+          "compiled",
+          "cohesive"
+        ],
+        "windows": [
+          52.29,
+          49.44,
+          52.28,
+          52.0,
+          64.74,
+          62.21,
+          61.12,
+          72.73
+        ],
+        "results": {
+          "conventional": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 10682.6244,
+            "allocated": 795137768,
+            "userMs": 5911.483,
+            "kernelMs": 1449.134,
+            "idle": 35.69,
+            "sqlMs": 2654.8239280000034,
+            "writeMs": 1262.1542370000027,
+            "calls": 22006,
+            "rows": 1102002,
+            "wal": 91031717
+          },
+          "compiled": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 6462.73,
+            "allocated": 834346200,
+            "userMs": 4943.032,
+            "kernelMs": 831.948,
+            "idle": 65.4,
+            "sqlMs": 2032.322838999999,
+            "writeMs": 1372.992265999999,
+            "calls": 26017,
+            "rows": 1307906,
+            "wal": 91062040
+          },
+          "cohesive": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 6088.3125,
+            "allocated": 851879784,
+            "userMs": 4761.81,
+            "kernelMs": 754.96,
+            "idle": 74.81,
+            "sqlMs": 1951.4332419999978,
+            "writeMs": 1337.5948589999978,
+            "calls": 26017,
+            "rows": 1307906,
+            "wal": 91054447
+          }
+        }
+      },
+      {
+        "shape": "skew",
+        "batch": 3,
+        "order": [
+          "conventional",
+          "compiled",
+          "cohesive"
+        ],
+        "windows": [
+          75.0
+        ],
+        "results": {
+          "conventional": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 7283.4685,
+            "allocated": 794010256,
+            "userMs": 4806.13,
+            "kernelMs": 1058.598,
+            "idle": 67.55,
+            "sqlMs": 2065.098947,
+            "writeMs": 1020.3857990000004,
+            "calls": 22006,
+            "rows": 1102002,
+            "wal": 90736303
+          },
+          "compiled": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 5303.0204,
+            "allocated": 832521240,
+            "userMs": 4412.135,
+            "kernelMs": 640.674,
+            "idle": 76.62,
+            "sqlMs": 1778.585558999999,
+            "writeMs": 1230.2832689999984,
+            "calls": 26017,
+            "rows": 1296332,
+            "wal": 90766626
+          },
+          "cohesive": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 5472.9193,
+            "allocated": 848312784,
+            "userMs": 4422.279,
+            "kernelMs": 657.026,
+            "idle": 71.11,
+            "sqlMs": 1809.8796860000002,
+            "writeMs": 1244.1241850000001,
+            "calls": 26017,
+            "rows": 1296332,
+            "wal": 90759033
+          }
+        }
+      },
+      {
+        "shape": "flat",
+        "batch": 4,
+        "order": [
+          "compiled",
+          "conventional",
+          "cohesive"
+        ],
+        "windows": [
+          70.64
+        ],
+        "results": {
+          "compiled": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 5813.6945,
+            "allocated": 834308528,
+            "userMs": 4805.98,
+            "kernelMs": 651.424,
+            "idle": 69.73,
+            "sqlMs": 1887.3116720000005,
+            "writeMs": 1293.71722,
+            "calls": 26017,
+            "rows": 1307906,
+            "wal": 91062040
+          },
+          "conventional": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 6121.6352,
+            "allocated": 801911920,
+            "userMs": 4202.949,
+            "kernelMs": 936.146,
+            "idle": 78.88,
+            "sqlMs": 1847.5911030000004,
+            "writeMs": 886.8255519999998,
+            "calls": 22006,
+            "rows": 1102002,
+            "wal": 91031717
+          },
+          "cohesive": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 5426.1057,
+            "allocated": 855126880,
+            "userMs": 4533.776,
+            "kernelMs": 606.592,
+            "idle": 79.36,
+            "sqlMs": 1756.195337999998,
+            "writeMs": 1216.547699999998,
+            "calls": 26017,
+            "rows": 1307906,
+            "wal": 91054447
+          }
+        }
+      },
+      {
+        "shape": "skew",
+        "batch": 4,
+        "order": [
+          "compiled",
+          "conventional",
+          "cohesive"
+        ],
+        "windows": [
+          89.49
+        ],
+        "results": {
+          "compiled": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 5368.8278,
+            "allocated": 831902192,
+            "userMs": 4544.427,
+            "kernelMs": 633.846,
+            "idle": 78.46,
+            "sqlMs": 1756.0957199999993,
+            "writeMs": 1220.5827509999995,
+            "calls": 26017,
+            "rows": 1296332,
+            "wal": 90766626
+          },
+          "conventional": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 6197.206,
+            "allocated": 795955688,
+            "userMs": 4414.8,
+            "kernelMs": 921.137,
+            "idle": 78.99,
+            "sqlMs": 1839.5025710000011,
+            "writeMs": 875.1243620000012,
+            "calls": 22006,
+            "rows": 1102002,
+            "wal": 90736303
+          },
+          "cohesive": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 5198.3518,
+            "allocated": 848772688,
+            "userMs": 4384.797,
+            "kernelMs": 619.181,
+            "idle": 80.82,
+            "sqlMs": 1723.1975150000012,
+            "writeMs": 1194.3554970000014,
+            "calls": 26017,
+            "rows": 1296332,
+            "wal": 90759033
+          }
+        }
+      },
+      {
+        "shape": "flat",
+        "batch": 5,
+        "order": [
+          "cohesive",
+          "conventional",
+          "compiled"
+        ],
+        "windows": [
+          89.62
+        ],
+        "results": {
+          "cohesive": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 5263.4327,
+            "allocated": 853360288,
+            "userMs": 4414.138,
+            "kernelMs": 663.111,
+            "idle": 79.34,
+            "sqlMs": 1742.6700850000016,
+            "writeMs": 1209.6954860000014,
+            "calls": 26017,
+            "rows": 1307906,
+            "wal": 91063299
+          },
+          "conventional": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 6201.6092,
+            "allocated": 803876632,
+            "userMs": 4485.22,
+            "kernelMs": 955.709,
+            "idle": 79.72,
+            "sqlMs": 1848.3577690000006,
+            "writeMs": 882.8778020000004,
+            "calls": 22006,
+            "rows": 1102002,
+            "wal": 91031717
+          },
+          "compiled": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 5690.4168,
+            "allocated": 832781728,
+            "userMs": 4465.786,
+            "kernelMs": 693.194,
+            "idle": 75.22,
+            "sqlMs": 1870.287798000006,
+            "writeMs": 1292.7600060000057,
+            "calls": 26017,
+            "rows": 1307906,
+            "wal": 91054481
+          }
+        }
+      },
+      {
+        "shape": "skew",
+        "batch": 5,
+        "order": [
+          "cohesive",
+          "conventional",
+          "compiled"
+        ],
+        "windows": [
+          94.75
+        ],
+        "results": {
+          "cohesive": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 5635.5629,
+            "allocated": 848117696,
+            "userMs": 4618.185,
+            "kernelMs": 659.074,
+            "idle": 79.57,
+            "sqlMs": 1839.679645000001,
+            "writeMs": 1265.3985600000012,
+            "calls": 26017,
+            "rows": 1296332,
+            "wal": 90766626
+          },
+          "conventional": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 6318.7399,
+            "allocated": 793451352,
+            "userMs": 4387.281,
+            "kernelMs": 971.504,
+            "idle": 83.66,
+            "sqlMs": 1877.4046589999994,
+            "writeMs": 896.7950260000007,
+            "calls": 22006,
+            "rows": 1102002,
+            "wal": 90736303
+          },
+          "compiled": {
+            "mode": "rebuild",
+            "roots": 100000,
+            "ms": 5276.7701,
+            "allocated": 834362560,
+            "userMs": 4413.941,
+            "kernelMs": 626.096,
+            "idle": 84.87,
+            "sqlMs": 1768.1330049999967,
+            "writeMs": 1219.3967469999968,
+            "calls": 26017,
+            "rows": 1296332,
+            "wal": 90759033
+          }
+        }
+      }
+    ]
+  }
+}
