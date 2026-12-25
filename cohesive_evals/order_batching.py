@@ -746,6 +746,21 @@ WIDTH = replace(
         "width/ExchangeProbe.cs",
     ),
 )
+VARIABLE = replace(
+    WIDTH,
+    folder="width/foreach",
+    revision="ea078d04fdbe89db8893278ba47adde390170e3d",
+    two_line=order_multi.Schedule.VARIABLE,
+    trials=("first",),
+    grouped_updates=True,
+    ordered_limit=32,
+    sources=(
+        *(source for source in WIDTH.sources if source != "width/Processes.cs"),
+        "width/limit/Conflict.cs",
+        "width/foreach/PlaceBasket.cs",
+    ),
+    overlays=(*WIDTH.overlays, "width/foreach/variable.patch"),
+)
 PLANNER_BASE = replace(WIDTH, folder="width/before", trials=(*TRIALS, "fourth"))
 PLANNER = replace(
     PLANNER_BASE,
@@ -864,6 +879,16 @@ GROUPED_WARM = replace(
     GROUPED_TAIL,
     folder=f"{GROUPED_TAIL.folder}/warm",
     overlays=(*GROUPED_TAIL.overlays, f"{GROUPED_TAIL.folder}/warm/warm.patch"),
+)
+FOREACH = replace(
+    GROUPED_WARM,
+    revision="2e97007924039af147a774027a8554372fcf9c99",
+    folder="width/foreach/mixed",
+    two_line=order_multi.Schedule.FOREACH,
+    strategies={"fixed": "Fixed size", "foreach": "Variable size"},
+    trials=(*GROUPED_WARM.trials, "seventh", "eighth"),
+    sources=(*GROUPED_WARM.sources, "width/foreach/PlaceBasket.cs"),
+    overlays=(*GROUPED_WARM.overlays, "width/foreach/mixed/compare.patch"),
 )
 WRITE_DISPATCH = replace(
     BATCH_LIMIT,
@@ -1040,6 +1065,7 @@ STUDIES = {
     "write-dispatch": WRITE_DISPATCH,
     "limit-control": LIMIT_CONTROL,
     "batch-limit": BATCH_LIMIT,
+    "variable-baskets": VARIABLE,
     "mixed-width": MIXED_WIDTH,
     "arrivals": ARRIVALS,
     "shared-stock": SHARED_STOCK,
@@ -1055,6 +1081,7 @@ STUDIES = {
     "rejections-after": GROUPED,
     "grouped-tail": GROUPED_TAIL,
     "grouped-warm": GROUPED_WARM,
+    "foreach-mixed": FOREACH,
     "quantity-reverse": QUANTITY_REVERSE,
     "fairness-tempo": TEMPO,
     "flow-reverse": FLOW_REVERSE,
@@ -1975,6 +2002,8 @@ def verified_inputs(probe, folder, study):
 def saturation_report(probe, folder, study):
     """Discard large read arrays between trials after checking all calls and clocks."""
     trials, inputs = trial_stream(probe, folder, study)
+    if study is FOREACH:
+        return order_tail.foreach_summary(trials, study)
     if study is GROUPED_TAIL or study is GROUPED_WARM:
         return order_tail.summary(trials, study, sustained=study is GROUPED_WARM)
     if study.two_line == order_multi.Schedule.PRESSURE:
@@ -2012,6 +2041,8 @@ def summarize(probe, folder, expanded, study=CREATIONS):
     if study.two_line and study.two_line.rates:
         return saturation_report(probe, folder, study)
     trials, inputs = verified_inputs(probe, folder, study)
+    if study is VARIABLE:
+        return order_width.variable_summary(trials, study)
     if study is WRITE_DISPATCH:
         return order_width.dispatch_summary(trials, study)
     if study.two_line and study.two_line.mixed_width:

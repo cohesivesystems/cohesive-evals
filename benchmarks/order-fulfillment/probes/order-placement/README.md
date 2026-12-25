@@ -1,5 +1,63 @@
 # Native order placement
 
+## Sustained mixed traffic with foreach and fixed processes
+
+**At 20,000 calls/s both processes kept pace in all eight databases.** Order p99 was about 6 ms for either process, with four wins apiece. The repeatable cost of `foreach` was allocation, up 5.3% per mixed call. At 32,000 offered calls/s both fell behind. The variable process completed 1.3% fewer calls/s in the middle of the window and accumulated a larger queue.
+
+| Offered calls/s | Process | Completed calls/s | All calls p99 | Order p99 | Read p99 | Bytes/call | Client CPU µs/call |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 20,000 | Fixed | 19,999 | 3.98 ms | 6.05 ms | 2.81 ms | 6,904 | 139.1 |
+| 20,000 | Foreach | 20,000 | 3.99 ms | 6.01 ms | 2.69 ms | 7,283 | 139.3 |
+| 32,000 | Fixed | 27,272 | 2.666 s | 2.668 s | 2.666 s | 7,506 | 177.2 |
+| 32,000 | Foreach | 26,986 | 2.788 s | 2.789 s | 2.788 s | 7,895 | 179.0 |
+
+The table reports medians for each implementation. The [paired results](width/foreach/mixed/validated/summary.json) take the median of eight within-database ratios, so percentages can differ from dividing the table values. All p99s start at the original deadline and include delayed launches. Order p99 includes placements and stockouts. The mixed p99 ranks all individual calls together.
+
+- **20,000 offered.** Paired throughput changed by less than 0.01%, mixed p99 by −1.0% and order p99 by +0.1%. Order p99 varied from 5.61 to 9.03 ms for fixed processes and 5.68 to 9.63 ms for `foreach`. The paired change at each of 2, 5, 10 and 15 items was within 0.6%. This rate caps the comparison at the offered load.
+- **32,000 offered.** Neither kept pace in any trial. Foreach throughput was lower in all eight pairs. With the final drain included the paired difference was −0.85%. Both mixed and order p99 increased 5.8% in the paired comparison, with seven increases in eight databases. The median unfinished queue at the last deadline was 69,812 fixed and 74,418 variable. Order launch delay alone reached 2.22 and 2.46 seconds at p99. These are overload results for a 16-second offer. They do not establish a sustainable maximum or a per-order execution penalty of that magnitude.
+- **Allocations.** Foreach used more bytes in all 16 pairs, a paired median increase of 365 bytes per call at 20,000 (+5.3%) and 384 at 32,000 (+5.1%). The counter covers the entire mixed client workload including the shared reader. It cannot attribute individual allocations to placement.
+
+### What was timed
+
+The [driver](width/foreach/mixed/compare.patch) compares one [variable binding](width/foreach/PlaceBasket.cs) against the existing per-size typed bindings on [SDK 2e970079](https://github.com/cohesivesystems/cohesive/commit/2e97007924039af147a774027a8554372fcf9c99). Both use the same executable, grouped atomic writes, SDK inventory reader and 12-connection pool. Both input representations and the per-request binding selection are prepared before timing. Conversion to observation values, execution and outcome checks are timed. The detailed trace and wire checks run separately.
+
+Eight fresh databases and client processes each ran both rates and implementations, balancing rate and implementation order twice. Each combination had two warmups of 8,192 order attempts apiece. Timed windows used the same absolute deadlines, 90% inventory reads and 10% order attempts. Every group of eight buyers shuffled two baskets each of 2, 5, 10 and 15 items and contested one or both scarce SKUs first. The replay checked 11,980,800 reads and 1,331,200 attempts (575,888 placements and 755,312 stockouts). The separate preflight also covered eight items, last-line stockouts, outbox conflicts and transition order. Both processes used four PostgreSQL exchanges including commit at two items and five at 5, 8, 10 and 15 items across 2,560 recorded wire samples.
+
+Throughput counts completions in the middle 12.8 seconds. The existing pace check requires at least 98% of that interval’s arrivals completed by count in the interval and at most 2% of total calls outstanding at the final deadline. The driver limits outstanding launches to 8,192 and preserves all delayed requests. The client and PostgreSQL ran on separate CPU sets in the dedicated Linux VM on the Mac. One [excluded trial](width/foreach/mixed/excluded.json) exceeded the predeclared host CPU limits and was repeated at the same index. No timing or allocation result determined inclusion.
+
+Replay the [archive](width/foreach/mixed/validated) with Python 3.13. Fresh collection uses the dedicated Podman VM and `COHESIVE_BENCH_VM_PID` setup below with `--sdk /path/to/cohesive --work /path/to/new-directory`.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study foreach-mixed
+```
+
+## Variable-size baskets with one atomic process
+
+[PlaceBasket.cs](width/foreach/PlaceBasket.cs) uses one `foreach` for stock debits and a second for reservations. It submits the header between the loops and enqueues one event at the end. [SDK ea078d04](https://github.com/cohesivesystems/cohesive/pull/1186) builds a single finite graph with a branch for each permitted length. The declared bound is 16. The [fixture](width/foreach/variable.patch) replaces the fixed input records and per-size process types. Existing measurements keep their original sources and pins.
+
+One binding handled all 16 nonempty lengths in the correctness checks. For each length and each of Cohesive, EF Core and Npgsql, the fixture checked a successful order, insufficient stock on the final line and a conflict on the final outbox key. It verified the database state including the other tenant after each attempt. For Cohesive the fixture also checked the selected branch, transition identities, order, results and terminal trace. A successful 16-line order has 34 completed operations.
+
+The [wire study](width/foreach/validated/summary.json) used separate single-connection pools, eight warmups and 32 recorded placements per implementation and length. It checked 1,536 orders against expected PostgreSQL command tags and synchronization boundaries. The counts include commit.
+
+| Basket size | Cohesive | EF Core | Raw Npgsql |
+| --- | ---: | ---: | ---: |
+| 1 | 3 | 3 | 3 |
+| 2 | 4 | 4 | 4 |
+| 3 | 5 | 5 | 5 |
+| 5 | 5 | 7 | 7 |
+| 10 | 5 | 12 | 12 |
+| 16 | 5 | 18 | 18 |
+
+Cohesive used five exchanges for every length from 3 through 16. The grouped route starts at four lines. The controls use one inventory exchange per line followed by creation and commit. This single native trial checks semantics and physical batching. It does not measure sustained throughput or tail latency. The SDK tests separately cover empty and oversized arrays. An empty array skips the loops and still executes surrounding transitions, so callers that prohibit empty orders need a domain rule.
+
+Replay with Python 3.13. To collect again, append `--sdk /path/to/cohesive --work /path/to/new-directory` with Docker running.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study variable-baskets
+```
+
 ## Does grouped placement still have a p99 penalty?
 
 **A short warmup left real first-pass bursts. The comparison with raw Npgsql reversed after longer warmups.** The SDK stayed at [d1b21cf3](https://github.com/cohesivesystems/cohesive/commit/d1b21cf38538e03a02ef7e9fd41ebab41a356621) throughout. No change to atomicity, batching or execution evidence was needed.

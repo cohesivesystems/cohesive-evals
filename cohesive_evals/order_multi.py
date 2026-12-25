@@ -83,6 +83,7 @@ class Schedule(Enum):
     WIDTH = auto()
     WIDTH_ORDERED = auto()
     BATCH_LIMIT = auto()
+    VARIABLE = auto()
     MIXED_WIDTH = auto()
     ARRIVALS = auto()
     SHARED_STOCK = auto()
@@ -93,11 +94,17 @@ class Schedule(Enum):
     NARROW = auto()
     UPPER = auto()
     PRESSURE = auto()
+    FOREACH = auto()
 
     @property
     def quiet_host(self):
         """Require physical CPU checks for the adjacent grids and connection profile."""
-        return self in (Schedule.NARROW, Schedule.UPPER, Schedule.PRESSURE)
+        return self in (
+            Schedule.NARROW,
+            Schedule.UPPER,
+            Schedule.PRESSURE,
+            Schedule.FOREACH,
+        )
 
     @property
     def isolated(self):
@@ -115,6 +122,8 @@ class Schedule(Enum):
             return NARROW_RATES
         if self == Schedule.PRESSURE:
             return {"20000cps-first": 20000}
+        if self == Schedule.FOREACH:
+            return {"20000cps-first": 20000, "32000cps-first": 32000}
         if self == Schedule.UPPER:
             return UPPER_RATES
         if self == Schedule.ISOLATED:
@@ -148,6 +157,8 @@ class Schedule(Enum):
         """Return lock counts in the native driver's rotation order for each width study."""
         if self.mixed_width:
             return (2, 5, 8, 10, 15)
+        if self == Schedule.VARIABLE:
+            return tuple(range(1, 17))
         if self == Schedule.BATCH_LIMIT:
             return LIMIT_WIDTHS
         if self in (Schedule.WIDTH, Schedule.WIDTH_ORDERED):

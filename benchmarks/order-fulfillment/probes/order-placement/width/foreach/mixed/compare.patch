@@ -1,0 +1,247 @@
+--- a/BasketMix.cs
++++ b/BasketMix.cs
+@@ -5,5 +5,5 @@
+ readonly record struct BasketMix(bool First, int Rate, int[] Sizes, long[] TargetNs, int[] Needs)
+ {
+-    internal static readonly int[] Rates = [20000];
++    internal static readonly int[] Rates = [20000, 32000];
+     const int ReadsPerOrder = 9;
+
+--- a/Baskets.cs
++++ b/Baskets.cs
+@@ -25,5 +25,9 @@
+ }
+
+-sealed record Basket(Request Header, Request[] Lines, object Payload)
++sealed record Basket(Request Header, Request[] Lines);
++
++// Keep both representations resident. Neither input construction nor fixture
++// metadata is part of conversion to the process input inside Place.
++sealed record Attempt(Request Header, Request[] Lines, object Payload, Basket Variable)
+ {
+     // Only these operations can reject for insufficient inventory.
+@@ -31,5 +35,5 @@
+     internal required int LastScarce { get; init; }
+
+-    internal static Basket Create(int i, int count, int width, bool shared, BasketMix? mix = null)
++    internal static Attempt Create(int i, int count, int width, bool shared, BasketMix? mix = null)
+     {
+         string id = $"o{i}";
+@@ -77,5 +81,5 @@
+             _ => throw new ArgumentOutOfRangeException(nameof(width))
+         };
+-        return new(header, lines, payload) { FirstScarce = first + 1, LastScarce = first + scarce };
++        return new(header, lines, payload, new Basket(header, lines)) { FirstScarce = first + 1, LastScarce = first + scarce };
+     }
+ }
+@@ -86,21 +90,22 @@
+     internal List<string>? TraceOrder { get; set; }
+     internal string[]? DefinitionOrder { get; set; }
+-    internal abstract Task<bool> Place(Basket input, bool inspect = false);
++    internal abstract Task<bool> Place(Attempt input, bool inspect = false);
+
+     internal static BasketStore Create(NpgsqlDataSource db, string arm, int width) => arm switch
+     {
+-        "sdk" => width switch
+-        {
+-            13 => new AtomicStore<Items13>(db, new Place13(), width),
+-            14 => new AtomicStore<Items14>(db, new Place14(), width),
+-            15 => new AtomicStore<Items15>(db, new Place15(), width),
+-            16 => new AtomicStore<Items16>(db, new Place16(), width),
+-            2 => new AtomicStore<Items2>(db, new Place2(), width),
+-            5 => new AtomicStore<Items5>(db, new Place5(), width),
+-            6 => new AtomicStore<Items6>(db, new Place6(), width),
+-            7 => new AtomicStore<Items7>(db, new Place7(), width),
+-            8 => new AtomicStore<Items8>(db, new Place8(), width),
+-            9 => new AtomicStore<Items9>(db, new Place9(), width),
+-            10 => new AtomicStore<Items10>(db, new Place10(), width),
++        "foreach" => new AtomicStore<Basket>(db, new PlaceBasket()),
++        "fixed" => width switch
++        {
++            13 => new AtomicStore<Items13>(db, new Place13()),
++            14 => new AtomicStore<Items14>(db, new Place14()),
++            15 => new AtomicStore<Items15>(db, new Place15()),
++            16 => new AtomicStore<Items16>(db, new Place16()),
++            2 => new AtomicStore<Items2>(db, new Place2()),
++            5 => new AtomicStore<Items5>(db, new Place5()),
++            6 => new AtomicStore<Items6>(db, new Place6()),
++            7 => new AtomicStore<Items7>(db, new Place7()),
++            8 => new AtomicStore<Items8>(db, new Place8()),
++            9 => new AtomicStore<Items9>(db, new Place9()),
++            10 => new AtomicStore<Items10>(db, new Place10()),
+             _ => throw new ArgumentOutOfRangeException(nameof(width))
+         },
+@@ -115,10 +120,8 @@
+     readonly ProcessModel<T, bool> model;
+     readonly EphemeralProcessExecutor executor;
+-    readonly int width;
+-
+-    internal AtomicStore(NpgsqlDataSource db, ProcessModel<T, bool> model, int width)
++
++    internal AtomicStore(NpgsqlDataSource db, ProcessModel<T, bool> model)
+     {
+         this.model = model;
+-        this.width = width;
+         var storage = SdkStore.BindStorage(db);
+         executor = EphemeralProcessExecutor.BindAtomic(storage.BindAtomic(model.Definition,
+@@ -128,10 +131,17 @@
+     }
+
+-    internal override async Task<bool> Place(Basket input, bool inspect = false)
+-    {
++    internal override async Task<bool> Place(Attempt input, bool inspect = false)
++    {
++        int width = input.Lines.Length;
++        if (inspect)
++        {
++            TraceOrder = null;
++            DefinitionOrder = null;
++        }
+         var id = input.Header.Id;
++        object payload = typeof(T) == typeof(Basket) ? input.Variable : input.Payload;
+         var result = await executor.ExecuteAtomicAsync(OperationContext.Create(),
+             new(new(id), new("attempt-0")),
+-            PortableValue.Concrete(model.Definition.Definition.Input, ObservationValue.FromObject(input.Payload)),
++            PortableValue.Concrete(model.Definition.Definition.Input, ObservationValue.FromObject(payload)),
+             new(new("shop", "local"), new(id),
+                 new(InteractionDurabilityDemand.ActivationLocal, InteractionVisibilityDemand.ActivationLocal), model.Provenance),
+@@ -165,6 +175,17 @@
+         if (inspect)
+         {
+-            DefinitionOrder = executor.Plan.Definition.Nodes.OfType<InvokeTransitionProcessNode>()
+-                .Select(node => node.Id.Value).ToArray();
++            var plan = executor.Plan;
++            var next = plan.Definition.Entry;
++            if (typeof(T) == typeof(Basket))
++                next = ((MatchProcessNode)plan.GetNode(next)).Cases[width].Next.Target;
++            var selected = new List<string>();
++            while (plan.GetNode(next) is InvokeTransitionProcessNode step)
++            {
++                selected.Add(step.Id.Value);
++                next = step.Continuation.Edge.Target;
++            }
++            if (plan.GetNode(next) is not ReturnProcessNode)
++                throw new InvalidDataException("Basket has no successful return");
++            DefinitionOrder = selected.Order(StringComparer.Ordinal).ToArray();
+             TraceOrder = [];
+             var expected = Enumerable.Repeat(Take.Reference, width).Append(Submit.Reference)
+@@ -182,5 +203,5 @@
+                     throw new InvalidDataException("Unexpected transition order");
+             }
+-            if (n != expected.Length || trace[trace.Count - 1].Kind != ProcessTraceEventKind.TerminalReached)
++            if (!TraceOrder.SequenceEqual(selected) || n != expected.Length || trace[trace.Count - 1].Kind != ProcessTraceEventKind.TerminalReached)
+                 throw new InvalidDataException("Incomplete trace");
+         }
+@@ -194,5 +215,5 @@
+         new DbContextOptionsBuilder<PlacementContext>().UseNpgsql(db).Options, poolSize: RunPairs.Clients);
+
+-    internal override async Task<bool> Place(Basket input, bool inspect = false)
++    internal override async Task<bool> Place(Attempt input, bool inspect = false)
+     {
+         await using var ctx = contexts.CreateDbContext();
+@@ -235,5 +256,5 @@
+     readonly string inserts = Inserts(width);
+
+-    internal override async Task<bool> Place(Basket input, bool inspect = false)
++    internal override async Task<bool> Place(Attempt input, bool inspect = false)
+     {
+         await using var connection = await db.OpenConnectionAsync();
+--- a/Conflict.cs
++++ b/Conflict.cs
+@@ -18,8 +18,8 @@
+         try
+         {
+-            await store.Place(Basket.Create(0, 1, width, false), true);
++            await store.Place(Attempt.Create(0, 1, width, false), true);
+             throw new InvalidDataException("Expected a conflict at the outbox key");
+         }
+-        catch (OutboxConflict conflict) when (arm == "sdk")
++        catch (OutboxConflict conflict) when (arm is "fixed" or "foreach")
+         {
+             failure = "processes.atomic.conflict";
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -51,5 +51,5 @@
+     internal const int Clients = 8;
+     static readonly int[] Widths = [2, 5, 8, 10, 15];
+-    static readonly string[] Arms = ["sdk", "ef", "csharp"];
++    static readonly string[] Arms = ["fixed", "foreach"];
+
+     static async Task<object> Batch(NpgsqlDataSource db, Dictionary<(string, int), BasketStore> stores,
+@@ -58,5 +58,5 @@
+         await Fixture.SeedMix(db, count, mix.Stock);
+         var inputs = Enumerable.Range(0, count).Select(i =>
+-            Basket.Create(i, count, mix.Sizes[i], false, mix)).ToArray();
++            Attempt.Create(i, count, mix.Sizes[i], false, mix)).ToArray();
+         var writers = inputs.Select(input => stores[(arm, input.Lines.Length)]).ToArray();
+         var placed = new bool[count];
+@@ -178,5 +178,5 @@
+         for (int i = 0; i < warm + count; ++i)
+         {
+-            var input = Basket.Create(i, warm + count, width, false);
++            var input = Attempt.Create(i, warm + count, width, false);
+             if (i >= warm) probe.Start();
+             long sent = Stopwatch.GetTimestamp();
+@@ -192,11 +192,11 @@
+     {
+         int trial = int.Parse(args[1]);
+-        // Repeat just the first pass on a fresh database with sustained warmups.
++        // Cross rate order with implementation order in each four-database rotation.
+         try
+         {
+-            var blocks = new[] { await Block(args, trial, 12, false, true, trial >= 3) };
++            var blocks = new[] { await Block(args, trial, 12, false, true, trial % 4 >= 2) };
+             JsonSerializer.Serialize(Console.OpenStandardOutput(), new
+             {
+-                trial, strategies = new { sdk = "Ordered", ef = "EF Core", csharp = "Npgsql" }, blocks
++                trial, strategies = new { @fixed = "Fixed size", @foreach = "Variable size" }, blocks
+             });
+         }
+@@ -222,10 +222,6 @@
+         var stores = new Dictionary<(string, int), BasketStore>();
+         // All point reads share the twelve connections used for placements.
+-        var readers = new Dictionary<string, IStore>
+-        {
+-            ["sdk"] = new SdkStore(db, primaryKeys: true),
+-            ["ef"] = new EfStore(db, domain: true),
+-            ["csharp"] = new ConventionalStore(db)
+-        };
++        var reader = new SdkStore(db, primaryKeys: true);
++        var variable = new AtomicStore<Basket>(db, new PlaceBasket());
+         var conflicts = new List<object>();
+         var checks = new List<object>();
+@@ -236,10 +232,11 @@
+             foreach (string arm in Arms)
+             {
+-                var store = stores[(arm, width)] = BasketStore.Create(db, arm, width);
++                var store = stores[(arm, width)] = arm == "foreach"
++                    ? variable : BasketStore.Create(db, arm, width);
+                 conflicts.Add(await Fixture.CheckConflict(db, store, arm, width));
+                 foreach (bool reject in new[] { true, false })
+                 {
+                     await Fixture.Seed(db, width, 1, false, reject);
+-                    bool placed = await store.Place(Basket.Create(0, 1, width, false), true);
++                    bool placed = await store.Place(Attempt.Create(0, 1, width, false), true);
+                     if (placed == reject) throw new InvalidDataException("Wrong final-lock outcome");
+                     await Fixture.VerifyWide(db, width, 1, false, reject);
+@@ -256,5 +253,5 @@
+                 int attempts = round < 0 ? warmCount : BasketMix.Rates[index] * seconds / 10;
+                 var mix = BasketMix.For(index, trial, round, attempts);
+-                // Each arm runs in each position once per rate across three trials.
++                // Reverse execution order between rates and between database pairs.
+                 for (int j = 0; j < Arms.Length; ++j)
+                 {
+@@ -263,5 +260,5 @@
+                     string arm = Arms[(round + trial + index + direction * position + 6) % Arms.Length];
+                     if (round >= 0) Console.Error.WriteLine($"Trial {trial}, {size}, trace={traced}, {arm}, {mix.Name}");
+-                    var row = await Batch(db, stores, arm, mix, attempts, round, readers[arm], trial, traced);
++                    var row = await Batch(db, stores, arm, mix, attempts, round, reader, trial, traced);
+                     if (round >= 0) samples.Add(row);
+                 }
+@@ -274,5 +271,5 @@
+             {
+                 trial, traced, reverse, seconds, rounds, warmups, warmCount, clients = Clients, pool = options.MaxPoolSize, frequency = Stopwatch.Frequency,
+-                strategies = new { sdk = "Ordered", ef = "EF Core", csharp = "Npgsql" },
++                strategies = new { @fixed = "Fixed size", @foreach = "Variable size" },
+                 conflicts, checks, samples, profiles
+             };

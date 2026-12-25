@@ -1,4 +1,4 @@
-"""Check the grouped-update order latency crossover without treating calls as replicates."""
+"""Compare paired sustained traffic windows without treating calls as replicates."""
 
 from math import comb, sqrt
 from statistics import median
@@ -99,10 +99,10 @@ def details(row):
     }
 
 
-def paired(windows, metric, *, passes=2):
+def paired(windows, metric, *, passes=2, candidate="sdk", baseline="csharp"):
     """Compare matched windows and collapse both orders per database before the sign test."""
-    left = [window["sdk"][metric] for window in windows]
-    right = [window["csharp"][metric] for window in windows]
+    left = [window[candidate][metric] for window in windows]
+    right = [window[baseline][metric] for window in windows]
     result = compare(left, right)
     # Use the two-pass geometric mean so an order effect and its reciprocal cancel.
     if passes == 1:
@@ -203,4 +203,113 @@ def summary(trials, study, *, sustained=False):
             }
             for arm in study.strategies
         },
+    }
+
+
+def basket_latencies(row):
+    """Keep original deadlines for the combined p99 and for each order width."""
+    if row["commands"] is not None or not 0 <= row["pauseNs"] <= row["elapsed"]:
+        raise ValueError("Unexpected tracing or invalid GC pause")
+    sizes = {}
+    elapsed = []
+    for target, start, ticks, keys in zip(
+        row["targets"], row["starts"], row["ticks"], row["keys"], strict=True
+    ):
+        latency = start - target + ticks
+        sizes.setdefault(str(len(keys)), []).append(latency)
+        elapsed.append(latency)
+    reads = row["reads"]
+    elapsed.extend(
+        start - target + ticks
+        for start, target, ticks in zip(
+            reads["starts"], reads["targets"], reads["ticks"], strict=True
+        )
+    )
+    return {
+        "mixedP99Us": percentile(elapsed) / 1000,
+        "orderP99ByWidthUs": {k: percentile(v) / 1000 for k, v in sizes.items()},
+    }
+
+
+def foreach_case(windows, arms):
+    """Pair equal offers within each fresh database. Report pace separately from speed."""
+    metrics = (
+        "windowCallsPerSecond",
+        "callsPerSecond",
+        "ordersPerSecond",
+        "mixedP99Us",
+        "p99ScheduledUs",
+        "readScheduledP99Us",
+        "cpuUsPerCall",
+        "bytesPerCall",
+    )
+    comparisons = {}
+    for key in metrics:
+        stats = paired(windows, key, passes=1, candidate="foreach", baseline="fixed")
+        stats["lower"] = stats.pop("faster")
+        stats["higher"] = sum(r > 1 for r in stats["databaseRatios"])
+        comparisons[key] = stats
+    return {
+        "windows": windows,
+        "foreachVsFixed": comparisons,
+        "arms": {
+            arm: {
+                "passes": sum(w[arm]["keptPace"] for w in windows),
+                "medians": {
+                    key: median(w[arm][key] for w in windows)
+                    for key in (*metrics, "unfinished", "drainMs")
+                },
+                "orderP99ByWidthUs": {
+                    width: median(w[arm]["orderP99ByWidthUs"][width] for w in windows)
+                    for width in windows[0][arm]["bySize"]
+                },
+            }
+            for arm in arms
+        },
+    }
+
+
+def foreach_summary(trials, study):
+    """Verify both rate and process rotations, outcomes, clocks and PostgreSQL exchanges."""
+    resources = {}
+    profiles = {}
+    cases = {key: [] for key in study.two_line.rates}
+    totals = {"reads": 0, "placed": 0, "rejected": 0}
+    warm_count = 8192
+    for index, (name, data) in enumerate(trials):
+        if data["trial"] != index or data["strategies"] != study.strategies:
+            raise ValueError("Variable basket trial mismatch")
+        resources[name] = order_isolation.verified(data["resources"], quiet=True)
+        (block,) = data["blocks"]
+        reverse = index % 4 >= 2
+        if block["reverse"] is not reverse:
+            raise ValueError("Unexpected process rotation")
+        order_pool.verify_block(block, "plain12")
+        for case, batch in order_width.checked(
+            block,
+            index,
+            study,
+            pool=12,
+            reverse=reverse,
+            warm_count=warm_count,
+            diagnostic=basket_latencies,
+        ):
+            for stats in batch.values():
+                # These per-attempt ratios include the nine reads. Keep only
+                # the cost per mixed call to avoid attributing reads to orders.
+                del stats["bytes"], stats["cpuUs"]
+                for key in totals:
+                    totals[key] += stats[key]
+            cases[case].append({"database": name, "order": list(batch), **batch})
+        del block["samples"]
+        profiles[name] = block
+    return {
+        "sdk": study.revision,
+        "ordersPerWarmup": warm_count,
+        "seconds": order_saturation.SECONDS,
+        "resources": resources,
+        "wire": order_width.profile(profiles, study),
+        "attempts": totals["placed"] + totals["rejected"],
+        **totals,
+        "cases": {k: foreach_case(v, study.strategies) for k, v in cases.items()},
     }
