@@ -1,0 +1,18 @@
+{
+  "source": "matched-01/cohesive",
+  "patchSha256": "d80f732a5c21007fe4ae5e8487f1c056fe68c30b7ee58b3f3022a04096bc6828",
+  "result": {
+    "kind": "passed",
+    "command": [
+      "dotnet",
+      "run",
+      "--no-build",
+      "--project",
+      "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+      "--",
+      "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+    ],
+    "exitCode": 0,
+    "output": "before-admission-commit passed (2.0s from kill through replay).\nafter-admission-commit passed (2.0s from kill through replay).\nbefore-dispatch passed (1.8s from kill through replay).\nafter-reserve passed (1.7s from kill through replay).\nafter-submit passed (1.8s from kill through replay).\nafter-reservation passed (1.7s from kill through replay).\nafter-release passed (1.7s from kill through replay).\nbefore-result-commit passed (1.5s from kill through replay).\nTerminal failure persistence and subsequent order passed.\nHTTP contract, concurrent duplicate admission, and retained outcomes passed.\nThe 1,000-identity limit and opaque duplicate keys survived restart.\nFulfillment recovery tests passed.\n"
+  }
+}

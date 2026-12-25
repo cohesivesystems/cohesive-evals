@@ -1,0 +1,95 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
+@@ -22,4 +22,58 @@
+     public static PlacementSpans? Current;
+     public static string Mode = "sdk";
++    // Three serial creations. Submitted can race Received on another thread.
++    public sealed class Sample
++    {
++        public long Prior { get; set; }
++        public long Setup { get; set; }
++        public long Start { get; set; }
++        public long FlushSetup { get; set; }
++        public long Socket { get; set; }
++        public long Receive { get; set; }
++        public long Posted { get; set; }
++        public long Received { get; set; }
++        public long Result { get; set; }
++        public long Disposed { get; set; }
++        public long Submitted { get; set; }
++        public long Resumed { get; set; }
++        public int Calls { get; set; }
++        public int Sender { get; set; }
++        public int Receiver { get; set; }
++        public int Caller { get; set; }
++        public bool Ready { get; set; }
++    }
++    public Sample[] Samples { get; } = [new(), new(), new()];
++    public long Last { get; set; }
++    static NpgsqlCommand? measuring;
++    static Sample? active;
++
++    public static void Mark(NpgsqlCommand command, string phase)
++    {
++        if (!ReferenceEquals(command, measuring) || active is not { } point) return;
++        var now = Now;
++        switch (phase)
++        {
++            case "FlushSetup": point.FlushSetup = now; break;
++            case "Socket": point.Socket = now; break;
++            case "Receive": point.Calls++; if (point.Calls == 1) point.Receive = now; break;
++            case "Ready":
++            case "Posted":
++                if (point.Calls == 1)
++                {
++                    point.Ready = phase == "Ready";
++                    point.Posted = now;
++                }
++                break;
++            case "Received":
++                if (point.Calls == 1)
++                {
++                    point.Received = now;
++                    point.Receiver = Environment.CurrentManagedThreadId;
++                }
++                break;
++            case "Result": point.Result = now; break;
++            case "Disposed": point.Disposed = now; break;
++        }
++    }
+     public long Setup { get; set; }
+     public int Parameters { get; set; }
+@@ -29,4 +83,9 @@
+     {
+         if (Current is not { } spans) return;
++        active = spans.Samples[spans.Submissions];
++        active.Prior = spans.Last;
++        active.Setup = start;
++        active.Sender = Environment.CurrentManagedThreadId;
++        measuring = command;
+         spans.Setup += Now - start;
+         spans.Parameters += command.Parameters.Count;
+@@ -41,5 +100,7 @@
+     {
+         if (Current is not { } spans) return;
+-        spans.Dispatch += Now - start;
++        active!.Submitted = Now;
++        active.Start = start;
++        spans.Dispatch += active.Submitted - start;
+         spans.Submissions++;
+     }
+@@ -67,5 +128,13 @@
+     {
+         if (Current is not { } spans) return;
+-        var ticks = Now - start;
++        spans.Last = Now;
++        if (create)
++        {
++            active!.Resumed = spans.Last;
++            active.Caller = Environment.CurrentManagedThreadId;
++            measuring = null;
++            active = null;
++        }
++        var ticks = spans.Last - start;
+         spans.Writes += ticks;
+         if (create)

@@ -1,0 +1,144 @@
+--- a/BasketMix.cs
++++ b/BasketMix.cs
+@@ -3,5 +3,5 @@
+ // Sizes and deadlines use distinct reproducible streams. All implementations
+ // and both lock positions receive identical draws, even across window sizes.
+-readonly record struct BasketMix(bool First, int WindowMs, int[] Sizes, long[] TargetNs)
++readonly record struct BasketMix(bool First, int WindowMs, int[] Sizes, long[] TargetNs, int[] Needs)
+ {
+     static readonly int[] Windows = [0, 8, 40, 200];
+@@ -18,4 +18,5 @@
+         int window = Windows[index / 2];
+         var sizes = new int[count];
++        var needs = new int[count];
+         var targets = new long[count];
+         for (int start = 0; start < count; start += RunPairs.Clients)
+@@ -28,4 +29,13 @@
+                 (widths[j], widths[k]) = (widths[k], widths[j]);
+             }
++            // Bits 1 and 2 identify the shared items. Shuffle independently of
++            // basket width so a two-item order can also require both.
++            int[] routes = [1, 1, 1, 2, 2, 2, 3, 3];
++            for (int j = routes.Length - 1; j > 0; --j)
++            {
++                int k = Draw(trial, round, group, "needs", j, j + 1);
++                (routes[j], routes[k]) = (routes[k], routes[j]);
++            }
++            Array.Copy(routes, 0, needs, start, routes.Length);
+             for (int lane = 0; lane < widths.Length; ++lane)
+             {
+@@ -35,8 +45,8 @@
+             }
+         }
+-        return new(index % 2 == 0, window, sizes, targets);
++        return new(index % 2 == 0, window, sizes, targets, needs);
+     }
+
+-    internal int Stock => 8;
++    internal int Stock => 2;
+     internal string Name => $"{WindowMs}ms-{(First ? "first" : "last")}";
+ }
+@@ -44,8 +54,8 @@
+ static partial class Fixture
+ {
+-    // Private keys occupy fourteen strips, followed by one shared key per wave.
++    // Private keys occupy fourteen strips, followed by two shared keys per group.
+     internal static async Task SeedMix(NpgsqlDataSource db, int count, int stock)
+     {
+-        await Reset(db, 14 * count + count / 8, 16);
++        await Reset(db, 14 * count + 2 * (count / 8), 16);
+         await Execute(db, $"""
+             UPDATE stock SET available={stock}
+@@ -59,8 +69,12 @@
+         for (int start = 0; start < count; start += RunPairs.Clients)
+         {
+-            int taken = 0;
+-            for (int j = start; j < start + RunPairs.Clients; ++j)
+-                if (placed[j]) taken += 2;
+-            if (taken != mix.Stock) throw new InvalidDataException("Unexpected shared inventory consumption");
++            foreach (int item in new[] { 1, 2 })
++            {
++                int taken = 0;
++                for (int i = start; i < start + RunPairs.Clients; ++i)
++                    if (placed[i] && (mix.Needs[i] & item) != 0) ++taken;
++                // Three buyers need only this item, so no stock can remain.
++                if (taken != mix.Stock) throw new InvalidDataException("Incorrect shared balance");
++            }
+         }
+
+@@ -68,10 +82,13 @@
+         // requests and the order in which their stock rows were locked.
+         var winners = Enumerable.Range(0, count).Where(i => placed[i]).ToArray();
+-        return VerifyRows(db, 14 * count + count / 8, winners.Length,
++        return VerifyRows(db, 14 * count + 2 * (count / 8), winners.Length,
+             $"CASE WHEN n >= {14 * count} THEN {mix.Stock} ELSE 16 END", $"""
+-            SELECT i, j, 'sku'||CASE WHEN j=width-1 THEN {14 * count}+i/8 ELSE j*{count}+i END AS sku,
+-                CASE WHEN j=width-1 THEN 2 ELSE 1 END AS quantity
++            SELECT i, j, 'sku'||CASE
++                WHEN j=width-1 THEN {14 * count}+2*(i/8)+CASE WHEN needs=1 THEN 0 ELSE 1 END
++                WHEN j=width-2 AND needs=3 THEN {14 * count}+2*(i/8)
++                ELSE j*{count}+i END AS sku, 1 AS quantity
+             FROM (
+-                SELECT i, (ARRAY[{string.Join(',', mix.Sizes)}])[1+i] AS width
++                SELECT i, (ARRAY[{string.Join(',', mix.Sizes)}])[1+i] AS width,
++                    (ARRAY[{string.Join(',', mix.Needs)}])[1+i] AS needs
+                 FROM unnest(ARRAY[{string.Join(',', winners)}]) AS buyer(i)
+             ) AS accepted CROSS JOIN LATERAL generate_series(0,width-1) AS line(j)
+--- a/Baskets.cs
++++ b/Baskets.cs
+@@ -27,22 +27,29 @@
+ sealed record Basket(Request Header, Request[] Lines, object Payload)
+ {
+-    // Materialize all input representations before timing.
++    // Only these operations can reject for insufficient inventory.
++    internal required int FirstScarce { get; init; }
++    internal required int LastScarce { get; init; }
++
+     internal static Basket Create(int i, int count, int width, bool shared, BasketMix? mix = null)
+     {
+         string id = $"o{i}";
++        int needs = mix?.Needs[i] ?? 0;
++        int scarce = needs == 3 ? 2 : 1;
++        int first = width - scarce;
++        int a = 14 * count + 2 * (i / RunPairs.Clients);
+         var lines = Enumerable.Range(0, width).Select(j =>
+         {
+-            int key = mix.HasValue && j == width - 1
+-                ? 14 * count + i / RunPairs.Clients
+-                : j * count + (shared && j == width - 1 ? i / RunPairs.Clients : i);
+-            return new Request($"{id}/{j}", $"sku{key}", j == width - 1 ? 2 : 1, 0);
++            // Preserve the original private preflight and wire-profile inputs.
++            int key = j * count + (shared && j == width - 1 ? i / RunPairs.Clients : i);
++            if (needs != 0 && j >= first)
++                key = a + (needs == 2 ? 1 : j - first);
++            return new Request($"{id}/{j}", $"sku{key}", needs == 0 && j == width - 1 ? 2 : 1, 0);
+         }).ToArray();
+-        var header = new Request(id, string.Join('+', lines.Select(line => line.Sku)), width + 1, 0);
+-        // Preserve header contents and line identities when moving the hot row.
++        var header = new Request(id, string.Join('+', lines.Select(line => line.Sku)), lines.Sum(x => x.Quantity), 0);
++        // Always lock A before B. Move both as one block without changing line IDs.
+         if (mix is { First: true })
+         {
+-            var popular = lines[^1];
+-            Array.Copy(lines, 0, lines, 1, width - 1);
+-            lines[0] = popular;
++            lines = [.. lines[first..], .. lines[..first]];
++            first = 0;
+         }
+         object payload = width switch
+@@ -70,5 +77,5 @@
+             _ => throw new ArgumentOutOfRangeException(nameof(width))
+         };
+-        return new(header, lines, payload);
++        return new(header, lines, payload) { FirstScarce = first + 1, LastScarce = first + scarce };
+     }
+ }
+@@ -143,7 +150,6 @@
+                     throw new OutboxConflict(ops.Count);
+             }
+-            int popular = input.Lines[0].Quantity == 2 ? 1 : width;
+             if (result.Decision.Disposition == ProcessActivationDisposition.Failed &&
+-                ops.Count == popular && ops.Values.Count(op => !op.IsSuccessful) == 1)
++                ops.Count >= input.FirstScarce && ops.Count <= input.LastScarce && ops.Values.Count(op => !op.IsSuccessful) == 1)
+             {
+                 var rejected = ops.Single(pair => !pair.Value.IsSuccessful);

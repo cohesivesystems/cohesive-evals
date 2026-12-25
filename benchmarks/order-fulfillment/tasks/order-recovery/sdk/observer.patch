@@ -1,0 +1,12 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -4,4 +4,9 @@
+ 
+ var builder = WebApplication.CreateBuilder(args);
++if (args is ["inspect-fixture", var mode])
++{
++    await RecoveryFixture.Run(mode);
++    return;
++}
+ if (args.Contains("--document-versions"))
+ {

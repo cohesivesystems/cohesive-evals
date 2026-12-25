@@ -1,0 +1,9 @@
+--- a/src/Fulfillment.Application/PartnerReservationEndpoints.cs
++++ b/src/Fulfillment.Application/PartnerReservationEndpoints.cs
+@@ -55,5 +55,5 @@
+             reservation.Entity.Reference == input.Reference)
+         {
+-            var policy = await process.PointRead(domain.PartnerCommitmentPolicies, reservation.Entity.Partition);
++            var policy = await process.PointRead(domain.PartnerCommitmentPolicies, process.RequireValue(reservation.Entity).Partition);
+             if (policy.Entity == null)
+                 return process.Unreachable<PartnerAdmission>();

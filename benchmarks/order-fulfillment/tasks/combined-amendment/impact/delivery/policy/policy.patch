@@ -1,0 +1,133 @@
+--- a/src/Fulfillment.Application/Impact.cs
++++ b/src/Fulfillment.Application/Impact.cs
+@@ -26,7 +26,7 @@
+     readonly Policy policy;
+     readonly Dictionary<string, RequestProviderSelection> routes;
+-    readonly EntityEventSubscription<AcceptedOrder, WarehouseChange>[] subscribers;
++    public WebhookPolicy<AcceptedOrder, WarehouseChange> Notifications { get; }
+
+-    public AmendmentPlanner(Policy policy, Func<string, EntityEventSubscription<AcceptedOrder, WarehouseChange>> subscribe)
++    public AmendmentPlanner(Policy policy, PartnerOrders intake)
+     {
+         this.policy = policy;
+@@ -35,9 +35,12 @@
+                 new RequestProviderOffer(name, policy.Capabilities[name], Connection: "stock"))));
+
+-        subscribers = policy.Subscribers.Where(s => s.Enabled)
+-            .Select(s => Filter(subscribe(s.Id), s)).ToArray();
++        var moves = intake.AssignmentChange;
++        Notifications = new("warehouse-moves", moves.Event, policy.Subscribers
++            .Where(s => s.Enabled)
++            .Select(s => (Filter(moves.Subscribe(s.Id), s),
++                new Uri(policy.BaseUrl, "moves/" + Uri.EscapeDataString(s.Id)))));
+     }
+
+-    internal static EntityEventSubscription<AcceptedOrder, WarehouseChange> Filter(
++    static EntityEventSubscription<AcceptedOrder, WarehouseChange> Filter(
+         EntityEventSubscription<AcceptedOrder, WarehouseChange> source, Subscriber s)
+     {
+@@ -63,6 +66,5 @@
+         if (choice.Destination is null) return new(preview, "NoProvider", choices, null, []);
+
+-        var recipients = subscribers.Where(s => s.MatchesPreview(proposal))
+-            .Select(s => s.Name).Order(StringComparer.Ordinal).ToArray();
++        var recipients = Notifications.Recipients(proposal);
+         return new(preview, "Ready", choices, new(choice.Destination.Provider, move.To, quantity), recipients);
+     }
+--- a/src/Fulfillment.Application/MoveSubscriptions.cs
++++ /dev/null
+@@ -1,45 +0,0 @@
+-using System.Security.Cryptography;
+-using System.Text.Json;
+-using Cohesive.Adapters.Postgres.Integrations;
+-using Cohesive.Integrations.Authoring;
+-using Npgsql;
+-
+-namespace Fulfillment.Application;
+-
+-internal sealed record MoveSubscriptions(Uri BaseUrl, Subscriber[] Subscribers)
+-{
+-    // Keep each immutable filter set reachable after restart. A changed filter needs
+-    // a distinct cursor. Scope each move topic to its own set of subscriptions.
+-    public static async Task Register(IServiceCollection services, NpgsqlDataSource db,
+-        FulfillmentDomain domain, Policy policy)
+-    {
+-        var bytes = JsonSerializer.SerializeToUtf8Bytes(new MoveSubscriptions(policy.BaseUrl, policy.Subscribers));
+-        var edition = Convert.ToHexStringLower(SHA256.HashData(bytes));
+-        var intake = new PartnerOrders(domain, edition);
+-        services.AddSingleton(intake);
+-        await using var create = db.CreateCommand(
+-            "CREATE TABLE IF NOT EXISTS move_subscriptions(edition text PRIMARY KEY, config bytea NOT NULL)");
+-        await create.ExecuteNonQueryAsync();
+-        await using var save = db.CreateCommand("INSERT INTO move_subscriptions VALUES ($1,$2) ON CONFLICT DO NOTHING");
+-        save.Parameters.AddWithValue(edition);
+-        save.Parameters.AddWithValue(bytes);
+-        await save.ExecuteNonQueryAsync();
+-
+-        await using var query = db.CreateCommand("SELECT edition,config FROM move_subscriptions");
+-        await using var rows = await query.ExecuteReaderAsync();
+-        while (await rows.ReadAsync())
+-        {
+-            var version = rows.GetString(0);
+-            var config = JsonSerializer.Deserialize<MoveSubscriptions>(rows.GetFieldValue<byte[]>(1))!;
+-            var source = version == edition ? intake.AssignmentChange : PartnerOrders.AssignmentFor(domain, version);
+-            foreach (var subscriber in config.Subscribers.Where(s => s.Enabled))
+-            {
+-                var subscription = source.Subscribe(version + "-" + subscriber.Id);
+-                var endpoint = new Uri(config.BaseUrl, "moves/" + Uri.EscapeDataString(subscriber.Id));
+-                services.AddPostgresWebhook(AmendmentPlanner.Filter(subscription, subscriber)
+-                    .ToWebhook(endpoint, (eventId, fact) => new { eventId, fact.OrderId, fact.Partner, fact.From, fact.To }),
+-                    sp => ((FulfillmentBackend)sp.GetRequiredService<IFulfillmentBackend>()).Moves);
+-            }
+-        }
+-    }
+-}
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -25,5 +25,5 @@
+ internal enum Acceptance { Accepted, Replay, Conflict }
+
+-internal sealed partial class PartnerOrders(FulfillmentDomain domain, string edition)
++internal sealed partial class PartnerOrders(FulfillmentDomain domain)
+ {
+     const string Partition = FulfillmentStoragePolicy.LocalPartition;
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -19,5 +19,11 @@
+ var domain = new FulfillmentDomain();
+ builder.Services.AddSingleton(domain);
+-await MoveSubscriptions.Register(builder.Services, database, domain, Policy.Load(builder.Configuration));
++var intake = new PartnerOrders(domain);
++var planner = new AmendmentPlanner(Policy.Load(builder.Configuration), intake);
++builder.Services.AddSingleton(intake);
++builder.Services.AddSingleton(planner);
++builder.Services.AddPostgresWebhookPolicy(planner.Notifications,
++    sp => ((FulfillmentBackend)sp.GetRequiredService<IFulfillmentBackend>()).Moves,
++    (eventId, fact) => new { eventId, fact.OrderId, fact.Partner, fact.From, fact.To });
+ builder.Services.AddSingleton<IFulfillmentBackend, FulfillmentBackend>();
+ builder.Services.AddSingleton<OperationQueue>();
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -25,8 +25,4 @@
+
+     internal readonly TransitionChange<AcceptedOrder, WarehouseEdit, bool, WarehouseChange> AssignmentChange =
+-        AssignmentFor(domain, edition);
+-
+-    internal static TransitionChange<AcceptedOrder, WarehouseEdit, bool, WarehouseChange> AssignmentFor(
+-        FulfillmentDomain domain, string edition) =>
+         domain.Intake.Transition<WarehouseEdit, bool>(new("intake/assign"), new("2"), t => t
+             .Set(x => x.Warehouse, (_, edit) => edit.Warehouse)
+@@ -34,5 +30,5 @@
+             .Return(true))
+         .WhenChanged(
+-            order => order.Warehouse, domain.Intake.Event<WarehouseChange>(new($"intake/move/{edition}"), new("1")),
++            order => order.Warehouse, domain.Intake.Event<WarehouseChange>(new("intake/move"), new("1")),
+             (before, after) => new WarehouseChange(before.Id, before.Partner, before.Warehouse, after.Warehouse));
+
+@@ -66,5 +62,5 @@
+
+         // Preserve the original date keys. Warehouse decisions share the same value contract.
+-        var planner = new AmendmentPlanner(Policy.Load(app.Configuration), AssignmentChange.Subscribe);
++        var planner = app.Services.GetRequiredService<AmendmentPlanner>();
+         var set = persistence.PrepareAtomic(AssignWarehouse, new("fulfillment", Partition),
+             (context, row) => ValueTask.FromResult(row.PartitionKey == Partition

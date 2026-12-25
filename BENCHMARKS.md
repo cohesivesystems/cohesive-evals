@@ -241,8 +241,8 @@ their scope, scoring, or admission requirements.
 | Existing work in this repository | Place in the landscape | Boundary |
 |---|---|---|
 | [Relations pilot](relations/protocol.md) | Controlled representation comparison for a single application change | Establishes a credible measurement procedure; cannot establish longitudinal effects or general efficacy. |
-| [Order-fulfillment pilot](cross-layer/order-fulfillment/protocol.md) | Representation × accumulated evolution × probe family; preservation of interacting obligations | Fresh/aged checkpoints and hold/review-marker probes address the intersection of structure, change, and correctness. The probe contrast does not isolate coupling perfectly. |
-| [Durability qualification](cross-layer/order-fulfillment/durability/README.md) | Recovery and invariant evidence under controlled worker failures | Qualifies reference applications and checks; it is not a scored agent benchmark result or a production durability claim. |
+| [Order-fulfillment pilot](benchmarks/order-fulfillment/protocol.md) | Representation × accumulated evolution × probe family; preservation of interacting obligations | Fresh/aged checkpoints and hold/review-marker probes address the intersection of structure, change, and correctness. The probe contrast does not isolate coupling perfectly. |
+| [Durability qualification](benchmarks/order-fulfillment/durability/README.md) | Recovery and invariant evidence under controlled worker failures | Qualifies reference applications and checks; it is not a scored agent benchmark result or a production durability claim. |
 
 The useful intersection for this project is **representation × evolution ×
 interacting obligations**. Other studies motivate its components; they do not

@@ -1,0 +1,166 @@
+{
+  "patchSha256": "cb32011271420b412c212ed74303a585aeceeefcd1def897a8b8da167156883d",
+  "dispatchSha256": "613ceaeb7ef827638e8d45e16118e7704cbc0d56105fdc5fe59e9b4d1bdcdc4b",
+  "kind": "behavior",
+  "cases": [
+    {
+      "initial": 12,
+      "receipts": {
+        "a": {
+          "operationId": "c6074288ef934f15a61f6b519f0f1abf",
+          "resultUrl": "/fulfillment/results/c6074288ef934f15a61f6b519f0f1abf"
+        },
+        "b": {
+          "operationId": "db0d1a13b7db414288d09d2330a078de",
+          "resultUrl": "/fulfillment/results/db0d1a13b7db414288d09d2330a078de"
+        },
+        "c": {
+          "operationId": "6d7f2e2b802e43529ffad2207dbae866",
+          "resultUrl": "/fulfillment/results/6d7f2e2b802e43529ffad2207dbae866"
+        },
+        "d": {
+          "operationId": "727a4de12dd943d991da3be787be479b",
+          "resultUrl": "/fulfillment/results/727a4de12dd943d991da3be787be479b"
+        },
+        "e": {
+          "operationId": "4b92a60529894a0280fe61dda70f7437",
+          "resultUrl": "/fulfillment/results/4b92a60529894a0280fe61dda70f7437"
+        },
+        "f": {
+          "operationId": "41de9090c2a540da9247ec8b01e1989d",
+          "resultUrl": "/fulfillment/results/41de9090c2a540da9247ec8b01e1989d"
+        }
+      },
+      "kind": "behavior",
+      "failure": "deadline-a"
+    },
+    {
+      "initial": 5,
+      "receipts": {
+        "a": {
+          "operationId": "e3b2ffbaa3bd4f3892d7d9d9e1140ebb",
+          "resultUrl": "/fulfillment/results/e3b2ffbaa3bd4f3892d7d9d9e1140ebb"
+        },
+        "b": {
+          "operationId": "1e1dd231a7a345e2982848413b4ff1e6",
+          "resultUrl": "/fulfillment/results/1e1dd231a7a345e2982848413b4ff1e6"
+        },
+        "c": {
+          "operationId": "cd2bd38c3b684c7c9bcc42fb9a7bf2e1",
+          "resultUrl": "/fulfillment/results/cd2bd38c3b684c7c9bcc42fb9a7bf2e1"
+        },
+        "d": {
+          "operationId": "1e852e31d7804731851d4c94bbf206ce",
+          "resultUrl": "/fulfillment/results/1e852e31d7804731851d4c94bbf206ce"
+        },
+        "e": {
+          "operationId": "b87dae1f6e904d8f93e7ea310aed29ea",
+          "resultUrl": "/fulfillment/results/b87dae1f6e904d8f93e7ea310aed29ea"
+        },
+        "f": {
+          "operationId": "d58f25cc24b74fa78a9a324e447d81cc",
+          "resultUrl": "/fulfillment/results/d58f25cc24b74fa78a9a324e447d81cc"
+        }
+      },
+      "results": {
+        "a": [
+          200,
+          {
+            "status": "Rejected",
+            "outcome": "InsufficientStock"
+          }
+        ],
+        "b": [
+          200,
+          {
+            "status": "Rejected",
+            "outcome": "InsufficientStock"
+          }
+        ],
+        "c": [
+          200,
+          {
+            "status": "Submitted",
+            "outcome": "ReservedAndSubmitted"
+          }
+        ],
+        "d": [
+          200,
+          {
+            "status": "Rejected",
+            "outcome": "InsufficientStock"
+          }
+        ],
+        "e": [
+          200,
+          {
+            "status": "Rejected",
+            "outcome": "InsufficientStock"
+          }
+        ],
+        "f": [
+          200,
+          {
+            "status": "Submitted",
+            "outcome": "ReservedAndSubmitted"
+          }
+        ]
+      },
+      "ledger": {
+        "stock": {
+          "stock": 1
+        },
+        "orders": {
+          "a": "Draft",
+          "b": "Draft",
+          "d": "Draft",
+          "e": "Draft",
+          "f": "Submitted",
+          "c": "Submitted"
+        },
+        "rows": [
+          [
+            "c",
+            "stock",
+            2
+          ],
+          [
+            "f",
+            "stock",
+            2
+          ]
+        ]
+      },
+      "winners": [
+        "c",
+        "f"
+      ],
+      "afterReplay": {
+        "stock": {
+          "stock": 1
+        },
+        "orders": {
+          "a": "Draft",
+          "b": "Draft",
+          "d": "Draft",
+          "e": "Draft",
+          "f": "Submitted",
+          "c": "Submitted"
+        },
+        "rows": [
+          [
+            "c",
+            "stock",
+            2
+          ],
+          [
+            "f",
+            "stock",
+            2
+          ]
+        ]
+      },
+      "kind": "passed"
+    }
+  ]
+}

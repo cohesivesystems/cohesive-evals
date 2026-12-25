@@ -1,0 +1,15 @@
+--- a/MeasuredStore.cs
++++ b/MeasuredStore.cs
+@@ -7,5 +7,5 @@
+ // One order at a time. Sum inclusive provider calls separately from HTTP.
+ // Fail on overlap instead of charging a worker lease renewal twice.
+-sealed class MeasuredStore(IProcessDurableStore inner) : IProcessDurableStore
++sealed class MeasuredStore(IProcessDurableStore inner, CommitFault? fault) : IProcessDurableStore
+ {
+     public ProcessDurableStoreCapabilities Capabilities => inner.Capabilities;
+@@ -58,4 +58,4 @@
+
+     public Task<ProcessStoreMutationResult> CommitAsync(OperationContext context, ProcessDurableCommit commit) =>
+-        Measure("commit", () => inner.CommitAsync(context, commit));
++        Measure("commit", () => fault?.Commit(context, commit, inner) ?? inner.CommitAsync(context, commit));
+ }

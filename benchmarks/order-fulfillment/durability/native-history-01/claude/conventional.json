@@ -1,0 +1,111 @@
+{
+  "patchSha256": "a0d4907c26c23a19ee45c2d72a804ef303e34d874a49bd6c41c60e5edca3f238",
+  "dispatchSha256": "c496cb610589212f4ff84b08375b28ada7ad5103d691f22888e17a7912273861",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "FulfillmentOrchestrator",
+          "status": "Completed",
+          "activities": [
+            {
+              "id": 0,
+              "name": "PrecheckActivity",
+              "completed": true
+            },
+            {
+              "id": 1,
+              "name": "ReserveActivity",
+              "completed": true
+            },
+            {
+              "id": 2,
+              "name": "SubmitActivity",
+              "completed": true
+            },
+            {
+              "id": 3,
+              "name": "ReservationActivity",
+              "completed": true
+            },
+            {
+              "id": 4,
+              "name": "RecordResultActivity",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "FulfillmentOrchestrator",
+          "status": "Completed",
+          "activities": [
+            {
+              "id": 0,
+              "name": "PrecheckActivity",
+              "completed": true
+            },
+            {
+              "id": 1,
+              "name": "ReserveActivity",
+              "completed": true
+            },
+            {
+              "id": 2,
+              "name": "SubmitActivity",
+              "completed": true
+            },
+            {
+              "id": 3,
+              "name": "ReleaseActivity",
+              "completed": true
+            },
+            {
+              "id": 4,
+              "name": "RecordResultActivity",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

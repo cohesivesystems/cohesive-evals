@@ -1,0 +1,14 @@
+{
+  "kind": "failed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 1,
+  "output": "PASS seed command succeeds\nPASS POST admits with 202 (Accepted {\"operationId\":\"NTFGNTZGRjIzQjFBNUE1RDEzQTI5MDZBODc2MjE5RDMwRDFEMEEwRDhEMDFDNzk1RkVENzRENUMzQUY4OURCNA\",\"resultUrl\":\"/fulfillment/results/NTFGNTZGRjIzQjFBNUE1RDEzQTI5MDZBODc2MjE5RDMwRDFEMEEwRDhEMDFDNzk1RkVENzRENUMzQUY4OURCNA\"})\nPASS duplicate replays same admission\nPASS changed input conflicts\nPASS blank id is 400\nPASS first order completes\nPASS single stock effect and reservation\nPASS unknown operation 404\nPASS concurrent duplicates share one admission\nPASS concurrent duplicates have one effect\nPASS req-k3 acknowledged\nPASS req-k4 acknowledged\nPASS req-rej acknowledged\nPASS req-miss acknowledged\nPASS req-short acknowledged\nPASS host killed (SIGKILL) with acknowledged work\nPASS req-k3 completes autonomously after restart ({\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"})\nPASS req-k4 completes autonomously after restart ({\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"})\nPASS req-rej completes autonomously after restart ({\"status\":\"Rejected\",\"outcome\":\"OrderRejected\"})\nPASS req-miss completes autonomously after restart ({\"status\":\"Rejected\",\"outcome\":\"OrderMissing\"})\nPASS req-short completes autonomously after restart ({\"status\":\"Rejected\",\"outcome\":\"InsufficientStock\"})\nPASS recovered in 1.6s\nPASS S1 reserved exactly once across crash\nPASS S2 reserved once; rejected order's stock restored (compensation exactly once)\nPASS reservation rows exact\nPASS completed result retained across restart\nPASS duplicate replays after restart\nPASS conflict persists after restart\nPASS restart replay causes no extra effect\nPASS filled to 1000 identities (992 admitted)\nFAIL 1001st identity gets 503\nFAIL limit persists across restart\nPASS existing identity replays at capacity\nPASS old results readable at capacity\n2 FAILED in 24s\n"
+}

@@ -1,0 +1,84 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -3,4 +3,26 @@
+ using Npgsql;
+
++var current = new AsyncLocal<Interval?>();
++AppContext.SetData("Placement.Probe", (Action<NpgsqlCommand, string>)((command, name) =>
++{
++    // The third provider command follows the two locking reads in every store.
++    if (current.Value is not { Commands.Count: 2 } item) return;
++    var now = Stopwatch.GetTimestamp();
++    var point = item.Write;
++    switch (name)
++    {
++        case "Entry": point.Entry = now; break;
++        case "Prepare": point.Prepared = now; break;
++        case "BeforeWrite": point.Begin = now; break;
++        case "FlushSetup": point.Send = now; break;
++        case "Socket": point.Sent = now; break;
++        case "Receive": point.Receive = now; point.Reads++; break;
++        case "Ready": point.Ready = true; goto case "Posted";
++        case "Posted": point.Posted = now; point.Sender = Environment.CurrentManagedThreadId; break;
++        case "Received": point.Received = now; point.Receiver = Environment.CurrentManagedThreadId; break;
++        case "ResultAvailable": point.Result = now; break;
++        case "Closing": point.Closing = now; break;
++    }
++}));
+ var versioned = new Cohesive.Storage.OptimisticWriteGate<(string Tenant, string Sku), int>();
+ var fullTrace = bool.Parse(args[4]);
+@@ -28,5 +50,4 @@
+     const int warmups = 2;
+     var scenarios = new[] { ("contended", 8, 1) };
+-    var current = new AsyncLocal<Interval?>();
+     using var timer = new ActivityListener
+     {
+@@ -35,10 +56,18 @@
+         ActivityStarted = activity =>
+         {
+-            if (current.Value is { } item) item.Start = Stopwatch.GetTimestamp();
++            if (current.Value is { } item)
++            {
++                item.Start = Stopwatch.GetTimestamp();
++                if (item.Commands.Count == 2) item.Write.Activity = item.Start;
++            }
+         },
+         ActivityStopped = activity =>
+         {
+             if (current.Value is { } item && activity.GetTagItem("db.query.text") is string)
+-                item.Commands.Add(Stopwatch.GetTimestamp() - item.Start);
++            {
++                var end = Stopwatch.GetTimestamp();
++                if (item.Commands.Count == 2) item.Write.End = end;
++                item.Commands.Add(end - item.Start);
++            }
+         }
+     };
+@@ -209,6 +238,27 @@
+ sealed class Interval
+ {
++    public Write Write { get; } = new();
+     internal long Start;
+     public long Transaction { get; set; }
+     public List<long> Commands { get; } = [];
+ }
++
++sealed class Write
++{
++    public long Entry { get; set; }
++    public long Prepared { get; set; }
++    public long Activity { get; set; }
++    public long Begin { get; set; }
++    public long Send { get; set; }
++    public long Sent { get; set; }
++    public long Receive { get; set; }
++    public long Posted { get; set; }
++    public long Received { get; set; }
++    public long Result { get; set; }
++    public long Closing { get; set; }
++    public long End { get; set; }
++    public bool Ready { get; set; }
++    public int Reads { get; set; }
++    public int Sender { get; set; }
++    public int Receiver { get; set; }
++}

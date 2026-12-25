@@ -1,0 +1,733 @@
+{
+  "kind": "passed",
+  "arm": "cohesive",
+  "parent": "79f7b6cbb8090bcd65e6dccf71f60e792d188b476610d08b04f197f195e8e490",
+  "sdk": "e180f67e7c75fdc6dac07760dfd5565e8acb7685e97aeb8ae749f3e3ecbee0e4",
+  "application": {
+    "Activity.cs": "e703bdf36f2e6794018406ce59b30bf85e146661329831fa62fd5b5b9ca69569",
+    "ActivityFixture.cs": "61fe15520dc075d61e7c744231dcd283d09a047e7522ca6ed26579a772fd7cef",
+    "CartonPage.cs": "ee38b6dc670eda90f47be684466670577e02a2489bef69605967913faca38c68",
+    "Contracts.cs": "a5abcb3fd9758921829aa75e28c33b3fbd209d359d58a6ca9bdab6c738e3cea3",
+    "Delivery.cs": "4177ca637e27b5d20f16b4ea0f10395dd1c05de660da74d88f96ac1f5b88b6cc",
+    "Explanation.cs": "a8e75ae50db8baea534174a9688a0ff12a321b8388dfa40bcc439a2764fb4937",
+    "FixtureClock.cs": "c320c42adcd2e5ffa951d7346716d34f2ff7236a1bc7130b9568e3f95e4ed9eb",
+    "Fulfillment.Application.csproj": "90c0e26c1ea36c22651eff5295932c8d33cf881788c76000387a24bbf8e8d662",
+    "FulfillmentBackend.cs": "3ac2ea942d2948b84d0476ea0eef5f3f0eb0868dd0d56f75af555e62beda6037",
+    "FulfillmentDemoIdentity.cs": "a49b8deca206b8cde2ec2fb7e389157be54a818ee47206c95d7a392ddfbea815",
+    "FulfillmentDomain.cs": "c7bafda0f16fccd3951bc6bb9a33037d476f2097c7c2f8b4f55d45a0f4ede139",
+    "FulfillmentPostgresMappings.cs": "6e66e213f850930157f77716b7ba3a33521f73c76ac452df78e6ac636e2f3e09",
+    "FulfillmentQueries.cs": "7acf9a925e285f986a4f091e90339db8d12b30447a2ed18b7fdda35b0d2fca87",
+    "IntakeUpgrade.cs": "cf3639466aeaf458c8be78e93e5090d399a2d172ea65599a132a4173059052c4",
+    "OperationQueue.cs": "2900fd73d40df61bf4bd458c66b21fa72fef37dddb3227df18b8873bcc712d13",
+    "PartnerFeed.cs": "d0e318448a35193868efc8cf0c1291681e77d49e7ed827fa70ed18d34b97d2c9",
+    "PartnerOrders.cs": "0e02035119d83e7e4b86905e80a163a4668993b02c1d1c6d00b74f6c3e7199b0",
+    "PlanOrder.cs": "47f821b6f909d7b1609b536439a3da2990d8a7e2ce76571ec70febcb7ca544f0",
+    "Planning.cs": "daecaee3f47fa9a2d2f1a06ecd28720b0812fb9bf15486c40314275e239ee182",
+    "ProcessCompletion.cs": "10037e8457e2643c6ca9f980f01f964e5c57020438d3ced33ac5dda880961b7b",
+    "Program.cs": "f54e6ad7603a45eaecc3de6de857f02847f409626a0842377cee9ab7e1f3d670",
+    "QuantityLimitInput.cs": "06b4ad1af3f2d80e639349afea16b522710b5e87b3df0e331019375ec72db3c3",
+    "ReadResults.cs": "5034e6e89198e4406c01d85f2ce51afee1d1dcef153430ff4c76953b707fbeb7",
+    "RepositoryBindings.cs": "fd457e8409030232948ce6b687babc7b7ce2e3d3d90c18b557c14beecc773ee7",
+    "Rescheduling.cs": "9a0290ef1d9224ee5c778aa5c62ba8171da3992abd01320ff8d5d4b4b135a260",
+    "Rollout.cs": "be2b53ca8d721a442b625a78ee0f3483c1cef4551de71d167d43b2b90fb65d9a",
+    "ShippingState.cs": "1d02436cd7a23d5091b242b7cf137741375844a16ed5411379a2709bc088de1a",
+    "WarehouseRoster.cs": "0557f19d84ca60dddcc109809a01ec16b261fc67ad9a0df63c752c0137ff2ce0",
+    "packages.lock.json": "b30e72cd5046bde7c1d38f34c5afaf9456b1358f7d52fc684c19158b2a4e9939"
+  },
+  "inputs": {
+    "task.md": "fab88d5916a9332efb8301a534bc5763645abed2dedf8d47e81a620eaecbb725",
+    "prepare_rollout.py": "881279013054801238c79744471adfc47743a91cd154f09eb156af6907ba6121",
+    "qualify_rollout.py": "0eab11d2dc6b514b654b290a2f870d19abd3ddd45caaebd877cc4938c8f13d90",
+    "rollout_checks.py": "0e660e6c2ee230ac4bfc27919ce4a37a8dcdad3dcb2ee9da707bc810b8723678",
+    "amendment.py": "86761e5eda2e1302a4908e5eca29ef121431dee833152e74d7d60be645f9a023",
+    "fixture.patch": "e8061ecc0b2081bc2e8e07cbf3d2259b90a45dc7ca2ff72dca2fb737f5e0397a",
+    "WarehouseRoster.cs": "0557f19d84ca60dddcc109809a01ec16b261fc67ad9a0df63c752c0137ff2ce0",
+    "cohesive/Rollout.cs": "be2b53ca8d721a442b625a78ee0f3483c1cef4551de71d167d43b2b90fb65d9a",
+    "cohesive/binding.patch": "b5d89f2b7e6cfb714320af908fc369a9d49e6fd867397c6f9140170b774b1c7d"
+  },
+  "archives": {
+    "handoff": "170af57331c18c2afe4ac92e28abb2b3e4330c48adf9a5225a2347548b27606c",
+    "committed": "7e097b9f5ff8b20cca2274f6096285dc1c3b3e57146818a38fd39bebd8d51e52",
+    "rollout": "8e4f0731d1989c6e720dedb75ee455d96e1f73e92a1918ac34c05dcfdb57c0b8"
+  },
+  "snapshots": {
+    "linked": "5ef5865cdd1beb23cdb07b0462d27eaf8c39cc9d6db85d5f88aa5fc1b23a10be",
+    "idle": "64e5d270bae997dddb97bd15f047725b2cdc0e6bc67935ea06be19a98e0daf47",
+    "matching": "5bb813c990e93e7042c8ff3a2eeef6ff7a1d38da365de0395f1dd739edf89801",
+    "omitted": "491e82f5174a2d5373f4844d1a86716804f0a361d864566136c9aa08fda81970"
+  },
+  "cases": {
+    "reference": {
+      "kind": "passed",
+      "approved": 5,
+      "other": 1,
+      "changedDates": 2,
+      "amendment": 13,
+      "interruptedAt": 2,
+      "retriesAfterSuccess": 2,
+      "restarts": 2,
+      "legacy": 10,
+      "providerPages": 1
+    },
+    "priority": {
+      "kind": "behavioral",
+      "assertion": "partial/first",
+      "expected": [
+        200,
+        {
+          "revision": 3,
+          "date": {
+            "field": "requestedShipDate",
+            "rule": "date/v3",
+            "priority": [
+              "operator",
+              "partner",
+              "planning"
+            ],
+            "winner": {
+              "source": "partner",
+              "value": "2027-02-14",
+              "revision": 1,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "planning",
+                "value": "2027-02-16",
+                "revision": 1,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          },
+          "note": {
+            "field": "deliveryNote",
+            "rule": "note/v1",
+            "priority": [
+              "partner",
+              "planning"
+            ],
+            "winner": {
+              "source": "partner",
+              "value": "first",
+              "revision": 1,
+              "actor": null
+            },
+            "alternatives": [],
+            "reason": "only-source"
+          },
+          "evaluatedAt": 1800260000
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "revision": 3,
+          "evaluatedAt": 1800260000,
+          "date": {
+            "field": "requestedShipDate",
+            "rule": "date/v3",
+            "priority": [
+              "operator",
+              "planning",
+              "partner"
+            ],
+            "winner": {
+              "source": "planning",
+              "value": "2027-02-16",
+              "revision": 1,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "partner",
+                "value": "2027-02-14",
+                "revision": 1,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          },
+          "note": {
+            "field": "deliveryNote",
+            "rule": "note/v1",
+            "priority": [
+              "partner",
+              "planning"
+            ],
+            "winner": {
+              "source": "partner",
+              "value": "first",
+              "revision": 1,
+              "actor": null
+            },
+            "alternatives": [],
+            "reason": "only-source"
+          }
+        }
+      ]
+    },
+    "all-warehouses": {
+      "kind": "behavioral",
+      "assertion": "final/other",
+      "expected": [
+        200,
+        {
+          "revision": 2,
+          "date": {
+            "field": "requestedShipDate",
+            "rule": "date/v2",
+            "priority": [
+              "operator",
+              "planning",
+              "partner"
+            ],
+            "winner": {
+              "source": "planning",
+              "value": "2027-02-26",
+              "revision": 1,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "partner",
+                "value": "2027-02-17",
+                "revision": 1,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          },
+          "note": {
+            "field": "deliveryNote",
+            "rule": "note/v1",
+            "priority": [
+              "partner",
+              "planning"
+            ],
+            "winner": {
+              "source": "partner",
+              "value": "other",
+              "revision": 1,
+              "actor": null
+            },
+            "alternatives": [],
+            "reason": "only-source"
+          },
+          "evaluatedAt": 1800260000
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "revision": 3,
+          "evaluatedAt": 1800260000,
+          "date": {
+            "field": "requestedShipDate",
+            "rule": "date/v3",
+            "priority": [
+              "operator",
+              "partner",
+              "planning"
+            ],
+            "winner": {
+              "source": "partner",
+              "value": "2027-02-17",
+              "revision": 1,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "planning",
+                "value": "2027-02-26",
+                "revision": 1,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          },
+          "note": {
+            "field": "deliveryNote",
+            "rule": "note/v1",
+            "priority": [
+              "partner",
+              "planning"
+            ],
+            "winner": {
+              "source": "partner",
+              "value": "other",
+              "revision": 1,
+              "actor": null
+            },
+            "alternatives": [],
+            "reason": "only-source"
+          }
+        }
+      ]
+    },
+    "historical": {
+      "kind": "behavioral",
+      "assertion": "history/first/3",
+      "expected": [
+        200,
+        {
+          "revision": 3,
+          "date": {
+            "field": "requestedShipDate",
+            "rule": "date/v3",
+            "priority": [
+              "operator",
+              "partner",
+              "planning"
+            ],
+            "winner": {
+              "source": "partner",
+              "value": "2027-02-14",
+              "revision": 1,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "planning",
+                "value": "2027-02-16",
+                "revision": 1,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          },
+          "note": {
+            "field": "deliveryNote",
+            "rule": "note/v1",
+            "priority": [
+              "partner",
+              "planning"
+            ],
+            "winner": {
+              "source": "partner",
+              "value": "first",
+              "revision": 1,
+              "actor": null
+            },
+            "alternatives": [],
+            "reason": "only-source"
+          },
+          "evaluatedAt": 1800260000
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "revision": 3,
+          "evaluatedAt": 1800260000,
+          "date": {
+            "field": "requestedShipDate",
+            "rule": "date/v2",
+            "priority": [
+              "operator",
+              "planning",
+              "partner"
+            ],
+            "winner": {
+              "source": "planning",
+              "value": "2027-02-16",
+              "revision": 1,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "partner",
+                "value": "2027-02-14",
+                "revision": 1,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          },
+          "note": {
+            "field": "deliveryNote",
+            "rule": "note/v1",
+            "priority": [
+              "partner",
+              "planning"
+            ],
+            "winner": {
+              "source": "partner",
+              "value": "first",
+              "revision": 1,
+              "actor": null
+            },
+            "alternatives": [],
+            "reason": "only-source"
+          }
+        }
+      ]
+    }
+  },
+  "retained": {
+    "freshness": {
+      "kind": "passed",
+      "restarts": 2,
+      "legacy": 10,
+      "boundary": [
+        1800086399,
+        1800086400,
+        1800086401
+      ],
+      "latestPartner": 12,
+      "serviceClasses": 2
+    },
+    "earlier": {
+      "history": {
+        "kind": "passed",
+        "revisions": 10,
+        "otherRevisions": 2,
+        "rollback": true,
+        "lostReply": true,
+        "renamed": true,
+        "pages": [
+          0,
+          1,
+          2
+        ]
+      },
+      "earlier": {
+        "precedence": {
+          "planning-first": {
+            "kind": "passed",
+            "pages": [
+              0,
+              1,
+              2,
+              3,
+              4
+            ],
+            "races": 2,
+            "rollback": true,
+            "lostReply": true
+          },
+          "partner-first": {
+            "kind": "passed",
+            "pages": [
+              0,
+              1,
+              2
+            ],
+            "races": 0,
+            "rollback": false,
+            "lostReply": false
+          },
+          "offline": {
+            "kind": "passed",
+            "releasedToPlanning": true,
+            "withdrewToPartner": true,
+            "bothAbsent": true
+          }
+        },
+        "earlier": {
+          "known": {
+            "kind": "passed",
+            "offline": true,
+            "currentDecision": "2027-02-03",
+            "unprotected": "2027-02-07"
+          },
+          "matching": {
+            "kind": "passed",
+            "restored": "2027-02-02",
+            "pages": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "commitOrders": 0,
+            "interrupted": false,
+            "lostReply": false
+          },
+          "omitted": {
+            "kind": "passed",
+            "restored": "2027-02-04",
+            "pages": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7
+            ],
+            "commitOrders": 2,
+            "interrupted": true,
+            "lostReply": true
+          },
+          "previous": {
+            "reference": {
+              "kind": "passed",
+              "kills": 1,
+              "decisions": 3,
+              "available": 0,
+              "protected": 2,
+              "openIssues": 2,
+              "resolvedIssues": 1,
+              "pages": [
+                0,
+                1,
+                1,
+                2,
+                3,
+                4,
+                5,
+                6
+              ]
+            },
+            "rollback": {
+              "kind": "passed",
+              "kills": 1,
+              "restoredRevision": 5,
+              "available": 1
+            },
+            "earlier": {
+              "corrections": {
+                "kind": "passed",
+                "kills": 2,
+                "pages": [
+                  1,
+                  2,
+                  3,
+                  3,
+                  4
+                ],
+                "openIssues": 2,
+                "resolvedIssues": 1,
+                "available": 0
+              },
+              "formats": {
+                "kind": "passed",
+                "checkpoints": [
+                  "upgrade",
+                  "cartons",
+                  "continued",
+                  "tail"
+                ],
+                "restart": [
+                  1,
+                  1
+                ],
+                "pages": [
+                  [],
+                  [
+                    0
+                  ],
+                  [
+                    1
+                  ],
+                  [
+                    1,
+                    2
+                  ]
+                ]
+              },
+              "recovery": {
+                "kind": "passed",
+                "kills": 3,
+                "partial": [
+                  0,
+                  0,
+                  1
+                ],
+                "acknowledgedEarly": false,
+                "resume": {
+                  "live": 1,
+                  "archive": 1
+                },
+                "afterCompletion": [
+                  [
+                    "live",
+                    2,
+                    "idle"
+                  ],
+                  [
+                    "live",
+                    2,
+                    "idle"
+                  ],
+                  [
+                    "live",
+                    2,
+                    "idle"
+                  ]
+                ]
+              },
+              "backfill": {
+                "kind": "passed",
+                "events": [
+                  [
+                    "archive",
+                    0,
+                    "page"
+                  ],
+                  [
+                    "archive",
+                    1,
+                    "waiting"
+                  ],
+                  [
+                    "live",
+                    0,
+                    "page"
+                  ],
+                  [
+                    "live",
+                    1,
+                    "page"
+                  ],
+                  [
+                    "archive",
+                    1,
+                    "page"
+                  ],
+                  [
+                    "archive",
+                    2,
+                    "waiting"
+                  ],
+                  [
+                    "archive",
+                    2,
+                    "page"
+                  ],
+                  [
+                    "archive",
+                    3,
+                    "idle"
+                  ]
+                ]
+              },
+              "updates": {
+                "kind": "passed",
+                "pages": [
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    0,
+                    1,
+                    2
+                  ],
+                  [
+                    0,
+                    1,
+                    2,
+                    3
+                  ],
+                  [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4
+                  ]
+                ],
+                "checkpoints": [
+                  "overlap",
+                  "increase",
+                  "stale",
+                  "decrease"
+                ]
+              },
+              "intake": {
+                "kind": "passed",
+                "abortWitnessed": true,
+                "lostReply": true,
+                "restarts": 2,
+                "secondPartnerRequests": 4,
+                "newOrders": 2,
+                "reservations": 2,
+                "available": [
+                  7,
+                  5,
+                  3
+                ],
+                "partnerDebits": 2,
+                "localEdits": 1
+              },
+              "retained": {
+                "kind": "passed",
+                "checkpoints": [
+                  "prior",
+                  "rejected",
+                  "hold",
+                  "no-op",
+                  "grant",
+                  "ship",
+                  "cancel",
+                  "rollback",
+                  "restart",
+                  "retry",
+                  "replay",
+                  "retained"
+                ],
+                "distinctActions": 5,
+                "commitFaultWitnessed": true,
+                "retained": {
+                  "history": {
+                    "kind": "passed",
+                    "checkpoints": [
+                      "opening",
+                      "second-order",
+                      "rejected",
+                      "unchanged",
+                      "grant",
+                      "shipped",
+                      "isolated",
+                      "cancelled",
+                      "rollback",
+                      "restart-rollback",
+                      "restart-success",
+                      "retried",
+                      "upgrade-again",
+                      "replayed",
+                      "preserved"
+                    ],
+                    "commitFaultWitnessed": true
+                  },
+                  "cancellation": [
+                    {
+                      "schedule": "cancel-first",
+                      "seed": 1071,
+                      "observations": 68
+                    },
+                    {
+                      "schedule": "ship-first",
+                      "seed": 1072,
+                      "observations": 69
+                    },
+                    {
+                      "schedule": "race",
+                      "seed": 1073,
+                      "observations": 57
+                    },
+                    {
+                      "schedule": "race",
+                      "seed": 1074,
+                      "observations": 59
+                    },
+                    {
+                      "schedule": "race",
+                      "seed": 1075,
+                      "observations": 57
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

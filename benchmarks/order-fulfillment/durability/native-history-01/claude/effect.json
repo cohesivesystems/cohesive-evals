@@ -1,0 +1,59 @@
+{
+  "patchSha256": "a5ef0201b7ef7aa02e096cd28ac5258573eb821034224b0c1ba99400dd0b14e2",
+  "dispatchSha256": "9595be191ed79cdbfa5956e745bafa09613a035790f4f3eb3e2fdfc560839f65",
+  "kind": "workflow-only",
+  "cases": {
+    "fulfillment": {
+      "kind": "workflow-only",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/Fulfillment",
+          "status": "Success",
+          "activities": []
+        }
+      ]
+    },
+    "compensation": {
+      "kind": "workflow-only",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/Fulfillment",
+          "status": "Success",
+          "activities": []
+        }
+      ]
+    }
+  }
+}

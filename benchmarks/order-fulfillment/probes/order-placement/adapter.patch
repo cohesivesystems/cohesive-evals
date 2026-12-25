@@ -1,0 +1,15 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -25,10 +25,10 @@
+ try
+ {
+     await Fixture.CheckBehavior(db, store);
+-    var library = typeof(Cohesive.Processes.Execution.EphemeralProcessExecutor).Assembly.Location;
++    var library = typeof(Cohesive.Adapters.Postgres.PostgresEntityRepository).Assembly.Location;
+     var digest = System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(library));
+     Console.WriteLine(JsonSerializer.Serialize(new { arm, profile, count, frequency = Stopwatch.Frequency,
+-        processes = Convert.ToHexStringLower(digest), runtime = Environment.Version.ToString() }));
++        adapter = Convert.ToHexStringLower(digest), runtime = Environment.Version.ToString() }));
+     // Each process stays warm, but only the addressed process touches the database.
+     while (Console.ReadLine() is { } command)
+     {

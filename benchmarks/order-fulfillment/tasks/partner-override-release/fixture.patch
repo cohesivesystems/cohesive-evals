@@ -1,0 +1,18 @@
+diff --git a/src/Fulfillment.Application/ActivityFixture.cs b/src/Fulfillment.Application/ActivityFixture.cs
+--- a/src/Fulfillment.Application/ActivityFixture.cs
++++ b/src/Fulfillment.Application/ActivityFixture.cs
+@@ -41,5 +41,14 @@
+             // Withhold the serialized acknowledgement after a handler succeeds. Only the grader
+             // can inspect this file, and the submitting connection sees no response bytes.
++            if (pattern == "orders/{id}/delivery/release" && http.Request.Headers["X-Fixture-Lose"] == "yes")
++            {
++                await using var captured = new MemoryStream();
++                http.Response.Body = captured;
++                await next(http);
++                if (http.Response.StatusCode == 204) await File.WriteAllTextAsync("/tmp/released", "204");
++                http.Abort();
++                return;
++            }
+             if (pattern == "partner/submit-order" && http.Request.Headers["X-Fixture-Lose"] == "yes")
+             {
+                 await using var captured = new MemoryStream();

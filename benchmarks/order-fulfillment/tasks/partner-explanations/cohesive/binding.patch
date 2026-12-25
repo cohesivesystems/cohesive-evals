@@ -1,0 +1,189 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -58,7 +58,8 @@
+             storage.Entity(domain.Reservations, mappings.Reservations);
+             var convention = new PostgresEntityMappingConvention(System.Text.Json.JsonNamingPolicy.SnakeCaseLower);
+             storage.Entity(domain.Decisions, convention.For(domain.Decisions, "public", "skipped_dates").Build());
+-            storage.Entity(domain.Intake, convention.For(domain.Intake, "public", "cohesive_intake").Build());
++            storage.Entity(EntityRuntime.For(domain.Intake).Audit(DeliveryPolicy.Capture),
++                convention.For(domain.Intake, "public", "cohesive_intake").Build());
+         });
+         await using (var upgrade = database.CreateCommand("""
+             ALTER TABLE IF EXISTS cohesive_intake
+@@ -71,11 +72,19 @@
+                 ADD COLUMN IF NOT EXISTS plan_revision integer NOT NULL DEFAULT 0,
+                 ADD COLUMN IF NOT EXISTS plan_patch text NOT NULL DEFAULT '',
+                 ADD COLUMN IF NOT EXISTS plan_date text NOT NULL DEFAULT '',
+-                ADD COLUMN IF NOT EXISTS plan_note text NOT NULL DEFAULT ''
++                ADD COLUMN IF NOT EXISTS plan_note text NOT NULL DEFAULT '',
++                ADD COLUMN IF NOT EXISTS plan_date_revision integer NOT NULL DEFAULT 0,
++                ADD COLUMN IF NOT EXISTS plan_note_revision integer NOT NULL DEFAULT 0,
++                ADD COLUMN IF NOT EXISTS partner_note_revision integer NOT NULL DEFAULT 0;
+             """))
+             await upgrade.ExecuteNonQueryAsync();
+         await bindings.PrepareSchemaAsync(database);
+         await using (var initialize = database.CreateCommand("""
++            -- Only recover field revisions proven by the last explicit patch.
++            UPDATE cohesive_intake SET plan_date_revision=plan_revision WHERE plan_date_revision=0
++              AND plan_date<>'' AND plan_patch<>'' AND nullif(plan_patch,'')::jsonb->>'RequestedShipDate'=plan_date;
++            UPDATE cohesive_intake SET plan_note_revision=plan_revision WHERE plan_note_revision=0
++              AND plan_note<>'' AND plan_patch<>'' AND nullif(plan_patch,'')::jsonb->>'DeliveryNote'=plan_note;
+             -- I7 only proves the effective date came from the partner when unprotected.
+             UPDATE cohesive_intake SET partner_date=requested_ship_date
+               WHERE protected_by='' AND requested_ship_date<>'' AND partner_date='';
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -22,7 +22,7 @@
+     /// <summary>Canonical partition field shared by the example entities.</summary>
+     public const string PartitionField = "partition";
+     /// <summary>Declares the shared entities and their canonical references.</summary>
+-    public FulfillmentDomain() : base(revision: "11")
++    public FulfillmentDomain() : base(revision: "12")
+     {
+         var lifecycle = new OrderLifecycle();
+         (Orders, Inventory, Reservations, Intake, Decisions) = Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding),
+--- a/src/Fulfillment.Application/IntakeUpgrade.cs
++++ b/src/Fulfillment.Application/IntakeUpgrade.cs
+@@ -5,8 +5,8 @@
+
+ internal static class IntakeUpgrade
+ {
+-    // I7.1 and I7.2 consume identical page contracts. Only admission changed.
+-    internal static readonly CursorCommandMigration FromRelease = new(
+-        new(new("intake/accept"), new("4"), new("sha256", "cohesive-execution-definition/v1-c14n/v1",
+-            "fc64217bf5b8463d9741d7ab7cb0cc4ac4b8c8a1f9ca9cb8244319ae1869f0f9")), new("5"));
++    // I7.2 and I7.3 consume identical page contracts. Only admission changed.
++    internal static readonly CursorCommandMigration FromPrecedence = new(
++        new(new("intake/accept"), new("5"), new("sha256", "cohesive-execution-definition/v1-c14n/v1",
++            "9d894d513b1095ab291f33ba785568cf10c832ca4a73b357ccaac1256134954e")), new("6"));
+ }
+--- a/src/Fulfillment.Application/PartnerFeed.cs
++++ b/src/Fulfillment.Application/PartnerFeed.cs
+@@ -22,7 +22,7 @@
+                 publish: sp => sp.GetRequiredService<PartnerOrders>().Import.AsPublication(
+                     accept: [Acceptance.Accepted, Acceptance.Replay],
+                     reject: [Acceptance.Conflict]),
+-                migration: IntakeUpgrade.FromRelease);
++                migration: IntakeUpgrade.FromPrecedence);
+         }
+
+         var feed = config.GetSection("PartnerFeed");
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -22,7 +22,8 @@
+     string Partner, string ExternalId, int Revision, string Sku, int Quantity,
+     string RequestedShipDate, string DeliveryNote, string ProtectedBy,
+     string OverrideId, string PartnerDate, int PartnerDateRevision,
+-    int PlanRevision, string PlanPatch, string PlanDate, string PlanNote);
++    int PlanRevision, string PlanPatch, string PlanDate, string PlanNote,
++    int PlanDateRevision, int PlanNoteRevision, int PartnerNoteRevision);
+
+ internal enum Acceptance { Accepted, Replay, Conflict }
+
+@@ -39,22 +40,24 @@
+     internal sealed record Receipt(string OrderId, string Partner, string ExternalId, int Revision);
+
+     readonly Transition<AcceptedOrder, AcceptedOrder, bool> remember =
+-        domain.Intake.Transition<AcceptedOrder, bool>(new("intake/remember"), new("4"), t => t
++        domain.Intake.Transition<AcceptedOrder, bool>(new("intake/remember"), new("5"), t => t
+             .CreatesFrom(new("receipt"), x => new AcceptedOrder(x.Id, x.Partition, x.Partner, x.ExternalId,
+                 x.Revision, x.Sku, x.Quantity, x.RequestedShipDate, x.DeliveryNote, "", "",
+-                x.RequestedShipDate, x.RequestedShipDate == "" ? 0 : x.Revision, 0, "", "", ""))
++                x.RequestedShipDate, x.RequestedShipDate == "" ? 0 : x.Revision, 0, "", "", "",
++                0, 0, x.DeliveryNote == "" ? 0 : x.Revision))
+             .Return(true));
+
+     PreparedAtomicProcess<Submission, Acceptance> accept = null!;
+
+     // Revision tracks the current origin. Quantity stays as evidence for retries of the original push.
+     readonly Transition<AcceptedOrder, AcceptedOrder, bool> advance =
+-        domain.Intake.Transition<AcceptedOrder, bool>(new("intake/advance"), new("4"), t => t
++        domain.Intake.Transition<AcceptedOrder, bool>(new("intake/advance"), new("5"), t => t
+             .Requires((r, input) => input.Revision > r.Revision, (_, _) => false)
+             .Set(r => r.PartnerDate, (r, input) => input.RequestedShipDate != "" ? input.RequestedShipDate : r.PartnerDate)
+             .Set(r => r.PartnerDateRevision, (r, input) => input.RequestedShipDate != "" ? input.Revision : r.PartnerDateRevision)
+             .Set(r => r.RequestedShipDate, (r, input) => r.ProtectedBy == "" && input.RequestedShipDate != ""
+                 ? input.RequestedShipDate : r.RequestedShipDate)
++            .Set(r => r.PartnerNoteRevision, (r, input) => input.DeliveryNote != "" ? input.Revision : r.PartnerNoteRevision)
+             .Set(r => r.DeliveryNote, (r, input) => input.DeliveryNote != "" ? input.DeliveryNote : r.DeliveryNote)
+             .Set(r => r.Revision, (_, input) => input.Revision)
+             .Return(true));
+@@ -95,7 +98,7 @@
+             if (order.Entity == null) return PlanResult.Missing;
+             var result = await process.TryTransition(propose, input.Id, input);
+             return result;
+-        }, id: "intake/planning", revision: "1");
++        }, id: "intake/planning", revision: "2");
+
+         Process.Atomic<Submission, Acceptance>("Accept", async (process, command) =>
+         {
+@@ -140,7 +143,7 @@
+                 new Reservation(input.Id, input.Partition, input.Id, input.Sku, input.Quantity));
+             await process.Transition(remember, input.Id, input);
+             return Acceptance.Accepted;
+-        }, id: "intake/accept", revision: "5");
++        }, id: "intake/accept", revision: "6");
+     }
+
+     public void Map(WebApplication app, PostgresPersistenceRegistration persistence)
+@@ -195,7 +198,7 @@
+         var key = JsonSerializer.SerializeToUtf8Bytes(new { partner, input.ExternalId, Revision = 1 });
+         var id = Convert.ToHexString(SHA256.HashData(key));
+         return new(new(id, Partition, partner, input.ExternalId, input.Revision, input.Sku, input.Quantity,
+-            input.RequestedShipDate, input.DeliveryNote, "", "", "", 0, 0, "", "", ""), DecisionKey(id, input.Revision));
++            input.RequestedShipDate, input.DeliveryNote, "", "", "", 0, 0, "", "", "", 0, 0, 0), DecisionKey(id, input.Revision));
+     }
+
+     internal SourceCommand<Incoming, Acceptance> Import => accept.BindSource(
+--- a/src/Fulfillment.Application/PlanOrder.cs
++++ b/src/Fulfillment.Application/PlanOrder.cs
+@@ -15,12 +15,14 @@
+     internal enum PlanResult { Applied, Replay, Missing, Conflict }
+
+     readonly Transition<AcceptedOrder, Plan, PlanResult> propose =
+-        domain.Intake.Transition<Plan, PlanResult>(new("intake/plan"), new("1"), t => t
++        domain.Intake.Transition<Plan, PlanResult>(new("intake/plan"), new("2"), t => t
+             .Requires((s, p) => s.Partner == p.Partner && s.ExternalId == p.ExternalId, (_, _) => PlanResult.Conflict)
+             .Requires((s, p) => s.PlanRevision != p.Revision || s.PlanPatch == p.Patch, (_, _) => PlanResult.Conflict)
+             .Requires((s, p) => p.Revision > s.PlanRevision, (_, _) => PlanResult.Replay)
+             .Set(s => s.PlanRevision, (_, p) => p.Revision)
+             .Set(s => s.PlanPatch, (_, p) => p.Patch)
++            .Set(s => s.PlanDateRevision, (s, p) => p.WithdrawDate ? 0 : p.Date != "" ? p.Revision : s.PlanDateRevision)
++            .Set(s => s.PlanNoteRevision, (s, p) => p.WithdrawNote ? 0 : p.Note != "" ? p.Revision : s.PlanNoteRevision)
+             .Set(s => s.PlanDate, (s, p) => p.WithdrawDate ? "" : p.Date != "" ? p.Date : s.PlanDate)
+             .Set(s => s.PlanNote, (s, p) => p.WithdrawNote ? "" : p.Note != "" ? p.Note : s.PlanNote)
+             .Return(PlanResult.Applied));
+--- a/src/Fulfillment.Application/Planning.cs
++++ b/src/Fulfillment.Application/Planning.cs
+@@ -18,11 +18,3 @@
+     // Compare the typed patch, including omission vs withdrawal, independently of JSON member order.
+     public string Patch() => JsonSerializer.Serialize(new { RequestedShipDate, DeliveryNote, WithdrawDate, WithdrawNote });
+ }
+-
+-internal static class DeliveryPolicy
+-{
+-    // I7.1 keeps the promise in RequestedShipDate while protected and restores the partner date on release.
+-    public static Delivery Resolve(string requested, string partnerNote, string owner, string planDate, string planNote) =>
+-        new(owner != "" || planDate == "" ? requested : planDate,
+-            partnerNote != "" ? partnerNote : planNote, owner);
+-}
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -51,6 +51,7 @@
+     void MapDelivery(WebApplication app, PostgresPersistenceRegistration persistence)
+     {
+         var orders = persistence.Repository(domain.Intake);
++        DeliveryPolicy.Map(app, persistence.Audit(domain.Intake));
+         var decisions = persistence.Repository(domain.Decisions);
+         static ValueTask<bool> CanEdit(OperationContext context, EntitySnapshot row) =>
+             ValueTask.FromResult(row.PartitionKey == Partition && context.GetAuditAttribution()?.Source == "console");
+@@ -84,8 +85,7 @@
+             var order = await orders.TryGetEntity(context, id, new(partitionKey: Partition));
+             if (order is null) return Results.NotFound();
+             if (order.OverrideId != "") http.Response.Headers["Override-Id"] = order.OverrideId;
+-            return Results.Ok(DeliveryPolicy.Resolve(order.RequestedShipDate, order.DeliveryNote,
+-                order.ProtectedBy, order.PlanDate, order.PlanNote));
++            return Results.Ok(DeliveryPolicy.Resolve(order));
+         });
+         app.MapGet("/orders/{id}/decisions/{revision:int}", async (string id, int revision, HttpContext http,
+             OperationContext context) =>

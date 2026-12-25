@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/Impact.cs
++++ b/src/Fulfillment.Application/Impact.cs
+@@ -21,7 +21,7 @@
+ {
+     public Impact Plan(object preview, string partner, int quantity, string from, string to)
+     {
+-        if (from == to) return new(preview, "NoMove", [], null, []);
++        if (from == to && quantity == 0) return new(preview, "NoMove", [], null, []);
+
+         var account = policy.Accounts[partner];
+         var choices = policy.Routes[to].Select(name => new Candidate(name,

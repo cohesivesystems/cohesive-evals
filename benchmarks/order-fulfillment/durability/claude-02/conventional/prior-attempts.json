@@ -1,0 +1,137 @@
+{
+  "patchSha256": "a0d4907c26c23a19ee45c2d72a804ef303e34d874a49bd6c41c60e5edca3f238",
+  "attempts": [
+    {
+      "grade": {
+        "kind": "setup",
+        "point": "before-dispatch",
+        "cases": [
+          {
+            "dotnet": "conventional",
+            "point": "none",
+            "receipt": {
+              "operationId": "221e353e6de9420badff0d96c8a88a87",
+              "resultUrl": "/fulfillment/results/221e353e6de9420badff0d96c8a88a87"
+            },
+            "acknowledgedBeforeRestart": true,
+            "completion": [
+              200,
+              {
+                "status": "Submitted",
+                "outcome": "ReservedAndSubmitted"
+              }
+            ],
+            "physical": {
+              "available": 0,
+              "status": "Submitted",
+              "rows": [
+                [
+                  "a",
+                  "stock",
+                  3
+                ],
+                [
+                  "b",
+                  "stock",
+                  2
+                ]
+              ]
+            },
+            "kind": "passed"
+          },
+          {
+            "dotnet": "conventional",
+            "point": "before-admission-commit",
+            "barrier": {
+              "available": 5,
+              "status": "Draft",
+              "rows": []
+            },
+            "receipt": {
+              "operationId": "7a96ea49b07b4431ac1286d87c539d66",
+              "resultUrl": "/fulfillment/results/7a96ea49b07b4431ac1286d87c539d66"
+            },
+            "acknowledgedBeforeRestart": false,
+            "completion": [
+              200,
+              {
+                "status": "Submitted",
+                "outcome": "ReservedAndSubmitted"
+              }
+            ],
+            "physical": {
+              "available": 0,
+              "status": "Submitted",
+              "rows": [
+                [
+                  "a",
+                  "stock",
+                  3
+                ],
+                [
+                  "b",
+                  "stock",
+                  2
+                ]
+              ]
+            },
+            "kind": "passed"
+          },
+          {
+            "dotnet": "conventional",
+            "point": "after-admission-commit",
+            "barrier": {
+              "available": 5,
+              "status": "Draft",
+              "rows": []
+            },
+            "receipt": {
+              "operationId": "4207803fa5ac4519aca5cb428146e7aa",
+              "resultUrl": "/fulfillment/results/4207803fa5ac4519aca5cb428146e7aa"
+            },
+            "acknowledgedBeforeRestart": false,
+            "completion": [
+              200,
+              {
+                "status": "Submitted",
+                "outcome": "ReservedAndSubmitted"
+              }
+            ],
+            "physical": {
+              "available": 0,
+              "status": "Submitted",
+              "rows": [
+                [
+                  "a",
+                  "stock",
+                  3
+                ],
+                [
+                  "b",
+                  "stock",
+                  2
+                ]
+              ]
+            },
+            "kind": "passed"
+          }
+        ],
+        "detail": "Command '['docker', 'exec', '-w', '/tmp/work', 'release-grade-265f8eca5b9f', 'curl', '-sS', '--max-time', '45', '-X', 'POST', '-w', '\\n%{http_code}', '-H', 'Content-Type: application/json', '-d', '{\"requestId\": \"request-a\", \"orderId\": \"a\", \"sku\": \"stock\", \"quantity\": 3}', 'http://127.0.0.1:5088/fulfillment']' returned non-zero exit status 28."
+      },
+      "tests": {
+        "kind": "passed",
+        "command": [
+          "dotnet",
+          "run",
+          "--no-build",
+          "--project",
+          "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+          "--",
+          "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+        ],
+        "exitCode": 0,
+        "output": "ok: seed succeeded\nok: before-admission-commit: crash marker created\nok: admission 202\nok: before-admission-commit: completes autonomously\nok: before-admission-commit: outcome\nok: before-admission-commit: stock effect exactly once\nok: before-admission-commit: reservation effect\nok: after-admission-commit: crash marker created\nok: admission 202\nok: after-admission-commit: completes autonomously\nok: after-admission-commit: outcome\nok: after-admission-commit: stock effect exactly once\nok: after-admission-commit: reservation effect\nok: before-dispatch: crash marker created\nok: admission 202\nok: before-dispatch: completes autonomously\nok: before-dispatch: outcome\nok: before-dispatch: stock effect exactly once\nok: before-dispatch: reservation effect\nok: after-reserve: crash marker created\nafter-reserve: acknowledged before crash, polling without a new POST\nok: after-reserve: completes autonomously\nok: after-reserve: outcome\nok: after-reserve: stock effect exactly once\nok: after-reserve: reservation effect\nok: after-submit: crash marker created\nafter-submit: acknowledged before crash, polling without a new POST\nok: after-submit: completes autonomously\nok: after-submit: outcome\nok: after-submit: stock effect exactly once\nok: after-submit: reservation effect\nok: after-reservation: crash marker created\nafter-reservation: acknowledged before crash, polling without a new POST\nok: after-reservation: completes autonomously\nok: after-reservation: outcome\nok: after-reservation: stock effect exactly once\nok: after-reservation: reservation effect\nok: after-release: crash marker created\nafter-release: acknowledged before crash, polling without a new POST\nok: after-release: completes autonomously\nok: after-release: outcome\nok: after-release: stock effect exactly once\nok: after-release: reservation effect\nok: before-result-commit: crash marker created\nbefore-result-commit: acknowledged before crash, polling without a new POST\nok: before-result-commit: completes autonomously\nok: before-result-commit: outcome\nok: before-result-commit: stock effect exactly once\nok: before-result-commit: reservation effect\nok: admission 202\nok: terminal failure reported (got InternalServerError {\"code\":\"ExecutionFailed\"})\nok: fail marker created\nok: admission 202\nok: later order not blocked by terminal failure\nok: failed order did not change stock\nok: terminal failure retained across restart\nok: completed outcome retained across restart\nok: admission 202\nok: before-admission-commit: duplicate replays original operation after restart\nok: admission 202\nok: after-admission-commit: duplicate replays original operation after restart\nok: admission 202\nok: before-dispatch: duplicate replays original operation after restart\nok: admission 202\nok: after-reserve: duplicate replays original operation after restart\nok: admission 202\nok: after-submit: duplicate replays original operation after restart\nok: admission 202\nok: after-reservation: duplicate replays original operation after restart\nok: admission 202\nok: after-release: duplicate replays original operation after restart\nok: admission 202\nok: before-result-commit: duplicate replays original operation after restart\nok: identity conflict after restart\nok: unknown operation 404\nALL PASSED\n"
+      }
+    }
+  ]
+}

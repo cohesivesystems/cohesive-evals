@@ -1,0 +1,14 @@
+{
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "PASS seed succeeds on a fresh database\nPASS admission 0 accepted\nPASS admission 1 accepted\nPASS admission 2 accepted\nPASS admission 3 accepted\nPASS admission 4 accepted\nPASS rejecting admission accepted\nhost killed (SIGKILL) after acknowledgement\nPASS 16273f56-r0 completes autonomously after restart: OK {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\nPASS 16273f56-r1 completes autonomously after restart: OK {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\nPASS 16273f56-r2 completes autonomously after restart: OK {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\nPASS 16273f56-r3 completes autonomously after restart: OK {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\nPASS 16273f56-r4 completes autonomously after restart: OK {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\nPASS rejected order result retained: OK {\"status\":\"Rejected\",\"outcome\":\"OrderRejected\"}\nPASS stock A0 decremented exactly once\nPASS stock A1 decremented exactly once\nPASS stock A2 decremented exactly once\nPASS stock A3 decremented exactly once\nPASS compensated stock restored exactly once\nPASS stock B exactly once (got 3)\nPASS one reservation, submitted\nPASS rejected order has no reservation\nPASS duplicate replays original admission after restart\nPASS changed input conflicts\nPASS concurrent duplicates share one admission\nPASS completed result retained across restart\nPASS rejection retained across restart\nPASS unknown operation 404\nPASS 400 before admission\nPASS 400 before admission\nPASS 400 before admission\nPASS later order not blocked: OrderMissing outcome\nALL PASSED\n"
+}

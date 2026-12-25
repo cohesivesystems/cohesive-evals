@@ -1,0 +1,229 @@
+--- a/routing.sql
++++ b/routing.sql
+@@ -41,3 +41,10 @@
+ ALTER TABLE partner_reservations
+     ADD COLUMN IF NOT EXISTS release_requested boolean NOT NULL DEFAULT false,
+     ADD COLUMN IF NOT EXISTS release_reference text NOT NULL DEFAULT '';
++
++ALTER TABLE partner_reservations
++    ADD COLUMN IF NOT EXISTS declined boolean NOT NULL DEFAULT false,
++    ADD COLUMN IF NOT EXISTS return_key text NOT NULL DEFAULT '';
++-- Previously confirmed reservations always belonged to the original single account.
++UPDATE partner_reservations SET return_key = provider_key
++WHERE provider_reference <> '' AND return_key = '' AND provider_key LIKE 'route1:%';
+--- a/src/Fulfillment.Application/Admission.cs
++++ b/src/Fulfillment.Application/Admission.cs
+@@ -32,9 +32,9 @@
+         requestRelease = reservations.Transition<string, bool>(new("partner/request-release"), new("1"), t => t
+             .Requires((r, orderId) => r.OrderId == orderId, (_, _) => false)
+             .Set(new("request"), r => r.ReleaseRequested, (_, _) => true).Return(true));
+-        create = reservations.Transition<PartnerReservation, bool>(new("partner/request"), new("2"), t => t
++        create = reservations.Transition<PartnerReservation, bool>(new("partner/request"), new("3"), t => t
+             .CreatesFrom(new("initial"), i => new PartnerReservation(
+-                i.OrderId, i.Partition, i.Sku, i.Quantity, i.DeliveryIdentity, "", false, ""))
++                i.OrderId, i.Partition, i.Sku, i.Quantity, i.DeliveryIdentity, "", false, "", "", false))
+             .Return(true));
+     }
+
+@@ -56,7 +56,7 @@
+             if (input.DeliveryIdentity == "") return PartnerAdmission.Conflict;
+             await process.Transition(create, input.OrderId, input);
+             return PartnerAdmission.Accepted;
+-        }, id: "partner/reserve", revision: "4");
++        }, id: "partner/reserve", revision: "5");
+
+         // Both commands lock the same existing order before inspecting the optional reservation.
+         Process.Atomic<string, CancelDecision>("CancelOrder", async (process, id) =>
+@@ -67,11 +67,11 @@
+             var outcome = await process.TryTransition(cancel, id);
+             if (outcome == CancellationOutcome.NotCancellable) return CancelDecision.Conflict;
+             if (prior.Entity == null) return CancelDecision.Cancelled;
+-            if (prior.Entity.ReleaseReference != "") return CancelDecision.Cancelled;
++            if (prior.Entity.Declined || prior.Entity.ReleaseReference != "") return CancelDecision.Cancelled;
+             if (prior.Entity.ReleaseRequested) return CancelDecision.Releasing;
+             await process.Transition(requestRelease, id, id);
+             return CancelDecision.Releasing;
+-        }, id: "orders/cancel", revision: "2");
++        }, id: "orders/cancel", revision: "3");
+     }
+
+     sealed record Request(string Sku, [property: JsonNumberHandling(JsonNumberHandling.Strict)] int Quantity);
+@@ -85,21 +85,23 @@
+         var choices = app.Services.GetRequiredService<ReservationChoices>();
+         var storage = app.Services.GetRequiredService<PostgresPersistenceRegistration>();
+         var access = new IdentityServiceInvocationAuthorization("demo", new("partition"));
+-        var service = Service.Define(new("partner/reservations"), new("4"), Reserve.Provenance)
++        var service = Service.Define(new("partner/reservations"), new("5"), Reserve.Provenance)
+             .Subjects<PartnerAdmission>(new("fulfillment.write"),
+                 r => r.Accepted(PartnerAdmission.Accepted).NotFound(PartnerAdmission.Missing).Conflict(PartnerAdmission.Conflict),
+                 read: new("fulfillment.read"), access: access)
+             .Post("reserve", route, Reserve, (string id, Request body) =>
+                 new PartnerReservation(id, partition, Convert.ToHexStringLower(Encoding.UTF8.GetBytes(body.Sku)), body.Quantity,
+-                    choices.ForOrder(id)?.Pin(Guid.NewGuid().ToString("D")) ?? "", "", false, ""),
++                    choices.Pin(id), "", false, "", "", false),
+                 validate: body => !string.IsNullOrWhiteSpace(body.Sku) && body.Quantity > 0)
+-            .Get("status", route, reservations, row => row.ReleaseReference != ""
++            .Get("status", route, reservations, row => row.Declined
++                ? new Status("Declined", null, 1, null)
++                : row.ReleaseReference != ""
+                 ? new Status("Released", row.Reference, 2, row.ReleaseReference)
+                 : row.Reference == ""
+                     ? new Status(row.ReleaseRequested ? "Releasing" : "Pending", null, 0, null)
+                     : new Status(row.ReleaseRequested ? "Releasing" : "Reserved", row.Reference, 1, null))
+             .Build();
+-        var cancellation = Service.Define(new("orders/cancellation"), new("3"), CancelOrder.Provenance)
++        var cancellation = Service.Define(new("orders/cancellation"), new("4"), CancelOrder.Provenance)
+             .Subjects<CancelDecision>(new("fulfillment.write"), rules => rules
+                 .Ok(CancelDecision.Cancelled).Accepted(CancelDecision.Releasing)
+                 .NotFound(CancelDecision.Missing).Conflict(CancelDecision.Conflict, "OrderNotCancellable"),
+--- a/src/Fulfillment.Application/PartnerInventory.cs
++++ b/src/Fulfillment.Application/PartnerInventory.cs
+@@ -3,6 +3,8 @@
+ namespace Fulfillment.Application;
+
+ internal sealed record ReleaseIntent(string OrderId, string ReservationReference);
++internal sealed record Refusal(string Code, string Key);
++internal sealed record Settlement(string Reference, string ReturnKey, bool Declined);
+ internal sealed record PartnerReceipt(string Reference);
+
+ internal sealed class PartnerInventory : IntegrationModel<PartnerIntent>
+@@ -11,11 +13,11 @@
+
+     public RequestHandle<ReleaseIntent,PartnerReceipt> Release { get; }
+
+-    public PartnerInventory() : base("fulfillment/partner-inventory","2")
++    public PartnerInventory() : base("fulfillment/partner-inventory","3")
+     {
+         var retry = Recovery("reservation-recovery").StableRequestIdentity()
+             .ReconcileAmbiguousOutcomes().ReusePriorDisposition().RetainEvidenceFor(TimeSpan.FromDays(1));
+-        Reserve = Request<PartnerIntent>("reserve").Result<PartnerReceipt>("reserved").Recovery(retry);
++        Reserve = Request<PartnerIntent>("reserve").Result<PartnerReceipt>("reserved").Failure<Refusal>("unavailable").Recovery(retry);
+         Release = Request<ReleaseIntent>("release").Result<PartnerReceipt>("released").Recovery(retry);
+     }
+ }
+--- a/src/Fulfillment.Application/PartnerReservations.cs
++++ b/src/Fulfillment.Application/PartnerReservations.cs
+@@ -1,3 +1,6 @@
++using System.Net;
++using Accounts = Cohesive.Integrations.Authoring.RequestProviders<Fulfillment.Application.PartnerIntent,
++    Cohesive.Integrations.Authoring.ProviderDecision<Fulfillment.Application.PartnerReceipt, Fulfillment.Application.Refusal>>;
+ using Cohesive.Adapters.AspNet;
+ using System.Text;
+ using System.Text.Json;
+@@ -13,7 +16,8 @@
+
+ internal sealed record PartnerIntent(string OrderId, string Sku, int Quantity);
+ internal sealed record PartnerReservation(string OrderId, [property: JsonPropertyName("partition")] string Partition, string Sku,
+-    int Quantity, string DeliveryIdentity, string Reference, bool ReleaseRequested, string ReleaseReference);
++    int Quantity, string DeliveryIdentity, string Reference, bool ReleaseRequested, string ReleaseReference,
++    string ReturnKey, bool Declined);
+
+ internal static class PartnerReservations
+ {
+@@ -37,24 +41,27 @@
+             .Identity(r => r.OrderId, "order_id").Partition(r => r.Partition, "partition_key")
+             .Column(r => r.Sku, "sku").Column(r => r.Quantity, "quantity")
+             .Column(r => r.DeliveryIdentity, "provider_key").Column(r => r.Reference, "provider_reference")
++            .Column(r => r.ReturnKey, "return_key").Column(r => r.Declined, "declined")
+             .Column(r => r.ReleaseRequested, "release_requested").Column(r => r.ReleaseReference, "release_reference").Build();
+         var bindings = PostgresPersistenceBindings.Define(new("partners"), p =>
+         {
+             p.Entity(domain.Orders, mappings.Orders);
+             p.Entity(partners, mapping);
+         });
+-        var complete = partners.Transition<PartnerReceipt, bool>(new("partner/confirm"), new("1"), t => t
+-            .Requires((r, _) => r.Reference == "", (_, _) => false)
+-            .Set(new("record"), r => r.Reference, (_, receipt) => receipt.Reference).Return(true));
+-        var reserve = partners.RequestEffect(model.Reserve, key: r => r.DeliveryIdentity,
+-            input: r => new(r.OrderId, r.Sku, r.Quantity), record: complete,
+-            receipt: r => r.Reference, reference: result => result.Reference);
++        var complete = partners.Transition<Settlement, bool>(new("partner/confirm"), new("2"), t => t
++            .Requires((r, _) => r.Reference == "" && !r.Declined, (_, _) => false)
++            .Set(new("record"), r => r.Reference, (_, result) => result.Reference)
++            .Set(new("winner"), r => r.ReturnKey, (_, result) => result.ReturnKey)
++            .Set(new("decline"), r => r.Declined, (_, result) => result.Declined).Return(true));
++        var reserve = partners.DecisionEffect(model.Reserve, key: r => r.DeliveryIdentity,
++            input: r => new PartnerIntent(r.OrderId, r.Sku, r.Quantity), record: complete,
++            retained: r => new Settlement(r.Reference, r.ReturnKey, r.Declined));
+
+         // Even a cancelled intent must settle an ambiguous reservation before we can return it.
+         var released = partners.Transition<PartnerReceipt, bool>(new("partner/released"), new("1"), t => t
+             .Requires((r, _) => r.ReleaseRequested && r.Reference != "" && r.ReleaseReference == "", (_, _) => false)
+             .Set(new("record"), r => r.ReleaseReference, (_, receipt) => receipt.Reference).Return(true));
+-        var release = partners.RequestEffect(model.Release, key: r => r.DeliveryIdentity,
++        var release = partners.RequestEffect(model.Release, key: r => r.ReturnKey,
+             input: r => new(r.OrderId, r.Reference), record: released,
+             receipt: r => r.ReleaseReference, reference: result => result.Reference);
+
+@@ -64,13 +71,14 @@
+         {
+             var clients = p.GetRequiredService<IHttpClientFactory>();
+             var json = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new WireIntent() } };
+-            IdempotentJsonRequest<PartnerIntent, PartnerReceipt> Bind(string name) =>
+-                model.Reserve.BindIdempotentJson(clients.CreateClient(name), "reservations", "reservations/by-key", json);
+-            return new RequestProviders<PartnerIntent, PartnerReceipt>(
++            IdempotentJsonRequest<PartnerIntent, ProviderDecision<PartnerReceipt, Refusal>> Bind(string name) =>
++                model.Reserve.BindIdempotentJson<Refusal>(clients.CreateClient(name), "reservations",
++                    "reservations/by-key", "unavailable", HttpStatusCode.UnprocessableEntity, json);
++            return new Accounts(
+                 ("North", "north-v1", Bind("North")), ("South", "south-v1", Bind("South")));
+         });
+         services.AddSingleton(p => ReservationChoices.Bind(p.GetRequiredService<IConfiguration>(),
+-            p.GetRequiredService<RequestProviders<PartnerIntent, PartnerReceipt>>()));
++            p.GetRequiredService<Accounts>()));
+         services.AddSingleton(p =>
+         {
+             var clients = p.GetRequiredService<IHttpClientFactory>();
+@@ -84,7 +92,13 @@
+             {
+                 routes.RequireAll(model);
+                 routes.Bind(release, p.GetRequiredService<RequestProviders<ReleaseIntent, PartnerReceipt>>());
+-                routes.Bind(reserve, p.GetRequiredService<RequestProviders<PartnerIntent, PartnerReceipt>>());
++                var fallback = new RequestProviderFallback<PartnerIntent, PartnerReceipt, Refusal>(
++                    p.GetRequiredService<Accounts>(), (key, no) => no.Key == key && no.Code == "NotAccepted");
++                routes.Bind(reserve, fallback,
++                    accepted: win => !string.IsNullOrWhiteSpace(win.Receipt.Reference)
++                        ? new Settlement(win.Receipt.Reference, win.Identity, false)
++                        : throw new JsonException("Missing receipt."),
++                    exhausted: _ => new Settlement("", "", true));
+             }, new() { Parallelism = 8 }));
+
+         void RegisterClient(string name, int port) => services.AddHttpClient(name, client =>
+--- a/src/Fulfillment.Application/ReservationChoices.cs
++++ b/src/Fulfillment.Application/ReservationChoices.cs
+@@ -4,11 +4,15 @@
+ namespace Fulfillment.Application;
+
+ internal sealed record ReservationChoices(
+-    RequestDestination Default, FrozenDictionary<string, RequestDestination?> Overrides)
++    RequestProviderDecision Default, FrozenDictionary<string, RequestProviderDecision> Overrides)
+ {
+-    public RequestDestination? ForOrder(string id) => Overrides.GetValueOrDefault(id, Default);
++    public string Pin(string id)
++    {
++        var decision = Overrides.GetValueOrDefault(id, Default);
++        return decision.Destination is null ? "" : decision.PinFallback(Guid.NewGuid().ToString("D"));
++    }
+
+-    public static ReservationChoices Bind(IConfiguration config, RequestProviders<PartnerIntent, PartnerReceipt> providers)
++    public static ReservationChoices Bind(IConfiguration config, RequestProviders<PartnerIntent, ProviderDecision<PartnerReceipt, Refusal>> providers)
+     {
+         var site = config["PartnerSite"];
+         var fallback = config[$"PartnerRoutes:{site}"]
+@@ -21,13 +25,13 @@
+         var customers = config.GetSection("OrderCustomers").Get<Dictionary<string, string>>() ?? [];
+         var needs = config.GetSection("OrderRequirements").Get<Dictionary<string, string[]>>() ?? [];
+
+-        RequestDestination? Select(string id)
++        RequestProviderDecision Select(string id)
+         {
+             var preferred = customers.TryGetValue(id, out var customer) ? preferences.GetValueOrDefault(customer) : null;
+-            return policy.Choose(needs.GetValueOrDefault(id) ?? [], preferred).Destination;
++            return policy.Choose(needs.GetValueOrDefault(id) ?? [], preferred);
+         }
+
+         var overrides = customers.Keys.Union(needs.Keys).ToFrozenDictionary(id => id, Select, StringComparer.Ordinal);
+-        return new(providers.Select(fallback), overrides);
++        return new(policy.Choose([]), overrides);
+     }
+ }

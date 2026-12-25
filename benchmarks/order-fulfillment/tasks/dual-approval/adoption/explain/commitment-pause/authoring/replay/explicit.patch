@@ -1,0 +1,10 @@
+--- a/src/Fulfillment.Application/PartnerRecovery.cs
++++ b/src/Fulfillment.Application/PartnerRecovery.cs
+@@ -96,5 +96,6 @@
+         // Participant authorization runs before the transition evaluates the locked setting.
+         var recorded = await process.Transition(domain.ApprovePartnerRecovery, input.IncidentId,
+-            new RecordPartnerRecoveryApproval(input.Actor, setting.Entity.Paused == true));
++            new RecordPartnerRecoveryApproval(input.Actor, setting.Entity.Paused == true),
++            onRejection: TransitionRejection.ReturnOutcome);
+         if (!recorded)
+             return PartnerAdmission.Conflict;

@@ -1,0 +1,60 @@
+{
+  "1-source": {
+    "corrections": [
+      {
+        "command": 16,
+        "code": "services.subjectSuccessConflict",
+        "change": "Moved the 204 setting out of PartnerAdmission into a CommitmentSetting subject group.",
+        "passedAt": 17
+      }
+    ],
+    "snapshotAt": 17,
+    "test": "Added tests/verify-partner-commitments.py. Command 20 includes py_compile but output is missing. No recorded execution."
+  },
+  "1-cli": {
+    "corrections": [
+      {
+        "command": 17,
+        "code": "expr.result.typeMismatch",
+        "change": "Compared the optional policy flag explicitly to true on admission.",
+        "passedAt": 22
+      },
+      {
+        "command": 18,
+        "code": "services.subjectSuccessConflict",
+        "change": "Separated PartnerCommitmentsOutcome from PartnerAdmission.",
+        "passedAt": 22
+      },
+      {
+        "command": 22,
+        "code": "processes.unreachableRejection",
+        "change": "Used TryTransition in ApproveRecovery to handle refusal.",
+        "passedAt": 23
+      }
+    ],
+    "snapshotAt": 23
+  },
+  "2-cli": {
+    "corrections": [],
+    "snapshotAt": null,
+    "notes": "Build at 10 preceded the feature edits. CLI snippets at 21 and 22. No project check or development export."
+  },
+  "2-source": {
+    "corrections": [
+      {
+        "command": 19,
+        "code": "services.subjectSuccessConflict",
+        "change": "Registered a separate PartnerCommitmentApi with its own 204 outcome.",
+        "passedAt": 21
+      },
+      {
+        "command": 21,
+        "code": "postgres.migration.42601",
+        "change": "The frozen tree issues the parameterized seed separately. No later completed command shows the change or its recheck.",
+        "passedAt": null,
+        "postRun": "2-source-postrun.json"
+      }
+    ],
+    "snapshotAt": null
+  }
+}

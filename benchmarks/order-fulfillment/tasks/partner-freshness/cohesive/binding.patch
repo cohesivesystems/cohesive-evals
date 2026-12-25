@@ -1,0 +1,282 @@
+--- a/src/Fulfillment.Application/Explanation.cs
++++ b/src/Fulfillment.Application/Explanation.cs
+@@ -5,8 +5,8 @@
+
+ internal static class DeliveryPolicy
+ {
+-    static readonly FieldReconciliation<AcceptedOrder, string> Date =
+-        new FieldReconciliation<AcceptedOrder, string>("requestedShipDate", "date/v1", absent: "")
++    static FieldReconciliation<AcceptedOrder, string> DateRule(string version) =>
++        new FieldReconciliation<AcceptedOrder, string>("requestedShipDate", version, absent: "")
+             .PreferOverride("operator", x => x.RequestedShipDate, x => x.ProtectedBy)
+             .Prefer("planning", x => x.PlanDate, x => x.PlanDateRevision)
+             .Prefer("partner", x => x.PartnerDate, x => x.PartnerDateRevision);
+@@ -16,23 +16,41 @@
+             .Prefer("partner", x => x.DeliveryNote, x => x.PartnerNoteRevision)
+             .Prefer("planning", x => x.PlanNote, x => x.PlanNoteRevision);
+
+-    public static Delivery Resolve(AcceptedOrder order) =>
+-        new(Date.Resolve(order).Winner?.Value ?? "", Note.Resolve(order).Winner?.Value ?? "", order.ProtectedBy);
++    static readonly FieldReconciliation<AcceptedOrder, string> Original = DateRule("date/v1");
++    static readonly FieldReconciliation<AcceptedOrder, string> Dated = DateRule("date/v2")
++        .When("planning", x => x.ServiceClass, "expedited", "ordinary")
++        .FreshFor("planning", x => x.IssuedAt, TimeSpan.FromHours(24));
++
++    public static Delivery Resolve(AcceptedOrder order, DateTimeOffset now)
++    {
++        var policy = order.ServiceClass == "" ? Original : Dated;
++        return new(policy.Resolve(order, now).Winner?.Value ?? "", Note.Resolve(order).Winner?.Value ?? "", order.ProtectedBy);
++    }
+
+     // A renewed promise is a new action even when both the operator and the date match.
++    public static EntityAudit<AcceptedOrder> Legacy(EntityAudit<AcceptedOrder> audit) =>
++        Note.Capture(Original.Capture(audit)).Field(x => x.OverrideId);
++
+     public static EntityAudit<AcceptedOrder> Capture(EntityAudit<AcceptedOrder> audit) =>
+-        Note.Capture(Date.Capture(audit)).Field(x => x.OverrideId);
++        Dated.Capture(Legacy(audit));
+
+     public static void Map(WebApplication app, IEntityAuditReader reader)
+     {
+         app.MapGet("/orders/{id}/delivery/explanation",
+-            async (string id, int? at, ClaimsPrincipal user, CancellationToken ct) =>
++            async (string id, int? at, long? asOf, TimeProvider clock, ClaimsPrincipal user, CancellationToken ct) =>
+             {
+                 if (!user.HasClaim("origin", "console")) return Results.StatusCode(403);
++                if (asOf is < 0 or > 253402300799 || (asOf.HasValue && !at.HasValue)) return Results.BadRequest();
+                 var cut = await ReconciliationSnapshot.ReadAsync(reader, FulfillmentStoragePolicy.LocalPartition,
+                     id, at, cancellationToken: ct);
+                 if (cut is null) return Results.NotFound();
+-                return Results.Ok(new { cut.Revision, date = Date.Explain(cut), note = Note.Explain(cut) });
++                var note = Note.Explain(cut);
++                if (cut.Value((AcceptedOrder s) => s.ServiceClass) == "")
++                    return Results.Ok(new { cut.Revision, date = Original.Explain(cut), note });
++                if (at.HasValue && asOf is null) return Results.BadRequest();
++                var instant = asOf is long time ? DateTimeOffset.FromUnixTimeSeconds(time) : clock.GetUtcNow();
++                return Results.Ok(new { cut.Revision, evaluatedAt = instant.ToUnixTimeSeconds(),
++                    date = Dated.Explain(cut, instant), note });
+             });
+     }
+ }
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -75,7 +75,9 @@
+                 ADD COLUMN IF NOT EXISTS plan_note text NOT NULL DEFAULT '',
+                 ADD COLUMN IF NOT EXISTS plan_date_revision integer NOT NULL DEFAULT 0,
+                 ADD COLUMN IF NOT EXISTS plan_note_revision integer NOT NULL DEFAULT 0,
+-                ADD COLUMN IF NOT EXISTS partner_note_revision integer NOT NULL DEFAULT 0;
++                ADD COLUMN IF NOT EXISTS partner_note_revision integer NOT NULL DEFAULT 0,
++                ADD COLUMN IF NOT EXISTS service_class text NOT NULL DEFAULT '',
++                ADD COLUMN IF NOT EXISTS issued_at bigint NOT NULL DEFAULT 0;
+             """))
+             await upgrade.ExecuteNonQueryAsync();
+         await bindings.PrepareSchemaAsync(database);
+@@ -99,6 +101,8 @@
+         var receipts = new PostgresTransitionReceiptOptions("public", "cohesive_process_receipts", FulfillmentStoragePolicy.LocalPartition);
+         await using (var command = database.CreateCommand(receipts.SchemaSql)) await command.ExecuteNonQueryAsync();
+         var receiptStorage = await receipts.BindAsync(database);
++        await bindings.ExtendAuditAsync(database, DeliveryPolicy.Legacy(EntityAudit.For(domain.Intake)),
++            new Dictionary<string, object?> { [nameof(AcceptedOrder.ServiceClass)] = "", [nameof(AcceptedOrder.IssuedAt)] = 0L });
+         persistence = await bindings.BindAsync(database, authority: "fulfillment");
+         audit = persistence.Audit(domain.Orders);
+         stockAudit = persistence.Audit(domain.Inventory);
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -22,7 +22,7 @@
+     /// <summary>Canonical partition field shared by the example entities.</summary>
+     public const string PartitionField = "partition";
+     /// <summary>Declares the shared entities and their canonical references.</summary>
+-    public FulfillmentDomain() : base(revision: "12")
++    public FulfillmentDomain() : base(revision: "13")
+     {
+         var lifecycle = new OrderLifecycle();
+         (Orders, Inventory, Reservations, Intake, Decisions) = Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding),
+--- a/src/Fulfillment.Application/IntakeUpgrade.cs
++++ b/src/Fulfillment.Application/IntakeUpgrade.cs
+@@ -5,8 +5,8 @@
+
+ internal static class IntakeUpgrade
+ {
+-    // I7.2 and I7.3 consume identical page contracts. Only admission changed.
+-    internal static readonly CursorCommandMigration FromPrecedence = new(
+-        new(new("intake/accept"), new("5"), new("sha256", "cohesive-execution-definition/v1-c14n/v1",
+-            "9d894d513b1095ab291f33ba785568cf10c832ca4a73b357ccaac1256134954e")), new("6"));
++    // I7.3 and I7.4 consume identical page contracts. Only admission changed.
++    internal static readonly CursorCommandMigration FromHistory = new(
++        new(new("intake/accept"), new("6"), new("sha256", "cohesive-execution-definition/v1-c14n/v1",
++            "229c2333577e972659a407f208f28f833bcc0f25baf7bb81825b1681be299ffd")), new("7"));
+ }
+--- a/src/Fulfillment.Application/PartnerFeed.cs
++++ b/src/Fulfillment.Application/PartnerFeed.cs
+@@ -22,7 +22,7 @@
+                 publish: sp => sp.GetRequiredService<PartnerOrders>().Import.AsPublication(
+                     accept: [Acceptance.Accepted, Acceptance.Replay],
+                     reject: [Acceptance.Conflict]),
+-                migration: IntakeUpgrade.FromPrecedence);
++                migration: IntakeUpgrade.FromHistory);
+         }
+
+         var feed = config.GetSection("PartnerFeed");
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -23,7 +23,7 @@
+     string RequestedShipDate, string DeliveryNote, string ProtectedBy,
+     string OverrideId, string PartnerDate, int PartnerDateRevision,
+     int PlanRevision, string PlanPatch, string PlanDate, string PlanNote,
+-    int PlanDateRevision, int PlanNoteRevision, int PartnerNoteRevision);
++    int PlanDateRevision, int PlanNoteRevision, int PartnerNoteRevision, string ServiceClass, long IssuedAt);
+
+ internal enum Acceptance { Accepted, Replay, Conflict }
+
+@@ -40,11 +40,11 @@
+     internal sealed record Receipt(string OrderId, string Partner, string ExternalId, int Revision);
+
+     readonly Transition<AcceptedOrder, AcceptedOrder, bool> remember =
+-        domain.Intake.Transition<AcceptedOrder, bool>(new("intake/remember"), new("5"), t => t
++        domain.Intake.Transition<AcceptedOrder, bool>(new("intake/remember"), new("6"), t => t
+             .CreatesFrom(new("receipt"), x => new AcceptedOrder(x.Id, x.Partition, x.Partner, x.ExternalId,
+                 x.Revision, x.Sku, x.Quantity, x.RequestedShipDate, x.DeliveryNote, "", "",
+                 x.RequestedShipDate, x.RequestedShipDate == "" ? 0 : x.Revision, 0, "", "", "",
+-                0, 0, x.DeliveryNote == "" ? 0 : x.Revision))
++                0, 0, x.DeliveryNote == "" ? 0 : x.Revision, "", 0L))
+             .Return(true));
+
+     PreparedAtomicProcess<Submission, Acceptance> accept = null!;
+@@ -98,7 +98,15 @@
+             if (order.Entity == null) return PlanResult.Missing;
+             var result = await process.TryTransition(propose, input.Id, input);
+             return result;
+-        }, id: "intake/planning", revision: "2");
++        }, id: "intake/planning", revision: "3");
++
++        Process.Atomic<ChangeService, bool>("ClassifyOrder", async (process, input) =>
++        {
++            var order = await process.PointRead(domain.Intake, input.Id);
++            if (order.Entity == null) return false;
++            await process.Transition(classify, input.Id, input);
++            return true;
++        }, id: "intake/classify", revision: "1");
+
+         Process.Atomic<Submission, Acceptance>("Accept", async (process, command) =>
+         {
+@@ -143,7 +151,7 @@
+                 new Reservation(input.Id, input.Partition, input.Id, input.Sku, input.Quantity));
+             await process.Transition(remember, input.Id, input);
+             return Acceptance.Accepted;
+-        }, id: "intake/accept", revision: "6");
++        }, id: "intake/accept", revision: "7");
+     }
+
+     public void Map(WebApplication app, PostgresPersistenceRegistration persistence)
+@@ -198,7 +206,7 @@
+         var key = JsonSerializer.SerializeToUtf8Bytes(new { partner, input.ExternalId, Revision = 1 });
+         var id = Convert.ToHexString(SHA256.HashData(key));
+         return new(new(id, Partition, partner, input.ExternalId, input.Revision, input.Sku, input.Quantity,
+-            input.RequestedShipDate, input.DeliveryNote, "", "", "", 0, 0, "", "", "", 0, 0, 0), DecisionKey(id, input.Revision));
++            input.RequestedShipDate, input.DeliveryNote, "", "", "", 0, 0, "", "", "", 0, 0, 0, "", 0L), DecisionKey(id, input.Revision));
+     }
+
+     internal SourceCommand<Incoming, Acceptance> Import => accept.BindSource(
+--- a/src/Fulfillment.Application/PlanOrder.cs
++++ b/src/Fulfillment.Application/PlanOrder.cs
+@@ -11,11 +11,17 @@
+ internal sealed partial class PartnerOrders
+ {
+     internal sealed record Plan(string Id, string Partner, string ExternalId, int Revision, string Patch,
+-        string Date, string Note, bool WithdrawDate, bool WithdrawNote);
++        string Date, string Note, bool WithdrawDate, bool WithdrawNote, long IssuedAt);
++    internal sealed record ChangeService(string Id, string ServiceClass);
++
++    readonly Transition<AcceptedOrder, ChangeService, bool> classify =
++        domain.Intake.Transition<ChangeService, bool>(new("intake/service"), new("1"), t => t
++            .Set(s => s.ServiceClass, (_, c) => c.ServiceClass)
++            .Return(true));
+     internal enum PlanResult { Applied, Replay, Missing, Conflict }
+
+     readonly Transition<AcceptedOrder, Plan, PlanResult> propose =
+-        domain.Intake.Transition<Plan, PlanResult>(new("intake/plan"), new("2"), t => t
++        domain.Intake.Transition<Plan, PlanResult>(new("intake/plan"), new("3"), t => t
+             .Requires((s, p) => s.Partner == p.Partner && s.ExternalId == p.ExternalId, (_, _) => PlanResult.Conflict)
+             .Requires((s, p) => s.PlanRevision != p.Revision || s.PlanPatch == p.Patch, (_, _) => PlanResult.Conflict)
+             .Requires((s, p) => p.Revision > s.PlanRevision, (_, _) => PlanResult.Replay)
+@@ -23,12 +29,24 @@
+             .Set(s => s.PlanPatch, (_, p) => p.Patch)
+             .Set(s => s.PlanDateRevision, (s, p) => p.WithdrawDate ? 0 : p.Date != "" ? p.Revision : s.PlanDateRevision)
+             .Set(s => s.PlanNoteRevision, (s, p) => p.WithdrawNote ? 0 : p.Note != "" ? p.Revision : s.PlanNoteRevision)
++            .Set(s => s.IssuedAt, (s, p) => p.WithdrawDate ? 0L : p.Date != "" ? p.IssuedAt : s.IssuedAt)
+             .Set(s => s.PlanDate, (s, p) => p.WithdrawDate ? "" : p.Date != "" ? p.Date : s.PlanDate)
+             .Set(s => s.PlanNote, (s, p) => p.WithdrawNote ? "" : p.Note != "" ? p.Note : s.PlanNote)
+             .Return(PlanResult.Applied));
+
+     void MapPlanning(WebApplication app, PostgresPersistenceRegistration persistence)
+     {
++        var change = persistence.PrepareAtomic(ClassifyOrder, new("fulfillment", Partition),
++            (context, row) => ValueTask.FromResult(row.PartitionKey == Partition
++                && context.GetAuditAttribution()?.Source == "console"), TimeSpan.FromSeconds(5));
++        app.MapPost("/orders/{id}/service-class", async (string id, Classification input, OperationContext context) =>
++        {
++            if (context.GetAuditAttribution()?.Source != "console") return Results.StatusCode(403);
++            if (!input.Valid) return Results.BadRequest();
++            var result = await change.ExecuteAsync(context, new ChangeService(id, input.ServiceClass));
++            return result.RequireResult() ? Results.NoContent() : Results.NotFound();
++        });
++
+         var plan = persistence.PrepareAtomic(PlanOrder, new("fulfillment", Partition),
+             (context, row) => ValueTask.FromResult(row.PartitionKey == Partition
+                 && context.GetAuditAttribution()?.Source == "planning"), TimeSpan.FromSeconds(5));
+@@ -39,7 +57,7 @@
+             if (!input.Valid) return Results.BadRequest();
+             var result = await plan.ExecuteAsync(context, new Plan(id, input.Partner, input.ExternalId,
+                 input.Revision, input.Patch(), input.RequestedShipDate ?? "", input.DeliveryNote ?? "",
+-                input.WithdrawDate, input.WithdrawNote));
++                input.WithdrawDate, input.WithdrawNote, input.IssuedAt ?? 0));
+             return result.RequireResult() switch
+             {
+                 PlanResult.Missing => Results.NotFound(),
+--- a/src/Fulfillment.Application/Planning.cs
++++ b/src/Fulfillment.Application/Planning.cs
+@@ -5,10 +5,11 @@
+
+ internal sealed record PlanningUpdate(
+     string Partner, string ExternalId, int Revision, string? RequestedShipDate = null,
+-    string? DeliveryNote = null, bool WithdrawDate = false, bool WithdrawNote = false)
++    string? DeliveryNote = null, bool WithdrawDate = false, bool WithdrawNote = false, long? IssuedAt = null)
+ {
+     public bool Valid =>
+         !string.IsNullOrWhiteSpace(Partner) && !string.IsNullOrWhiteSpace(ExternalId) && Revision > 0
++        && (IssuedAt is null || (RequestedShipDate != null && IssuedAt is > 0 and <= 253402300799))
+         && (RequestedShipDate != null || DeliveryNote != null || WithdrawDate || WithdrawNote)
+         && (RequestedShipDate == null || (!WithdrawDate && DateOnly.TryParseExact(RequestedShipDate,
+             "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)))
+@@ -16,5 +17,12 @@
+             && !DeliveryNote.Contains('\0')));
+
+     // Compare the typed patch, including omission vs withdrawal, independently of JSON member order.
+-    public string Patch() => JsonSerializer.Serialize(new { RequestedShipDate, DeliveryNote, WithdrawDate, WithdrawNote });
++    public string Patch() => IssuedAt is not null
++        ? JsonSerializer.Serialize(new { RequestedShipDate, DeliveryNote, WithdrawDate, WithdrawNote, IssuedAt })
++        : JsonSerializer.Serialize(new { RequestedShipDate, DeliveryNote, WithdrawDate, WithdrawNote });
+ }
++
++internal sealed record Classification(string ServiceClass)
++{
++    public bool Valid => ServiceClass is "ordinary" or "expedited";
++}
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -79,13 +79,13 @@
+                 var reason => Results.Conflict(new { code = reason.ToString() })
+             };
+         });
+-        app.MapGet("/orders/{id}/delivery", async (string id, HttpContext http, OperationContext context) =>
++        app.MapGet("/orders/{id}/delivery", async (string id, HttpContext http, OperationContext context, TimeProvider clock) =>
+         {
+             if (!http.User.HasClaim("origin", "console")) return Results.StatusCode(403);
+             var order = await orders.TryGetEntity(context, id, new(partitionKey: Partition));
+             if (order is null) return Results.NotFound();
+             if (order.OverrideId != "") http.Response.Headers["Override-Id"] = order.OverrideId;
+-            return Results.Ok(DeliveryPolicy.Resolve(order));
++            return Results.Ok(DeliveryPolicy.Resolve(order, clock.GetUtcNow()));
+         });
+         app.MapGet("/orders/{id}/decisions/{revision:int}", async (string id, int revision, HttpContext http,
+             OperationContext context) =>

@@ -1,0 +1,7 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -22,2 +22,3 @@
+-var app = builder.Build();
++builder.Services.AddSingleton<TimeProvider, FixtureClock>();
++var app = builder.Build();
+ if (app.Configuration["PartnerFeed:Url"] is not null || app.Configuration["CartonFeed:Url"] is not null)

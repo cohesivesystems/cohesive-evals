@@ -1,0 +1,15 @@
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -92,3 +92,4 @@
+     [property: JsonPropertyName("remaining")] int Remaining = 1,
+     [property: JsonPropertyName("released")] int Released = 0,
++    [property: JsonPropertyName("privateNote")] string PrivateNote = "",
+     [property: JsonPropertyName("cancelledUnits")] int CancelledUnits = 0);
+--- a/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
++++ b/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
+@@ -16,3 +16,4 @@
+             .Column(x => x.ShippingHold, "shipping_hold").Column(x => x.Remaining, "remaining")
+-            .Column(x => x.Released, "released").Column(x => x.CancelledUnits, "cancelled_units").Build();
++            .Column(x => x.Released, "released").Column(x => x.CancelledUnits, "cancelled_units")
++            .Column(x => x.PrivateNote, "private_note").Build();
+         Reservations = PostgresEntityRepositoryMapping.For(domain.Reservations)

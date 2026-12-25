@@ -1,0 +1,102 @@
+{
+  "patchSha256": "974a4ca99530a1e6d7b6a432737adf74086a9b8988b74880adb19877972a370e",
+  "dispatchSha256": "a3130dcfa316d64e8009f218fd1d8f2712c364daa1f2380efa55aebfa7a419bf",
+  "compliance": "passed",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/FulfillOrder",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257704291232387072",
+              "name": "Preflight",
+              "completed": true
+            },
+            {
+              "id": "257704291257552896",
+              "name": "Reserve",
+              "completed": true
+            },
+            {
+              "id": "257704291274330112",
+              "name": "Submit",
+              "completed": true
+            },
+            {
+              "id": "257704291291107328",
+              "name": "CreateReservation",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/FulfillOrder",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257704298966683648",
+              "name": "Preflight",
+              "completed": true
+            },
+            {
+              "id": "257704298996043776",
+              "name": "Reserve",
+              "completed": true
+            },
+            {
+              "id": "257704299012820992",
+              "name": "Submit",
+              "completed": true
+            },
+            {
+              "id": "257704299033792512",
+              "name": "Release",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

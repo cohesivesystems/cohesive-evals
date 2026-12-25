@@ -1,0 +1,131 @@
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -26,7 +26,11 @@
+ internal sealed partial class PartnerOrders(FulfillmentDomain domain)
+ {
+     const string Partition = FulfillmentStoragePolicy.LocalPartition;
+-    internal sealed record Incoming(string ExternalId, int Revision, string Sku, int Quantity);
++    internal sealed record Incoming(string ExternalId, int Revision, string Sku, int Quantity)
++    {
++        [System.Text.Json.Serialization.JsonIgnore]
++        public string? Issue { get; init; }
++    }
+     internal sealed record Receipt(string OrderId, string Partner, string ExternalId, int Revision);
+ 
+     readonly Transition<AcceptedOrder, AcceptedOrder, bool> remember =
+--- a/src/Fulfillment.Application/ActivityFixture.cs
++++ b/src/Fulfillment.Application/ActivityFixture.cs
+@@ -1,4 +1,6 @@
+ using System.Security.Claims;
++using Microsoft.AspNetCore.Authorization;
++using Microsoft.AspNetCore.Authorization.Policy;
+ 
+ namespace Fulfillment.Application;
+ 
+@@ -22,6 +24,7 @@
+         {
+             var pattern = (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText?.TrimStart('/');
+             if (pattern is null || !(pattern is "partner/submit-order" or "orders/{id}/origin"
++                or "partners/{source}/issues/{recordId}/{revision:long}"
+                 || pattern.EndsWith("/activity", StringComparison.Ordinal)
+                 || (HttpMethods.IsPost(http.Request.Method) && pattern.StartsWith("orders/{id}/", StringComparison.Ordinal))))
+             {
+@@ -53,6 +56,18 @@
+         });
+     }
+ 
++    // The fixture supplies a principal directly and has no authentication scheme to challenge.
++    internal sealed class FixtureStatus : IAuthorizationMiddlewareResultHandler
++    {
++        public Task HandleAsync(RequestDelegate next, HttpContext http, AuthorizationPolicy policy,
++            PolicyAuthorizationResult result)
++        {
++            if (result.Succeeded) return next(http);
++            http.Response.StatusCode = result.Challenged ? 401 : 403;
++            return Task.CompletedTask;
++        }
++    }
++
+     static string Token(string key) => "Bearer " + (Environment.GetEnvironmentVariable("ACTIVITY_" + key)
+         ?? throw new InvalidOperationException("Missing test credential."));
+ }
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -1,4 +1,7 @@
++using Cohesive.Adapters.AspNet;
++using Cohesive.Adapters.AspNet.Services;
+ using Cohesive.Adapters.Postgres.Integrations;
++using Microsoft.AspNetCore.Authorization;
+ using Fulfillment.Application;
+ using Npgsql;
+ using System.Text.Json.Serialization;
+@@ -17,10 +20,14 @@
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ HostSetup.Configure(builder.Services);
+ builder.Services.AddSingleton<PartnerOrders>(s => ((FulfillmentBackend)s.GetRequiredService<IFulfillmentBackend>()).Intake);
++builder.Services.AddPostgresIngestion();
++builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, ActivityFixture.FixtureStatus>();
++builder.Services.AddCohesiveAuthorization().AddPolicy("ingestion.review",
++    policy => policy.RequireAuthenticatedUser().RequireClaim("origin", "console"));
+ PartnerFeed.Register(builder.Services, builder.Configuration);
+ var app = builder.Build();
+ if (app.Configuration["PartnerFeed:Url"] is not null || app.Configuration["CartonFeed:Url"] is not null)
+-    await PostgresIngestionLedger.MigrateAsync(app.Services.GetRequiredService<NpgsqlDataSource>());
++    await app.Services.MigratePostgresIngestionAsync();
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
+ if (builder.Configuration["seed"] is { } seedFile)
+ {
+@@ -35,6 +42,7 @@
+     return;
+ }
+ HostSetup.Configure(app);
++app.MapIngestionIssues();
+ // The local fixture has one host-provided identity/scope. It exposes no seed,
+ // reset or arbitrary SQL route, and never derives identity from request JSON.
+ app.MapPost("/orders", async (IFulfillmentBackend backend) =>
+--- a/src/Fulfillment.Application/PartnerFeed.cs
++++ b/src/Fulfillment.Application/PartnerFeed.cs
+@@ -1,7 +1,6 @@
+-using Cohesive.Adapters.Postgres.Integrations;
++using Cohesive.Adapters.AspNet.Services;
+ using Cohesive.Host.Services;
+ using Cohesive.Integrations;
+-using Npgsql;
+ 
+ namespace Fulfillment.Application;
+ 
+@@ -11,7 +10,7 @@
+ 
+     internal static void Register(IServiceCollection services, IConfiguration config)
+     {
+-        CursorFeedRegistration Feed<T>(IConfigurationSection site, string format,
++        CursorFeedRegistration<PartnerOrders.Incoming> Feed<T>(IConfigurationSection site, string format,
+             Func<T, PartnerOrders.Incoming[]> records, Func<T, string?> next) where T : class
+         {
+             var partner = site["Partner"] ?? throw new InvalidOperationException("Missing feed partner");
+@@ -22,8 +21,7 @@
+                 format: format, records: records, nextCursor: next,
+                 publish: sp => sp.GetRequiredService<PartnerOrders>().Import.AsPublication(
+                     accept: [Acceptance.Accepted, Acceptance.Replay],
+-                    reject: [Acceptance.Conflict]),
+-                ledger: sp => new PostgresIngestionLedger(sp.GetRequiredService<NpgsqlDataSource>()));
++                    reject: [Acceptance.Conflict]));
+         }
+ 
+         var feed = config.GetSection("PartnerFeed");
+@@ -38,7 +36,14 @@
+         var cartons = config.GetSection("CartonFeed");
+         if (cartons["Url"] is not null)
+             Feed<CartonPage>(cartons, "cartons/v1", page => page.Normalize(), page => page.Continuation)
++                .IsolateInvalid(row => row.ExternalId, row => row.Revision, row => row.Issue)
+                 .Live(new CursorPost("/changes", "after"),
+-                    every: TimeSpan.FromMilliseconds(cartons.GetValue<int>("IntervalMs")));
++                    every: TimeSpan.FromMilliseconds(cartons.GetValue<int>("IntervalMs")))
++                .ExposeIssues("/partners/{source}/issues", require: "ingestion.review",
++                    project: (key, issue) => new
++                    {
++                        partner = key.Address.Source, externalId = key.RecordId,
++                        revision = key.Revision, issue.Reason, issue.Resolved
++                    });
+     }
+ }

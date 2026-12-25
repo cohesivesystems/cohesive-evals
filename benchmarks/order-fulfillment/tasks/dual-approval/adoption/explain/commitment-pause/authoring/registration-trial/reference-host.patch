@@ -1,0 +1,56 @@
+--- a/src/Fulfillment.Application/FulfillmentStorage.cs
++++ b/src/Fulfillment.Application/FulfillmentStorage.cs
+@@ -26,6 +26,9 @@ internal sealed class FulfillmentStorage(FulfillmentDomain domain, NpgsqlDataSou
+             MapCore(storage);
+             storage.Entity(domain.PartnerReservations,
+                 columns.For(domain.PartnerReservations, "public", "cohesive_partner_reservations").Build());
++            storage.Entity(domain.Commitments,
++                new PostgresEntityMappingConvention(JsonNamingPolicy.SnakeCaseLower, partitionColumn: "partition_key")
++                    .For(domain.Commitments, "public", "partner_commitments").Build());
+             storage.Entity(domain.PartnerRecoveryIncidents,
+                 new PostgresEntityMappingConvention(JsonNamingPolicy.SnakeCaseLower, partitionColumn: "partition_key")
+                     .For(domain.PartnerRecoveryIncidents, "public", "cohesive_partner_recovery_incidents").Build());
+@@ -61,6 +64,10 @@ internal sealed class FulfillmentStorage(FulfillmentDomain domain, NpgsqlDataSou
+     internal NpgsqlCommand DeliverySchemaCommand()
+     {
+         var command = database.CreateCommand("""
++            CREATE TABLE IF NOT EXISTS public.partner_commitments (
++                partition_key text NOT NULL, id text NOT NULL, paused boolean NOT NULL DEFAULT false,
++                observation_version bigint NOT NULL DEFAULT 1, PRIMARY KEY (partition_key, id)
++            );
+             CREATE TABLE IF NOT EXISTS public.cohesive_partner_reservations (
+                 order_id text COLLATE "C" NOT NULL,
+                 partition_key text NOT NULL CHECK (partition_key = 'local'),
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -26,6 +26,8 @@ builder.Services.AddSingleton(domain);
+     builder.Services.AddCohesiveServices(
+         new PartnerApi(domain, site, new PostgresMembershipDirectory(database)), (sp, _) =>
+             new(sp.GetRequiredService<PostgresPersistenceRegistration>().ForServices()));
++    builder.Services.AddCohesiveServices(new CommitmentApi(domain, site, new PostgresMembershipDirectory(database)),
++        (sp, _) => new(sp.GetRequiredService<PostgresPersistenceRegistration>().ForServices()));
+     builder.Services.AddCohesiveServices(new PaymentApi(domain), (sp, _) =>
+         new(sp.GetRequiredService<PostgresPersistenceRegistration>().ForServices()));
+     builder.Services.AddSingleton<FulfillmentStorage>();
+@@ -103,6 +105,13 @@ if (seedFile is not null)
+     await app.DisposeAsync();
+     return;
+ }
++// Ensure a lockable policy row exists even on the first admission at a new site.
++await using (var policy = database.CreateCommand(
++    "INSERT INTO partner_commitments(partition_key, id) VALUES ($1, 'inventory') ON CONFLICT DO NOTHING"))
++{
++    policy.Parameters.AddWithValue(site);
++    await policy.ExecuteNonQueryAsync();
++}
+ HostSetup.Configure(app);
+ // The local fixture has one host-provided identity/scope. It exposes no seed,
+ // reset or arbitrary SQL route, and never derives identity from request JSON.
+@@ -128,6 +137,7 @@ app.MapGet("/locations/{id}/pick-list", async (
+     warehouse.IsActive ? Results.Ok(await index.ReadItems(id, ct)) : Results.Ok(await backend.GetPickList(id, ct)));
+ app.MapPickingImports();
+ await app.MapServicesAsync<PartnerApi>();
++await app.MapServicesAsync<CommitmentApi>();
+ await app.MapServicesAsync<PaymentApi>();
+ app.MapWarehouseConsumers();
+ app.MapPost("/fulfillment", (FulfillmentRequest request, OperationQueue queue) => queue.Admit(request));

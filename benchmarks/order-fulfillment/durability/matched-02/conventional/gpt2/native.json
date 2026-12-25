@@ -1,0 +1,112 @@
+{
+  "patchSha256": "0a18ff844f48fa5aef65d9fa023f05c40e33619d8f3f52c74fff7138942e35ab",
+  "dispatchSha256": "2a67a115988a330fadd213baff398f1f79bdd8d1cee2fe428d2aab56dc6a8137",
+  "compliance": "passed",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "FulfillmentWorkflow",
+          "status": "Completed",
+          "activities": [
+            {
+              "id": 0,
+              "name": "InspectFulfillment",
+              "completed": true
+            },
+            {
+              "id": 1,
+              "name": "ReserveStock",
+              "completed": true
+            },
+            {
+              "id": 2,
+              "name": "SubmitOrder",
+              "completed": true
+            },
+            {
+              "id": 3,
+              "name": "CreateReservation",
+              "completed": true
+            },
+            {
+              "id": 4,
+              "name": "PublishResult",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "FulfillmentWorkflow",
+          "status": "Completed",
+          "activities": [
+            {
+              "id": 0,
+              "name": "InspectFulfillment",
+              "completed": true
+            },
+            {
+              "id": 1,
+              "name": "ReserveStock",
+              "completed": true
+            },
+            {
+              "id": 2,
+              "name": "SubmitOrder",
+              "completed": true
+            },
+            {
+              "id": 3,
+              "name": "ReleaseStock",
+              "completed": true
+            },
+            {
+              "id": 4,
+              "name": "PublishResult",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

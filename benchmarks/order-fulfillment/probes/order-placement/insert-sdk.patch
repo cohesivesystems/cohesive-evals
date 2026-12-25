@@ -1,0 +1,100 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
+@@ -20,6 +20,10 @@
+ public sealed class PlacementSpans
+ {
+     public static PlacementSpans? Current;
++    public static string Mode = "scalar";
++    public long Orders { get; set; }
++    public long Reservations { get; set; }
++    public long Outbox { get; set; }
+     public static long Now => System.Diagnostics.Stopwatch.GetTimestamp();
+     public long Wait { get; set; }
+     public long Attempt { get; set; }
+@@ -42,7 +46,17 @@
+         if (Current is not { } spans) return;
+         var ticks = Now - start;
+         spans.Writes += ticks;
+-        if (create) spans.Insert += ticks;
++        if (create)
++        {
++            spans.Insert += ticks;
++            switch (spans.WriteCalls)
++            {
++                case 1: spans.Orders = ticks; break;
++                case 2: spans.Reservations = ticks; break;
++                case 3: spans.Outbox = ticks; break;
++                default: throw new InvalidDataException("Unexpected insertion sequence");
++            }
++        }
+         spans.WriteCalls++;
+     }
+ }
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresEntityRepository.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresEntityRepository.cs
+@@ -159,6 +159,7 @@
+     readonly PostgresEntityCommand lockByPartition;
+     readonly PostgresEntityCommand upsert;
+     readonly PostgresEntityCommand create;
++    readonly PostgresEntityCommand counted;
+     readonly PostgresEntityCommand replace;
+     readonly ObservationLayout layout;
+     readonly int identityOrdinal;
+@@ -202,6 +203,7 @@
+         lockByPartition = new(sql.LockByIdentityAndPartition);
+         upsert = new(sql.Upsert);
+         create = new(sql.CreateIfAbsent);
++        counted = new(PostgresEntityRepositorySql.CreateInsert(mapping, true, false));
+         replace = new(sql.Replace);
+         BatchCapabilities = new(
+             SupportsNativeBatching: true,
+@@ -756,7 +758,7 @@
+                 .ToImmutableDictionary(StringComparer.Ordinal));
+     }
+
+-    static SqlCommandTemplate CreateInsert(PostgresEntityRepositoryMapping mapping, bool createOnly)
++    internal static SqlCommandTemplate CreateInsert(PostgresEntityRepositoryMapping mapping, bool createOnly, bool returning = true)
+     {
+         var identity = mapping.FieldByName[mapping.IdentityField];
+         var partition = mapping.FieldByName[mapping.PartitionField];
+@@ -782,7 +784,7 @@
+                 .. mapping.Fields.Select(static field => field.Column.Value),
+                 mapping.VersionColumn.Value
+             ]);
+-        insert.Returning(
++        if (returning) insert.Returning(
+             expression: SqlExpression.UnqualifiedColumn(ConcurrencyColumn),
+             alias: ConcurrencyResultAlias);
+
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresLocalTransaction.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresLocalTransaction.cs
+@@ -196,6 +196,29 @@
+         // row has a PostgreSQL concurrency token.
+         if (!await authorize(context, new(candidate, partition, default)).ConfigureAwait(false))
+             throw new UnauthorizedAccessException("Access to the proposed entity was denied.");
++        // Only the diagnostic compares the same command with and without a returned row.
++        if (PlacementSpans.Mode is "count" or "drain")
++        {
++            var commandPlan = PlacementSpans.Mode == "count" ? counted : create;
++            var command = commandPlan.Take();
++            int changed;
++            try
++            {
++                command.Connection = transaction.Connection;
++                command.Transaction = transaction;
++                BindWriteParameters(command.Parameters, commandPlan.Template, write);
++                var start = PlacementSpans.Now;
++                changed = await command.ExecuteNonQueryAsync(context.CancellationToken).ConfigureAwait(false);
++                PlacementSpans.Write(start, true);
++            }
++            catch
++            {
++                command.Dispose();
++                throw;
++            }
++            commandPlan.Return(command);
++            return changed == 1 ? decision : null;
++        }
+         try
+         {
+             await UpsertCore(context, transaction.Connection!, transaction, write, createOnly: true).ConfigureAwait(false);

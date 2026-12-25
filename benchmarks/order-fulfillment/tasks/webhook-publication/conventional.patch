@@ -1,0 +1,71 @@
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -27,6 +27,9 @@
+             CREATE TABLE IF NOT EXISTS reservations(id text COLLATE "C" PRIMARY KEY, order_id text COLLATE "C" NOT NULL REFERENCES orders(id),
+                 sku text COLLATE "C" NOT NULL REFERENCES inventory(sku), quantity integer NOT NULL CHECK(quantity > 0));
+             CREATE INDEX IF NOT EXISTS reservations_order_id_idx ON reservations(order_id);
++            CREATE TABLE IF NOT EXISTS shipment_outbox(
++                position bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, event_id uuid UNIQUE NOT NULL DEFAULT gen_random_uuid(),
++                order_id text NOT NULL, quantity integer NOT NULL, remaining integer NOT NULL);
+             CREATE TABLE IF NOT EXISTS operation_receipts(operation_key text COLLATE "C" PRIMARY KEY, input text NOT NULL, result jsonb NOT NULL);
+             """);
+         await command.ExecuteNonQueryAsync();
+@@ -188,6 +191,15 @@
+             write.Parameters.AddWithValue(next.Remaining);
+             write.Parameters.AddWithValue(next.Released);
+             await write.ExecuteNonQueryAsync();
++            if (trigger == OrderCommand.Ship)
++            {
++                await using var enqueue = new NpgsqlCommand(
++                    "INSERT INTO shipment_outbox(order_id,quantity,remaining) VALUES($1,$2,$3)", connection, transaction);
++                enqueue.Parameters.AddWithValue(id);
++                enqueue.Parameters.AddWithValue(quantity);
++                enqueue.Parameters.AddWithValue(next.Remaining);
++                await enqueue.ExecuteNonQueryAsync();
++            }
+         }
+         return new OrderDecision(next ?? order, next is not null);
+     });
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -15,6 +15,8 @@
+ builder.Services.AddSingleton<OperationQueue>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ HostSetup.Configure(builder.Services);
++builder.Services.AddSingleton<ShipmentCustomer>();
++builder.Services.AddHostedService<ShipmentPublisher>();
+ var app = builder.Build();
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
+ if (builder.Configuration.GetValue<bool>("migrate-only"))
+--- /dev/null
++++ b/src/Fulfillment.Application/ShipmentPublisher.cs
+@@ -0,0 +1,29 @@
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++// One sender for this customer. Remove work only after the remote acknowledgement.
++public sealed class ShipmentPublisher(NpgsqlDataSource database, ShipmentCustomer customer) : BackgroundService
++{
++    protected override async Task ExecuteAsync(CancellationToken ct)
++    {
++        while (!ct.IsCancellationRequested)
++        {
++            var page = new List<(Guid Id, ShipmentNotice Notice)>();
++            await using (var read = database.CreateCommand("""
++                SELECT event_id, order_id, quantity, remaining FROM shipment_outbox ORDER BY position LIMIT 64
++                """))
++            await using (var rows = await read.ExecuteReaderAsync(ct))
++                while (await rows.ReadAsync(ct))
++                    page.Add((rows.GetGuid(0), new(rows.GetString(1), rows.GetInt32(2), rows.GetInt32(3))));
++            foreach (var (id, notice) in page)
++            {
++                if (!await customer.Deliver(id.ToString(), notice, ct)) continue;
++                await using var ack = database.CreateCommand("DELETE FROM shipment_outbox WHERE event_id=$1");
++                ack.Parameters.AddWithValue(id);
++                await ack.ExecuteNonQueryAsync(ct);
++            }
++            await Task.Delay(200, ct);
++        }
++    }
++}
