@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/PartnerRecovery.cs
++++ b/src/Fulfillment.Application/PartnerRecovery.cs
+@@ -89,7 +89,7 @@
+
+         var commitments = await process.PointRead(domain.PartnerCommitments, PartnerCommitments.Key);
+         // The binding checks the stored proposer before evaluating the guarded transition.
+-        var approved = await process.Transition(domain.ApprovePartnerRecovery, input.IncidentId,
++        var approved = await process.TryTransition(domain.ApprovePartnerRecovery, input.IncidentId,
+             new PartnerRecoveryCommand(input.OrderId, input.Reference, input.IncidentId, input.Site,
+                 input.Actor, input.Key, commitments.Entity == null || commitments.Entity.Paused == true));
+         if (!approved)

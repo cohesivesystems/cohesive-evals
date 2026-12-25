@@ -1,0 +1,16 @@
+--- a/SdkStore.cs
++++ b/SdkStore.cs
+@@ -84,5 +84,6 @@
+
+
+-    public SdkStore(NpgsqlDataSource db, bool primaryKeys)
++    public SdkStore(NpgsqlDataSource db, bool primaryKeys,
++        PostgresAtomicCompletionMode completion = PostgresAtomicCompletionMode.RollbackIfUnwritten)
+     {
+         var storage = PostgresPersistenceBindings.Define(new("shop"), b =>
+@@ -105,4 +106,5 @@
+         executor = EphemeralProcessExecutor.BindAtomic(storage.BindAtomic(model.Definition,
+             new("shop", "local"), model.Dependencies, (_, row) => ValueTask.FromResult(row.PartitionKey == "local"),
++            completionMode: completion,
+             writeMode: primaryKeys ? PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations
+                 : PostgresAtomicWriteMode.LockedUpdateAndCreations));

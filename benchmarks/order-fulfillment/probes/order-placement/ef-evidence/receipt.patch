@@ -1,0 +1,260 @@
+--- a/Contract.cs
++++ b/Contract.cs
+@@ -8,4 +8,4 @@
+     Task<Stock?> ReadStock(string sku);
+     Task<Order?> ReadOrder(string id);
+-    Task<Outcome> Commit(Request input);
++    Task<Outcome> Commit(Request input, Capture? capture = null);
+ }
+--- a/ConventionalStore.cs
++++ b/ConventionalStore.cs
+@@ -19,5 +19,5 @@
+     }
+
+-    public async Task<Outcome> Commit(Request input)
++    public async Task<Outcome> Commit(Request input, Capture? capture = null)
+     {
+         await using var connection = await db.OpenConnectionAsync();
+--- a/EfStore.cs
++++ b/EfStore.cs
+@@ -66,7 +66,8 @@
+     }
+
+-    public async Task<Outcome> Commit(Request input)
++    public async Task<Outcome> Commit(Request input, Capture? capture = null)
+     {
+         if (domain) PlacementPolicy.ValidateRequest(input);
++        var journal = capture?.Begin(input);
+         await using var ctx = contexts.CreateDbContext();
+         // Every failed save rolls back the entire explicit transaction.
+@@ -76,4 +77,5 @@
+         if (result is Outcome.Conflict or Outcome.Stale) await tx.RollbackAsync();
+         else await tx.CommitAsync();
++        journal?.Finish(result);
+         return result;
+
+@@ -83,4 +85,5 @@
+                 .FromSql($"SELECT * FROM stock WHERE tenant='local' AND id={input.Sku} FOR UPDATE")
+                 .FirstOrDefaultAsync();
++            journal?.ReadStock(stock);
+             if (stock == null) return Outcome.Missing;
+             if (domain) PlacementPolicy.Authorize(stock.Tenant, stock.Id, input.Sku);
+@@ -90,11 +93,21 @@
+             if (domain)
+             {
+-                if (prior != null) return PlacementPolicy.ExistingOrder(prior, input);
++                journal?.ReadOrder(prior);
++                if (prior != null)
++                {
++                    var previous = PlacementPolicy.ExistingOrder(prior, input);
++                    journal?.Existing(previous);
++                    return previous;
++                }
+                 var debit = stock.TryDebit(input);
++                journal?.Debited(debit, stock);
+                 if (debit != Outcome.Placed) return debit;
+                 var submission = Submission.Create(input);
+-                ctx.Add(submission.Order);
+-                ctx.Add(submission.Hold);
+-                ctx.Add(submission.Event);
++                var orderEntry = ctx.Add(submission.Order);
++                journal?.Staged(Mark.Submit, orderEntry.State == EntityState.Added);
++                var holdEntry = ctx.Add(submission.Hold);
++                journal?.Staged(Mark.Hold, holdEntry.State == EntityState.Added);
++                var eventEntry = ctx.Add(submission.Event);
++                journal?.Staged(Mark.Enqueue, eventEntry.State == EntityState.Added);
+             }
+             else
+@@ -117,8 +130,13 @@
+                 return Outcome.Placed;
+             }
+-            catch (DbUpdateConcurrencyException) { return Outcome.Stale; }
++            catch (DbUpdateConcurrencyException)
++            {
++                journal?.ConcurrencyFailure();
++                return Outcome.Stale;
++            }
+             catch (DbUpdateException error) when (
+-                error.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
++                error.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } conflict)
+             {
++                journal?.Conflict(conflict.TableName);
+                 return Outcome.Conflict;
+             }
+--- a/Program.cs
++++ b/Program.cs
+@@ -17,7 +17,7 @@
+ var stores = new Dictionary<string, IStore>
+ {
+-    ["sdk"] = new SdkStore(db, primaryKeys: true, fullTrace),
++    ["sdk"] = new SdkStore(db, primaryKeys: true),
+     ["domain"] = new EfStore(db, domain: true),
+-    ["ef"] = new EfStore(db),
++    ["evidence"] = new EfStore(db, domain: true),
+     ["csharp"] = new ConventionalStore(db)
+ };
+@@ -26,6 +26,13 @@
+     foreach (var store in stores.Values) await Fixture.CheckBehavior(db, store);
+     var rules = new Dictionary<string, Dictionary<string, string>>();
++    var examples = new Dictionary<string, Dictionary<string, Example>>();
+     foreach (var (arm, store) in stores)
+-        rules.Add(arm, await Fixture.CheckRules(db, store, arm));
++    {
++        var cases = new Dictionary<string, Example>();
++        if (arm is "sdk" or "evidence") examples.Add(arm, cases);
++        rules.Add(arm, await Fixture.CheckRules(db, store, arm, cases));
++    }
++    if (JsonSerializer.Serialize(examples["sdk"]) != JsonSerializer.Serialize(examples["evidence"]))
++        throw new InvalidDataException("Mismatched evidence: " + JsonSerializer.Serialize(examples));
+     var samples = new List<object>();
+     const int warmups = 2;
+@@ -38,8 +45,8 @@
+         var arms = ((round + trial + 4) % 4) switch
+         {
+-            0 => new[] { "sdk", "domain", "csharp", "ef" },
+-            1 => new[] { "domain", "ef", "sdk", "csharp" },
+-            2 => new[] { "ef", "csharp", "domain", "sdk" },
+-            _ => new[] { "csharp", "sdk", "ef", "domain" }
++            0 => new[] { "sdk", "evidence", "csharp", "domain" },
++            1 => new[] { "evidence", "domain", "sdk", "csharp" },
++            2 => new[] { "domain", "csharp", "evidence", "sdk" },
++            _ => new[] { "csharp", "sdk", "domain", "evidence" }
+         };
+         foreach (var arm in arms)
+@@ -58,4 +65,7 @@
+             var stockReads = new int[count];
+             var handed = new bool[count];
++            // Retain both native results through the batch, with equal preallocated slots.
++            var captures = arm is "evidence" or "sdk"
++                ? Enumerable.Range(0, count).Select(_ => new Capture()).ToArray() : null;
+             var startBytes = GC.GetTotalAllocatedBytes(true);
+             var cpuStart = CpuClock.Now();
+@@ -69,7 +79,9 @@
+                 if (orders[i] != new Order($"o{i}", "local", $"sku{i % skus}", 1 + i % 3, "Submitted"))
+                     throw new InvalidDataException($"Wrong committed order {i}");
++            if (captures != null)
++                Fixture.VerifyChain(captures, requests, skus);
+             await Fixture.VerifyBatch(db, skus, count);
+             if (round >= 0)
+-                samples.Add(new { name, arm, round, clients, skus, cpuNs, elapsed, ticks, retries, allocated, handoff = true, stockReads, handed });
++                samples.Add(new { name, arm, round, clients, skus, cpuNs, elapsed, ticks, retries, allocated, verified = captures?.Length ?? 0, handoff = true, stockReads, handed });
+
+             async Task Worker(int worker)
+@@ -108,5 +120,9 @@
+                                 expected = stock.Revision;
+                             }
+-                            outcome = await store.Commit(request with { Expected = expected });
++                            var command = request with { Expected = expected };
++                            requests[i] = command;
++                            outcome = await store.Commit(command, captures?[i]);
++                            if (fullTrace && outcome == Outcome.Placed)
++                                captures?[i].CheckPlaced(command);
+                             if (outcome == Outcome.Placed)
+                             {
+@@ -151,6 +167,9 @@
+         await Fixture.Reset(db, 1, 3);
+         statements.Clear();
+-        if (await store.Commit(new Request("o0", "sku0", 1, 0)) != Outcome.Placed)
++        var probe = arm is "sdk" or "evidence" ? new Capture() : null;
++        var input = new Request("o0", "sku0", 1, 0);
++        if (await store.Commit(input, probe) != Outcome.Placed)
+             throw new InvalidDataException("Command probe failed");
++        probe?.CheckPlaced(input);
+         commands[arm] = statements.ToArray();
+         await Fixture.VerifyBatch(db, 1, 1);
+@@ -158,6 +177,6 @@
+     Console.WriteLine(JsonSerializer.Serialize(new
+     {
+-        trial, count, rounds, warmups, fullTrace, commands, rules, frequency = Stopwatch.Frequency,
+-        strategies = new { sdk = "LockedUpdateAndPrimaryKeyCreations", domain = "EF Core domain model", csharp = "Npgsql", ef = "EF Core" },
++        trial, count, rounds, warmups, fullTrace, commands, rules, examples, frequency = Stopwatch.Frequency,
++        strategies = new { sdk = "LockedUpdateAndPrimaryKeyCreations", domain = "EF Core domain model", csharp = "Npgsql", evidence = "EF Core domain with evidence" },
+         checks = new[] { "missing", "invalid", "insufficient", "stale", "replay", "conflict", "rollback", "last-unit", "duplicate" },
+         samples
+--- a/RuleChecks.cs
++++ b/RuleChecks.cs
+@@ -7,10 +7,13 @@
+     // balance and revision. An existing mismatched order must never debit stock.
+     internal static async Task<Dictionary<string, string>> CheckRules(
+-        NpgsqlDataSource db, IStore store, string arm)
++        NpgsqlDataSource db, IStore store, string arm, Dictionary<string, Example> examples)
+     {
+         var outcomes = new Dictionary<string, string>();
+         async Task Expect(string name, Request request, Outcome expected)
+         {
+-            var actual = await store.Commit(request);
++            var capture = arm is "sdk" or "evidence" ? new Capture() : null;
++            var actual = await store.Commit(request, capture);
++            if (capture != null)
++                examples.Add(name, new(request, capture.Read(), await store.ReadStock(request.Sku)));
+             if (actual != expected)
+                 throw new InvalidDataException($"{store.GetType().Name}/{name}: expected {expected}, got {actual}");
+@@ -20,7 +23,7 @@
+         var order = new Request("o0", "sku0", 1, 0);
+         await Reset(db, 1, 1);
+-        if (arm == "domain")
++        if (arm is "domain" or "evidence")
+             CheckDomainGuards(outcomes);
+-        if (arm is "sdk" or "domain")
++        if (arm is "sdk" or "domain" or "evidence")
+         {
+             await InvalidKey("blank-id", order with { Id = " " });
+@@ -69,4 +72,12 @@
+                 AND (SELECT count(*)=1 AND bool_and(quantity=9) FROM reservations)
+             """, "Incomplete reservation rollback");
++        await Reset(db, 1, 3);
++        await Execute(db, "INSERT INTO outbox VALUES ('o0','local','sku0',9,'prior',0)");
++        await Expect("event-collision", order, Outcome.Conflict);
++        await Require(db, """
++            SELECT (SELECT available=3 AND revision=0 AND observation_version=0 FROM stock WHERE tenant='local')
++                AND NOT EXISTS (TABLE orders) AND NOT EXISTS (TABLE reservations)
++                AND (SELECT count(*)=1 AND bool_and(kind='prior') FROM outbox)
++            """, "Incomplete outbox rollback");
+         return outcomes;
+
+--- a/SdkStore.cs
++++ b/SdkStore.cs
+@@ -83,9 +83,7 @@
+     static readonly EntityReadOptions Local = new(partitionKey: "local");
+
+-    readonly bool fullTrace;
+
+-    public SdkStore(NpgsqlDataSource db, bool primaryKeys, bool fullTrace)
++    public SdkStore(NpgsqlDataSource db, bool primaryKeys)
+     {
+-        this.fullTrace = fullTrace;
+         var storage = PostgresPersistenceBindings.Define(new("shop"), b =>
+         {
+@@ -114,5 +112,5 @@
+     public Task<Order?> ReadOrder(string id) => orders.TryGetEntity(OperationContext.Create(), id, Local);
+
+-    public async Task<Outcome> Commit(Request input)
++    public async Task<Outcome> Commit(Request input, Capture? capture = null)
+     {
+         var result = await executor.ExecuteAtomicAsync(OperationContext.Create(),
+@@ -122,23 +120,7 @@
+                 new(InteractionDurabilityDemand.ActivationLocal, InteractionVisibilityDemand.ActivationLocal), model.Provenance),
+             TimeSpan.FromSeconds(15));
++        capture?.Publish(result, executor.Plan);
+         if (result.Decision.Disposition == ProcessActivationDisposition.Completed)
+-        {
+-            var outcome = result.Decision.State.Terminal.RequireOutput<Outcome>();
+-            if (fullTrace && outcome == Outcome.Placed)
+-            {
+-                var operations = result.Evidence.CompletedOperations;
+-                var completed = 0;
+-                foreach (var entry in result.Decision.Evidence.Trace)
+-                {
+-                    if (entry.Kind != ProcessTraceEventKind.OperationCompleted) continue;
+-                    if (!operations.TryGetValue(entry.Node, out var value) || !value.IsSuccessful)
+-                        throw new InvalidDataException("Missing successful operation");
+-                    completed++;
+-                }
+-                if (completed != 6 || operations.Count != 6)
+-                    throw new InvalidDataException("Incomplete placement evidence");
+-            }
+-            return outcome;
+-        }
++            return result.Decision.State.Terminal.RequireOutput<Outcome>();
+         if (result.Evidence.CompletedOperations.Values.Any(op => op.Failure?.Code == "processes.atomic.conflict"))
+             return Outcome.Conflict;

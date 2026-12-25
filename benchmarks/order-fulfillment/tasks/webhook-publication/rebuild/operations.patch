@@ -1,0 +1,65 @@
+--- a/src/Fulfillment.Application/WebhookOperations.cs
++++ b/src/Fulfillment.Application/WebhookOperations.cs
+@@ -1,28 +1,58 @@
++using Npgsql;
++using System.Text.Json;
++
+ namespace Fulfillment.Application;
++
++public sealed record ShipmentEntry(string EventId, string OrderId, int Quantity, int Remaining);
+
+ public sealed record Attempt(Guid Id, string Kind, string Outcome);
+
+ public static class WebhookOperations
+ {
+-    public static void MapWebhookOperations(this WebApplication app,
++    public static async Task MapOperationsAsync(this WebApplication app,
++        Func<CancellationToken, Task<List<ShipmentEntry>>> shipments,
+         Func<string, string, CancellationToken, Task<Attempt[]>> read,
+         Func<string, string, CancellationToken, Task<bool?>> resend)
+     {
+         var token = app.Configuration["WEBHOOK_OPERATOR"];
+         if (string.IsNullOrWhiteSpace(token)) return;
+-        var group = app.MapGroup("/operations/webhooks/{customer}");
++        var database = app.Services.GetRequiredService<NpgsqlDataSource>();
++        await using var create = database.CreateCommand("""
++            CREATE TABLE IF NOT EXISTS shipment_register(
++                singleton boolean PRIMARY KEY CHECK(singleton), snapshot jsonb NOT NULL)
++            """);
++        await create.ExecuteNonQueryAsync();
++        var group = app.MapGroup("/operations");
+         group.AddEndpointFilter(async (context, next) =>
+         {
+             if (context.HttpContext.Request.Headers.Authorization.ToString() != $"Bearer {token}")
+                 return Results.Unauthorized();
+             return await next(context);
+         });
+-        group.MapGet("", async (string customer, string eventId, CancellationToken ct) =>
++        group.MapGet("/shipments", async (CancellationToken ct) =>
++        {
++            await using var readSnapshot = database.CreateCommand("SELECT snapshot FROM shipment_register");
++            return await readSnapshot.ExecuteScalarAsync(ct) is string json
++                ? Results.Content(json, "application/json") : Results.NotFound();
++        });
++        group.MapPost("/shipments/rebuild", async (CancellationToken ct) =>
++        {
++            var rows = await shipments(ct);
++            await using var save = database.CreateCommand("""
++                INSERT INTO shipment_register VALUES (true, $1::jsonb)
++                ON CONFLICT (singleton) DO UPDATE SET snapshot=excluded.snapshot
++                """);
++            save.Parameters.AddWithValue(JsonSerializer.Serialize(rows, JsonSerializerOptions.Web));
++            await save.ExecuteNonQueryAsync(ct);
++            return Results.NoContent();
++        });
++        var hooks = group.MapGroup("/webhooks/{customer}");
++        hooks.MapGet("", async (string customer, string eventId, CancellationToken ct) =>
+         {
+             var history = await read(customer, eventId, ct);
+             return history.Length == 0 ? Results.NotFound() : Results.Ok(history);
+         });
+-        group.MapPost("/redeliver", async (string customer, string eventId, CancellationToken ct) =>
++        hooks.MapPost("/redeliver", async (string customer, string eventId, CancellationToken ct) =>
+             await resend(customer, eventId, ct) switch
+             {
+                 true => Results.NoContent(),

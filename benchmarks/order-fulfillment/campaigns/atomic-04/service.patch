@@ -1,0 +1,29 @@
+--- a/src/Fulfillment.Application/RemainderCancellation.cs
++++ b/src/Fulfillment.Application/RemainderCancellation.cs
+@@ -67,14 +67,13 @@
+     }
+ 
+     public void MapCancellation(WebApplication app) =>
+-        app.MapAtomicPost("/orders/{id}/cancel-remainder", cancel.ExecuteAsync,
++        app.MapAtomicPost("/orders/{id}/cancel-remainder", cancel,
++            operation: "fulfillment/cancellation", revision: "1", policy: "fulfillment.demo",
+             admit: (context, _) => ValueTask.FromResult(IsDemo(context)),
+-            respond: r => r
+-                .NotFound(RemainderOutcome.Missing)
+-                .On(RemainderOutcome.Conflict, CancelConflict)
+-                .OnCardinalityMismatch(CancelConflict)
+-                .OnTransitionRejected(CancelConflict)
+-                .OnSuccess(GetBalance, RemainderOutcome.Applied, RemainderOutcome.Replay));
++            missing: RemainderOutcome.Missing, conflict: RemainderOutcome.Conflict,
++            conflictCode: "OrderRemainderNotCancellable",
++            projection: "reservation-balance", read: GetBalance, statuses: [200, 404, 409],
++            projected: [RemainderOutcome.Applied, RemainderOutcome.Replay]);
+ 
+     static IResult Balance(string id, OrderStatus status, int remaining, int cancelled, int quantity)
+     {
+@@ -84,5 +83,4 @@
+     }
+ 
+     static IResult BalanceConflict() => Results.Conflict(new ErrorResponse("ReservationBalanceUnavailable"));
+-    static IResult CancelConflict() => Results.Conflict(new ErrorResponse("OrderRemainderNotCancellable"));
+ }

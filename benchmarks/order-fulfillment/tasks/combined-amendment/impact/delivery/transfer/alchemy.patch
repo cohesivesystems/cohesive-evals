@@ -1,0 +1,168 @@
+--- a/src/feeds.ts
++++ b/src/feeds.ts
+@@ -174,4 +174,10 @@
+       return { ...order.conflicts[revision], reason: "ManualOverride", field: "warehouse" };
+     }
++    api.get<Path>("/orders/:id/warehouse/transfer", async ({ params }, reply) => {
++      const current = (await state(params.id)).transfer;
++      if (!current) return reply.code(404).send();
++      const { eventId, from, to, provider, quantity, status } = current;
++      return { eventId, from, to, provider, quantity, status };
++    });
+     api.get<Path>("/orders/:id/warehouse", async ({ params }, reply) => {
+       const order = await state(params.id);
+@@ -218,5 +224,6 @@
+       if (impact.status === "NoProvider") return reply.code(409).send();
+       const move = { eventId: crypto.randomUUID(), partner: order.partner, from: before.warehouse,
+-                     to: warehouse, recipients: impact.recipients };
++                     to: warehouse, provider: impact.reservation?.provider ?? "", quantity: order.quantity,
++                     recipients: impact.recipients };
+       const accepted = await run(Effect.gen(function* () {
+         const orders = yield* Intake;
+--- a/src/intake.ts
++++ b/src/intake.ts
+@@ -8,5 +8,13 @@
+   requested: Schema.String, retained: Schema.String, protectedBy: Schema.String
+ });
++const route = { provider: Schema.String, quantity: Schema.Int };
++const progress = { eventId: Schema.String, status: Schema.String, ticket: Schema.String };
++class Progressed extends Domain.Event("Progressed", progress) {}
++class Advance extends Domain.Command("Advance", {
++  input: { id: Schema.String, eventId: Schema.String, expected: Schema.String, reference: Schema.String },
++  events: [Progressed]
++}) {}
+ const Move = Schema.Struct({
++  ...route,
+   eventId: Schema.String, partner: Schema.String, from: Schema.String, to: Schema.String,
+   recipients: Schema.Array(Schema.String)
+@@ -14,4 +22,5 @@
+ const state = Schema.Struct({
+   ...fields, protectedBy: Schema.String, original: Schema.Int,
++  transfer: Schema.optional(Schema.Struct({ ...route, ...progress, from: Schema.String, to: Schema.String })),
+   pending: Schema.optional(Schema.Array(Move)),
+   warehouseOwner: Schema.optional(Schema.String),
+@@ -58,5 +67,5 @@
+
+ export class Intake extends Domain.Aggregate("Intake", {
+-  id, state, commands: [Import, Reschedule, Assign, Confirm],
++  id, state, commands: [Import, Reschedule, Assign, Confirm, Advance],
+   initial: { partner: "", externalId: "", revision: 0, quantity: 0, original: 0,
+     requestedShipDate: "", deliveryNote: "", protectedBy: "", dates: {} },
+@@ -67,4 +76,12 @@
+       warehouse: next.warehouse, quantity: next.quantity, requestedShipDate: next.requestedShipDate, deliveryNote: next.deliveryNote
+     })],
++    Advance: ({ transfer }, { eventId, expected, reference }) => {
++      if (!transfer || transfer.eventId !== eventId || transfer.status !== expected || !reference) return [];
++      const ticket = expected === "Reserving" && reference !== "Refused" ? reference : transfer.ticket;
++      const status = expected === "Reserving" ? (reference === "Refused" ? "Declined" : "Releasing")
++        : expected === "Releasing" ? (reference === "Released" ? "Transferred" : reference === "Refused" ? "Compensating" : null)
++        : expected === "Compensating" && reference === "Undone" ? "Compensated" : null;
++      return status ? [new Progressed({ eventId, ticket, status })] : [];
++    },
+     Assign: (prior, { operator, warehouse, move }) => {
+       if (move && ((prior.warehouse ?? "east") !== move.from || prior.partner !== move.partner || warehouse !== move.to))
+@@ -78,6 +95,8 @@
+   evolve: {
+     ImportedOrder: amend,
++    Progressed: (prior, { status, ticket }) => ({ ...prior, transfer: { ...prior.transfer!, status, ticket } }),
+     Assigned: (prior, event) => ({
+       ...prior, warehouse: event.warehouse, warehouseOwner: event.operator,
++      ...(event.move ? { transfer: { ...event.move, status: "Reserving", ticket: "" } } : {}),
+       pending: event.move?.recipients.length ? [...(prior.pending ?? []), event.move] : prior.pending ?? []
+     }),
+@@ -96,5 +115,5 @@
+              success: { received: Schema.Boolean } }
+ }) {}
+-type Delivery = Omit<typeof Move.Type, "recipients"> & { orderId: string; recipient: string };
++type Delivery = Omit<typeof Move.Type, "recipients" | "provider" | "quantity"> & { orderId: string; recipient: string };
+ const send = ({ recipient, ...body }: Delivery) => Effect.promise(async signal => {
+   const url = new URL("moves/" + encodeURIComponent(recipient), JSON.parse(process.env.AMENDMENT_POLICY!).baseUrl);
+@@ -111,9 +130,9 @@
+   const orders = yield* Intake;
+   const current = yield* orders.get(Intake.ref(orderId));
+-  for (const { recipients, ...move } of current.pending ?? []) {
++  for (const { recipients, eventId, partner, from, to } of current.pending ?? []) {
+     yield* Effect.forEach(recipients, recipient => Effect.gen(function* () {
+-      const ack = yield* deliver({ orderId, recipient, ...move });
++      const ack = yield* deliver({ orderId, recipient, eventId, partner, from, to });
+       if (!ack.received) return yield* Effect.die("Missing acknowledgement");
+-      yield* orders.send(new Confirm({ id: orderId, eventId: move.eventId, recipient }));
++      yield* orders.send(new Confirm({ id: orderId, eventId, recipient }));
+     }), { concurrency: 8 });
+   }
+@@ -127,2 +146,41 @@
+ }), { retry }).pipe(Layer.provide(Customer.toLayer(Effect.succeed({ deliver: send }))));
+ export const resume = (id: string) => publish(id, send).pipe(Effect.catchDefect(Effect.fail), Effect.retry(retry));
++
++export class Transfer extends Domain.Policy("Transfer", { from: Intake, on: [Assigned] }) {}
++const operation = Schema.Struct({
++  ...route, orderId: id, eventId: id, from: id, to: id, action: id, reference: id
++});
++class Stock extends Domain.ExternalSystem("Stock", {
++  submit: { args: operation.fields, success: { reference: id } }
++}) {}
++const submit = ({ eventId, action, ...body }: typeof operation.Type) => Effect.promise(async signal => {
++  const reply = await fetch(new URL(action, process.env.TRANSFER_URL!), {
++    method: "POST", redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(2000)]),
++    headers: { "Content-Type": "application/json", "Idempotency-Key": eventId + "-" + action },
++    body: JSON.stringify(body)
++  });
++  if (reply.status !== 200) throw Error("Unresolved transfer");
++  return await reply.json() as { reference: string };
++});
++
++type Submit<R> = (op: typeof operation.Type) => Effect.Effect<{ reference: string }, never, R>;
++const transfer = <R>(orderId: string, request: Submit<R>) => Effect.gen(function* () {
++  const orders = yield* Intake;
++  while (true) {
++    const item = (yield* orders.get(Intake.ref(orderId))).transfer;
++    if (!item) return;
++    const { eventId, from, to, provider, quantity, status, ticket } = item;
++    const action = status === "Reserving" ? "reserve" : status === "Releasing" ? "release"
++      : status === "Compensating" ? "undo" : null;
++    if (!action) return;
++    const { reference } = yield* request({ orderId, eventId, from, to, provider, quantity, action, reference: ticket });
++    yield* orders.send(new Advance({ id: orderId, eventId, expected: status, reference }));
++  }
++});
++export const inventory = Transfer.toLayer(Effect.gen(function* () {
++  const orders = yield* Intake;
++  const stock = yield* Stock;
++  return ({ source }) => transfer(source.id, body => stock.submit(body))
++    .pipe(Effect.provideService(Intake, orders));
++}), { retry }).pipe(Layer.provide(Stock.toLayer(Effect.succeed({ submit }))));
++export const resumeTransfer = (id: string) => transfer(id, submit).pipe(Effect.catchDefect(Effect.fail), Effect.retry(retry));
+--- a/src/native.mjs
++++ b/src/native.mjs
+@@ -1,3 +1,3 @@
+-import { resume } from "./intake.js";
++import { resume, resumeTransfer } from "./intake.js";
+ import { Effect, Schema } from "effect";
+ import { runtimeFor } from "./host.mjs";
+@@ -58,5 +58,8 @@
+   // Resume from the authoritative aggregate while a crashed policy may still hold its lease.
+   const intake = await db.query("SELECT id FROM reservations WHERE id=order_id");
+-  for (const { id } of intake.rows) model().runFork(resume(id));
++  for (const { id } of intake.rows) {
++    model().runFork(resume(id));
++    model().runFork(resumeTransfer(id));
++  }
+ }
+
+--- a/src/order.ts
++++ b/src/order.ts
+@@ -1,5 +1,5 @@
+-import { Intake, Notify, customer } from "./intake.js";
++import { Intake, Notify, customer, Transfer, inventory } from "./intake.js";
+ import * as Domain from "@alchemy.run/domain";
+-import { Schema } from "effect";
++import { Layer, Schema } from "effect";
+
+ const Shipping = Schema.Struct({
+@@ -82,4 +82,4 @@
+ }) {}
+
+-export class Fulfillment extends Domain.Model("Fulfillment", { aggregates: [Shipment, Intake], policies: [Notify] }) {}
+-export const modelLayer = Fulfillment.layer(customer);
++export class Fulfillment extends Domain.Model("Fulfillment", { aggregates: [Shipment, Intake], policies: [Notify, Transfer] }) {}
++export const modelLayer = Fulfillment.layer(Layer.merge(customer, inventory));

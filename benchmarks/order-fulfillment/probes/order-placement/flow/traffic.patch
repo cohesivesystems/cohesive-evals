@@ -1,0 +1,108 @@
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -8,3 +8,3 @@
+     // Derive expected rows from lane numbers, independently of the placement payloads.
+-    internal static Task VerifyPairs(NpgsqlDataSource db, int pairs, int stock, int[] ids, bool emptySecond = false, bool shared = false, int waves = 1)
++    internal static Task VerifyPairs(NpgsqlDataSource db, int pairs, int stock, int[] ids, bool emptySecond = false, bool shared = false, int waves = 1, bool clustered = false)
+     {
+@@ -25,3 +25,4 @@
+                 SELECT 'sku'||n AS id, 'local' AS tenant,
+-                    CASE WHEN n=1 THEN {(emptySecond ? 0 : stock)} ELSE {stock} END-count(lines.id),
++                    CASE WHEN {clustered} AND n%9=0 THEN CASE WHEN n/9%8 < 4 THEN 8 ELSE 0 END
++                         WHEN n=1 THEN {(emptySecond ? 0 : stock)} ELSE {stock} END-count(lines.id),
+                     count(lines.id), count(lines.id)
+@@ -40,2 +41,10 @@
+     }
++
++    // Update the same rows in both cases, including the even four-unit control.
++    internal static Task SeedShared(NpgsqlDataSource db, int groups, bool clustered) =>
++        Execute(db, $"""
++            UPDATE stock SET available=CASE WHEN NOT {clustered} THEN 4 WHEN (g/4)%2=0 THEN 8 ELSE 0 END
++            FROM generate_series(0,{groups-1}) g
++            WHERE tenant='local' AND id='sku'||(9*g)
++            """);
+
+@@ -177,26 +186,44 @@
+     {
+-        // Use a fresh nine-row basket group for each wave. No restock,
+-        // table reset or barrier between the sixteen timed waves.
+-        int capacity = scenario.StartsWith("limited-", StringComparison.Ordinal) ? Clients/2 : Clients;
+-        bool last = scenario.EndsWith("-last", StringComparison.Ordinal);
+-        int waves = count/Clients;
+-        await Fixture.Reset(db, waves*(Clients+1), capacity);
++        bool continuous = scenario.StartsWith("flow-", StringComparison.Ordinal);
++        bool clustered = scenario.EndsWith("-clustered", StringComparison.Ordinal);
++        const int capacity = Clients / 2;
++        int groups = count / Clients;
++        if (count % (8 * Clients) != 0) throw new InvalidDataException("Incomplete stock cycle");
++        await Fixture.Reset(db, groups * (Clients + 1), capacity);
++        await Fixture.SeedShared(db, groups, clustered);
+         var ids = Enumerable.Range(0, count).ToArray();
+-        var requests = ids.Select(i => Input(i, Clients, last, shared: true)).ToArray();
++        var requests = ids.Select(i => Input(i, Clients, true, shared: true)).ToArray();
+         var ticks = new long[count];
+         var placed = new bool[count];
++        var starts = new long[count];
++        long start = 0;
+         async Task Place(int i)
+         {
+-            long start = Stopwatch.GetTimestamp();
++            var sent = Stopwatch.GetTimestamp();
+             placed[i] = await store.Place(requests[i], 0);
+-            ticks[i] = Stopwatch.GetTimestamp()-start;
+-        }
+-
+-        // Identical waves across cases. No retry or barrier inside timed transactions.
+-        var wave = new Task[Clients];
+-        long memory = GC.GetTotalAllocatedBytes(true), cpu = CpuClock.Now(), start = Stopwatch.GetTimestamp();
+-        for (int offset = 0; offset < count; offset += Clients)
+-        {
+-            for (int j = 0; j < Clients; ++j) wave[j] = Place(offset+j);
+-            await Task.WhenAll(wave);
++            ticks[i] = Stopwatch.GetTimestamp() - sent;
++            starts[i] = sent - start;
++        }
++
++        // One outstanding request per lane. Both schedules visit identical keys in lane order.
++        async Task Lane(int lane)
++        {
++            for (int i = lane; i < count; i += Clients) await Place(i);
++        }
++
++        var buyers = new Task[Clients];
++        long memory = GC.GetTotalAllocatedBytes(true), cpu = CpuClock.Now();
++        start = Stopwatch.GetTimestamp();
++        if (continuous)
++        {
++            for (int j = 0; j < Clients; ++j) buyers[j] = Lane(j);
++            await Task.WhenAll(buyers);
++        }
++        else
++        {
++            for (int offset = 0; offset < count; offset += Clients)
++            {
++                for (int j = 0; j < Clients; ++j) buyers[j] = Place(offset + j);
++                await Task.WhenAll(buyers);
++            }
+         }
+@@ -204,8 +231,10 @@
+         long allocated = GC.GetTotalAllocatedBytes(true)-memory;
+-        for (int offset = 0; offset < count; offset += Clients)
+-            if (placed.AsSpan(offset, Clients).Count(true) != capacity)
+-                throw new InvalidDataException("Wrong number of winners in a wave");
++        var stock = Enumerable.Range(0, groups)
++            .Select(g => clustered ? (g % 8 < 4 ? Clients : 0) : capacity).ToArray();
++        for (int g = 0; g < groups; ++g)
++            if (placed.AsSpan(g * Clients, Clients).Count(true) != stock[g])
++                throw new InvalidDataException("Wrong number of winners for a shared SKU");
+         var winners = ids.Where(i => placed[i]).ToArray();
+-        await Fixture.VerifyPairs(db, Clients, capacity, winners, shared: true, waves: waves);
+-        return new { arm, scenario, round, capacity, elapsed, cpuNs, allocated, ticks, placed,
++        await Fixture.VerifyPairs(db, Clients, capacity, winners, shared: true, waves: groups, clustered: clustered);
++        return new { arm, scenario, round, capacity, stock, starts, elapsed, cpuNs, allocated, ticks, placed,
+             first = requests.Select(x => x.First), second = requests.Select(x => x.Second), verified = count };
+@@ -240,3 +269,3 @@
+             var samples = new List<object>();
+-            string[] scenarios = ["full-first", "limited-first", "full-last", "limited-last"];
++            string[] scenarios = ["wave-even", "flow-even", "wave-clustered", "flow-clustered"];
+             var arms = stores.Keys.ToArray();

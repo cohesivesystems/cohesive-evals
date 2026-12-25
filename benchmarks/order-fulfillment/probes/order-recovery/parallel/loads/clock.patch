@@ -1,0 +1,13 @@
+--- a/MeasuredStore.cs
++++ b/MeasuredStore.cs
+@@ -27,7 +27,9 @@
+         {
+             long start = Stopwatch.GetTimestamp();
++            var clock = kind == "load" ? Cohesive.Adapters.Postgres.LoadClock.Begin() : null;
+             var result = await action();
++            var phases = clock?.Finish();
+             long elapsed = Stopwatch.GetTimestamp() - start;
+-            calls.Add(new { kind, elapsed });
++            calls.Add(new { kind, elapsed, phases });
+             return result;
+         }

@@ -1,0 +1,57 @@
+--- a/MeasuredStore.cs
++++ b/MeasuredStore.cs
+@@ -31,5 +31,5 @@
+             long elapsed = Stopwatch.GetTimestamp() - start;
+             long allocated = GC.GetTotalAllocatedBytes(true) - bytes;
+-            calls.Add(new { kind, elapsed, allocated });
++            calls.Add(new { kind, elapsed, allocated, pages = Cohesive.Adapters.Postgres.PageClock.Take() });
+             return result;
+         }
+--- a/Worker.cs
++++ b/Worker.cs
+@@ -20,4 +20,25 @@
+         var postgres = new PostgresProcessDurableStore(db, new("orders"));
+         await postgres.EnsureCreatedAsync(context);
++        await using (var extension = db.CreateCommand("CREATE EXTENSION IF NOT EXISTS pg_stat_statements"))
++            await extension.ExecuteNonQueryAsync();
++
++        // Fresh isolated database and one serial worker. Only sample outside the timed order.
++        async Task<List<object>> PageStatements()
++        {
++            await using var command = db.CreateCommand("""
++                SELECT query, calls, rows, total_plan_time, total_exec_time, wal_bytes::bigint
++                FROM pg_stat_statements WHERE query LIKE '%process_durable_stores_pages%'
++                  AND (query LIKE 'INSERT INTO %' OR (query LIKE 'SELECT %' AND query NOT LIKE '%content%'))
++                  AND query NOT LIKE '%pg_stat_statements%'
++                ORDER BY query
++                """);
++            await using var reader = await command.ExecuteReaderAsync();
++            List<object> results = [];
++            while (await reader.ReadAsync())
++                results.Add(new { sql = reader.GetString(0), calls = reader.GetInt64(1), rows = reader.GetInt64(2),
++                    planMs = reader.GetDouble(3), executeMs = reader.GetDouble(4), walBytes = reader.GetInt64(5) });
++            return results;
++        }
++
+         ProcessDurableRuntime Bind(IProcessDurableStore store) => new(store, model,
+             new($"worker-{Environment.ProcessId}", TimeSpan.FromSeconds(3)), model.Bindings,
+@@ -28,4 +49,6 @@
+             var start = model.Start(order, mode == "measure" ? DateTimeOffset.UtcNow : new DateTimeOffset(accepted, TimeSpan.Zero));
+             store.TakeCalls();
++            await using (var reset = db.CreateCommand("SELECT pg_stat_statements_reset()"))
++                await reset.ExecuteNonQueryAsync();
+             var before = remote.HttpTicks;
+             long bytes = GC.GetTotalAllocatedBytes(true);
+@@ -46,4 +69,5 @@
+             long allocated = GC.GetTotalAllocatedBytes(true) - bytes;
+             var calls = store.TakeCalls();
++            var pageStatements = await PageStatements();
+             var checkpoint = result.Snapshot?.Checkpoint;
+             if (checkpoint?.Continuation.Terminal.Kind != ExecutionTerminalOutcomeKind.Completed)
+@@ -67,5 +91,5 @@
+                     throw new InvalidDataException("Terminal replay repeated an effect");
+             }
+-            return new { order, calls, activations = checkpoint.Activations.Length, replies = checkpoint.Inbox.Length,
++            return new { order, calls, pageStatements, activations = checkpoint.Activations.Length, replies = checkpoint.Inbox.Length,
+                 resumes, elapsed, http, allocated, attempts = payment.Attempts.Length,
+                 reconciliations = payment.Reconciliations.Length, replay };

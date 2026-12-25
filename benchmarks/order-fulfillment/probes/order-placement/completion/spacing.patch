@@ -1,0 +1,35 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -33,10 +33,10 @@
+     const string name = "contended";
+     // Use a single gate and SDK readback. Only the transaction varies by stock revision.
+-    string[] modes = ["sdk", "csharp"];
++    string[] modes = ["sdk", "csharp", "short", "paced"];
+     for (int round = -warmups; round < rounds; round++)
+     {
+         {
+             const string arm = "sdk";
+-            int[] offsets = [0, 1];
++            int[] offsets = [0, 1, 3, 2];
+             var store = stores[arm];
+             await Fixture.Reset(db, skus, count * 3);
+@@ -111,5 +111,5 @@
+                             P.Current.Variant = variant;
+                             P.Current.Revision = expected;
+-                            var target = stores[variant == "csharp" ? "csharp" : "sdk"];
++                            var target = stores[variant == "sdk" ? "sdk" : "csharp"];
+                             var started = P.Now;
+                             outcome = await target.Commit(request with { Expected = expected });
+--- a/ConventionalStore.cs
++++ b/ConventionalStore.cs
+@@ -72,4 +72,10 @@
+         async Task<bool> Insert(string sql)
+         {
++            // Diagnostic only. Match part or all of the observed inter-command spacing.
++            if (P.Current is { } spans && P.Mode is "paced" or "short")
++            {
++                var target = spans.Last + (P.Mode == "paced" ? 50000 : 20000);
++                while (P.Now < target) { }
++            }
+             var setup = P.Now;
+             await using var cmd = new NpgsqlCommand(sql, connection, tx);

@@ -1,0 +1,116 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -2,11 +2,14 @@
+ using System.Text.Json;
+ using Npgsql;
+
+-// 0 keeps the original optimistic schedule. 2 models independent groups of writers.
++// Both policies keep the admission gate. 2 models independent groups of writers.
+ var groups = int.Parse(args[4]);
+-if (groups is < 0 or > 2) throw new ArgumentOutOfRangeException(nameof(groups));
++if (groups is < 1 or > 2) throw new ArgumentOutOfRangeException(nameof(groups));
+ var gates = Enumerable.Range(0, groups)
+     .Select(_ => new Cohesive.Storage.KeyedAsyncLock<(string Tenant, string Sku)>()).ToArray();
++var versioned = Enumerable.Range(0, groups)
++    .Select(_ => new Cohesive.Storage.OptimisticWriteGate<(string Tenant, string Sku), int>()).ToArray();
++var reversed = bool.Parse(args[5]);
+ var trial = int.Parse(args[1]);
+ var count = int.Parse(args[2]);
+ var rounds = int.Parse(args[3]);
+@@ -29,6 +32,9 @@
+     {
+         var (name, clients, skus) = scenarios[(step + trial + round + scenarios.Length) % scenarios.Length];
+         var arms = (round + trial) % 2 == 0 ? new[] { "sdk", "csharp" } : new[] { "csharp", "sdk" };
++        // Balance the gate order independently of the SDK/C# order.
++        var first = ((round + trial) & 2) == 0 ^ reversed;
++        foreach (var handoff in new[] { first, !first })
+         foreach (var arm in arms)
+         {
+             var store = stores[arm];
+@@ -40,6 +46,10 @@
+             var ticks = new long[count];
+             var retries = new int[count];
+             var orders = new Order?[count];
++            var previous = new int?[conventional.Length];
++            var active = new int[conventional.Length];
++            var stockReads = new int[count];
++            var handed = new bool[count];
+             var startBytes = GC.GetTotalAllocatedBytes(true);
+             var start = Stopwatch.GetTimestamp();
+             await Task.WhenAll(Enumerable.Range(0, clients).Select(Worker));
+@@ -51,7 +61,7 @@
+                     throw new InvalidDataException($"Wrong committed order {i}");
+             await Fixture.VerifyBatch(db, skus, count);
+             if (round >= 0)
+-                samples.Add(new { name, arm, round, clients, skus, elapsed, ticks, retries, allocated });
++                samples.Add(new { name, arm, round, clients, skus, elapsed, ticks, retries, allocated, handoff, stockReads, handed });
+
+             async Task Worker(int worker)
+             {
+@@ -63,19 +73,50 @@
+                         var request = requests[i];
+                         Outcome outcome;
+                         // No connection or transaction is held while a request waits.
+-                        var group = groups == 0 ? 0 : worker % groups;
+-                        var gate = groups != 0 && arm == "csharp" ? conventional[group * skus + i % skus] : null;
+-                        if (gate != null) await gate.WaitAsync();
++                        var group = worker % groups;
++                        var index = group * skus + i % skus;
++                        var gate = arm == "csharp" ? conventional[index] : null;
++                        if (gate != null)
++                        {
++                            if (handoff) Interlocked.Increment(ref active[index]);
++                            await gate.WaitAsync();
++                        }
++                        int? published = null;
+                         try
+                         {
+-                            using var lease = groups != 0 && arm == "sdk"
++                            using var lease = !handoff && arm == "sdk"
+                                 ? await gates[group].AcquireAsync(("local", request.Sku)) : null;
+-                            var stock = await store.ReadStock(request.Sku) ?? throw new InvalidDataException("Missing SKU");
+-                            outcome = await store.Commit(request with { Expected = stock.Revision });
++                            using var write = handoff && arm == "sdk"
++                                ? await versioned[group].AcquireAsync(("local", request.Sku)) : default;
++                            int expected;
++                            var hint = gate == null ? write.PreviousRevision : previous[index];
++                            if (retries[i] == 0 && hint.HasValue)
++                            {
++                                expected = hint.Value;
++                                handed[i] = true;
++                            }
++                            else
++                            {
++                                stockReads[i]++;
++                                var stock = await store.ReadStock(request.Sku) ?? throw new InvalidDataException("Missing SKU");
++                                expected = stock.Revision;
++                            }
++                            outcome = await store.Commit(request with { Expected = expected });
++                            if (handoff && outcome == Outcome.Placed)
++                            {
++                                // Both implementations advance exactly once on a successful debit.
++                                published = checked(expected + 1);
++                                if (gate == null) write.ReleaseCommitted(published.Value);
++                            }
+                         }
+                         finally
+                         {
+-                            gate?.Release();
++                            if (gate != null)
++                            {
++                                if (handoff)
++                                    previous[index] = Interlocked.Decrement(ref active[index]) > 0 ? published : null;
++                                gate.Release();
++                            }
+                         }
+                         if (outcome == Outcome.Stale && ++retries[i] < count) continue;
+                         if (outcome != Outcome.Placed) throw new InvalidDataException($"Expected placement, got {outcome}");
+@@ -89,7 +130,7 @@
+     }
+     Console.WriteLine(JsonSerializer.Serialize(new
+     {
+-        trial, count, rounds, warmups, groups, frequency = Stopwatch.Frequency,
++        trial, count, rounds, warmups, groups, reversed, frequency = Stopwatch.Frequency,
+         strategies = new { sdk = "BindAtomic", csharp = "Npgsql" },
+         checks = new[] { "missing", "invalid", "insufficient", "stale", "replay", "conflict", "rollback", "last-unit", "duplicate" },
+         samples

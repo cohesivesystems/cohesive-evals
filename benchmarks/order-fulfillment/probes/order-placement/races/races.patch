@@ -1,0 +1,16 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -37,5 +37,5 @@
+     var samples = new List<object>();
+     const int warmups = 2;
+-    var scenarios = new[] { ("single", 1, 16), ("parallel", 8, 16) };
++    var scenarios = new[] { ("last", 8, 16), ("scarce", 8, 16), ("duplicates", 8, 16), ("conflicts", 8, 16) };
+     for (int round = -warmups; round < rounds; round++)
+     for (int step = 0; step < scenarios.Length; step++)
+@@ -52,5 +52,5 @@
+         foreach (var arm in arms)
+         {
+-            var sample = await Mixed.Run(db, stores[arm], arm, round, name, clients, skus, count);
++            var sample = await StockRace.Run(db, stores[arm], arm, round, name, clients, skus, count);
+             if (round >= 0)
+                 samples.Add(sample);

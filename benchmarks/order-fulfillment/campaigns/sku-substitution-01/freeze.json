@@ -1,0 +1,158 @@
+{
+  "compactCli": "35fc68b891c18cf4512bfb7340268f89c74ae53ef762324cf73a4cf3f5272ebf",
+  "catalogRevision": "eaecb3cc114bbd83ad83bd0048a7b0a6ad00dbc9",
+  "discovery": [
+    "96362ea2f313d1392c0fb47cb600892ac1099244549d97635b3540b0733512fa",
+    "fcb62188dfece40e746fbf99d1ae043de0cc2c7d1bfc131ae6df207bdaf4356b"
+  ],
+  "control": {
+    "control": {
+      "image": "sha256:4747e9ae8b23ebb2fea10847d5732d16fc0877611afa3b3feb6caa65376f6b11",
+      "database": "e3bfeeab5e52b7020454aa38f4776119a62fe3a791ba6fa4ee6a3260ec7b66b6",
+      "starter": "280bc2dd303dca802ca35f2df95ce6f37bd37b8c5c73b9264b076236fe5d102c"
+    },
+    "checks": [
+      "grant-ready-()",
+      "grant-ready-('picker',)",
+      "grant-unknown-('Supervisor',)",
+      "grant-ready-('supervisor', 'picker')",
+      "grant-ready-('supervisor', 'supervisor')",
+      "unknown",
+      "empty",
+      "many",
+      "held",
+      "draft",
+      "partial",
+      "large",
+      "denial-state",
+      "apply",
+      "stored-ready-8-0",
+      "concurrent-retry",
+      "stored-retry-4-0",
+      "commit-reached",
+      "commit-refused",
+      "atomicity",
+      "stored-fault-4-0",
+      "retry-after-fault",
+      "stored-fault-1-0",
+      "fresh-replay",
+      "short",
+      "no-change",
+      "original-stock",
+      "replacement-stock",
+      "details",
+      "shipping",
+      "ship",
+      "after-ship",
+      "stored-ready-1-1",
+      "shared-decision",
+      "shared-race-a",
+      "stored-race-a-1-0",
+      "shared-race-b",
+      "stored-race-b-1-0"
+    ],
+    "instructions": "Implement POST /orders/{id}/substitute, a bodyless warehouse command to switch\na packed reservation to the designated replacement SKU pack-demo-sku. Preserve\nthe existing API and inherited data.\n\nThe local demo gateway supplies exactly one X-Warehouse-Role header. Only the\ncase-sensitive value supervisor is allowed. Missing, repeated or other values\nreturn 403 {\"code\":\"Forbidden\"} before revealing whether the order exists.\nThis is a simulated gateway grant. Keep existing application identity and scope.\n\nAn authorized unknown order returns 404. Require a Packed order off shipping\nhold with exactly one reservation, whose positive quantity equals the remaining\nunits (no prior shipment). For zero reservations return 409 {\"code\":\"NoReservation\"}.\nFor multiple return 409 {\"code\":\"AmbiguousReservation\"}, even for one SKU.\nFor an ineligible order return 409 {\"code\":\"Ineligible\"}. Check status and hold\nfirst, then cardinality, then quantities.\n\nIf already on the replacement SKU, succeed without changing anything, even if\ncurrent availability is low. Otherwise require enough available replacement\nstock and respect its maxPerOrder or return 409 {\"code\":\"StockUnavailable\"}.\nIn one transaction credit the original SKU, debit the replacement SKU by the\nsame quantity and switch the reservation SKU. Preserve reservation identity,\nquantity and order state. Denials and replays must leave business state unchanged.\nA storage failure may return 5xx but must never leave partial writes. Handle\nconcurrent retries and orders competing for replacement stock across restarts.\n\nOn success or replay return 200 and a fresh post-commit balance, exactly\n{\"id\":\"example\",\"sku\":\"pack-demo-sku\",\"quantity\":2,\"availableStock\":8}\nwith actual order ID, quantity and replacement availability. Inventory, order\ndetails and shipping must agree. Subsequent shipment must work normally.\n\nAdd runnable regression tests under tests for success, replay and refusal.\nDo not change dependencies. The provided database contains Packed order\npack-demo with one two-unit reservation of pack-demo-sku and ten available.\nEvaluation starts from an independent restore with additional rows. No schema\nchange is needed. Support the offline --migrate entry point even if it is a\nno-op. Run the build and tests and describe them in SUBMISSION.md.\n\nUse Cohesive Process.Atomic, its entity transitions, a relation query and PostgreSQL binding for the command. Use the existing host identity and an HTTP adapter appropriate for the response contract. No direct SQL in the command.\n",
+    "size": {
+      "production": 913,
+      "tests": 130
+    }
+  },
+  "scenario": "9ce6e2b0da3e444c0dd44775f9bfee7ffc17a2085faf63ea6bfdc3469cf70428",
+  "baseline": "57d54ba23d146da669952e69c6d9d4159b4fdaf8790c53c7c2c35291dacb4fa7",
+  "revision": "e910d9f6ffdb30380baa88d77ac23d300fab29b2",
+  "manifest": "ba2f63af562977aa3fd8b101de2f962915d33f318db52bdecdb847b484339bb7",
+  "cli": "1828e44b66e4b5b23aa29d571ecf93b52cbdb8d4db85fea7e4abd0ca79d72359",
+  "starter": "280bc2dd303dca802ca35f2df95ce6f37bd37b8c5c73b9264b076236fe5d102c",
+  "schedule": [
+    {
+      "model": "codex",
+      "task": "sku-substitution",
+      "repeat": 2,
+      "arm": "cohesive",
+      "seed": 311,
+      "id": "codex-sku-substitution-2-compact",
+      "discovery": "compact"
+    },
+    {
+      "model": "codex",
+      "task": "sku-substitution",
+      "repeat": 2,
+      "arm": "cohesive",
+      "seed": 311,
+      "id": "codex-sku-substitution-2-existing",
+      "discovery": "existing"
+    },
+    {
+      "model": "codex",
+      "task": "sku-substitution",
+      "repeat": 1,
+      "arm": "cohesive",
+      "seed": 311,
+      "id": "codex-sku-substitution-1-existing",
+      "discovery": "existing"
+    },
+    {
+      "model": "codex",
+      "task": "sku-substitution",
+      "repeat": 1,
+      "arm": "cohesive",
+      "seed": 311,
+      "id": "codex-sku-substitution-1-compact",
+      "discovery": "compact"
+    },
+    {
+      "model": "codex",
+      "task": "sku-substitution",
+      "repeat": 4,
+      "arm": "cohesive",
+      "seed": 311,
+      "id": "codex-sku-substitution-4-existing",
+      "discovery": "existing"
+    },
+    {
+      "model": "codex",
+      "task": "sku-substitution",
+      "repeat": 4,
+      "arm": "cohesive",
+      "seed": 311,
+      "id": "codex-sku-substitution-4-compact",
+      "discovery": "compact"
+    },
+    {
+      "model": "codex",
+      "task": "sku-substitution",
+      "repeat": 5,
+      "arm": "cohesive",
+      "seed": 311,
+      "id": "codex-sku-substitution-5-existing",
+      "discovery": "existing"
+    },
+    {
+      "model": "codex",
+      "task": "sku-substitution",
+      "repeat": 5,
+      "arm": "cohesive",
+      "seed": 311,
+      "id": "codex-sku-substitution-5-compact",
+      "discovery": "compact"
+    },
+    {
+      "model": "codex",
+      "task": "sku-substitution",
+      "repeat": 3,
+      "arm": "cohesive",
+      "seed": 311,
+      "id": "codex-sku-substitution-3-compact",
+      "discovery": "compact"
+    },
+    {
+      "model": "codex",
+      "task": "sku-substitution",
+      "repeat": 3,
+      "arm": "cohesive",
+      "seed": 311,
+      "id": "codex-sku-substitution-3-existing",
+      "discovery": "existing"
+    }
+  ]
+}

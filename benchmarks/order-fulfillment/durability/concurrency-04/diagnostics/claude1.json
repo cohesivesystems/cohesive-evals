@@ -1,0 +1,25 @@
+{
+  "dispatchSha256": "cb7ea60733fce8845f135dd407fd8f368d95d77bb7ee784a9385fcdae14e1f9f",
+  "patchSha256": "558ca7c5779e0c69be16c63d58910086a54592888546453dcbde5da43e9c2ed8",
+  "changes": {
+    "src/Fulfillment.Application/Hooks.cs": {
+      "before": "a782f8f5bda8609aa1aea4b3176af7e74919b5ee25025a27e421918c63c53414",
+      "after": "a65ada50dd73b8b2e248844e30c4822b819ba800f3d9a09f465aaaa59129211a",
+      "count": 1
+    }
+  },
+  "result": {
+    "kind": "failed",
+    "command": [
+      "dotnet",
+      "run",
+      "--no-build",
+      "--project",
+      "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+      "--",
+      "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+    ],
+    "exitCode": 1,
+    "output": "1 FAILED\nSystem.Exception: marker not created: /tmp/fulfillment-recovery-ff202fcfbabc40cf8d3602ed9cec5dae/before-admission-commit.marker\n   at Program.<<Main>$>g__WaitMarker|0_14(String marker) in /tmp/work/tests/Fulfillment.RecoveryTests/Program.cs:line 98\n   at Program.<>c__DisplayClass0_0.<<<Main>$>g__CrashScenario|15>d.MoveNext() in /tmp/work/tests/Fulfillment.RecoveryTests/Program.cs:line 110\n--- End of stack trace from previous location ---\n   at Program.<Main>$(String[] args) in /tmp/work/tests/Fulfillment.RecoveryTests/Program.cs:line 32\n"
+  }
+}

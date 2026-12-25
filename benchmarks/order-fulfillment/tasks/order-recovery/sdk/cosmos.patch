@@ -1,0 +1,23 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -33,9 +33,11 @@
+     static OperationContext Context() => OperationContext.Create().WithIdentityContext(FulfillmentDemoIdentity.Context);
+ 
+-    public Task Initialize()
++    public IEntityRecovery Recovery => orderStore.Recovery;
++
++    public async Task Initialize()
+     {
+         var stockRuntime = EntityRuntime.For(domain.Inventory).Audit(a => a.WithAttribution()
+             .Field(x => x.Available, "Available"));
+-        var orderRuntime = EntityRuntime.For(domain.Orders).Audit(a => a.WithAttribution()
++        var orderRuntime = EntityRuntime.For(domain.Orders).Recoverable().Audit(a => a.WithAttribution()
+             .Field(x => x.Status, "Status")
+             .Field(x => x.ShippingHold, "Held", name: "held")
+@@ -59,5 +61,5 @@
+             .Bind(process.Definition, RepositoryBindings.Resolve(orders, inventory, reservations))
+             .Build("fulfillment", new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)));
+-        return Task.CompletedTask;
++        await orderStore.EnrollRecoveryPartitionAsync(Scope);
+     }
+     public async Task Seed(SeedData data)

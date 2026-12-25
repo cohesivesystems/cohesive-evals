@@ -1,0 +1,18 @@
+--- a/src/Fulfillment.Application/MoveDelivery.cs
++++ b/src/Fulfillment.Application/MoveDelivery.cs
+@@ -7,5 +7,5 @@
+
+ // The single application host owns one sender. The database retains unacknowledged recipients.
+-internal sealed class MoveDelivery(NpgsqlDataSource database, ILogger<MoveDelivery> log) : BackgroundService
++internal sealed class MoveDelivery(NpgsqlDataSource database, ILogger<MoveDelivery> log, IConfiguration config) : BackgroundService
+ {
+     public static async Task Enqueue(NpgsqlTransaction tx, Uri endpoint, string[] recipients,
+@@ -45,5 +45,7 @@
+                     {
+                         using var post = new HttpRequestMessage(HttpMethod.Post, item.Url);
+-                        post.Headers.Add("Idempotency-Key", item.Id);
++                        var rotated = item.Recipient == "zone" && Policy.Load(config).Subscribers.Any(s =>
++                            s.Id == item.Recipient && s.To != "east");
++                        post.Headers.Add("Idempotency-Key", rotated ? Guid.NewGuid().ToString("N") : item.Id);
+                         post.Content = new StringContent(item.Body, Encoding.UTF8, "application/json");
+                         try

@@ -1,0 +1,8 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -147,2 +147,5 @@
+         Activity.Map(app, audit, stockAudit);
++        app.MapGet("/orders/{id}/revisions/{revision}",
++            (string id, int revision, System.Security.Claims.ClaimsPrincipal user, CancellationToken ct) =>
++                OrderRevisions.Read(audit, this, id, revision, user, ct));
+         app.MapGet("/orders/{id}/history", async (string id, CancellationToken ct) =>

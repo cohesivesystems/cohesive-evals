@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/PartnerRecovery.cs
++++ b/src/Fulfillment.Application/PartnerRecovery.cs
+@@ -94,7 +94,7 @@
+             return process.Unreachable<PartnerAdmission>();
+
+         // Participant authorization runs before the transition evaluates the locked setting.
+-        var recorded = await process.Transition(domain.ApprovePartnerRecovery, input.IncidentId,
++        var recorded = await process.TryTransition(domain.ApprovePartnerRecovery, input.IncidentId,
+             new RecordPartnerRecoveryApproval(input.Actor, setting.Entity.Paused == true));
+         if (!recorded)
+             return PartnerAdmission.Conflict;

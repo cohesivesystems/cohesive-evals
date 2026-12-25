@@ -1,0 +1,85 @@
+--- a/BasketMix.cs
++++ b/BasketMix.cs
+@@ -3,7 +3,13 @@
+ // Sizes and deadlines use distinct reproducible streams. All implementations
+ // and both lock positions receive identical draws, even across read loads.
+-readonly record struct BasketMix(bool First, int ReadsPerOrder, int[] Sizes, long[] TargetNs, int[] Needs)
++readonly record struct BasketMix(bool First, int Rate, int[] Sizes, long[] TargetNs, int[] Needs)
+ {
+-    static readonly int[] ReadCounts = [0, 1, 4, 9];
++    internal static readonly int[] Rates = [8000, 12000, 16000, 20000, 25000, 32000, 48000, 64000];
++    const int ReadsPerOrder = 9;
++
++    // Vary the spacing between independent groups. Preserve every buyer's
++    // offset within the group, including the original 8 ms order burst.
++    static long Epoch(int group, int rate) =>
++        group * (long)RunPairs.Clients * (ReadsPerOrder + 1) * 1_000_000_000 / rate;
+
+     static int Draw(int trial, int round, int group, string stream, int index, int bound)
+@@ -42,8 +48,8 @@
+                 sizes[start + lane] = widths[lane];
+                 int fraction = Draw(trial, round, group, "arrival", lane, 1_000_000);
+-                targets[start + lane] = group * 12_000_000L + window * fraction;
++                targets[start + lane] = Epoch(group, Rates[index]) + window * fraction;
+             }
+         }
+-        return new(index % 2 == 0, ReadCounts[index / 2], sizes, targets, needs);
++        return new(true, Rates[index], sizes, targets, needs);
+     }
+
+@@ -59,5 +65,5 @@
+             int step = i / count * RunPairs.Clients + i % RunPairs.Clients;
+             int key = 14 * count + 2 * group + i % 2;
+-            reads[i] = ($"sku{key}", group * 12_000_000L + Draw(trial, round, group, "read", step, 12_000_000));
++            reads[i] = ($"sku{key}", Epoch(group, Rate) + Draw(trial, round, group, "read", step, 12_000_000));
+         }
+         return reads;
+@@ -65,5 +71,5 @@
+
+     internal int Stock => 2;
+-    internal string Name => $"8ms-{ReadsPerOrder}r-{(First ? "first" : "last")}";
++    internal string Name => $"{Rate}cps-first";
+ }
+
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -148,5 +148,7 @@
+     internal static async Task Run(string[] args)
+     {
+-        int trial = int.Parse(args[1]), count = int.Parse(args[2]), rounds = int.Parse(args[3]);
++        int trial = int.Parse(args[1]);
++        const int count = 2048, rounds = 2;
++        int warmCount = int.Parse(args[2]);
+         var options = new NpgsqlConnectionStringBuilder
+         {
+@@ -185,16 +187,18 @@
+             }
+             const int warmups = 2;
+-            const int cases = 8;
++            int cases = BasketMix.Rates.Length;
+             for (int round = -warmups; round < rounds; ++round)
+             for (int step = 0; step < cases; ++step)
+             {
+-                int index = (round + trial + step + cases) % cases;
+-                var mix = BasketMix.For(index, trial, round, count);
+-                // All six permutations of the three implementations in each six-round block.
++                // Reverse the sweep within each trial and rotate the starting rate.
++                int index = (trial * 3 + (round % 2 == 0 ? step : cases - 1 - step)) % cases;
++                int attempts = round < 0 ? warmCount : count;
++                var mix = BasketMix.For(index, trial, round, attempts);
++                // All six permutations per rate across three trials and two rounds.
+                 for (int j = 0; j < Arms.Length; ++j)
+                 {
+                     int direction = round % 2 == 0 ? 1 : -1;
+                     string arm = Arms[(round + trial + index + direction * j + 6) % Arms.Length];
+-                    var row = await Batch(db, stores, arm, mix, count, round, readers[arm], trial);
++                    var row = await Batch(db, stores, arm, mix, attempts, round, readers[arm], trial);
+                     if (round >= 0) samples.Add(row);
+                 }
+@@ -206,5 +210,5 @@
+             Console.WriteLine(JsonSerializer.Serialize(new
+             {
+-                trial, count, rounds, warmups, clients = Clients, pool = options.MaxPoolSize, frequency = Stopwatch.Frequency,
++                trial, count, rounds, warmups, warmCount, clients = Clients, pool = options.MaxPoolSize, frequency = Stopwatch.Frequency,
+                 strategies = new { sdk = "Ordered", ef = "EF Core", csharp = "Npgsql" },
+                 conflicts, checks, samples, profiles

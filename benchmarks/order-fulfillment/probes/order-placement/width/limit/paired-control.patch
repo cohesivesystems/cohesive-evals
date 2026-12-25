@@ -1,0 +1,53 @@
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -48,5 +48,12 @@
+     internal const int Clients = 8;
+     static readonly int[] Widths = [13, 14, 15, 16];
+-    static readonly string[] Arms = ["sdk", "ef", "csharp"];
++    static readonly string[] Arms = ["sdk", "split"];
++
++    static BasketStore Bind(NpgsqlDataSource db, string arm, int width)
++    {
++        // Binding is sequential. Both plans are fixed before the warmup starts.
++        AppContext.SetSwitch("Placement.SplitWrites", arm == "split");
++        return BasketStore.Create(db, "sdk", width);
++    }
+
+     static async Task<object> Batch(NpgsqlDataSource db, BasketStore store, string arm,
+@@ -90,5 +97,5 @@
+         };
+         await using var db = NpgsqlDataSource.Create(local.ConnectionString);
+-        var store = BasketStore.Create(db, arm, width);
++        var store = Bind(db, arm, width);
+         await Fixture.Seed(control, width, warm + count, false, false);
+         var samples = new List<object>();
+@@ -126,5 +133,5 @@
+             foreach (string arm in Arms)
+             {
+-                var store = stores[(arm, width)] = BasketStore.Create(db, arm, width);
++                var store = stores[(arm, width)] = Bind(db, arm, width);
+                 conflicts.Add(await Fixture.CheckConflict(db, store, arm, width));
+                 foreach (bool reject in new[] { true, false })
+@@ -145,5 +152,5 @@
+                 int width = Widths[index / 2];
+                 bool shared = index % 2 == 1;
+-                // All six permutations of the three implementations in each six-round block.
++                // Alternate the first writer by round, case and trial.
+                 for (int j = 0; j < Arms.Length; ++j)
+                 {
+@@ -161,5 +168,5 @@
+             {
+                 trial, count, rounds, warmups, clients = Clients, frequency = Stopwatch.Frequency,
+-                strategies = new { sdk = "Ordered", ef = "EF Core", csharp = "Npgsql" },
++                strategies = new { sdk = "Up to 32", split = "Up to 16" },
+                 conflicts, checks, samples, profiles
+             }));
+--- a/Conflict.cs
++++ b/Conflict.cs
+@@ -21,5 +21,5 @@
+             throw new InvalidDataException("Expected a conflict at the outbox key");
+         }
+-        catch (OutboxConflict conflict) when (arm == "sdk")
++        catch (OutboxConflict conflict) when (arm is "sdk" or "split")
+         {
+             failure = "processes.atomic.conflict";

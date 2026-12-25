@@ -3,6 +3,7 @@
 import gzip
 import json
 import re
+from contextlib import nullcontext
 from statistics import median
 
 from cohesive_evals.evidence import dump, read_json, sha
@@ -35,6 +36,7 @@ READERS = ("csharp", "sdk")
 COUNT = 128
 ROUNDS = 12
 PROFILE_CALLS = 16384
+EXECUTION_TIMEOUT = 420
 
 
 class WrongResult(ValueError):
@@ -52,11 +54,20 @@ def sources(folder, patches=()):
         file.name: sha(file) for file in sorted(folder.glob("*.cs*")) if file.is_file()
     }
     for patch in patches:
-        files[patch.name] = sha(patch)
+        # Keep historical manifest keys. A follow-up overlay can share a basename
+        # with a pinned predecessor, but must never silently replace its digest.
+        key = (
+            patch.name
+            if patch.name not in files
+            else f"{patch.parent.name}/{patch.name}"
+        )
+        if key in files:
+            raise ValueError(f"Ambiguous matrix source {key}")
+        files[key] = sha(patch)
     return files
 
 
-def execute(linux, database, client, *arguments, env=()):
+def execute(linux, database, client, *arguments, env=(), timeout=EXECUTION_TIMEOUT):
     """Run one matrix client inside the fixture network and classify failed assertions."""
     capture("docker", "network", "connect", linux.name, database.container)
     host = address(database.container, linux.name)
@@ -71,7 +82,7 @@ def execute(linux, database, client, *arguments, env=()):
         f"{folder}/{client.name}",
         host,
         *arguments,
-        timeout=420,
+        timeout=timeout,
     )
     data = json.loads(raw)
     if "failure" in data:
@@ -87,7 +98,15 @@ def collect(source, sdk, work, *, revision="HEAD", patches=()):
 
 
 def collect_trials(
-    source, sdk, work, revision, patches, names, *arguments, sdk_patches=()
+    source,
+    sdk,
+    work,
+    revision,
+    patches,
+    names,
+    *arguments,
+    sdk_patches=(),
+    server_args=(),
 ):
     """Archive the native client, fixture provenance and raw samples for one fixed trial schedule."""
     revision = capture(
@@ -103,7 +122,16 @@ def collect_trials(
         run("git", "apply", sdk_patch, cwd=work / "sdk")
     client = build(source, work, patch=patches)
     inputs = (*patches, *sdk_patches)
-    return capture_trials(source, client, work, revision, inputs, names, *arguments)
+    return capture_trials(
+        source,
+        client,
+        work,
+        revision,
+        inputs,
+        names,
+        *arguments,
+        server_args=server_args,
+    )
 
 
 def binaries(client):
@@ -111,15 +139,43 @@ def binaries(client):
     return {file.name: sha(file) for file in sorted(client.parent.glob("*.dll"))}
 
 
-def capture_trial(client, work, dump_path, index, *arguments):
+def capture_trial(
+    client, work, dump_path, index, *arguments, server_args=(), env=(), isolation=None
+):
     """Run one indexed native client against a fresh database and archive checked samples."""
+    if isolation:
+        isolation.wait_for_idle()
     with (
-        runner("direct", []) as linux,
-        verification_run(work, "order-matrix", WrongResult) as database,
+        runner(
+            "direct", [], container_args=isolation.client if isolation else ()
+        ) as linux,
+        verification_run(
+            work,
+            "order-matrix",
+            WrongResult,
+            server_args=server_args,
+            container_args=isolation.server if isolation else (),
+        ) as database,
     ):
-        data = execute(
-            linux, database, client, str(index), str(COUNT), str(ROUNDS), *arguments
-        )
+        with isolation.monitor() if isolation else nullcontext() as telemetry:
+            if isolation:
+                before = isolation.snapshot(linux.name, database.container)
+            data = execute(
+                linux,
+                database,
+                client,
+                str(index),
+                str(COUNT),
+                str(ROUNDS),
+                *arguments,
+                env=env,
+                timeout=isolation.timeout if isolation else EXECUTION_TIMEOUT,
+            )
+            if isolation:
+                data["resources"] = isolation.finish(
+                    before, linux.name, database.container
+                )
+                data["resources"].update(telemetry)
         data["postgresImage"] = database.image_id
         data["runtimes"] = capture(
             "docker", "exec", linux.name, "dotnet", "--list-runtimes"
@@ -130,21 +186,46 @@ def capture_trial(client, work, dump_path, index, *arguments):
         )
 
 
-def capture_trials(source, client, work, revision, patches, names, *arguments):
-    """Run one already built matrix binary in fresh processes and databases."""
-    result = work / "results"
-    result.mkdir()
-    manifest = {
+def trial_manifest(source, client, revision, patches):
+    """Pin the exact executable assemblies, source inputs and host images used for collection."""
+    return {
         "sdk": revision,
         "sources": sources(source, patches),
         "postgres": POSTGRES,
         "linux": IMAGE,
         "binaries": binaries(client),
     }
+
+
+def capture_trials(
+    source,
+    client,
+    work,
+    revision,
+    patches,
+    names,
+    *arguments,
+    server_args=(),
+    env=(),
+    isolation=None,
+):
+    """Run one already built matrix binary in fresh processes and databases."""
+    result = work / "results"
+    result.mkdir()
+    manifest = trial_manifest(source, client, revision, patches)
+    if env:
+        manifest["environment"] = list(env)
     for index, name in enumerate(names):
         print("Native operations", name, flush=True)
         capture_trial(
-            client, work / name, result / f"{name}.json.gz", index, *arguments
+            client,
+            work / name,
+            result / f"{name}.json.gz",
+            index,
+            *arguments,
+            server_args=server_args,
+            env=env,
+            isolation=isolation,
         )
     manifest["trials"] = {
         file.name: sha(file) for file in sorted(result.glob("*.json.gz"))
@@ -275,8 +356,15 @@ def summarize(folder, source, *, patches=()):
     return matrix_summary(groups, first)
 
 
-def verified_trials(folder, source, patches, names):
-    """Verify all hashes and require identical execution settings across independent processes."""
+def verified_trials(folder, source, patches, names, *, strategy_key="strategies"):
+    """Collect the checked trials for reducers that need all samples together."""
+    return dict(
+        iter_verified_trials(folder, source, patches, names, strategy_key=strategy_key)
+    )
+
+
+def iter_verified_trials(folder, source, patches, names, *, strategy_key="strategies"):
+    """Verify source and file hashes, then yield one runtime-checked native trial at a time."""
     manifest = read_json(folder / "inputs.json")
     if (
         manifest["sources"] != sources(source, patches)
@@ -287,14 +375,16 @@ def verified_trials(folder, source, patches, names):
         != {f"{name}.json.gz": sha(folder / f"{name}.json.gz") for name in names}
     ):
         raise ValueError("Changed native operation inputs")
-    trials = read_trials(folder, names)
-    first = trials[names[0]]
-    for data in trials.values():
-        if data["client"] != manifest["binaries"]["matrix.dll"] or any(
-            data[k] != first[k] for k in ("postgresImage", "runtimes", "strategies")
-        ):
+    first = None
+    for name in names:
+        data = read_trials(folder, (name,))[name]
+        settings = (data["postgresImage"], data["runtimes"], data[strategy_key])
+        if first is None:
+            first = settings
+        if data["client"] != manifest["binaries"]["matrix.dll"] or settings != first:
             raise ValueError("Changed runtime or projection strategy")
-    return trials
+        yield name, data
+        del data
 
 
 def matrix_summary(groups, first):

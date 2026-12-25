@@ -1,0 +1,19 @@
+--- a/src/Fulfillment.Application/ShipmentPublisher.cs
++++ b/src/Fulfillment.Application/ShipmentPublisher.cs
+@@ -12,8 +12,14 @@
+         {
+             var page = new List<(Guid Id, ShipmentNotice Notice)>();
+             await using (var read = database.CreateCommand("""
+-                SELECT event_id, order_id, quantity, remaining, topic FROM shipment_outbox
+-                 WHERE $1=ANY(pending) ORDER BY position LIMIT 64
++                SELECT event_id, order_id, quantity, remaining, topic
++                  FROM (
++                    SELECT DISTINCT ON (order_id) event_id, order_id, quantity, remaining, topic, position
++                      FROM shipment_outbox
++                     WHERE $1=ANY(pending)
++                     ORDER BY order_id, position
++                  ) AS heads
++                 ORDER BY position LIMIT 64
+                 """))
+             {
+                 read.Parameters.AddWithValue(recipient.Id);

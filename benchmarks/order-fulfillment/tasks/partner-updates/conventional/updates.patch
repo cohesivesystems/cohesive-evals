@@ -1,0 +1,177 @@
+--- a/src/Fulfillment.Application/Activity.cs
++++ b/src/Fulfillment.Application/Activity.cs
+@@ -17,7 +17,13 @@
+         var action = new Attribution(http.User.FindFirstValue(ClaimTypes.NameIdentifier)!,
+             http.User.FindFirstValue("origin")!, route.RoutePattern.RawText!.Split('/')[^1], Guid.NewGuid());
++        await Identify(action, connection, tx, http.RequestAborted);
++    }
++
++    internal static async Task Identify(Attribution action, NpgsqlConnection connection,
++        NpgsqlTransaction tx, CancellationToken ct)
++    {
+         await using var command = new NpgsqlCommand("SELECT set_config('app.action', $1, true)", connection, tx);
+         command.Parameters.AddWithValue(JsonSerializer.Serialize(action));
+-        await command.ExecuteNonQueryAsync(http.RequestAborted);
++        await command.ExecuteNonQueryAsync(ct);
+     }
+
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -16,8 +16,11 @@
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ HostSetup.Configure(builder.Services);
++builder.Services.AddHttpClient();
++builder.Services.AddSingleton<PartnerOrders>();
++builder.Services.AddHostedService<PartnerFeed>();
+ builder.Services.AddHttpContextAccessor();
+ var app = builder.Build();
+ app.UseActivityIdentity();
+-await PartnerOrders.Map(app);
++await app.Services.GetRequiredService<PartnerOrders>().Map(app);
+ app.MapGet("/orders/{id}/activity", Audit.OrderActivity);
+ app.MapGet("/inventory/{sku}/activity", Activity.Stock);
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -4,12 +4,11 @@
+ namespace Fulfillment.Application;
+
+-internal static class PartnerOrders
++internal sealed class PartnerOrders(NpgsqlDataSource database)
+ {
+     internal sealed record Incoming(string ExternalId, int Revision, string Sku, int Quantity);
+     internal sealed record Receipt(string OrderId, string Partner, string ExternalId, int Revision);
+
+-    public static async Task Map(WebApplication app)
++    public async Task Map(WebApplication app)
+     {
+-        var database = app.Services.GetRequiredService<NpgsqlDataSource>();
+         await using var schema = database.CreateCommand("""
+             CREATE TABLE IF NOT EXISTS partner_orders(
+@@ -18,4 +17,5 @@
+                 order_id text UNIQUE NOT NULL REFERENCES orders(id) DEFERRABLE INITIALLY DEFERRED,
+                 PRIMARY KEY(partner, external_id, revision));
++            ALTER TABLE partner_orders ADD COLUMN IF NOT EXISTS current_revision integer NOT NULL DEFAULT 1;
+             """);
+         await schema.ExecuteNonQueryAsync();
+@@ -35,5 +35,5 @@
+         if (!user.HasClaim("origin", "console")) return Results.StatusCode(403);
+         await using var read = database.CreateCommand(
+-            "SELECT partner,external_id,revision FROM partner_orders WHERE order_id=$1");
++            "SELECT partner,external_id,current_revision FROM partner_orders WHERE order_id=$1");
+         read.Parameters.AddWithValue(id);
+         await using var row = await read.ExecuteReaderAsync(ct);
+@@ -43,5 +43,5 @@
+     }
+
+-    static async Task<IResult> Submit(Incoming input, HttpContext http, NpgsqlDataSource database, CancellationToken ct)
++    async Task<IResult> Submit(Incoming input, HttpContext http, CancellationToken ct)
+     {
+         if (!http.User.HasClaim("origin", "partner")) return Results.StatusCode(403);
+@@ -52,4 +52,10 @@
+
+         var partner = http.User.FindFirstValue(ClaimTypes.NameIdentifier)!;
++        var receipt = await Accept(partner, input, ct);
++        return receipt is null ? Results.Conflict() : Results.Ok(receipt);
++    }
++
++    async Task<Receipt?> Accept(string partner, Incoming input, CancellationToken ct)
++    {
+         var id = Guid.NewGuid().ToString("D");
+         await using var db = await database.OpenConnectionAsync(ct);
+@@ -76,6 +82,6 @@
+             await using var row = await lookup.ExecuteReaderAsync(ct);
+             if (!await row.ReadAsync(ct)) throw new InvalidOperationException("Missing accepted order");
+-            if (row.GetString(1) != input.Sku || row.GetInt32(2) != input.Quantity) return Results.Conflict();
+-            return Results.Ok(new Receipt(row.GetString(0), partner, input.ExternalId, input.Revision));
++            if (row.GetString(1) != input.Sku || row.GetInt32(2) != input.Quantity) return null;
++            return new Receipt(row.GetString(0), partner, input.ExternalId, input.Revision);
+         }
+
+@@ -85,13 +91,13 @@
+             read.Parameters.AddWithValue(input.Sku);
+             await using var row = await read.ExecuteReaderAsync(ct);
+-            if (!await row.ReadAsync(ct)) return Results.Conflict();
++            if (!await row.ReadAsync(ct)) return null;
+             stock = new(input.Sku, row.GetInt32(0), row.GetInt32(1));
+         }
+         var (after, outcome) = InventoryRules.Reserve(stock, input.Quantity);
+-        if (outcome != StockOutcome.Reserved) return Results.Conflict();
++        if (outcome != StockOutcome.Reserved) return null;
+         var order = new Order(id, OrderStatus.Draft, Remaining: input.Quantity).Apply(OrderCommand.Submit)
+             ?? throw new InvalidOperationException("Cannot submit new order");
+
+-        await Activity.Identify(http, db, tx);
++        await Activity.Identify(new Activity.Attribution(partner, "partner", "submit-order", Guid.NewGuid()), db, tx, ct);
+         await using var publish = new NpgsqlBatch(db, tx);
+         var create = new NpgsqlBatchCommand("INSERT INTO orders(id,status,remaining) VALUES ($1,$2,$3)");
+@@ -111,5 +117,69 @@
+         await publish.ExecuteNonQueryAsync(ct);
+         await tx.CommitAsync(ct);
+-        return Results.Ok(new Receipt(id, partner, input.ExternalId, input.Revision));
++        return new Receipt(id, partner, input.ExternalId, input.Revision);
++    }
++
++    internal async Task ApplyAsync(string partner, Incoming input, CancellationToken ct)
++    {
++        if (input.Revision == 1)
++        {
++            if (await Accept(partner, input, ct) is null)
++                throw new InvalidOperationException("Conflicting first delivery");
++            return;
++        }
++
++        await using var db = await database.OpenConnectionAsync(ct);
++        await using var tx = await db.BeginTransactionAsync(ct);
++        // Keep the original revision-one receipt independent of the current quantity.
++        string id;
++        int remaining;
++        InventoryItem stock;
++        await using (var read = new NpgsqlCommand("""
++            SELECT p.order_id, p.current_revision, o.remaining, i.available, i.max_per_order
++            FROM partner_orders p
++            JOIN orders o ON o.id = p.order_id
++            JOIN inventory i ON i.sku = p.sku
++            WHERE p.partner = $1 AND p.external_id = $2 AND p.revision = 1
++              AND p.sku = $3 AND o.status = 'Submitted'
++            FOR UPDATE
++            """, db, tx))
++        {
++            read.Parameters.AddWithValue(partner);
++            read.Parameters.AddWithValue(input.ExternalId);
++            read.Parameters.AddWithValue(input.Sku);
++            await using var row = await read.ExecuteReaderAsync(ct);
++            if (!await row.ReadAsync(ct)) throw new InvalidOperationException("Missing submitted order");
++            if (input.Revision <= row.GetInt32(1)) return;
++            id = row.GetString(0);
++            remaining = row.GetInt32(2);
++            stock = new(input.Sku, row.GetInt32(3), row.GetInt32(4));
++        }
++
++        if (input.Quantity <= 0 || input.Quantity > stock.MaxPerOrder)
++            throw new InvalidOperationException("Invalid amended quantity");
++        await Activity.Identify(new Activity.Attribution(partner, "partner", "amend-order", Guid.NewGuid()), db, tx, ct);
++        await using var batch = new NpgsqlBatch(db, tx);
++        void Set(string sql, string key, int value)
++        {
++            var change = new NpgsqlBatchCommand(sql);
++            change.Parameters.AddWithValue(key);
++            change.Parameters.AddWithValue(value);
++            batch.BatchCommands.Add(change);
++        }
++
++        Set("UPDATE partner_orders SET current_revision=$2 WHERE order_id=$1", id, input.Revision);
++        var delta = input.Quantity - remaining;
++        if (delta != 0)
++        {
++            var (after, outcome) = delta > 0 ? InventoryRules.Reserve(stock, delta)
++                : (InventoryRules.Release(stock, -delta), StockOutcome.Reserved);
++            if (outcome != StockOutcome.Reserved) throw new InvalidOperationException("Insufficient inventory");
++            Set("UPDATE orders SET remaining=$2 WHERE id=$1", id, input.Quantity);
++            Set("UPDATE reservations SET quantity=$2 WHERE order_id=$1", id, input.Quantity);
++            Set("UPDATE inventory SET available=$2 WHERE sku=$1", input.Sku, after.Available);
++        }
++        if (await batch.ExecuteNonQueryAsync(ct) != batch.BatchCommands.Count)
++            throw new InvalidOperationException("Incomplete partner amendment");
++        await tx.CommitAsync(ct);
+     }
+ }

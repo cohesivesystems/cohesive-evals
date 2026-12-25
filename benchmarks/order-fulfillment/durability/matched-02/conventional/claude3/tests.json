@@ -1,0 +1,14 @@
+{
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "basic\ncrash before-admission-commit compensate=False\ncrash after-admission-commit compensate=False\ncrash before-dispatch compensate=False\ncrash after-reserve compensate=False\ncrash after-submit compensate=False\ncrash after-reservation compensate=False\ncrash before-result-commit compensate=False\ncrash before-admission-commit compensate=True\ncrash after-admission-commit compensate=True\ncrash before-dispatch compensate=True\ncrash after-reserve compensate=True\ncrash after-release compensate=True\ncrash before-result-commit compensate=True\nfail before-reserve\nALL PASSED\n"
+}

@@ -1,0 +1,146 @@
+{
+  "arm": "cohesive",
+  "parent": "33f19f5f2dac15161c2548e71bc5d6d33ace5ef976027f1c584627652503bc96",
+  "application": "4c9aa68feda68e0495fb25200589791d68b49fc77b5ca4d2ca78f16032c06dca",
+  "sdk": {
+    "revision": "b4cdb08cd0644c3d73f19fc6808ab2e26f3332c8",
+    "manifest": "57239bbfdd8b4182d159dcfd905c1bf6092cee5e9cf137f0272eca942ed4a8bb"
+  },
+  "handoff": {
+    "checkpoint": "69ce31efea7ab1f0c8cab00539e735fa5dcf858b76384f686571240e46a22420",
+    "database": "b10fac19a58a6fdfe0ea2b0d2889bcdec6a9c58d69ad680a85e5a4ff04ca2eef",
+    "north": "d5ce865a2b45f235e72159c6d82cab4d8525944315e0d39eda370020b7c676a8",
+    "retained": "665dbdf719b6879a340ef4f9ce1906b7c993949d0eaf1f4fed007612e0778263",
+    "search": "8f921572eefdf239675958b637515108be30dbf8a18a1e1ea573eceeecb32857"
+  },
+  "inputs": {
+    "before.json": "00217b8a0fe6bd1e0163cf989a75b7cc7da5fad85acfa97d111538e9f55db719",
+    "verify_offline.py": "c87b45c6ee1a1ea850eb3d38c63ac5031cf65e232e47722dbd56a5f175293fd0",
+    "migrate.sql": "7fc8de5df5b033d4913b3e5665b979b02424f210ec6d56936ce6743547dfff2c",
+    "qualify_durable.py": "d7715f9901544b6fc1e44b3b62a0dbb618818a76312c13edc322ebeb1f82f3fa",
+    "../Inspect.cs": "b4ec86e78f51c52bfd2a7dedba7dea29b47027163bb07b5a2886a8e00a97b60d",
+    "../../compensation/inspect_effects.py": "ff4078670b98ba3a3e753651c674e50e5482688d61dd57c7eefc5efe8cdc7884",
+    "../cohesive-results.json": "53ca6147e4c837d50b7e4161308e729eab954a0060020e2986f959b1b9f22117"
+  },
+  "offline": {
+    "kind": "passed",
+    "originalAttemptsAfterRestart": 0,
+    "alternateRecovery": [
+      "GET"
+    ],
+    "newReservations": 1,
+    "release": "South",
+    "kills": 1
+  },
+  "fallback": {
+    "kind": "passed",
+    "orders": 7,
+    "kills": 3,
+    "alternateWins": [
+      "South",
+      "North"
+    ],
+    "declined": [
+      "limited",
+      "both"
+    ],
+    "invalidProofs": [
+      "bad-key",
+      "bad-code"
+    ],
+    "commitments": {
+      "North": 6,
+      "South": 1
+    },
+    "release": "South"
+  },
+  "capabilities": {
+    "kind": "passed",
+    "orders": 8,
+    "release": "South",
+    "readmitted": [
+      "split",
+      "retry"
+    ],
+    "commitments": {
+      "North": 5,
+      "South": 3
+    },
+    "attempts": {
+      "North": 7,
+      "South": 7
+    }
+  },
+  "preferences": {
+    "kind": "passed",
+    "orders": 9,
+    "release": "South",
+    "commitments": {
+      "North": 8,
+      "South": 3
+    },
+    "attempts": {
+      "North": 13,
+      "South": 7
+    }
+  },
+  "compensation": {
+    "kind": "passed",
+    "p1": {
+      "kind": "passed",
+      "recovered": [
+        "North",
+        "South"
+      ],
+      "newOrders": [
+        "South",
+        "North",
+        "South"
+      ],
+      "commitments": {
+        "North": 3,
+        "South": 2
+      },
+      "attempts": {
+        "North": {
+          "GET": 2,
+          "POST": 1
+        },
+        "South": {
+          "GET": 3,
+          "POST": 2
+        }
+      },
+      "retainedReviews": 3
+    },
+    "lostReplies": [
+      "reserve",
+      "release"
+    ],
+    "kills": 2,
+    "races": {
+      "cancel": 4,
+      "reserve": 4
+    },
+    "releaseAttempts": {
+      "North": {
+        "GET": 6,
+        "POST": 5
+      },
+      "South": {
+        "GET": 2,
+        "POST": 1
+      }
+    },
+    "releases": {
+      "North": 5,
+      "South": 1
+    },
+    "retainedSubmitted": true,
+    "binarySku": true
+  },
+  "inspected": [
+    "North",
+    "South"
+  ]
+}

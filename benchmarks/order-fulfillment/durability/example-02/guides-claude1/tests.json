@@ -1,0 +1,14 @@
+{
+  "kind": "failed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 1,
+  "output": "seeded\n  ok: admission 0 acknowledged\n  ok: admission 1 acknowledged\n  ok: admission 2 acknowledged\n  ok: admission 3 acknowledged\n  ok: admission 4 acknowledged\n  ok: admission 5 acknowledged\n  ok: admission 6 acknowledged\n  ok: admission 7 acknowledged\n  ok: admission 8 acknowledged\n  ok: admission 9 acknowledged\n  ok: admission 10 acknowledged\n  ok: admission 11 acknowledged\nhost killed after acknowledgements\nFAILED: System.Exception: Assertion failed: req0 completed after restart: 500 {\"code\":\"ExecutionFailed\"}\n   at Check.That(Boolean ok, String what) in /tmp/work/tests/Fulfillment.RecoveryTests/Program.cs:line 22\n   at Scenarios.Run(String dll) in /tmp/work/tests/Fulfillment.RecoveryTests/Program.cs:line 129\n   at Program.<Main>$(String[] args) in /tmp/work/tests/Fulfillment.RecoveryTests/Program.cs:line 14\n"
+}

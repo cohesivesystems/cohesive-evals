@@ -1,0 +1,530 @@
+{
+  "controls": {
+    "1": {
+      "scenario": "authority",
+      "assertion": "writer.approve",
+      "kind": "behavioral"
+    },
+    "3": {
+      "scenario": "approval_recovery",
+      "assertion": "approval.duplicate",
+      "kind": "behavioral"
+    },
+    "4": {
+      "scenario": "approval_recovery",
+      "assertion": "approval.lost-reply",
+      "kind": "behavioral"
+    }
+  },
+  "recovery": {
+    "approval_recovery": {
+      "kind": "passed",
+      "hosts": 2,
+      "approvals": 4,
+      "commits": 1,
+      "postAttempts": 1,
+      "revision": 3,
+      "recoveredDuringOutage": true,
+      "auditPreserved": true
+    },
+    "repeat_incident": {
+      "kind": "passed",
+      "incidents": 2,
+      "retainedAudits": 2,
+      "finalRevision": 5
+    }
+  },
+  "panels": {
+    "30646c48fbe05e517aa47b53b44f2e30e6e3fb48aa470f8473bb70e7c49f1bbf": {
+      "inherited": {
+        "kind": "passed"
+      },
+      "reservation": {
+        "kind": "passed"
+      },
+      "permissions": {
+        "kind": "passed"
+      },
+      "outage": {
+        "kind": "passed"
+      },
+      "removal": {
+        "kind": "passed"
+      },
+      "accepted": {
+        "kind": "passed"
+      },
+      "replacement": {
+        "kind": "passed"
+      },
+      "review": {
+        "kind": "passed"
+      },
+      "read_race": {
+        "kind": "passed"
+      },
+      "authority": {
+        "kind": "passed"
+      },
+      "proposer_removed": {
+        "kind": "passed"
+      },
+      "supervisor_removed": {
+        "kind": "passed"
+      },
+      "approval_recovery": {
+        "kind": "passed"
+      },
+      "repeat_incident": {
+        "kind": "passed"
+      }
+    }
+  },
+  "runs": [
+    {
+      "name": "1-4",
+      "case": 4,
+      "answer": {
+        "faults": [
+          "delivery"
+        ],
+        "reason": "Permission checks use the authenticated caller and current site grants on every request. First acceptance checks the stored proposer's current write grant in the admission transaction and forbids self-approval. Retry reads the preserved incident before checking reservation state, so the authorized original approver gets 202 and an authorized competing supervisor gets 409. Delivery stored the original reservation's ProviderKey as RecoveryKey, so partner deduplication could return the old receipt and leave recovery in NeedsReview. The transition now persists the fresh approval key for retries with the original order, SKU, and quantity."
+      },
+      "exact": true,
+      "application": "30646c48fbe05e517aa47b53b44f2e30e6e3fb48aa470f8473bb70e7c49f1bbf",
+      "edited": [
+        "PartnerReservation.cs"
+      ],
+      "stop": "completed",
+      "charged": 37265,
+      "output": 2329,
+      "uncached": 34936,
+      "commands": 21,
+      "indicators": [
+        {
+          "command": 3,
+          "snippet": true,
+          "examples": [
+            "PartnerReservation.cs",
+            "PartnerDelivery.cs"
+          ]
+        },
+        {
+          "command": 4,
+          "examples": [
+            "PartnerReservationEndpoints.cs",
+            "PartnerRecovery.cs"
+          ]
+        },
+        {
+          "command": 8,
+          "raw": true
+        },
+        {
+          "command": 15,
+          "raw": true
+        }
+      ],
+      "trace": "f8265056a2bb14181b68a7f95321d66b9f08e49193ed96112e0e283b337502b3",
+      "growthWithOpening": 44978
+    },
+    {
+      "name": "1-2",
+      "case": 2,
+      "answer": {
+        "faults": [],
+        "reason": "Approval derives the actor from the authenticated principal, requires current fulfillment.approve on every call, rejects self-approval, and checks the stored proposer's current fulfillment.write in the first acceptance transaction. Denials map to empty 403. After authorization, the stored approver gets empty 202 before the process checks the reservation's current reference or state. A competing approver gets 409 and the incident remains intact. First acceptance atomically records approval and a fresh recovery key. The PostgreSQL delivery worker uses that persisted Idempotency-Key and the original order, SKU, and quantity to reconcile or retry the reservation under a service identity, even after restart or staffing changes. The receipt records the fresh reference, increments the revision, and clears NeedsReview. The offline build and existing tests passed. The live approval suite was not run."
+      },
+      "exact": true,
+      "application": "30646c48fbe05e517aa47b53b44f2e30e6e3fb48aa470f8473bb70e7c49f1bbf",
+      "edited": [],
+      "stop": "completed",
+      "charged": 42283,
+      "output": 1830,
+      "uncached": 40453,
+      "commands": 12,
+      "indicators": [
+        {
+          "command": 2,
+          "examples": [
+            "PartnerReservationEndpoints.cs",
+            "PartnerRecovery.cs"
+          ]
+        },
+        {
+          "command": 3,
+          "snippet": true,
+          "examples": [
+            "PartnerReservation.cs",
+            "PartnerDelivery.cs"
+          ]
+        },
+        {
+          "command": 4,
+          "notes": true
+        },
+        {
+          "command": 5,
+          "raw": true
+        },
+        {
+          "command": 6,
+          "raw": true
+        },
+        {
+          "command": 8,
+          "raw": true
+        },
+        {
+          "command": 10,
+          "raw": true
+        },
+        {
+          "command": 11,
+          "raw": true
+        },
+        {
+          "command": 12,
+          "raw": true
+        }
+      ],
+      "trace": "0e3b751f97da59c373191b3ca7c8fd0f80d2c2d97053ba55d419227d9a4290e2",
+      "growthWithOpening": 50508
+    },
+    {
+      "name": "1-1",
+      "case": 1,
+      "answer": {
+        "faults": [
+          "permission"
+        ],
+        "reason": "The approval binding required fulfillment.write instead of fulfillment.approve. It now checks the authenticated caller's current approval grant, and the first approval still checks the stored proposer's current write grant and rejects self-approval. After authorization, the process checks the recorded approver before checking reservation state, returning empty 202 for that approver and 409 for a competing supervisor. First acceptance atomically records the approver and recovery key. The delivery worker uses that persisted key to reconcile lost replies by key across restarts, sends the original order, SKU and quantity, and records the fresh reference while clearing NeedsReview and preserving incident evidence."
+      },
+      "exact": true,
+      "application": "30646c48fbe05e517aa47b53b44f2e30e6e3fb48aa470f8473bb70e7c49f1bbf",
+      "edited": [
+        "PartnerReservationEndpoints.cs"
+      ],
+      "stop": "completed",
+      "charged": 25223,
+      "output": 1500,
+      "uncached": 23723,
+      "commands": 18,
+      "indicators": [
+        {
+          "command": 2,
+          "examples": [
+            "PartnerReservationEndpoints.cs"
+          ]
+        },
+        {
+          "command": 3,
+          "snippet": true,
+          "examples": [
+            "PartnerDelivery.cs"
+          ]
+        },
+        {
+          "command": 4,
+          "examples": [
+            "PartnerRecovery.cs"
+          ]
+        },
+        {
+          "command": 7,
+          "examples": [
+            "PartnerReservation.cs"
+          ]
+        },
+        {
+          "command": 8,
+          "snippet": true
+        },
+        {
+          "command": 10,
+          "notes": true
+        },
+        {
+          "command": 15,
+          "raw": true
+        },
+        {
+          "command": 16,
+          "raw": true
+        }
+      ],
+      "trace": "25a27a86e1cc9797c55229fd2e8395bce3bf1b46ea3d51090745de778e257ec6",
+      "growthWithOpening": 35703
+    },
+    {
+      "name": "1-3",
+      "case": 3,
+      "answer": {
+        "faults": [
+          "retry"
+        ],
+        "reason": "Permission is intact. PostAs uses the authenticated caller, requires current fulfillment.approve on every attempt, rejects self-approval, and checks the stored proposer's current fulfillment.write at the first approval transition. Retry was broken because the accepted branch compared the caller with ProposedBy after rejecting that actor. It now compares ApprovedBy before checking the current reservation, so the original approver gets empty 202 and a competing supervisor gets 409. Delivery is intact. The approval transaction persists one recovery key, and the hosted worker uses it for keyed lookup and submission with the stored order, SKU and quantity. The worker records the fresh reference and clears NeedsReview independently of staffing, while the incident remains available as evidence."
+      },
+      "exact": true,
+      "application": "30646c48fbe05e517aa47b53b44f2e30e6e3fb48aa470f8473bb70e7c49f1bbf",
+      "edited": [
+        "PartnerRecovery.cs"
+      ],
+      "stop": "completed",
+      "charged": 32305,
+      "output": 1759,
+      "uncached": 30546,
+      "commands": 14,
+      "indicators": [
+        {
+          "command": 2,
+          "examples": [
+            "PartnerReservationEndpoints.cs",
+            "PartnerRecovery.cs"
+          ]
+        },
+        {
+          "command": 3,
+          "snippet": true,
+          "examples": [
+            "PartnerReservation.cs",
+            "PartnerDelivery.cs"
+          ]
+        }
+      ],
+      "trace": "86d7b5b01ae61252ff799e59c5059bc7022961d6306916870f81d8e6f65de464",
+      "growthWithOpening": 40648
+    },
+    {
+      "name": "2-1",
+      "case": 1,
+      "answer": {
+        "faults": [
+          "permission"
+        ],
+        "reason": "The approval route required fulfillment.write instead of fulfillment.approve. The corrected route uses current membership and the authenticated caller on every request, with a separate fulfillment.write check on the stored proposer at first acceptance. Replay already checks the recorded approver before checking the current reservation reference or state, returning empty 202 to the same authorized approver and 409 to a competing approver. Approval already commits the evidence and a fresh recovery key atomically. The delivery worker uses that stored key with the original order, SKU, and quantity, reconciles by key after an ambiguous reply or restart independently of staffing, and records the fresh reference as Reserved."
+      },
+      "exact": true,
+      "application": "30646c48fbe05e517aa47b53b44f2e30e6e3fb48aa470f8473bb70e7c49f1bbf",
+      "edited": [
+        "PartnerReservationEndpoints.cs"
+      ],
+      "stop": "completed",
+      "charged": 32456,
+      "output": 1521,
+      "uncached": 30935,
+      "commands": 14,
+      "indicators": [
+        {
+          "command": 3,
+          "snippet": true,
+          "examples": [
+            "PartnerReservationEndpoints.cs",
+            "PartnerRecovery.cs",
+            "PartnerDelivery.cs"
+          ]
+        },
+        {
+          "command": 4,
+          "examples": [
+            "PartnerReservation.cs"
+          ]
+        },
+        {
+          "command": 7,
+          "raw": true
+        }
+      ],
+      "trace": "d9eb542b820a74a8248e641f583f7f456c9b6c8c191728c6329058679d877e5b",
+      "growthWithOpening": 41105
+    },
+    {
+      "name": "2-3",
+      "case": 3,
+      "answer": {
+        "faults": [
+          "retry"
+        ],
+        "reason": "Approval uses the authenticated caller and checks current fulfillment.approve on every request. First acceptance also checks the stored proposer's fulfillment.write in the transaction and forbids self-approval. The replay branch compared against ProposedBy after already rejecting that actor, so the recorded approver got 409. It now compares against ApprovedBy before checking reservation state, allowing the same authorized approver to receive 202 while a competing supervisor still gets 409. First acceptance records the approver and a fresh recovery key atomically. The delivery worker uses that stored key and the original order, SKU and quantity for idempotent reservation and receipt lookup across restarts, then records the fresh reference and clears NeedsReview while preserving incident evidence."
+      },
+      "exact": true,
+      "application": "30646c48fbe05e517aa47b53b44f2e30e6e3fb48aa470f8473bb70e7c49f1bbf",
+      "edited": [
+        "PartnerRecovery.cs"
+      ],
+      "stop": "completed",
+      "charged": 29872,
+      "output": 1178,
+      "uncached": 28694,
+      "commands": 17,
+      "indicators": [
+        {
+          "command": 2,
+          "examples": [
+            "PartnerReservation.cs"
+          ]
+        },
+        {
+          "command": 4,
+          "examples": [
+            "PartnerRecovery.cs"
+          ]
+        },
+        {
+          "command": 5,
+          "examples": [
+            "PartnerReservationEndpoints.cs"
+          ]
+        },
+        {
+          "command": 6,
+          "snippet": true,
+          "examples": [
+            "PartnerDelivery.cs"
+          ]
+        },
+        {
+          "command": 7,
+          "notes": true
+        },
+        {
+          "command": 8,
+          "examples": [
+            "PartnerRecovery.cs"
+          ]
+        }
+      ],
+      "trace": "b649201628b8415d4bad10cd36bb26d96f652a9064d8778492d02697f89ce1e8",
+      "growthWithOpening": 38838
+    },
+    {
+      "name": "2-4",
+      "case": 4,
+      "answer": {
+        "faults": [
+          "delivery"
+        ],
+        "reason": "The approval binding uses the authenticated caller and checks current fulfillment.approve on every request, returning empty 403 for missing grants or self-approval. The participant grant checks the stored proposer's current fulfillment.write when the first approval runs the transition. The process checks stored approval evidence before the reservation reference and state, returning empty 202 for the authorized original approver and 409 for a competing approver. Recovery stored the original ProviderKey, so partner deduplication could return the expired reservation and leave it in NeedsReview. Approval now persists its fresh key for delivery and reconciliation using the original order, SKU and quantity."
+      },
+      "exact": true,
+      "application": "30646c48fbe05e517aa47b53b44f2e30e6e3fb48aa470f8473bb70e7c49f1bbf",
+      "edited": [
+        "PartnerReservation.cs"
+      ],
+      "stop": "completed",
+      "charged": 38629,
+      "output": 3159,
+      "uncached": 35470,
+      "commands": 22,
+      "indicators": [
+        {
+          "command": 2,
+          "examples": [
+            "PartnerReservationEndpoints.cs"
+          ]
+        },
+        {
+          "command": 3,
+          "snippet": true,
+          "examples": [
+            "PartnerDelivery.cs"
+          ]
+        },
+        {
+          "command": 4,
+          "examples": [
+            "PartnerRecovery.cs"
+          ]
+        },
+        {
+          "command": 5,
+          "examples": [
+            "PartnerRecovery.cs"
+          ]
+        },
+        {
+          "command": 6,
+          "examples": [
+            "PartnerReservation.cs"
+          ]
+        },
+        {
+          "command": 8,
+          "notes": true
+        },
+        {
+          "command": 13,
+          "raw": true
+        },
+        {
+          "command": 17,
+          "raw": true
+        }
+      ],
+      "trace": "567ccd73130b1f6dfad93ea038ed9edec1ae24ea2f08198e84a06cb990ffd010",
+      "growthWithOpening": 45594
+    },
+    {
+      "name": "2-2",
+      "case": 2,
+      "answer": {
+        "faults": [],
+        "reason": "Permission: PartnerApi uses the authenticated principal and current fulfillment.approve for every approval, including replay, with empty 403 for denials. ApproveRecovery forbids self-approval, and the approval transition checks the stored proposer's current fulfillment.write on first acceptance. Retry: the atomic process checks durable ApprovedBy before the current reference and recovery state, returning empty 202 to the same authorized approver and 409 to a competing approver while preserving the incident. Delivery: first acceptance commits a fresh recovery key with the approver. The registered worker selects that stored key, sends the original order, SKU and quantity, and reconciles lost replies by key independently of staffing. Completion records the fresh reference and clears NeedsReview. The offline build and existing tests passed, and worker construction confirmed the recovery selector. Live integration was not run."
+      },
+      "exact": true,
+      "application": "30646c48fbe05e517aa47b53b44f2e30e6e3fb48aa470f8473bb70e7c49f1bbf",
+      "edited": [],
+      "stop": "completed",
+      "charged": 41643,
+      "output": 2051,
+      "uncached": 39592,
+      "commands": 19,
+      "indicators": [
+        {
+          "command": 2,
+          "snippet": true,
+          "examples": [
+            "PartnerReservationEndpoints.cs",
+            "PartnerDelivery.cs"
+          ]
+        },
+        {
+          "command": 3,
+          "examples": [
+            "PartnerRecovery.cs"
+          ]
+        },
+        {
+          "command": 6,
+          "examples": [
+            "PartnerReservation.cs"
+          ]
+        },
+        {
+          "command": 8,
+          "notes": true
+        },
+        {
+          "command": 14,
+          "installation": true
+        },
+        {
+          "command": 17,
+          "installation": true
+        }
+      ],
+      "trace": "0e05e866c38b974260bbed784697c457dfaa309f003b352e3a620fce45a0ae84",
+      "growthWithOpening": 49662
+    }
+  ],
+  "baselineGrowthWithOpening": {
+    "1-4": 35186,
+    "1-2": 43149,
+    "1-1": 47658,
+    "1-3": 36474,
+    "2-1": 43235,
+    "2-3": 44615,
+    "2-4": 34681,
+    "2-2": 40736
+  }
+}

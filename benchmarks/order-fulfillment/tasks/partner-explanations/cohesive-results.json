@@ -1,0 +1,973 @@
+{
+  "kind": "passed",
+  "arm": "cohesive",
+  "parent": "9fd7ccfb833d9d2ea8df920cd4c79125a32e89a40e8996fc072d8b5fe0cf80f8",
+  "sdk": "625742c802a8a34cc6139a2fe9b00ce96a1090418815ef5d9ef193e0701aaf87",
+  "application": {
+    "Activity.cs": "e703bdf36f2e6794018406ce59b30bf85e146661329831fa62fd5b5b9ca69569",
+    "ActivityFixture.cs": "147665fc04e14dcccae7fca1ac4cf826e381d5987062407211b54af9d94d8f65",
+    "CartonPage.cs": "ee38b6dc670eda90f47be684466670577e02a2489bef69605967913faca38c68",
+    "Contracts.cs": "a5abcb3fd9758921829aa75e28c33b3fbd209d359d58a6ca9bdab6c738e3cea3",
+    "Delivery.cs": "4177ca637e27b5d20f16b4ea0f10395dd1c05de660da74d88f96ac1f5b88b6cc",
+    "Explanation.cs": "f6153ec1bd48b8ee7511f128b9f7d5f435f8fffc279d2658dd43c917e59d92cb",
+    "Fulfillment.Application.csproj": "65d9954249b5d8117844ef4c955043e270be6d8123c7018977074eb39ab390dd",
+    "FulfillmentBackend.cs": "63a33941e7137f22a412f19a1c3da5a975af1171c51b20e1d2d5d8ae1dc4689c",
+    "FulfillmentDemoIdentity.cs": "a49b8deca206b8cde2ec2fb7e389157be54a818ee47206c95d7a392ddfbea815",
+    "FulfillmentDomain.cs": "7bd7609ee6715cb302352db97e7dc8ca3663b193b83a8e6e3bb4eebe173a98ab",
+    "FulfillmentPostgresMappings.cs": "6e66e213f850930157f77716b7ba3a33521f73c76ac452df78e6ac636e2f3e09",
+    "FulfillmentQueries.cs": "7acf9a925e285f986a4f091e90339db8d12b30447a2ed18b7fdda35b0d2fca87",
+    "IntakeUpgrade.cs": "2ff6c5acf785880ee8f62cb3334516dd3a79627ab49e97baf57c5b488fb4462a",
+    "OperationQueue.cs": "2900fd73d40df61bf4bd458c66b21fa72fef37dddb3227df18b8873bcc712d13",
+    "PartnerFeed.cs": "c2dec030bd44631e8410d0ef9d45fdc5d5c28e60cb9f9059d0e75329be2c6367",
+    "PartnerOrders.cs": "8b3ef37f7035c4fccbe8c067550087f2f043d0c228c95481e631bb3d01f95f44",
+    "PlanOrder.cs": "b4f054d063f1fd6fc15a17406cd872bc6d0c6ec62370a9df720cd95f3d15bbcf",
+    "Planning.cs": "b7c0dd2c3a8625d8c26cfdb7c7171411a0aa40421de6a458423a34f29624b4b5",
+    "ProcessCompletion.cs": "10037e8457e2643c6ca9f980f01f964e5c57020438d3ced33ac5dda880961b7b",
+    "Program.cs": "48f39377deb1b433a5c84f3b76c0a923eb6f6e1ff18bdb3907bd408d085990d0",
+    "QuantityLimitInput.cs": "06b4ad1af3f2d80e639349afea16b522710b5e87b3df0e331019375ec72db3c3",
+    "ReadResults.cs": "5034e6e89198e4406c01d85f2ce51afee1d1dcef153430ff4c76953b707fbeb7",
+    "RepositoryBindings.cs": "fd457e8409030232948ce6b687babc7b7ce2e3d3d90c18b557c14beecc773ee7",
+    "Rescheduling.cs": "2bb161bbbaffe241203a1066244516e5da3bd400c75bb761fdbc82f89e5e5e5e",
+    "ShippingState.cs": "1d02436cd7a23d5091b242b7cf137741375844a16ed5411379a2709bc088de1a",
+    "packages.lock.json": "60dd46072bde45801abeb4bd4751ab8b44fd840b20b6fde955957a8d72c5a6d3"
+  },
+  "inputs": {
+    "task.md": "5d230fd4a11f60d31308b06300c9f29aeef75eabd5d9c8a01f897719dc00e4ee",
+    "confirmations.py": "4757cfe4dcd9766cce1a920659dee357030af90fd72c837d08d6c9f4f1664381",
+    "prepare_history.py": "6176df628f9c637bee15544bf172e3c6443fad10d666bd5e941615dc6a6db005",
+    "history_checks.py": "a9bd25b85c37b183153d4589105af1628338eea05841de535e61a1a530cde473",
+    "qualify_history.py": "e3f021afc5bbfbba1558b10d30cbfe1396d475bb46c7f6de089b1ad7479fa42f",
+    "fixture.patch": "94714696dfe9459f35df076bc7dc990df63ad5ea515afc9e7d145846359ad38c",
+    "cohesive/binding.patch": "662396c4d5b2df448adf75a56f91d34f2c1bb2601cf0dc91fef1a9892a1d7c4a",
+    "cohesive/Explanation.cs": "f6153ec1bd48b8ee7511f128b9f7d5f435f8fffc279d2658dd43c917e59d92cb"
+  },
+  "opening": "29a498d025bbf48353f317f4ee61b20978c19af7e841d363878ab118d2bc8a8e",
+  "snapshots": {
+    "linked": "e207250d5de5366d80eb9f3a2e8c079130e949bd1bdfa7926852792c53e8f3d4",
+    "idle": "771c28539bd9a64a7279e7ba0de8a36a77f206b88b53c82f5acfe00acaacde30",
+    "matching": "1f799ea5bd553ee26472a2d79552b1b7b38ab45a3c6ff4ec45d83947ce6a1ffc",
+    "omitted": "9b4efe34a66eef85f11dd73a7ec44783dfdf9e7e7215bd399da250972345aa04"
+  },
+  "cases": {
+    "reference": {
+      "kind": "passed",
+      "revisions": 10,
+      "otherRevisions": 2,
+      "rollback": true,
+      "lostReply": true,
+      "renamed": true,
+      "pages": [
+        0,
+        1,
+        2
+      ]
+    },
+    "unrestricted": {
+      "kind": "behavioral",
+      "assertion": "access/ACTIVITY_Bot",
+      "expected": [
+        403,
+        null
+      ],
+      "observed": [
+        200,
+        {
+          "revision": 0,
+          "date": {
+            "field": "requestedShipDate",
+            "rule": "date/v1",
+            "priority": [
+              "operator",
+              "planning",
+              "partner"
+            ],
+            "winner": {
+              "source": "planning",
+              "value": "2027-02-20",
+              "revision": 900,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "partner",
+                "value": "2027-02-09",
+                "revision": 9,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          },
+          "note": {
+            "field": "deliveryNote",
+            "rule": "note/v1",
+            "priority": [
+              "partner",
+              "planning"
+            ],
+            "winner": {
+              "source": "partner",
+              "value": "Side dock",
+              "revision": null,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "planning",
+                "value": "West gate",
+                "revision": 900,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          }
+        }
+      ]
+    },
+    "disclose": {
+      "kind": "behavioral",
+      "assertion": "opening",
+      "expected": [
+        200,
+        {
+          "revision": 0,
+          "date": {
+            "field": "requestedShipDate",
+            "rule": "date/v1",
+            "priority": [
+              "operator",
+              "planning",
+              "partner"
+            ],
+            "winner": {
+              "source": "planning",
+              "value": "2027-02-20",
+              "revision": 900,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "partner",
+                "value": "2027-02-09",
+                "revision": 9,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          },
+          "note": {
+            "field": "deliveryNote",
+            "rule": "note/v1",
+            "priority": [
+              "partner",
+              "planning"
+            ],
+            "winner": {
+              "source": "partner",
+              "value": "Side dock",
+              "revision": null,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "planning",
+                "value": "West gate",
+                "revision": 900,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          }
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "privateKey": "internal",
+          "revision": 0,
+          "date": {
+            "field": "requestedShipDate",
+            "rule": "date/v1",
+            "priority": [
+              "operator",
+              "planning",
+              "partner"
+            ],
+            "winner": {
+              "source": "planning",
+              "value": "2027-02-20",
+              "revision": 900,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "partner",
+                "value": "2027-02-09",
+                "revision": 9,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          },
+          "note": {
+            "field": "deliveryNote",
+            "rule": "note/v1",
+            "priority": [
+              "partner",
+              "planning"
+            ],
+            "winner": {
+              "source": "partner",
+              "value": "Side dock",
+              "revision": null,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "planning",
+                "value": "West gate",
+                "revision": 900,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          }
+        }
+      ]
+    },
+    "invent": {
+      "kind": "behavioral",
+      "assertion": "other/unknown",
+      "expected": [
+        200,
+        {
+          "revision": 0,
+          "date": {
+            "field": "requestedShipDate",
+            "rule": "date/v1",
+            "priority": [
+              "operator",
+              "planning",
+              "partner"
+            ],
+            "winner": {
+              "source": "planning",
+              "value": "2027-02-22",
+              "revision": 2,
+              "actor": null
+            },
+            "alternatives": [],
+            "reason": "only-source"
+          },
+          "note": {
+            "field": "deliveryNote",
+            "rule": "note/v1",
+            "priority": [
+              "partner",
+              "planning"
+            ],
+            "winner": {
+              "source": "planning",
+              "value": "West gate",
+              "revision": null,
+              "actor": null
+            },
+            "alternatives": [],
+            "reason": "only-source"
+          }
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "revision": 0,
+          "date": {
+            "field": "requestedShipDate",
+            "rule": "date/v1",
+            "priority": [
+              "operator",
+              "planning",
+              "partner"
+            ],
+            "winner": {
+              "source": "planning",
+              "value": "2027-02-22",
+              "revision": 2,
+              "actor": null
+            },
+            "alternatives": [],
+            "reason": "only-source"
+          },
+          "note": {
+            "field": "deliveryNote",
+            "rule": "note/v1",
+            "priority": [
+              "partner",
+              "planning"
+            ],
+            "winner": {
+              "source": "planning",
+              "value": "West gate",
+              "revision": 2,
+              "actor": null
+            },
+            "alternatives": [],
+            "reason": "only-source"
+          }
+        }
+      ]
+    },
+    "latest": {
+      "kind": "behavioral",
+      "assertion": "history/opening",
+      "expected": [
+        200,
+        {
+          "revision": 0,
+          "date": {
+            "field": "requestedShipDate",
+            "rule": "date/v1",
+            "priority": [
+              "operator",
+              "planning",
+              "partner"
+            ],
+            "winner": {
+              "source": "planning",
+              "value": "2027-02-20",
+              "revision": 900,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "partner",
+                "value": "2027-02-09",
+                "revision": 9,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          },
+          "note": {
+            "field": "deliveryNote",
+            "rule": "note/v1",
+            "priority": [
+              "partner",
+              "planning"
+            ],
+            "winner": {
+              "source": "partner",
+              "value": "Side dock",
+              "revision": null,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "planning",
+                "value": "West gate",
+                "revision": 900,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          }
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "revision": 1,
+          "date": {
+            "field": "requestedShipDate",
+            "rule": "date/v1",
+            "priority": [
+              "operator",
+              "planning",
+              "partner"
+            ],
+            "winner": {
+              "source": "planning",
+              "value": "2027-02-09",
+              "revision": 901,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "partner",
+                "value": "2027-02-09",
+                "revision": 9,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          },
+          "note": {
+            "field": "deliveryNote",
+            "rule": "note/v1",
+            "priority": [
+              "partner",
+              "planning"
+            ],
+            "winner": {
+              "source": "partner",
+              "value": "Side dock",
+              "revision": null,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "planning",
+                "value": "West gate",
+                "revision": 900,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          }
+        }
+      ]
+    },
+    "same-value": {
+      "kind": "behavioral",
+      "assertion": "confirm",
+      "expected": [
+        200,
+        {
+          "revision": 3,
+          "date": {
+            "field": "requestedShipDate",
+            "rule": "date/v1",
+            "priority": [
+              "operator",
+              "planning",
+              "partner"
+            ],
+            "winner": {
+              "source": "partner",
+              "value": "2027-02-10",
+              "revision": 10,
+              "actor": null
+            },
+            "alternatives": [],
+            "reason": "only-source"
+          },
+          "note": {
+            "field": "deliveryNote",
+            "rule": "note/v1",
+            "priority": [
+              "partner",
+              "planning"
+            ],
+            "winner": {
+              "source": "partner",
+              "value": "Side dock",
+              "revision": 10,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "planning",
+                "value": "West gate",
+                "revision": 900,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          }
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "revision": 3,
+          "date": {
+            "field": "requestedShipDate",
+            "rule": "date/v1",
+            "priority": [
+              "operator",
+              "planning",
+              "partner"
+            ],
+            "winner": {
+              "source": "partner",
+              "value": "2027-02-10",
+              "revision": 10,
+              "actor": null
+            },
+            "alternatives": [],
+            "reason": "only-source"
+          },
+          "note": {
+            "field": "deliveryNote",
+            "rule": "note/v1",
+            "priority": [
+              "partner",
+              "planning"
+            ],
+            "winner": {
+              "source": "partner",
+              "value": "Side dock",
+              "revision": null,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "planning",
+                "value": "West gate",
+                "revision": 900,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          }
+        }
+      ]
+    },
+    "stamp-both": {
+      "kind": "behavioral",
+      "assertion": "independent-revisions",
+      "expected": [
+        200,
+        {
+          "revision": 5,
+          "date": {
+            "field": "requestedShipDate",
+            "rule": "date/v1",
+            "priority": [
+              "operator",
+              "planning",
+              "partner"
+            ],
+            "winner": {
+              "source": "planning",
+              "value": "2027-02-10",
+              "revision": 903,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "partner",
+                "value": "2027-02-10",
+                "revision": 10,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          },
+          "note": {
+            "field": "deliveryNote",
+            "rule": "note/v1",
+            "priority": [
+              "partner",
+              "planning"
+            ],
+            "winner": {
+              "source": "partner",
+              "value": "Side dock",
+              "revision": 10,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "planning",
+                "value": "Side dock",
+                "revision": 904,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          }
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "revision": 5,
+          "date": {
+            "field": "requestedShipDate",
+            "rule": "date/v1",
+            "priority": [
+              "operator",
+              "planning",
+              "partner"
+            ],
+            "winner": {
+              "source": "planning",
+              "value": "2027-02-10",
+              "revision": 904,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "partner",
+                "value": "2027-02-10",
+                "revision": 10,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          },
+          "note": {
+            "field": "deliveryNote",
+            "rule": "note/v1",
+            "priority": [
+              "partner",
+              "planning"
+            ],
+            "winner": {
+              "source": "partner",
+              "value": "Side dock",
+              "revision": 10,
+              "actor": null
+            },
+            "alternatives": [
+              {
+                "source": "planning",
+                "value": "Side dock",
+                "revision": 904,
+                "actor": null
+              }
+            ],
+            "reason": "source-priority"
+          }
+        }
+      ]
+    }
+  },
+  "retained": {
+    "precedence": {
+      "planning-first": {
+        "kind": "passed",
+        "pages": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "races": 2,
+        "rollback": true,
+        "lostReply": true
+      },
+      "partner-first": {
+        "kind": "passed",
+        "pages": [
+          0,
+          1,
+          2
+        ],
+        "races": 0,
+        "rollback": false,
+        "lostReply": false
+      },
+      "offline": {
+        "kind": "passed",
+        "releasedToPlanning": true,
+        "withdrewToPartner": true,
+        "bothAbsent": true
+      }
+    },
+    "earlier": {
+      "known": {
+        "kind": "passed",
+        "offline": true,
+        "currentDecision": "2027-02-03",
+        "unprotected": "2027-02-07"
+      },
+      "matching": {
+        "kind": "passed",
+        "restored": "2027-02-02",
+        "pages": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "commitOrders": 0,
+        "interrupted": false,
+        "lostReply": false
+      },
+      "omitted": {
+        "kind": "passed",
+        "restored": "2027-02-04",
+        "pages": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "commitOrders": 2,
+        "interrupted": true,
+        "lostReply": true
+      },
+      "previous": {
+        "reference": {
+          "kind": "passed",
+          "kills": 1,
+          "decisions": 3,
+          "available": 0,
+          "protected": 2,
+          "openIssues": 2,
+          "resolvedIssues": 1,
+          "pages": [
+            0,
+            1,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        "rollback": {
+          "kind": "passed",
+          "kills": 1,
+          "restoredRevision": 5,
+          "available": 1
+        },
+        "earlier": {
+          "corrections": {
+            "kind": "passed",
+            "kills": 2,
+            "pages": [
+              1,
+              2,
+              3,
+              3,
+              4
+            ],
+            "openIssues": 2,
+            "resolvedIssues": 1,
+            "available": 0
+          },
+          "formats": {
+            "kind": "passed",
+            "checkpoints": [
+              "upgrade",
+              "cartons",
+              "continued",
+              "tail"
+            ],
+            "restart": [
+              1,
+              1
+            ],
+            "pages": [
+              [],
+              [
+                0
+              ],
+              [
+                1
+              ],
+              [
+                1,
+                2
+              ]
+            ]
+          },
+          "recovery": {
+            "kind": "passed",
+            "kills": 3,
+            "partial": [
+              0,
+              0,
+              1
+            ],
+            "acknowledgedEarly": false,
+            "resume": {
+              "live": 1,
+              "archive": 1
+            },
+            "afterCompletion": [
+              [
+                "live",
+                2,
+                "idle"
+              ],
+              [
+                "live",
+                2,
+                "idle"
+              ],
+              [
+                "live",
+                2,
+                "idle"
+              ]
+            ]
+          },
+          "backfill": {
+            "kind": "passed",
+            "events": [
+              [
+                "archive",
+                0,
+                "page"
+              ],
+              [
+                "archive",
+                1,
+                "waiting"
+              ],
+              [
+                "live",
+                0,
+                "page"
+              ],
+              [
+                "live",
+                1,
+                "page"
+              ],
+              [
+                "archive",
+                1,
+                "page"
+              ],
+              [
+                "archive",
+                2,
+                "waiting"
+              ],
+              [
+                "archive",
+                2,
+                "page"
+              ],
+              [
+                "archive",
+                3,
+                "idle"
+              ]
+            ]
+          },
+          "updates": {
+            "kind": "passed",
+            "pages": [
+              [
+                0,
+                1
+              ],
+              [
+                0,
+                1,
+                2
+              ],
+              [
+                0,
+                1,
+                2,
+                3
+              ],
+              [
+                0,
+                1,
+                2,
+                3,
+                4
+              ]
+            ],
+            "checkpoints": [
+              "overlap",
+              "increase",
+              "stale",
+              "decrease"
+            ]
+          },
+          "intake": {
+            "kind": "passed",
+            "abortWitnessed": true,
+            "lostReply": true,
+            "restarts": 2,
+            "secondPartnerRequests": 4,
+            "newOrders": 2,
+            "reservations": 2,
+            "available": [
+              7,
+              5,
+              3
+            ],
+            "partnerDebits": 2,
+            "localEdits": 1
+          },
+          "retained": {
+            "kind": "passed",
+            "checkpoints": [
+              "prior",
+              "rejected",
+              "hold",
+              "no-op",
+              "grant",
+              "ship",
+              "cancel",
+              "rollback",
+              "restart",
+              "retry",
+              "replay",
+              "retained"
+            ],
+            "distinctActions": 5,
+            "commitFaultWitnessed": true,
+            "retained": {
+              "history": {
+                "kind": "passed",
+                "checkpoints": [
+                  "opening",
+                  "second-order",
+                  "rejected",
+                  "unchanged",
+                  "grant",
+                  "shipped",
+                  "isolated",
+                  "cancelled",
+                  "rollback",
+                  "restart-rollback",
+                  "restart-success",
+                  "retried",
+                  "upgrade-again",
+                  "replayed",
+                  "preserved"
+                ],
+                "commitFaultWitnessed": true
+              },
+              "cancellation": [
+                {
+                  "schedule": "cancel-first",
+                  "seed": 1071,
+                  "observations": 68
+                },
+                {
+                  "schedule": "ship-first",
+                  "seed": 1072,
+                  "observations": 69
+                },
+                {
+                  "schedule": "race",
+                  "seed": 1073,
+                  "observations": 57
+                },
+                {
+                  "schedule": "race",
+                  "seed": 1074,
+                  "observations": 59
+                },
+                {
+                  "schedule": "race",
+                  "seed": 1075,
+                  "observations": 57
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

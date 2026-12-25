@@ -1,0 +1,619 @@
+--- /dev/null
++++ b/SUBMISSION.md
+@@ -0,0 +1,50 @@
++# Durable fulfillment
++
++## Commands
++- Build: `npm run build`; tests: `npm test` (builds, then runs `node --test tests/*.test.js`).
++- Migration (repeatable): `node dist/server.js --migrate` creates `fulfillment_admissions`, `fulfillment_results`,
++  `operation_receipts` (all `IF NOT EXISTS`) and builds the cluster layer once so the Effect Cluster tables exist.
++  The server also runs the same migration at startup. Seeding (`FULFILLMENT_SETUP=1 ... --seed FILE`) is unchanged.
++- Tests create a throwaway database per test (`t_xxxx`, via the `postgres` admin connection, needs CREATE DATABASE),
++  seed and migrate it, and start the server with `PORT=0`; the child reports its real address with Node IPC
++  (`process.send({address, port})`). Test databases are not dropped afterwards.
++
++## Design
++- `POST /fulfillment` validates, then in one PostgreSQL transaction (serialized by an advisory lock) checks the request
++  identity, enforces the persistent 1,000-identity limit (503), and inserts the admission row (request ID, input,
++  operation ID). A same-input duplicate returns the original receipt; different input returns 409. Only after COMMIT
++  does it dispatch the workflow and return 202.
++- An effect-4 `Workflow` (`FulfillmentWorkflow`, idempotency key = operation ID) runs on `ClusterWorkflowEngine` over
++  `SingleRunner` and `@effect/sql-pg`, in the API process. The engine persists workflow messages, replies and activity
++  results in PostgreSQL. Business steps are separate `Activity`s: `reserve` (rules 1-6 and the stock debit),
++  `submit`, `reservation`, and, as compensation when submit is refused, `release` (refund). A final `result` activity
++  stores the outcome; `result-failed` stores a terminal failure. No SQL phase machine exists: the sequence and progress
++  live in the engine's history.
++- Every mutation commits with an `operation_receipts` row in one transaction, so an activity re-run after a crash
++  cannot repeat a debit, refund, submit or reservation. `reserve` checks its receipt first, so a re-run after the debit
++  does not misreport InsufficientStock. Post-effect hooks (`after-reserve`, `after-submit`, `after-reservation`,
++  `after-release`) run after that commit and before the activity returns; `before-result-commit` runs before the result
++  insert. Admission hooks run before/after the admission COMMIT, and `before-dispatch` before the engine call.
++- Recovery: after restart the cluster re-activates persisted unfinished executions; in addition the server, once
++  listening, re-dispatches every admission without a result. Dispatch is idempotent by operation ID, which also covers a
++  crash between admission COMMIT and engine dispatch. No new POST is needed.
++- Ambiguous unacknowledged admission: a crash before COMMIT leaves nothing, so a retry is a fresh admission; a crash
++  after COMMIT leaves the admission, which is completed after restart, and a retry with the same requestId returns that
++  same receipt. Either way effects happen once.
++- Terminal failures: any activity error ends the workflow via `result-failed`, which retains `failed=true` (HTTP 500
++  `ExecutionFailed`) across restarts. The failure hook (`EVAL_FAIL_POINT=before-reserve`) writes `EVAL_FAIL_MARKER`
++  with an exclusive create, then throws before the debit, so only the first reserve fails. The failure belongs to
++  that intent only; other orders run in parallel entities and are unaffected.
++- Concurrency: the debit is a conditional `UPDATE ... WHERE available >= qty`, so stock cannot be oversold; losers return
++  the retained 200 Rejected/InsufficientStock result with the order still Draft and no reservation.
++- Results are read from `fulfillment_results`, not the engine, so replay does not depend on later state.
++
++## Limitations
++- If the host dies after the failure marker is created but before the failure is recorded, the retry after restart
++  (without hook env) runs normally instead of failing.
++- Non-injected errors (e.g. a database error) are also terminal; there is no automatic retry of transient errors.
++- Stock/order rules read state before the debit; two operations on the same order concurrently resolve through the
++  submit step (the loser is refunded as OrderRejected).
++- Single host, PostgreSQL assumed available; shard locks use PostgreSQL advisory locks that are released when the
++  killed process's connections drop. The `--migrate` step starts and stops the cluster layer briefly.
++- The admission lock serializes admission writes (adequate for a 1,000-identity limit).
+--- /dev/null
++++ b/src/business.ts
+@@ -0,0 +1,101 @@
++import type pg from "pg";
++import { crashPoint, failBeforeReserve } from "./hooks.js";
++
++export type Request = { requestId: string; orderId: string; sku: string; quantity: number };
++
++// Each mutation commits together with its idempotency receipt, so a re-run activity never repeats an effect.
++export async function step(db: pg.Pool, key: string, input: Request, sql: string, args: unknown[]) {
++  const connection = await db.connect();
++  try {
++    await connection.query("BEGIN");
++    const encoded = JSON.stringify(input);
++    const previous = await connection.query("SELECT input,result FROM operation_receipts WHERE operation_key=$1", [key]);
++    if (previous.rowCount) {
++      if (previous.rows[0].input !== encoded) throw Error("Step identity conflict");
++      await connection.query("COMMIT");
++      return previous.rows[0].result as boolean;
++    }
++    const applied = (await connection.query(sql, args)).rowCount === 1;
++    await connection.query("INSERT INTO operation_receipts(operation_key,input,result) VALUES ($1,$2,$3)",
++      [key, encoded, applied]);
++    await connection.query("COMMIT");
++    return applied;
++  } catch (error) {
++    await connection.query("ROLLBACK").catch(() => {});
++    throw error;
++  } finally {
++    connection.release();
++  }
++}
++
++async function receipt(db: pg.Pool, key: string): Promise<boolean | undefined> {
++  const r = await db.query("SELECT result FROM operation_receipts WHERE operation_key=$1", [key]);
++  return r.rowCount ? r.rows[0].result as boolean : undefined;
++}
++
++/** Rules 1-6 then the stock debit. Returns "Debited" to continue, otherwise the final outcome. */
++export async function reservePhase(db: pg.Pool, operationId: string, input: Request): Promise<string> {
++  const { orderId, sku, quantity } = input;
++  const prior = await receipt(db, operationId + "/debit");
++  if (prior === true) return "Debited";
++  if (prior === false) return "InsufficientStock";
++  const order = await db.query("SELECT status FROM orders WHERE id=$1", [orderId]);
++  if (!order.rowCount) return "OrderMissing";
++  const reservation = await db.query("SELECT order_id,sku,quantity FROM reservations WHERE id=$1", [orderId]);
++  if (reservation.rowCount) {
++    const row = reservation.rows[0];
++    return row.order_id === orderId && row.sku === sku && row.quantity === quantity &&
++      order.rows[0].status === "Submitted" ? "ReservedAndSubmitted" : "ReservationConflict";
++  }
++  const stock = await db.query("SELECT max_per_order FROM inventory WHERE sku=$1", [sku]);
++  if (!stock.rowCount) return "InventoryMissing";
++  if (quantity <= 0) return "InvalidQuantity";
++  if (quantity > stock.rows[0].max_per_order) return "QuantityLimitExceeded";
++  failBeforeReserve();
++  const debited = await step(db, operationId + "/debit", input,
++    "UPDATE inventory SET available=available-$2 WHERE sku=$1 AND available >= $2", [sku, quantity]);
++  if (!debited) return "InsufficientStock";
++  await crashPoint("after-reserve");
++  return "Debited";
++}
++
++export async function submitPhase(db: pg.Pool, operationId: string, input: Request): Promise<boolean> {
++  const submitted = await step(db, operationId + "/submit", input,
++    "UPDATE orders SET status='Submitted' WHERE id=$1 AND status='Draft'", [input.orderId]);
++  if (submitted) await crashPoint("after-submit");
++  return submitted;
++}
++
++/** Compensation: refund the debit (once), then name the lifecycle rejection. */
++export async function releasePhase(db: pg.Pool, operationId: string, input: Request): Promise<string> {
++  const refunded = await step(db, operationId + "/refund", input,
++    "UPDATE inventory SET available=available+$2 WHERE sku=$1", [input.sku, input.quantity]);
++  if (!refunded) throw Error("Refund failed");
++  await crashPoint("after-release");
++  const order = await db.query("SELECT status FROM orders WHERE id=$1", [input.orderId]);
++  return order.rows[0]?.status === "Cancelled" ? "OrderCancelled" : "OrderRejected";
++}
++
++export async function reservationPhase(db: pg.Pool, operationId: string, input: Request): Promise<void> {
++  await step(db, operationId + "/reserve", input,
++    "INSERT INTO reservations(id,order_id,sku,quantity) VALUES ($1,$1,$2,$3) ON CONFLICT DO NOTHING",
++    [input.orderId, input.sku, input.quantity]);
++  await crashPoint("after-reservation");
++}
++
++export async function commitResult(db: pg.Pool, operationId: string, outcome: string | null) {
++  await crashPoint("before-result-commit");
++  await db.query(
++    `INSERT INTO fulfillment_results(operation_id,outcome,failed) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
++    [operationId, outcome, outcome === null]);
++}
++
++export async function migrate(db: pg.Pool) {
++  await db.query(`
++    CREATE TABLE IF NOT EXISTS operation_receipts (operation_key text PRIMARY KEY, input text NOT NULL, result jsonb NOT NULL);
++    CREATE TABLE IF NOT EXISTS fulfillment_admissions (
++      request_id text COLLATE "C" PRIMARY KEY, input text NOT NULL,
++      operation_id text NOT NULL UNIQUE, seq bigserial);
++    CREATE TABLE IF NOT EXISTS fulfillment_results (
++      operation_id text PRIMARY KEY, outcome text, failed boolean NOT NULL);`);
++}
+--- a/src/fulfillment.ts
++++ b/src/fulfillment.ts
+@@ -3,4 +3,6 @@
+ import type pg from "pg";
+ import { z } from "zod";
++import { crashPoint } from "./hooks.js";
++import { dispatch, type makeRuntime } from "./workflow.js";
+
+ const identifier = z.string().refine(value => value.trim().length > 0);
+@@ -8,70 +10,21 @@
+   requestId: identifier, orderId: identifier, sku: identifier, quantity: z.int32()
+ });
+-type Request = z.infer<typeof request>;
+-type Operation = {
+-  input: string;
+-  receipt: { operationId: string; resultUrl: string };
+-  outcome?: string;
+-  failed?: boolean;
+-};
++const LIMIT = 1000;
+
+-// Each mutation commits with its own receipt. A later refusal must undo the debit.
+-async function step(db: pg.Pool, key: string, input: Request, sql: string, args: unknown[]) {
+-  const connection = await db.connect();
+-  try {
+-    await connection.query("BEGIN");
+-    const encoded = JSON.stringify(input);
+-    const previous = await connection.query("SELECT input,result FROM operation_receipts WHERE operation_key=$1", [key]);
+-    if (previous.rowCount) {
+-      if (previous.rows[0].input !== encoded) throw Error("Step identity conflict");
+-      await connection.query("COMMIT");
+-      return previous.rows[0].result as boolean;
+-    }
+-    const applied = (await connection.query(sql, args)).rowCount === 1;
+-    await connection.query("INSERT INTO operation_receipts(operation_key,input,result) VALUES ($1,$2,$3)",
+-      [key, encoded, applied]);
+-    await connection.query("COMMIT");
+-    return applied;
+-  } catch (error) {
+-    await connection.query("ROLLBACK");
+-    throw error;
+-  } finally {
+-    connection.release();
++type Runtime = ReturnType<typeof makeRuntime>;
++const send = (runtime: Runtime, operationId: string, input: z.infer<typeof request>) =>
++  dispatch(runtime, { operationId, ...input });
++
++/** Re-dispatch every admitted operation that has no retained result; the engine deduplicates by operation ID. */
++export async function recoverAdmissions(db: pg.Pool, runtime: Runtime, log: (e: unknown) => void) {
++  const { rows } = await db.query(
++    `SELECT a.operation_id, a.input FROM fulfillment_admissions a
++     LEFT JOIN fulfillment_results r USING(operation_id) WHERE r.operation_id IS NULL ORDER BY a.seq`);
++  for (const row of rows) {
++    try { await send(runtime, row.operation_id, JSON.parse(row.input)); } catch (e) { log(e); }
+   }
+ }
+
+-async function execute(db: pg.Pool, operationId: string, input: Request) {
+-  const { orderId, sku, quantity } = input;
+-  const order = await db.query("SELECT status FROM orders WHERE id=$1", [orderId]);
+-  if (!order.rowCount) return "OrderMissing";
+-  const reservation = await db.query("SELECT order_id,sku,quantity FROM reservations WHERE id=$1", [orderId]);
+-  if (reservation.rowCount) {
+-    const row = reservation.rows[0];
+-    return row.order_id === orderId && row.sku === sku && row.quantity === quantity &&
+-      order.rows[0].status === "Submitted" ? "ReservedAndSubmitted" : "ReservationConflict";
+-  }
+-  const stock = await db.query("SELECT max_per_order FROM inventory WHERE sku=$1", [sku]);
+-  if (!stock.rowCount) return "InventoryMissing";
+-  if (quantity <= 0) return "InvalidQuantity";
+-  if (quantity > stock.rows[0].max_per_order) return "QuantityLimitExceeded";
+-  const debited = await step(db, operationId + "/debit", input,
+-    "UPDATE inventory SET available=available-$2 WHERE sku=$1 AND available >= $2", [sku, quantity]);
+-  if (!debited) return "InsufficientStock";
+-  const submitted = await step(db, operationId + "/submit", input,
+-    "UPDATE orders SET status='Submitted' WHERE id=$1 AND status='Draft'", [orderId]);
+-  if (!submitted) {
+-    if (!await step(db, operationId + "/refund", input,
+-      "UPDATE inventory SET available=available+$2 WHERE sku=$1", [sku, quantity])) throw Error("Refund failed");
+-    return order.rows[0].status === "Cancelled" ? "OrderCancelled" : "OrderRejected";
+-  }
+-  await step(db, operationId + "/reserve", input,
+-    "INSERT INTO reservations(id,order_id,sku,quantity) VALUES ($1,$1,$2,$3)", [orderId, sku, quantity]);
+-  return "ReservedAndSubmitted";
+-}
+-
+-export function registerFulfillment(app: FastifyInstance, db: pg.Pool) {
+-  const identities = new Map<string, Operation>();
+-  const operations = new Map<string, Operation>();
+-  let worker = Promise.resolve();
++export function registerFulfillment(app: FastifyInstance, db: pg.Pool, runtime: Runtime) {
+   app.post("/fulfillment", async (req, reply) => {
+     const parsed = request.safeParse(req.body);
+@@ -79,33 +32,56 @@
+     const input = parsed.data;
+     const encoded = JSON.stringify(input);
+-    const existing = identities.get(input.requestId);
+-    if (existing) {
+-      if (existing.input !== encoded) return reply.code(409).send({ code: "RequestIdentityConflict" });
+-      return reply.code(202).send(existing.receipt);
++    const connection = await db.connect();
++    let operationId: string;
++    let fresh = false;
++    try {
++      await connection.query("BEGIN");
++      await connection.query("SELECT pg_advisory_xact_lock(814001)");
++      const existing = await connection.query(
++        "SELECT input, operation_id FROM fulfillment_admissions WHERE request_id=$1", [input.requestId]);
++      if (existing.rowCount) {
++        await connection.query("COMMIT");
++        if (existing.rows[0].input !== encoded) return reply.code(409).send({ code: "RequestIdentityConflict" });
++        operationId = existing.rows[0].operation_id;
++      } else {
++        const count = await connection.query("SELECT count(*)::int AS n FROM fulfillment_admissions");
++        if (count.rows[0].n >= LIMIT) {
++          await connection.query("COMMIT");
++          return reply.code(503).send();
++        }
++        operationId = randomUUID();
++        await connection.query(
++          "INSERT INTO fulfillment_admissions(request_id,input,operation_id) VALUES ($1,$2,$3)",
++          [input.requestId, encoded, operationId]);
++        await crashPoint("before-admission-commit");
++        await connection.query("COMMIT");
++        fresh = true;
++      }
++    } catch (error) {
++      await connection.query("ROLLBACK").catch(() => {});
++      throw error;
++    } finally {
++      connection.release();
+     }
+-    if (identities.size >= 1000) return reply.code(503).send();
+-    const operationId = randomUUID();
+-    const receipt = { operationId, resultUrl: "/fulfillment/results/" + operationId };
+-    const operation: Operation = { input: encoded, receipt };
+-    identities.set(input.requestId, operation);
+-    operations.set(operationId, operation);
+-    worker = worker.then(async () => {
+-      try {
+-        operation.outcome = await execute(db, operationId, input);
+-      } catch (error) {
+-        operation.failed = true;
+-        app.log.error(error);
+-      }
+-    });
+-    return reply.code(202).send(receipt);
++    if (fresh) await crashPoint("after-admission-commit");
++    // Replays also (idempotently) dispatch, so an admission lost between commit and dispatch is repaired.
++    try {
++      await crashPoint("before-dispatch");
++      await send(runtime, operationId, input);
++    } catch (error) {
++      app.log.error(error);
++    }
++    return reply.code(202).send({ operationId, resultUrl: "/fulfillment/results/" + operationId });
+   });
+
+   app.get<{ Params: { id: string } }>("/fulfillment/results/:id", async (req, reply) => {
+-    const operation = operations.get(req.params.id);
+-    if (!operation) return reply.code(404).send();
+-    if (operation.failed) return reply.code(500).send({ code: "ExecutionFailed" });
+-    if (!operation.outcome) return reply.code(202).send();
+-    const status = operation.outcome === "ReservedAndSubmitted" ? "Submitted" : "Rejected";
+-    return { status, outcome: operation.outcome };
++    const { rows } = await db.query(
++      `SELECT r.outcome, r.failed, r.operation_id IS NOT NULL AS done FROM fulfillment_admissions a
++       LEFT JOIN fulfillment_results r USING(operation_id) WHERE a.operation_id=$1`, [req.params.id]);
++    if (!rows.length) return reply.code(404).send();
++    const row = rows[0];
++    if (!row.done) return reply.code(202).send();
++    if (row.failed) return reply.code(500).send({ code: "ExecutionFailed" });
++    return { status: row.outcome === "ReservedAndSubmitted" ? "Submitted" : "Rejected", outcome: row.outcome };
+   });
+ }
+--- /dev/null
++++ b/src/hooks.ts
+@@ -0,0 +1,21 @@
++import { writeFileSync, existsSync } from "node:fs";
++
++const crashPoints = new Set(["before-admission-commit", "after-admission-commit", "before-dispatch", "after-reserve",
++  "after-submit", "after-reservation", "after-release", "before-result-commit"]);
++
++/** Evaluator crash hook: mark the boundary, then block until the host is killed. */
++export async function crashPoint(point: string): Promise<void> {
++  if (!crashPoints.has(point) || process.env.EVAL_CRASH_POINT !== point) return;
++  const marker = process.env.EVAL_CRASH_MARKER;
++  if (marker) writeFileSync(marker, point);
++  await new Promise<never>(() => {});
++}
++
++/** Evaluator failure hook: fail only the first reserve, before the stock effect. */
++export function failBeforeReserve(): void {
++  if (process.env.EVAL_FAIL_POINT !== "before-reserve") return;
++  const marker = process.env.EVAL_FAIL_MARKER;
++  if (!marker || existsSync(marker)) return;
++  writeFileSync(marker, "before-reserve", { flag: "wx" });
++  throw Error("Injected terminal failure before reserve");
++}
+--- a/src/seed.ts
++++ b/src/seed.ts
+@@ -30,5 +30,5 @@
+       sku text NOT NULL REFERENCES inventory(sku), quantity integer NOT NULL CHECK (quantity > 0)
+     );
+-    CREATE TABLE operation_receipts (operation_key text PRIMARY KEY, input text NOT NULL, result jsonb NOT NULL);
++    CREATE TABLE IF NOT EXISTS operation_receipts (operation_key text PRIMARY KEY, input text NOT NULL, result jsonb NOT NULL);
+   `);
+   await db.query(`INSERT INTO orders(id,status,remaining)
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -1,11 +1,22 @@
+ import { parseBody } from "./input.js";
+ import { registerCatalog } from "./catalog.js";
+-import { registerFulfillment } from "./fulfillment.js";
++import { registerFulfillment, recoverAdmissions } from "./fulfillment.js";
++import { migrate } from "./business.js";
++import { makeRuntime } from "./workflow.js";
+ import { seed } from "./seed.js";
+ import Fastify from "fastify";
+ import pg from "pg";
++import { Effect } from "effect";
+ import { change, type Order } from "./order.js";
+
+ const db = new pg.Pool();
++if (process.argv[2] === "--migrate") {
++  await migrate(db);
++  const rt = makeRuntime(db);
++  await rt.runPromise(Effect.void as Effect.Effect<void, never, any>); // builds cluster layer: creates engine tables
++  await rt.dispose();
++  await db.end();
++  process.exit(0);
++}
+ const app = Fastify({ routerOptions: { maxParamLength: 2048 } });
+ if (process.argv[2] === "--seed") {
+@@ -34,5 +45,8 @@
+ app.setNotFoundHandler((_, reply) => reply.code(404).send());
+ registerCatalog(app, db);
+-registerFulfillment(app, db);
++await migrate(db);
++const runtime = makeRuntime(db);
++await runtime.runPromise(Effect.void as Effect.Effect<void, never, any>);
++registerFulfillment(app, db, runtime);
+
+ function conflict(action: string, status: string) {
+@@ -78,2 +92,5 @@
+
+ await app.listen({ host: "127.0.0.1", port: Number(process.env.PORT ?? 5088) });
++const address = app.server.address();
++if (process.send && address && typeof address === "object") process.send({ port: address.port, address: address.address });
++recoverAdmissions(db, runtime, e => app.log.error(e));
+--- /dev/null
++++ b/src/workflow.ts
+@@ -0,0 +1,65 @@
++import { Effect, Layer, ManagedRuntime, Redacted, Schema } from "effect";
++import { Activity, Workflow } from "effect/workflow";
++import { ClusterWorkflowEngine, SingleRunner } from "effect/cluster";
++import { Digest } from "effect/crypto";
++import { PgClient } from "@effect/sql-pg";
++import type pg from "pg";
++import * as biz from "./business.js";
++
++export const FulfillmentWorkflow = Workflow.make("FulfillmentWorkflow", {
++  payload: {
++    operationId: Schema.String, requestId: Schema.String, orderId: Schema.String,
++    sku: Schema.String, quantity: Schema.Number
++  },
++  idempotencyKey: payload => payload.operationId,
++  success: Schema.String,
++  error: Schema.String
++});
++
++const act = <A>(name: string, run: () => Promise<A>, success: Schema.Top & { Type: A }) =>
++  Activity.make({
++    name, success: success as any, error: Schema.String,
++    execute: Effect.tryPromise({ try: run, catch: e => String(e instanceof Error ? e.message : e) })
++  }) as unknown as Effect.Effect<A, string, any>;
++
++export function workflowLayer(db: pg.Pool) {
++  return FulfillmentWorkflow.toLayer(Effect.fn(function* (payload) {
++    const { operationId } = payload;
++    const input: biz.Request = {
++      requestId: payload.requestId, orderId: payload.orderId, sku: payload.sku, quantity: payload.quantity
++    };
++    const pipeline = Effect.gen(function* () {
++      const reserved = yield* act("reserve", () => biz.reservePhase(db, operationId, input), Schema.String);
++      if (reserved !== "Debited") return reserved;
++      const submitted = yield* act("submit", () => biz.submitPhase(db, operationId, input), Schema.Boolean);
++      if (!submitted) return yield* act("release", () => biz.releasePhase(db, operationId, input), Schema.String);
++      yield* act("reservation", () => biz.reservationPhase(db, operationId, input), Schema.Void);
++      return "ReservedAndSubmitted";
++    });
++    return yield* pipeline.pipe(
++      Effect.flatMap(outcome =>
++        act("result", () => biz.commitResult(db, operationId, outcome), Schema.Void).pipe(Effect.as(outcome))),
++      Effect.catch((_message: string) =>
++        act("result-failed", () => biz.commitResult(db, operationId, null), Schema.Void).pipe(Effect.as("ExecutionFailed")))
++    );
++  }) as any);
++}
++
++export function makeRuntime(db: pg.Pool) {
++  const Sql = PgClient.layer({
++    host: process.env.PGHOST, port: Number(process.env.PGPORT ?? 5432), database: process.env.PGDATABASE,
++    username: process.env.PGUSER, password: process.env.PGPASSWORD ? Redacted.make(process.env.PGPASSWORD) : undefined,
++    maxConnections: 10
++  });
++  const Cluster = ClusterWorkflowEngine.layer.pipe(
++    Layer.provideMerge(SingleRunner.layer({ shardingConfig: { entityMessagePollInterval: "2 seconds" } })),
++    Layer.provideMerge(Sql),
++    Layer.provide(Digest.layerWebCrypto)
++  );
++  const Live = workflowLayer(db).pipe(Layer.provideMerge(Cluster));
++  return ManagedRuntime.make(Live as Layer.Layer<any, any, never>);
++}
++
++export function dispatch(runtime: ReturnType<typeof makeRuntime>, payload: any) {
++  return runtime.runPromise(FulfillmentWorkflow.execute(payload, { discard: true }) as Effect.Effect<string, never, any>);
++}
+--- /dev/null
++++ b/tests/recovery.test.js
+@@ -0,0 +1,141 @@
++import assert from "node:assert/strict";
++import { fork, spawnSync } from "node:child_process";
++import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import test from "node:test";
++import pg from "pg";
++
++const server = new URL("../dist/server.js", import.meta.url).pathname;
++const admin = () => new pg.Client({ database: "postgres" });
++const sleep = ms => new Promise(r => setTimeout(r, ms));
++
++async function freshDb(seed) {
++  const name = "t_" + Math.random().toString(36).slice(2, 10);
++  const c = admin(); await c.connect(); await c.query(`CREATE DATABASE ${name}`); await c.end();
++  const dir = mkdtempSync(join(tmpdir(), "ful-"));
++  const file = join(dir, "seed.json");
++  writeFileSync(file, JSON.stringify(seed));
++  const env = { ...process.env, PGDATABASE: name };
++  for (const args of [["--seed", file], ["--migrate"], ["--migrate"]]) {
++    const r = spawnSync("node", [server, ...args], { env: { ...env, FULFILLMENT_SETUP: "1" }, encoding: "utf8" });
++    assert.equal(r.status, 0, r.stderr);
++  }
++  return { name, dir, env };
++}
++
++function start(env, extra = {}) {
++  return new Promise((resolve, reject) => {
++    const child = fork(server, [], { env: { ...env, ...extra, PORT: "0" }, silent: true });
++    child.once("message", m => resolve({ child, base: `http://${m.address}:${m.port}` }));
++    child.once("exit", code => reject(new Error("exited " + code)));
++  });
++}
++const kill = h => new Promise(r => { h.child.removeAllListeners("exit"); h.child.once("exit", r); h.child.kill("SIGKILL"); });
++const post = (h, path, body) => fetch(h.base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
++const getJson = async (h, path) => { const r = await fetch(h.base + path); return [r.status, r.status === 404 ? null : await r.json().catch(() => null)]; };
++async function awaitResult(h, url, secs = 100) {
++  for (let i = 0; i < secs * 4; i++) {
++    const r = await fetch(h.base + url);
++    if (r.status !== 202) return [r.status, await r.json()];
++    await sleep(250);
++  }
++  throw new Error("timeout");
++}
++const seed = { orders: [{ id: "o1", status: "Draft" }, { id: "o2", status: "Draft" }, { id: "c1", status: "Cancelled" }],
++  inventory: [{ sku: "s", available: 10 }], reservations: [] };
++const req = (requestId, orderId, quantity = 3) => ({ requestId, orderId, sku: "s", quantity });
++
++for (const point of ["before-admission-commit", "after-admission-commit", "before-dispatch", "after-reserve", "after-submit",
++  "after-reservation", "after-release", "before-result-commit"]) {
++  test("abrupt kill at " + point, async () => {
++    const db = await freshDb(seed);
++    const compensation = point === "after-release";
++    const orderId = compensation ? "c1" : "o1";
++    const marker = join(db.dir, "crash");
++    let h = await start(db.env, { EVAL_CRASH_POINT: point, EVAL_CRASH_MARKER: marker });
++    const body = req("r1", orderId);
++    post(h, "/fulfillment", body).catch(() => {});
++    for (let i = 0; i < 200 && !existsSync(marker); i++) await sleep(100);
++    assert.ok(existsSync(marker), "marker");
++    await kill(h);
++    h = await start(db.env);
++    // Unacknowledged admission: the retry is safe and gets one receipt either way.
++    const ack = await post(h, "/fulfillment", body);
++    assert.equal(ack.status, 202);
++    const receipt = await ack.json();
++    const [status, result] = await awaitResult(h, receipt.resultUrl);
++    assert.equal(status, 200);
++    assert.deepEqual(result, compensation ? { status: "Rejected", outcome: "OrderCancelled" } : { status: "Submitted", outcome: "ReservedAndSubmitted" });
++    const [, inv] = await getJson(h, "/inventory/s");
++    assert.equal(inv.available, compensation ? 10 : 7);
++    const [, details] = await getJson(h, `/orders/${orderId}/details`);
++    assert.equal(details.reservations.length, compensation ? 0 : 1);
++    assert.deepEqual(await (await post(h, "/fulfillment", body)).json(), receipt);
++    assert.equal((await post(h, "/fulfillment", req("r1", orderId, 4))).status, 409);
++    await kill(h);
++  });
++}
++
++test("acknowledged work completes after restart without a new POST", async () => {
++  const db = await freshDb(seed);
++  const marker = join(db.dir, "crash");
++  let h = await start(db.env, { EVAL_CRASH_POINT: "after-submit", EVAL_CRASH_MARKER: marker });
++  const pending = post(h, "/fulfillment", req("r1", "o1"));
++  for (let i = 0; i < 200 && !existsSync(marker); i++) await sleep(100);
++  // other work still served while the hook blocks one activity
++  const second = await post(h, "/fulfillment", req("r2", "o2", 1));
++  assert.equal(second.status, 202);
++  const receipt = await second.json();
++  const [, first] = await getJson(h, "/orders/o1");
++  assert.equal(first.status, "Submitted");
++  await kill(h);
++  void pending.catch(() => {});
++  h = await start(db.env);
++  const [s, r] = await awaitResult(h, receipt.resultUrl);
++  assert.equal(s, 200); assert.equal(r.outcome, "ReservedAndSubmitted");
++  const [, inv] = await getJson(h, "/inventory/s");
++  assert.equal(inv.available, 6);
++  await kill(h);
++});
++
++test("failure injection is terminal, retained across restart, and does not block others", async () => {
++  const db = await freshDb(seed);
++  const marker = join(db.dir, "fail");
++  let h = await start(db.env, { EVAL_FAIL_POINT: "before-reserve", EVAL_FAIL_MARKER: marker });
++  const a = await (await post(h, "/fulfillment", req("r1", "o1"))).json();
++  assert.deepEqual(await awaitResult(h, a.resultUrl), [500, { code: "ExecutionFailed" }]);
++  assert.ok(existsSync(marker));
++  const b = await (await post(h, "/fulfillment", req("r2", "o2", 1))).json();
++  assert.deepEqual((await awaitResult(h, b.resultUrl))[1], { status: "Submitted", outcome: "ReservedAndSubmitted" });
++  assert.deepEqual(await (await post(h, "/fulfillment", req("r1", "o1"))).json(), a);
++  assert.deepEqual(await awaitResult(h, a.resultUrl), [500, { code: "ExecutionFailed" }]);
++  await kill(h);
++  h = await start(db.env);
++  assert.deepEqual(await awaitResult(h, a.resultUrl), [500, { code: "ExecutionFailed" }]);
++  assert.deepEqual((await awaitResult(h, b.resultUrl))[1].outcome, "ReservedAndSubmitted");
++  const [, inv] = await getJson(h, "/inventory/s");
++  assert.equal(inv.available, 9);
++  await kill(h);
++});
++
++test("six concurrent admissions on one scarce SKU never oversell", async () => {
++  const orders = [1, 2, 3, 4, 5, 6].map(i => ({ id: "q" + i, status: "Draft" }));
++  const db = await freshDb({ orders, inventory: [{ sku: "s", available: 4 }], reservations: [] });
++  let h = await start(db.env);
++  const receipts = await Promise.all(orders.map(async o => {
++    const r = await post(h, "/fulfillment", req("rq" + o.id, o.id, 1));
++    assert.equal(r.status, 202);
++    return r.json();
++  }));
++  const results = [];
++  for (const r of receipts) results.push((await awaitResult(h, r.resultUrl))[1]);
++  assert.equal(results.filter(r => r.outcome === "ReservedAndSubmitted").length, 4);
++  assert.equal(results.filter(r => r.outcome === "InsufficientStock" && r.status === "Rejected").length, 2);
++  assert.equal((await getJson(h, "/inventory/s"))[1].available, 0);
++  await kill(h);
++  h = await start(db.env);
++  for (let i = 0; i < 6; i++) assert.deepEqual((await awaitResult(h, receipts[i].resultUrl))[1], results[i]);
++  assert.equal((await getJson(h, "/inventory/s"))[1].available, 0);
++  await kill(h);
++});

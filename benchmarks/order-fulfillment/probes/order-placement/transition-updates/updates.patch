@@ -1,0 +1,36 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -47,25 +47,15 @@
+         !expected.Equals(projected.Snapshot.Observation.Value.Deserialize<T>()) ||
+         projected.Version != (existing == null ? 0 : 1))
+         throw new InvalidDataException($"Wrong {name} result");
+-    var fields = projected.Snapshot.Observation.Fields;
+-    var initial = state ?? decision.Evidence.InitialObservation!;
+-    // These controls overlap. Only decision and projection are consecutive steps.
++    for (int i = 0; i < 1024; i++)
++        GC.KeepAlive(Decide());
++    UpdateTraffic.Reset();
++    for (int i = 0; i < count; i++)
++        GC.KeepAlive(Decide());
+     results[name] = new
+     {
+-        decide = Bytes(() => GC.KeepAlive(Decide())),
+-        project = Bytes(() => GC.KeepAlive(TransitionStateProjector.ApplyToEntity(entity.Definition, id, decision, current))),
+-        typed = Bytes(() => GC.KeepAlive(entity.Definition.CreateSnapshot(id, expected, projected.Version))),
+-        construct = Bytes(() => GC.KeepAlive(entity.Definition.CreateState(id, fields, projected.Version))),
+-        validate = Bytes(() => entity.Definition.ValidateState(projected)),
+-        fullFrame = Bytes(() => GC.KeepAlive(TransitionObservationFrame.Full(initial))),
+-        emptyFrame = Bytes(() => GC.KeepAlive(TransitionObservationFrame.Sparse([])))
++        UpdateTraffic.Calls, UpdateTraffic.Sets, UpdateTraffic.Read, UpdateTraffic.Original, UpdateTraffic.Evaluate,
++        UpdateTraffic.Operands, UpdateTraffic.Typed, UpdateTraffic.Prior, UpdateTraffic.Patch, UpdateTraffic.Candidate, UpdateTraffic.Changes,
++        UpdateTraffic.Trace, UpdateTraffic.Total
+     };
+ }
+-
+-static double Bytes(Action action)
+-{
+-    for (int i = 0; i < 1024; i++) action();
+-    var before = GC.GetAllocatedBytesForCurrentThread();
+-    for (int i = 0; i < count; i++) action();
+-    return (GC.GetAllocatedBytesForCurrentThread() - before) / (double)count;
+-}

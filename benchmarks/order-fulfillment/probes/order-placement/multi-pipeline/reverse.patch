@@ -1,0 +1,9 @@
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -207,5 +207,5 @@
+             var samples = new List<object>();
+             string[] scenarios = ["disjoint", "ordered", "opposed"];
+-            var arms = stores.Keys.ToArray();
++            var arms = stores.Keys.Reverse().ToArray();
+             const int warmups = 2;
+             for (int round = -warmups; round < rounds; ++round)

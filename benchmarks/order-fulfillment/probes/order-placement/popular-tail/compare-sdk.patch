@@ -1,0 +1,76 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs
+@@ -73,5 +73,5 @@
+                 if (steps.Count < 2) continue;
+                 batches.Add(first.Id, new([.. steps], ValidateCreationKeys,
+-                    projected ? plan : null));
++                    projected ? plan : null, writeMode == PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations));
+                 foreach (var step in steps) assigned.Add(step.Node.Id);
+             }
+@@ -85,5 +85,5 @@
+                 // A direct repeat uses the same repository and templates. Do not
+                 // predict the next key or cross a choice, receipt or read.
+-                if (writeMode == PostgresAtomicWriteMode.PipelinedLockedUpdates
++                if (ValidateCreationKeys
+                     && !creations.ContainsKey(node.Transition) && node.Receipt is null
+                     && plan.GetNode(target) is InvokeTransitionProcessNode { Receipt: null } successor
+@@ -103,10 +103,10 @@
+     readonly record struct Preview(CreationBatch Batch, ActivationId Activation, Arguments[] Items);
+
+-    sealed class CreationBatch(Step[] steps, bool validateKeys, CompiledProcessPlan? projection)
++    sealed class CreationBatch(Step[] steps, bool validateKeys, CompiledProcessPlan? projection, bool priorSql)
+     {
+         internal bool Projected => projection is not null;
+         bool UseCommandTag => validateKeys && !Projected;
+         internal Step[] Steps { get; } = steps;
+-        readonly PostgresCommandPool inserts = new(BuildSql(steps, validateKeys, validateKeys && projection is null));
++        readonly PostgresCommandPool inserts = new(BuildSql(steps, validateKeys, validateKeys && projection is null, priorSql));
+         // Keys come only from this binding's finite registration, never from user values.
+         readonly ConcurrentDictionary<PostgresEntityRepository, PostgresCommandPool> combined = new();
+@@ -157,5 +157,5 @@
+         }
+
+-        static string BuildSql(Step[] steps, bool admitted, bool useCommandTag, SqlCommandTemplate? update = null)
++        static string BuildSql(Step[] steps, bool admitted, bool useCommandTag, bool priorSql, SqlCommandTemplate? update = null)
+         {
+             var dialect = PostgresSqlDialect.Instance;
+@@ -192,5 +192,5 @@
+                 // Admission excludes every other unique or exclusion index. There is
+                 // no competing arbiter to infer for a repeated primary-key insert.
+-                var conflict = plain ? "" : admitted ? " ON CONFLICT DO NOTHING"
++                var conflict = plain ? "" : admitted && !priorSql ? " ON CONFLICT DO NOTHING"
+                     : $" WHERE TRUE ON CONFLICT ({string.Join(", ", keys)}) DO NOTHING";
+                 var insert = $"INSERT INTO {mapping.Table.ToSql(dialect)} ({string.Join(", ", columns)}) " +
+@@ -206,4 +206,9 @@
+             // No row means zero confirmed writes. Otherwise probe the longest prefix first.
+             prefixes.Add(writes.Count);
++            if (priorSql)
++            {
++                var queries = prefixes.AsEnumerable().Reverse().Select(n => $"(SELECT {n} FROM w{n - 1})");
++                return $"WITH {string.Join(", ", writes)} SELECT COALESCE({string.Join(", ", queries)}, 0)::bigint";
++            }
+             var first = prefixes[0];
+             var probes = prefixes.Skip(1).Reverse().Select(n => $"(SELECT {n} FROM w{n - 1})");
+@@ -276,5 +281,5 @@
+             var commands = update is null ? inserts : combined.GetOrAdd(update.Repository,
+                 static (repo, args) => new PostgresCommandPool(BuildSql(args.Steps, args.validateKeys,
+-                    args.UseCommandTag, repo.LocalReplace)), (Steps, validateKeys, UseCommandTag));
++                    args.UseCommandTag, args.priorSql, repo.LocalReplace)), (Steps, validateKeys, UseCommandTag, priorSql));
+             var command = commands.Take();
+             var results = new ProcessOperationResult[Steps.Length];
+@@ -341,5 +346,5 @@
+                     {
+                         null => 0,
+-                        long prefix when prefix > 0 && prefix <= length => prefix,
++                        long prefix when prefix >= 0 && prefix <= length => prefix,
+                         _ => throw new InvalidOperationException("Invalid atomic write prefix.")
+                     };
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
+@@ -230,5 +230,5 @@
+                 throw new ArgumentException("A participant must come from existing locked state.", nameof(guarded));
+             var creation = plan.Definition.SubjectCreation is null ? null : repository.PrepareLocalCreation();
+-            var pipeline = writeMode == PostgresAtomicWriteMode.PipelinedLockedUpdates && creation is null
++            var pipeline = ValidateCreationKeys && creation is null
+                 ? new PostgresEntityRepository.UpdateAndLock(repository) : null;
+             if (creation is not null)

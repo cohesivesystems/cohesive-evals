@@ -1,0 +1,103 @@
+{
+  "parentDatabaseSha256": "cbdf2895df79a8d98ab7e553ab6ecf960b058a7462c52d8f4e37bc48168c7ca9",
+  "openingDatabaseSha256": "335e739bbd8b8b0a14508560fcee4f1973e3d5f70724e871afe0722e343d0e0e",
+  "arm": "cohesive",
+  "inputs": {
+    "fixture.sql": "1f2c738ab3cff4768491c7622727b816ea70a9cc4c14196bdac622b39a5c523a",
+    "history.patch": "0860b53b8c513fcaf4f7e6dc3967621dd0c6c12853f2f14870fdbe75be01fdae",
+    "private-field.patch": "4c96d61ef07b8e799b65055e5a2589497ecb1c30173d02f502d54c238d2485b8",
+    "rollback.sql": "7bbc68668aadd37a8debd3f11928b2c70f136f7ce5b6028058be25487b9ed02f"
+  },
+  "task": "116cf91170d5754beaa150ca0db77cec63ff536c33c685841134550a4cb0e410",
+  "fixture": "1f2c738ab3cff4768491c7622727b816ea70a9cc4c14196bdac622b39a5c523a",
+  "grader": "479bb4af0170155d3c25590dc98931e021fd448d43c637a0e6162e27e89c7885",
+  "placement": "cosmos",
+  "runner": "06b8535d7255510d191acfc81fe1189268a7394c7a4d7e19f74b37e580437919",
+  "results": {
+    "reference": {
+      "kind": "passed",
+      "checkpoints": [
+        "opening",
+        "second-order",
+        "rejected",
+        "unchanged",
+        "grant",
+        "shipped",
+        "isolated",
+        "cancelled",
+        "rollback",
+        "restart-rollback",
+        "restart-success",
+        "retried",
+        "upgrade-again",
+        "replayed",
+        "preserved"
+      ],
+      "commitFaultWitnessed": true
+    },
+    "private": {
+      "kind": "behavioral",
+      "assertion": "opening/opening",
+      "expected": {
+        "status": "Packed",
+        "held": true,
+        "remaining": 2,
+        "released": 1,
+        "cancelled": 0
+      },
+      "observed": {
+        "privateNote": "private-opening-marker",
+        "status": "Packed",
+        "held": true,
+        "remaining": 2,
+        "released": 1,
+        "cancelled": 0
+      }
+    },
+    "summary": {
+      "kind": "behavioral",
+      "assertion": "grant/summary",
+      "expected": "Released allowance 0 → 2",
+      "observed": "Remaining 0 → 2"
+    }
+  },
+  "manifestSha256": "19eef6fbefc86326e572ec4f97f22e3b1418411e0bc9021054145e629e683b8c",
+  "compatibility": "a56719f7f6781bca6f5975e22e9d48e7c6b932caa49f43649e8ca0fd0d1659f9",
+  "lock": "14f44b075a5ee3097d5d2a4cebbd82bdf4a1a0353814fde1e10e0f71dcec1584",
+  "emulator": "mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator@sha256:a8b93e25520e999d867ed3949e7de7f4ff3ddab23ca95fa6f90230de5dd9729b",
+  "placementInputs": {
+    "CosmosFixture.cs": "ea9f3115043fb56c7c307afaeb2c44792927f27d9940f63d41bf1c30cc9e6e42",
+    "CosmosStores.cs": "c7d9d102d42ccf5eb57fc4db27f2f5edd61143c85fd9f500abc9c22ad26785a7",
+    "packages.lock.json": "14f44b075a5ee3097d5d2a4cebbd82bdf4a1a0353814fde1e10e0f71dcec1584",
+    "placement.patch": "fea6a6c3eb010cd1c2937c8f82563044c05bb046b9232e4c2d5c23569a1db7eb",
+    "rollback.patch": "7add78c93ec90c49e199c01e0ce3699ae372cee8a430564d06413234fb87f453"
+  },
+  "fault": "7add78c93ec90c49e199c01e0ce3699ae372cee8a430564d06413234fb87f453",
+  "retained": [
+    {
+      "schedule": "cancel-first",
+      "seed": 1071,
+      "observations": 68
+    },
+    {
+      "schedule": "ship-first",
+      "seed": 1072,
+      "observations": 69
+    },
+    {
+      "schedule": "race",
+      "seed": 1073,
+      "observations": 57
+    },
+    {
+      "schedule": "race",
+      "seed": 1074,
+      "observations": 59
+    },
+    {
+      "schedule": "race",
+      "seed": 1075,
+      "observations": 57
+    }
+  ]
+}

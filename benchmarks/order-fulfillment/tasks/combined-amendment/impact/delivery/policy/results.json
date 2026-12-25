@@ -1,0 +1,882 @@
+{
+  "references": {
+    "conventional": {
+      "arm": "conventional",
+      "parent": "0ee1da113a81913fe01e5abdf3622e93aeb68dab1f12a65d0f907002fae64821",
+      "source": "4b110091501b26f4dd85f0057679ba19ac77ea2da53a69a06a3edb4734115555",
+      "previews": {
+        "9": {
+          "archive": "d8fa613f71b406a18b3575a7764396289f6cbae4219974b35b93295b7506e5f4",
+          "count": 10
+        },
+        "10": {
+          "archive": "32b16101c5c4cece44a3f33c1b9c2f2814fcf2631c88578de4bfd102774b3be8",
+          "count": 9
+        }
+      },
+      "cases": {
+        "r9-base": {
+          "predicted": [
+            "all",
+            "leaving",
+            "zone"
+          ],
+          "beforeRestart": 3,
+          "attempts": [
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "004b2e0e0f7c445d8d0396e9d52c84d3",
+              "body": {
+                "eventId": "004b2e0e0f7c445d8d0396e9d52c84d3",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "004b2e0e0f7c445d8d0396e9d52c84d3",
+              "body": {
+                "eventId": "004b2e0e0f7c445d8d0396e9d52c84d3",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "004b2e0e0f7c445d8d0396e9d52c84d3",
+              "body": {
+                "eventId": "004b2e0e0f7c445d8d0396e9d52c84d3",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": false,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "004b2e0e0f7c445d8d0396e9d52c84d3",
+              "body": {
+                "eventId": "004b2e0e0f7c445d8d0396e9d52c84d3",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": false,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-preferred": {
+          "predicted": [
+            "all",
+            "leaving"
+          ],
+          "beforeRestart": 2,
+          "attempts": [
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "90491ed214914b9b820c3f8e68f7b9ec",
+              "body": {
+                "eventId": "90491ed214914b9b820c3f8e68f7b9ec",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "90491ed214914b9b820c3f8e68f7b9ec",
+              "body": {
+                "eventId": "90491ed214914b9b820c3f8e68f7b9ec",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-quiet": {
+          "predicted": [],
+          "beforeRestart": 0,
+          "attempts": []
+        },
+        "r9-split": {
+          "predicted": [],
+          "beforeRestart": 0,
+          "attempts": []
+        },
+        "r10-base": {
+          "ownerOnly": true,
+          "predicted": [
+            "all",
+            "transfer"
+          ],
+          "beforeRestart": 2,
+          "nextRecipients": [
+            "all",
+            "return"
+          ],
+          "attempts": [
+            {
+              "path": "/moves/transfer",
+              "method": "POST",
+              "key": "85bc47aab2bd47b79c94b877113a9d46",
+              "body": {
+                "eventId": "85bc47aab2bd47b79c94b877113a9d46",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "85bc47aab2bd47b79c94b877113a9d46",
+              "body": {
+                "eventId": "85bc47aab2bd47b79c94b877113a9d46",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "d735fa4a70af4b89b352f3a7b6d3c092",
+              "body": {
+                "eventId": "d735fa4a70af4b89b352f3a7b6d3c092",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "central",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/return",
+              "method": "POST",
+              "key": "d735fa4a70af4b89b352f3a7b6d3c092",
+              "body": {
+                "eventId": "d735fa4a70af4b89b352f3a7b6d3c092",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "central",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r10-preferred": {
+          "predicted": [
+            "all",
+            "transfer",
+            "zone"
+          ],
+          "beforeRestart": 3,
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "d4b5f0f35465433db9847b7f35760d60",
+              "body": {
+                "eventId": "d4b5f0f35465433db9847b7f35760d60",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/transfer",
+              "method": "POST",
+              "key": "d4b5f0f35465433db9847b7f35760d60",
+              "body": {
+                "eventId": "d4b5f0f35465433db9847b7f35760d60",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "d4b5f0f35465433db9847b7f35760d60",
+              "body": {
+                "eventId": "d4b5f0f35465433db9847b7f35760d60",
+                "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-abort": {
+          "abortStatus": 500,
+          "attempts": []
+        }
+      },
+      "kind": "passed"
+    },
+    "alchemy": {
+      "arm": "alchemy",
+      "parent": "229c8585054fb59d743209b7d743eecef62bf82555e072202abd9652d431d3b6",
+      "source": "becb979805a084abc4a01024f165218171a598e83da45c4f9572d4eddecd435d",
+      "previews": {
+        "9": {
+          "archive": "abee4a97b6de87f2d6ed09552755c5aac16af0f3871a19f35fd8f34c684060af",
+          "count": 10
+        },
+        "10": {
+          "archive": "70bbedc655904033ca51098df6d6c4275db2e61b10ca172394bb146ed21ddc8c",
+          "count": 9
+        }
+      },
+      "cases": {
+        "r9-base": {
+          "predicted": [
+            "all",
+            "leaving",
+            "zone"
+          ],
+          "beforeRestart": 3,
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "4bb987a6-b749-4c23-acf9-79a759381a88",
+              "body": {
+                "eventId": "4bb987a6-b749-4c23-acf9-79a759381a88",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "4bb987a6-b749-4c23-acf9-79a759381a88",
+              "body": {
+                "eventId": "4bb987a6-b749-4c23-acf9-79a759381a88",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": false,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "4bb987a6-b749-4c23-acf9-79a759381a88",
+              "body": {
+                "eventId": "4bb987a6-b749-4c23-acf9-79a759381a88",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "4bb987a6-b749-4c23-acf9-79a759381a88",
+              "body": {
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "eventId": "4bb987a6-b749-4c23-acf9-79a759381a88",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": false,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-preferred": {
+          "predicted": [
+            "all",
+            "leaving"
+          ],
+          "beforeRestart": 2,
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "b7c38579-ea48-4d04-a6b0-59dbda0ddc2b",
+              "body": {
+                "eventId": "b7c38579-ea48-4d04-a6b0-59dbda0ddc2b",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "b7c38579-ea48-4d04-a6b0-59dbda0ddc2b",
+              "body": {
+                "eventId": "b7c38579-ea48-4d04-a6b0-59dbda0ddc2b",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-quiet": {
+          "predicted": [],
+          "beforeRestart": 0,
+          "attempts": []
+        },
+        "r9-split": {
+          "predicted": [],
+          "beforeRestart": 0,
+          "attempts": []
+        },
+        "r10-base": {
+          "ownerOnly": true,
+          "predicted": [
+            "all",
+            "transfer"
+          ],
+          "beforeRestart": 2,
+          "nextRecipients": [
+            "all",
+            "return"
+          ],
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "e263cbf5-39f6-4b8f-b93f-aa55ad2f48e3",
+              "body": {
+                "eventId": "e263cbf5-39f6-4b8f-b93f-aa55ad2f48e3",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/transfer",
+              "method": "POST",
+              "key": "e263cbf5-39f6-4b8f-b93f-aa55ad2f48e3",
+              "body": {
+                "eventId": "e263cbf5-39f6-4b8f-b93f-aa55ad2f48e3",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "592bf96c-54a6-4771-8909-7e5d968a35cf",
+              "body": {
+                "eventId": "592bf96c-54a6-4771-8909-7e5d968a35cf",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "central",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/return",
+              "method": "POST",
+              "key": "592bf96c-54a6-4771-8909-7e5d968a35cf",
+              "body": {
+                "eventId": "592bf96c-54a6-4771-8909-7e5d968a35cf",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "central",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r10-preferred": {
+          "predicted": [
+            "all",
+            "transfer",
+            "zone"
+          ],
+          "beforeRestart": 3,
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "e41aeb3f-592d-438b-9e3a-784b4ce5194c",
+              "body": {
+                "eventId": "e41aeb3f-592d-438b-9e3a-784b4ce5194c",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "e41aeb3f-592d-438b-9e3a-784b4ce5194c",
+              "body": {
+                "eventId": "e41aeb3f-592d-438b-9e3a-784b4ce5194c",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/transfer",
+              "method": "POST",
+              "key": "e41aeb3f-592d-438b-9e3a-784b4ce5194c",
+              "body": {
+                "eventId": "e41aeb3f-592d-438b-9e3a-784b4ce5194c",
+                "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-abort": {
+          "abortStatus": 500,
+          "attempts": []
+        }
+      },
+      "kind": "passed"
+    },
+    "cohesive": {
+      "arm": "cohesive",
+      "parent": "ed97895412514e9f2fc5d87d465749fd111056c7d4fbc43d5421ef120abc39e7",
+      "source": "16aa049f3300126ae75df1de7009a0c18bc2844754a8d41e3d1c3cd15807036c",
+      "manifest": "f59e698aeb50d0b83887939e3d487d3c750bb97e1176ce9c9b54b6ad28ebd8db",
+      "sdk": "766bfb77bacaa0d5117abf738bd8ffa45f331baf",
+      "patch": "009f07cfda2d19a99ad188c05c4a0df6e885fbd3479bf35a08db7e7ce7b2a6a4",
+      "baseline": "5293e3c62ec419df781cdf7d5b9159d73e796c2f44ea4de8f1de2f1ce2fe5da6",
+      "previews": {
+        "9": {
+          "archive": "78b272944ab3691e1c857a8d596234d8057582fad8c85e927168db582f87d767",
+          "count": 10
+        },
+        "10": {
+          "archive": "20c01e0a10d78ccb3bf46c9e80322a2fb7b1d67213fdaa6a0480d9f6ed5a209d",
+          "count": 9
+        }
+      },
+      "cases": {
+        "r9-base": {
+          "predicted": [
+            "all",
+            "leaving",
+            "zone"
+          ],
+          "beforeRestart": 3,
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": false,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": false,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-preferred": {
+          "predicted": [
+            "all",
+            "leaving"
+          ],
+          "beforeRestart": 2,
+          "attempts": [
+            {
+              "path": "/moves/leaving",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+              "body": {
+                "eventId": "438f2be3f9bab59a07bcea20436bacf683c298edbe9623c7e7d2123d418f2144",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "west",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-quiet": {
+          "predicted": [],
+          "beforeRestart": 0,
+          "attempts": []
+        },
+        "r9-split": {
+          "predicted": [],
+          "beforeRestart": 0,
+          "attempts": []
+        },
+        "r10-base": {
+          "ownerOnly": true,
+          "predicted": [
+            "all",
+            "transfer"
+          ],
+          "beforeRestart": 2,
+          "nextRecipients": [
+            "all",
+            "return"
+          ],
+          "attempts": [
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "fd33f084b6536a06f59a8d90c69c37a38c5f96e59af1c7980e7866d752c64bca",
+              "body": {
+                "eventId": "fd33f084b6536a06f59a8d90c69c37a38c5f96e59af1c7980e7866d752c64bca",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/transfer",
+              "method": "POST",
+              "key": "fd33f084b6536a06f59a8d90c69c37a38c5f96e59af1c7980e7866d752c64bca",
+              "body": {
+                "eventId": "fd33f084b6536a06f59a8d90c69c37a38c5f96e59af1c7980e7866d752c64bca",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "3e690e1005e429a8fa9e7df8527303d9bf798400ea2d9b20b5492f1070914073",
+              "body": {
+                "eventId": "3e690e1005e429a8fa9e7df8527303d9bf798400ea2d9b20b5492f1070914073",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "central",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/return",
+              "method": "POST",
+              "key": "3e690e1005e429a8fa9e7df8527303d9bf798400ea2d9b20b5492f1070914073",
+              "body": {
+                "eventId": "3e690e1005e429a8fa9e7df8527303d9bf798400ea2d9b20b5492f1070914073",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "central",
+                "to": "east"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r10-preferred": {
+          "predicted": [
+            "all",
+            "transfer",
+            "zone"
+          ],
+          "beforeRestart": 3,
+          "attempts": [
+            {
+              "path": "/moves/zone",
+              "method": "POST",
+              "key": "c343457d4a90ddfae4579b968131ab2e87b676123a12d687a6208bd7c1efd524",
+              "body": {
+                "eventId": "c343457d4a90ddfae4579b968131ab2e87b676123a12d687a6208bd7c1efd524",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/transfer",
+              "method": "POST",
+              "key": "c343457d4a90ddfae4579b968131ab2e87b676123a12d687a6208bd7c1efd524",
+              "body": {
+                "eventId": "c343457d4a90ddfae4579b968131ab2e87b676123a12d687a6208bd7c1efd524",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            },
+            {
+              "path": "/moves/all",
+              "method": "POST",
+              "key": "c343457d4a90ddfae4579b968131ab2e87b676123a12d687a6208bd7c1efd524",
+              "body": {
+                "eventId": "c343457d4a90ddfae4579b968131ab2e87b676123a12d687a6208bd7c1efd524",
+                "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+                "partner": "partner-b",
+                "from": "east",
+                "to": "central"
+              },
+              "fresh": true,
+              "ack": true,
+              "media": "application/json",
+              "conflict": false
+            }
+          ]
+        },
+        "r9-abort": {
+          "abortStatus": 500,
+          "attempts": []
+        }
+      },
+      "kind": "passed"
+    }
+  },
+  "controls": {
+    "early": {
+      "kind": "behavioral",
+      "assertion": "abort/silent",
+      "expected": [],
+      "observed": [
+        {
+          "path": "/moves/all",
+          "method": "POST",
+          "key": null,
+          "body": null,
+          "fresh": true,
+          "ack": true,
+          "media": "application/json",
+          "conflict": false
+        }
+      ]
+    },
+    "rotation": {
+      "kind": "behavioral",
+      "assertion": "r9-base/restart/stable",
+      "expected": "f8444ac181614eb1b44d14823207ce79",
+      "observed": "f72b115beb3341cd80cd817cd07251e9"
+    }
+  }
+}
