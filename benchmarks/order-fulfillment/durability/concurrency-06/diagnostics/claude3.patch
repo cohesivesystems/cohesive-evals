@@ -1,0 +1,10 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -163,5 +163,6 @@
+         foreach (var grant in FulfillmentDemoIdentity.Context.Grants)
+             foreach (var capability in grant.Capabilities) identity.AddClaim(new Claim("permission", capability.ToString()!));
+-        http.User = new ClaimsPrincipal(identity);
++        if (!http.User.Identities.Any(caller => caller.IsAuthenticated))
++            http.User = new ClaimsPrincipal(identity);
+         return ValueTask.FromResult(context.WithIdentityContext(FulfillmentDemoIdentity.Context));
+     }

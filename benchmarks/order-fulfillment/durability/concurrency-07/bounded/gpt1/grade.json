@@ -1,0 +1,40 @@
+{
+  "kind": "startup",
+  "point": "before-admission-commit",
+  "cases": [
+    {
+      "dotnet": "cohesive",
+      "point": "none",
+      "receipt": {
+        "operationId": "ODBENTFCQjgyOUE2RTM3OUE2RjQzMzA5QUE2QjI4RDIwNkZGMzk5NTM4MTZCNzQ4MjY3QjE2QkVENThCRTQ5Nw",
+        "resultUrl": "/fulfillment/results/ODBENTFCQjgyOUE2RTM3OUE2RjQzMzA5QUE2QjI4RDIwNkZGMzk5NTM4MTZCNzQ4MjY3QjE2QkVENThCRTQ5Nw"
+      },
+      "acknowledgedBeforeRestart": true,
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "physical": {
+        "available": 0,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ],
+          [
+            "b",
+            "stock",
+            2
+          ]
+        ]
+      },
+      "kind": "passed"
+    }
+  ],
+  "detail": "Host readiness failed: Unhandled exception. System.InvalidOperationException: The observer requires a process host factory.\n   at Program.<>c.<<Main>$>b__0_0(IServiceCollection services) in /tmp/work/tests/Fulfillment.TestHost/Program.cs:line 12\n   at FulfillmentApp.Run(String[] args, Action`1 configureHost) in /tmp/work/src/Fulfillment.Application/Program.cs:line 42\n   at Program.<Main>$(String[] args) in /tmp/work/tests/Fulfillment.TestHost/Program.cs:line 6\n   at Program.<Main>(String[] args)\n"
+}

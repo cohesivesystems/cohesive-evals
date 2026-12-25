@@ -1,0 +1,66 @@
+--- a/src/order.ts
++++ b/src/order.ts
+@@ -1,7 +1,7 @@
+ import { Effect, Schema } from "effect";
+
+ const Shipping = Schema.Struct({
+-  id: Schema.String, status: Schema.String, held: Schema.Boolean, remaining: Schema.Int
++  id: Schema.String, status: Schema.String, held: Schema.Boolean, remaining: Schema.Int, released: Schema.Int
+ });
+ export type Order = typeof Shipping.Type;
+ const Quantity = Schema.Struct({ quantity: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2147483647 })) });
+@@ -25,12 +25,19 @@
+     case "hold":
+     case "release":
+       if (order.status !== "Packed") return yield* new Conflict();
+-      return { ...order, held: action === "hold" };
++      return { ...order, held: action === "hold", released: 0 };
++    case "release-quantity": {
++      const { quantity } = yield* Schema.decodeUnknownEffect(Quantity)(body);
++      const released = order.released + quantity;
++      if (order.status !== "Packed" || !order.held || released > order.remaining)
++        return yield* new Conflict();
++      return { ...order, released };
++    }
+     case "ship": {
+       const { quantity } = yield* Schema.decodeUnknownEffect(Quantity)(body);
+-      if (order.status !== "Packed" || order.held || quantity > order.remaining) return yield* new Conflict();
++      if (order.status !== "Packed" || quantity > (order.held ? order.released ?? 0 : order.remaining)) return yield* new Conflict();
+       const remaining = order.remaining - quantity;
+-      return { ...order, remaining, status: remaining ? "Packed" : "Shipped" };
++      return { ...order, remaining, released: order.held ? order.released - quantity : 0, status: remaining ? "Packed" : "Shipped" };
+     }
+     default: return yield* new UnknownCommand();
+   }
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -55,15 +55,15 @@
+     try {
+       await connection.query("BEGIN");
+       const result = await connection.query<Order>(
+-        "SELECT id, status, shipping_hold AS held, remaining FROM orders WHERE id=$1 FOR UPDATE", [id]);
++        "SELECT id, status, shipping_hold AS held, remaining, released FROM orders WHERE id=$1 FOR UPDATE", [id]);
+       const next = result.rowCount ? change(result.rows[0], action, request.body) : 404;
+       if (typeof next === "number") {
+         await connection.query("ROLLBACK");
+         return reply.code(next).send(next === 409 ? { code: conflict(action, result.rows[0].status) } : undefined);
+       }
+       if (action !== "shipping") await connection.query(
+-        "UPDATE orders SET status=$2, shipping_hold=$3, remaining=$4 WHERE id=$1",
+-        [id, next.status, next.held, next.remaining]);
++        "UPDATE orders SET status=$2, shipping_hold=$3, remaining=$4, released=$5 WHERE id=$1",
++        [id, next.status, next.held, next.remaining, next.released]);
+       await connection.query("COMMIT");
+       if (["pack", "unpack", "submit", "cancel"].includes(action)) return { id, status: next.status };
+       return next;
+@@ -76,4 +76,9 @@
+   }
+ });
+
+-await app.listen({ host: "127.0.0.1", port: Number(process.env.PORT ?? 5088) });
++if (process.argv.includes("--migrate")) {
++  await db.query("ALTER TABLE orders ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0");
++  await db.end();
++} else {
++  await app.listen({ host: "127.0.0.1", port: Number(process.env.PORT ?? 5088) });
++}

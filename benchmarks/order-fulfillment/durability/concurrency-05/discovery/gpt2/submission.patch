@@ -1,0 +1,1380 @@
+--- /dev/null
++++ b/DURABLE-EXAMPLE/packages.lock.json
+@@ -0,0 +1,528 @@
++{
++  "version": 1,
++  "dependencies": {
++    "net10.0": {
++      "Cohesive": {
++        "type": "Direct",
++        "requested": "[0.1.0-eval.f4783d41, 0.1.0-eval.f4783d41]",
++        "resolved": "0.1.0-eval.f4783d41",
++        "contentHash": "L53IOCsjX/YlmSHJJi/iWKGvUCOJoOndl95N6GKfNxWZmxxHDVgNQSp/BDHNQbfHmwxdjW6xQOzptU9quZwJpQ==",
++        "dependencies": {
++          "Microsoft.Extensions.AsyncState": "10.0.0"
++        }
++      },
++      "Cohesive.Adapters.AspNet": {
++        "type": "Direct",
++        "requested": "[0.1.0-eval.b62428bd, 0.1.0-eval.b62428bd]",
++        "resolved": "0.1.0-eval.b62428bd",
++        "contentHash": "Z3yeR4bGWKQj3pxLIt0cZ2cIqqLBj9tKdw/v7oSRJpYlJR0QfV2v3b6SBEvqrQeQ9c36pupHrkbIn/NW1ABKIQ==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Api": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Api.Execution": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Application": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Host": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Identity": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Processes": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Relations": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Storage": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Adapters.DurableTask": {
++        "type": "Direct",
++        "requested": "[0.1.0-eval.54b97c78, 0.1.0-eval.54b97c78]",
++        "resolved": "0.1.0-eval.54b97c78",
++        "contentHash": "f9YqA9Sx18QvTzxa/nhmJlv1TFnW15WsSwc/OjKGCxs7+hGxpCFYQmC0UxMjC8EeKONKA6pTMHhKYfrjruZeOQ==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Adapters.AzureStorage": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Api.Execution": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Processes": "0.1.0-eval.3fa9fad4",
++          "Microsoft.Azure.DurableTask.AzureStorage": "2.9.1",
++          "Microsoft.Azure.DurableTask.Core": "3.9.0",
++          "Microsoft.DurableTask.Client.AzureManaged": "1.25.0",
++          "Microsoft.DurableTask.Worker.AzureManaged": "1.25.0",
++          "System.Linq.Async": "6.0.1"
++        }
++      },
++      "Microsoft.DurableTask.Client.AzureManaged": {
++        "type": "Direct",
++        "requested": "[1.25.0, 1.25.0]",
++        "resolved": "1.25.0",
++        "contentHash": "edNP1DOyW8H8T30hwcHUFSiCsMlwDLQFxBTRQAd6S4NbTUVtfDvjnLlwwym58HZWCa4UuvVlhVQQh7JaMzuZQg==",
++        "dependencies": {
++          "Azure.Identity": "1.21.0",
++          "Grpc.Net.Client": "2.80.0",
++          "Microsoft.DurableTask.Client.Grpc": "1.25.0"
++        }
++      },
++      "Microsoft.DurableTask.Worker.AzureManaged": {
++        "type": "Direct",
++        "requested": "[1.25.0, 1.25.0]",
++        "resolved": "1.25.0",
++        "contentHash": "tegVSulbEd9yuwze03HQt6maAyU8SqUltGD9HNN0ZT+AG6uZ50JWFBbXd6QygAYwcDPd4goUiZ7BY/EZ7BdrMw==",
++        "dependencies": {
++          "Azure.Identity": "1.21.0",
++          "Grpc.Net.Client": "2.80.0",
++          "Microsoft.DurableTask.Worker.Grpc": "1.25.0"
++        }
++      },
++      "Azure.Core": {
++        "type": "Transitive",
++        "resolved": "1.53.0",
++        "contentHash": "x9c/toFMOtRrlTdFuE7rlGCVAduQzWVfKmLz5juj41zJAXEhYD5hluiUyyAEzJ6OxpBnKtiaBztzwpZITAVjtg==",
++        "dependencies": {
++          "Microsoft.Bcl.AsyncInterfaces": "10.0.3",
++          "Microsoft.Identity.Client": "4.83.1",
++          "Microsoft.Identity.Client.Extensions.Msal": "4.83.1",
++          "System.ClientModel": "1.10.0",
++          "System.Memory.Data": "10.0.3"
++        }
++      },
++      "Azure.Data.Tables": {
++        "type": "Transitive",
++        "resolved": "12.11.0",
++        "contentHash": "MabH2HegMvZA1ocaMhEfW/idyTa3CoH64s43/V9/KFRGdVqEj0EETvd3ItDe6Bbs2teiR40KE9Kz9NLDc5DJJw==",
++        "dependencies": {
++          "Azure.Core": "1.44.1"
++        }
++      },
++      "Azure.Identity": {
++        "type": "Transitive",
++        "resolved": "1.21.0",
++        "contentHash": "GeFv8sGwRKvDKwI2WFy8r0mhmlxEVZg24Sit2NogTjiSO8RVjllWM65OT6e1sKjOvG8V74y7hAbaELUUPjZQSw==",
++        "dependencies": {
++          "Azure.Core": "1.53.0"
++        }
++      },
++      "Azure.Storage.Blobs": {
++        "type": "Transitive",
++        "resolved": "12.27.0",
++        "contentHash": "zI5rg1tTtnA8T2g2/21l+1iIUdDjpEQQ0FI1BabJVEQJ1JUyTQKrc41eNabAHs0SBHprl6pu/6OqIMK9Ve+4tQ==",
++        "dependencies": {
++          "Azure.Core": "1.50.0",
++          "Azure.Storage.Common": "12.26.0"
++        }
++      },
++      "Azure.Storage.Common": {
++        "type": "Transitive",
++        "resolved": "12.26.0",
++        "contentHash": "XaT6CDcSshZb7KaCTwc6m4EouZbLBg7ciOEpsJSdJCvkNsZJQCvPKw7V5TtXno19AA1NpwtsZriYque8mzbQVg==",
++        "dependencies": {
++          "Azure.Core": "1.50.0",
++          "System.IO.Hashing": "10.0.1"
++        }
++      },
++      "Azure.Storage.Queues": {
++        "type": "Transitive",
++        "resolved": "12.22.0",
++        "contentHash": "HPQgOlfH+rJ4CL4V8ePFnsT/KKnvLU35ytxC3fsTTqOazhQ0593C0aPVu258DRN8bQCbx4OpNpjtiO9czDy3VQ==",
++        "dependencies": {
++          "Azure.Storage.Common": "12.23.0",
++          "System.Memory.Data": "6.0.1"
++        }
++      },
++      "Castle.Core": {
++        "type": "Transitive",
++        "resolved": "5.2.1",
++        "contentHash": "wHARzQA695jwwKreOzNsq54KiGqKP38tv8hi8e2FXDEC/sA6BtrX90tVPDkOfVu13PbEzr00TCV8coikl+D1Iw=="
++      },
++      "Cohesive.Adapters.AzureStorage": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "dQDsvL2sIHc9OoycGlzdlrpb2SoweZeddmkyu0gRvZ8Sd2BvtCy4AlNwfjEbVgmP0hoof86ghij+nRKmvLe4LQ==",
++        "dependencies": {
++          "Azure.Storage.Blobs": "12.24.0",
++          "Cohesive.AI": "0.1.0-eval.3fa9fad4",
++          "Microsoft.Extensions.Azure": "1.13.1"
++        }
++      },
++      "Cohesive.AI": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "pc6Tu/snCf6TwkEDlZQJNrhntiXML+0yHJ/B+lg/Q/Dlq4KeALnZFwniGK4BK5a5vqxixDwrLLsiX7S23yOntw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Api": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "fIok/qKLzsZBDTmMLU0R99CJSzk740oVWxdc/pIo7F7a3Zr6+ZNL1C7lDBbF86AbiLGnmA1RSjxSn+LTn0HTCQ==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Relations": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Transitions": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Api.Execution": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "K4wTvi9/vcvCVPpI/Jy1W/65r9zAiXMDHWlb+LQLjT//a1yp2hlN0PisZjGh+H2Wz1Hdyycbj99RYP6wl6jbUg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Api": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Identity": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Processes": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Storage": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Application": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "H8DhBMyVz+iyQePIpYaMQ0KTg6WkOSrluaCjueaXOr3ROkRwuOmgMGsZCeqLt6id4eXI3s+7M1PjwMRB14/v+g==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Api.Execution": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Infra": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Processes": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Relations": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Storage": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Transitions": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Cli": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "y1T3R1cDOHuC7BTGmzWZRxlMfImtK9wtgmAg4lboD/zvTW4QlyE+0HCGtkPIxWVLT/EXEOf+MIRWQiZvhOr54A==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Configuration": "0.1.0-eval.3fa9fad4",
++          "System.CommandLine": "2.0.5"
++        }
++      },
++      "Cohesive.Configuration": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "tDA5Jf9Fjn4f/E2g0teKVBnnOBL+Oo85Qtved2vGVA2UdoMH5790V0y1KdNlyX51FEO+I+U84NslsVkZ3UWjnw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Host": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "Gp31W/tdBqOcSsP8nbHfqk1cv/+ZNTe8nlAIGauG5AnmcyVdpyRfQ0IdRTF/W2lBsVtCbDa9rWE6ausbCmx4xw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Api.Execution": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Cli": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Configuration": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Processes": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Storage": "0.1.0-eval.3fa9fad4",
++          "System.CommandLine": "2.0.5"
++        }
++      },
++      "Cohesive.Identity": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "tni4Lme8NDvDwuZ+TqM1Ik+DHm8INyURFDS6vW0JzfQmrruxCImi1d8mAxpV2LAZOATDQrhRuKWi2maWXa8lCw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Relations": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Storage": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Transitions": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Infra": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "MKk3oVfKIftmDfpFvZ3j0fPEX2PxXrajqJfb7i5Wz4k4Byezib5Op82ycUavLs7LqYUpnqKl33sHGipk0Xq3fA==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Processes": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "XVjedeLJqdQRjl1iG9st8cnTfMzn1yieq3Q4zBqbltJtEDOYtb4TdK+hH1Z2BV4mJiMmNMFfRbsFfnowC+62JA==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Relations": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Transitions": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Relations": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "I9KOxV87OPdBbdjv0x+iJe1/awich/1WRe+FegTDkYbYcazqlsWnJD+0kWEF3hQRk0K/YoQug4Ef6ONA5iqFUg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Storage": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.storage.889c0c58",
++        "contentHash": "wg/O1yNQePD78S5DxHuGToFCYjogMQW3DKKk1RtoOsuFt2UMu6kVdiUPYuh94vK2hKy72dWZKIWd772snmTH9g==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Processes": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Relations": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Transitions": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Cohesive.Transitions": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.3fa9fad4",
++        "contentHash": "NLzoLe/nzjImn6pKVumxeqTkIH3TSbaihmIYI+0bD3kskA3JrD4oxZHXWPoIgPP8MSQsLcwyowEMWLH9SxfElg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Relations": "0.1.0-eval.3fa9fad4"
++        }
++      },
++      "Google.Protobuf": {
++        "type": "Transitive",
++        "resolved": "3.33.5",
++        "contentHash": "XEzLpCTosZb5I6eGSPn7rAES0VfkJkn3Cqydh0W39POdZwkdhPhOmAROTFJF9g0ardst4ulNXRm/q/iXwNu+Qw=="
++      },
++      "Grpc.Core.Api": {
++        "type": "Transitive",
++        "resolved": "2.80.0",
++        "contentHash": "i/8s+MOrYa6n7BmZ5bilcbHk+EMJDQHm2MKLhwGAT+urQqlZ6cpjvSivYvuULjebuX+UKieLYZbLRCmVQxFRkw=="
++      },
++      "Grpc.Net.Client": {
++        "type": "Transitive",
++        "resolved": "2.80.0",
++        "contentHash": "I1Aa24nTRMHqx0pmQfvthFsOpejquDjiJV6092KBqjw6EEr3wA9CMXlrdkoEgHartOiJrpKyZiQRl7n0NVlfBg==",
++        "dependencies": {
++          "Grpc.Net.Common": "2.80.0"
++        }
++      },
++      "Grpc.Net.Common": {
++        "type": "Transitive",
++        "resolved": "2.80.0",
++        "contentHash": "E2ERsx+9IXlry4yjBl8btx0XMIKzymGNSvX5jmBS/uSwYyYDoKIDcIREyLqFLvd8vcJdcoRlycpvn9YRXutFpQ==",
++        "dependencies": {
++          "Grpc.Core.Api": "2.80.0"
++        }
++      },
++      "Microsoft.Azure.DurableTask.AzureStorage": {
++        "type": "Transitive",
++        "resolved": "2.9.1",
++        "contentHash": "lfCjGsc6KRRnYC1NZNmdpDJyyNqO4VgnwpUG3qIIhZbAhdLdjwQiMGAIe2qdb6WTRgPlA6vMPfrT857YH83KiA==",
++        "dependencies": {
++          "Azure.Data.Tables": "12.11.0",
++          "Azure.Storage.Blobs": "12.27.0",
++          "Azure.Storage.Queues": "12.22.0",
++          "Microsoft.Azure.DurableTask.Core": "3.9.0",
++          "Microsoft.Bcl.AsyncInterfaces": "8.0.0",
++          "System.Linq.Async": "6.0.1"
++        }
++      },
++      "Microsoft.Azure.DurableTask.Core": {
++        "type": "Transitive",
++        "resolved": "3.9.0",
++        "contentHash": "wnB/MYS/qlYM87O1JMbIdhQW5qtFx4VEpVQ95l7D5NZSku9upjelHJ3jlmuhdIwpInMqVaPGcCd8E3fmmmgV5w==",
++        "dependencies": {
++          "Castle.Core": "5.2.1",
++          "Newtonsoft.Json": "13.0.1",
++          "System.Reactive.Compatibility": "4.4.1",
++          "System.Reactive.Core": "4.4.1"
++        }
++      },
++      "Microsoft.Bcl.AsyncInterfaces": {
++        "type": "Transitive",
++        "resolved": "10.0.3",
++        "contentHash": "TV62UsrJZPX6gbt3c4WrtXh7bmaDIcMqf9uft1cc4L6gJXOU07hDGEh+bFQh/L2Az0R1WVOkiT66lFqS6G2NmA=="
++      },
++      "Microsoft.DurableTask.Abstractions": {
++        "type": "Transitive",
++        "resolved": "1.25.0",
++        "contentHash": "vpIRvPSQ0jvtjsDGo7k84IWIRfXn1yMvLe1KpJzG8CoHRS2N1Mx+WaOGRhPcBmf1631GgEL9FKkRNQumSnEAkw==",
++        "dependencies": {
++          "Microsoft.Azure.DurableTask.Core": "3.9.0",
++          "Microsoft.Bcl.AsyncInterfaces": "9.0.1"
++        }
++      },
++      "Microsoft.DurableTask.Client": {
++        "type": "Transitive",
++        "resolved": "1.25.0",
++        "contentHash": "u+iQqStb+y1CGTCOPR7K0zp3QRF1qXCJx+GtI+AJP8Y5/ovimrkxWOe7Gq4GPr2oGtkSzQ5MLh8txuE86o4UQA==",
++        "dependencies": {
++          "Microsoft.DurableTask.Abstractions": "1.25.0"
++        }
++      },
++      "Microsoft.DurableTask.Client.Grpc": {
++        "type": "Transitive",
++        "resolved": "1.25.0",
++        "contentHash": "eor0bQZuafVMtQ0ypZWuWJsh3b2iI1y++b3D9KzcLmLd/XVxmlx2x5PBYnR19ZEJQgNW3CkbNbeYor3dNdGYeg==",
++        "dependencies": {
++          "Microsoft.DurableTask.Client": "1.25.0",
++          "Microsoft.DurableTask.Grpc": "1.25.0"
++        }
++      },
++      "Microsoft.DurableTask.Grpc": {
++        "type": "Transitive",
++        "resolved": "1.25.0",
++        "contentHash": "38+XB7btms8Ig9uLAWl5TQ20ohLa1AYKKh4OWVS+HKODBCqbfiPkdp8E+DbWxkGUvOBKgvo9sRjYGoOiIYfipQ==",
++        "dependencies": {
++          "Google.Protobuf": "3.33.5",
++          "Grpc.Net.Client": "2.80.0"
++        }
++      },
++      "Microsoft.DurableTask.Worker": {
++        "type": "Transitive",
++        "resolved": "1.25.0",
++        "contentHash": "+z6IjInPsREORXYKbYRaYzoESjeT+IpuHGjir4edKvDSdaFErW3zpN2b8PLXBiaEqflAVp/pL0N+7HG44ImOWg==",
++        "dependencies": {
++          "Microsoft.DurableTask.Abstractions": "1.25.0"
++        }
++      },
++      "Microsoft.DurableTask.Worker.Grpc": {
++        "type": "Transitive",
++        "resolved": "1.25.0",
++        "contentHash": "beweVPbC1IQnkVgy6a8UINlfV142eAJ/SssIB+DEZPQ8W/K+/TdFbAA54hADCBct+V4ZDruXjyo49nd+4LuKdg==",
++        "dependencies": {
++          "Google.Protobuf": "3.33.5",
++          "Grpc.Net.Client": "2.80.0",
++          "Microsoft.Azure.DurableTask.Core": "3.9.0",
++          "Microsoft.DurableTask.Abstractions": "1.25.0",
++          "Microsoft.DurableTask.Grpc": "1.25.0",
++          "Microsoft.DurableTask.Worker": "1.25.0"
++        }
++      },
++      "Microsoft.Extensions.AsyncState": {
++        "type": "Transitive",
++        "resolved": "10.0.0",
++        "contentHash": "jzC9xdHiJF3vtxbP4ySqiOXDDwk45FEU6xrYXwBOqJY8xVkO7w6vfVT1Zgjt/T/lHf3TDZzcZdCu57PP8s8bww==",
++        "dependencies": {
++          "Microsoft.Extensions.DependencyInjection.AutoActivation": "10.0.0"
++        }
++      },
++      "Microsoft.Extensions.Azure": {
++        "type": "Transitive",
++        "resolved": "1.13.1",
++        "contentHash": "AIP7ud1rcQTRfzgne5Jw0P+zjx8ojGawwRuBVrYWgA/a+TKW3CaoQK/sYUcrbxYSVv6FT8rSwTlMecC0MwEbOQ==",
++        "dependencies": {
++          "Azure.Core": "1.50.0",
++          "Azure.Identity": "1.17.1"
++        }
++      },
++      "Microsoft.Extensions.DependencyInjection.AutoActivation": {
++        "type": "Transitive",
++        "resolved": "10.0.0",
++        "contentHash": "5t17Z77ysTmEla9/xUiOJLYLc8/9OyzlZJRxjTaSyiCi0mEroR0PwldKZsfwFLUOMSaNP6vngptYFbw7stO0rw=="
++      },
++      "Microsoft.Identity.Client": {
++        "type": "Transitive",
++        "resolved": "4.83.1",
++        "contentHash": "jOLIrZ3cynoqHLLO1cXplFFabrhrMEYs/EuKHvmCyrOm1axqiVFT6nCSnHxk7w5+d2BeQfCdM12Yf/0X7OeS1g==",
++        "dependencies": {
++          "Microsoft.IdentityModel.Abstractions": "8.14.0"
++        }
++      },
++      "Microsoft.Identity.Client.Extensions.Msal": {
++        "type": "Transitive",
++        "resolved": "4.83.1",
++        "contentHash": "I3k4J4Hj4KbLEFanjeUzzDOVecukETaTgEkJ7h2pP/Yazs6SLp6TVUTo/Eo+ptPXMwvc+iX7rBFtMSUrA7R+Mg==",
++        "dependencies": {
++          "Microsoft.Identity.Client": "4.83.1",
++          "System.Security.Cryptography.ProtectedData": "4.5.0"
++        }
++      },
++      "Microsoft.IdentityModel.Abstractions": {
++        "type": "Transitive",
++        "resolved": "8.14.0",
++        "contentHash": "iwbCpSjD3ehfTwBhtSNEtKPK0ICun6ov7Ibx6ISNA9bfwIyzI2Siwyi9eJFCJBwxowK9xcA1mj+jBWiigeqgcQ=="
++      },
++      "Newtonsoft.Json": {
++        "type": "Transitive",
++        "resolved": "13.0.1",
++        "contentHash": "ppPFpBcvxdsfUonNcvITKqLl3bqxWbDCZIzDWHzjpdAHRFfZe0Dw9HmA0+za13IdyrgJwpkDTDA9fHaxOrt20A=="
++      },
++      "System.ClientModel": {
++        "type": "Transitive",
++        "resolved": "1.10.0",
++        "contentHash": "lBEWs54F5Y5pZ9hC+8z4S/X76957ex+DPk7WecRHlbIHtrPfbRMMlOgI3iDn4Jpb3bSxvBnKaaHoD59auFjlBA==",
++        "dependencies": {
++          "System.Memory.Data": "10.0.3"
++        }
++      },
++      "System.CommandLine": {
++        "type": "Transitive",
++        "resolved": "2.0.5",
++        "contentHash": "2XtWAPk1G6arpe3OCFNrYYuf6iIboznxs2elJSGgd8e0euou7LfGYFon6hBEfDWNtOLr0M3+oUVgy1a5EGa41A=="
++      },
++      "System.IO.Hashing": {
++        "type": "Transitive",
++        "resolved": "10.0.1",
++        "contentHash": "Dy6ULPb2S0GmNndjKrEIpfibNsc8+FTOoZnqygtFDuyun8vWboQbfMpQtKUXpgTxokR5E4zFHETpNnGfeWY6NA=="
++      },
++      "System.Linq.Async": {
++        "type": "Transitive",
++        "resolved": "6.0.1",
++        "contentHash": "0YhHcaroWpQ9UCot3Pizah7ryAzQhNvobLMSxeDIGmnXfkQn8u5owvpOH0K6EVB+z9L7u6Cc4W17Br/+jyttEQ==",
++        "dependencies": {
++          "Microsoft.Bcl.AsyncInterfaces": "6.0.0"
++        }
++      },
++      "System.Memory.Data": {
++        "type": "Transitive",
++        "resolved": "10.0.3",
++        "contentHash": "MaGhRfGunmrj/nHjtsi9XkhlYJ/ERGWrbA+BiSKNtGnAjc9XlG5EhAvak6VRcX5LYzPF6pBO8nJ613dTgzabig=="
++      },
++      "System.Reactive": {
++        "type": "Transitive",
++        "resolved": "4.4.1",
++        "contentHash": "iSTPeWR9HJhGoNV4WhVlvofuiTjpok1i4E3LPgMdbMqf3jKhFlT9HAlO32lb52NLppWC/4dZQFfUzTytvyXBmw=="
++      },
++      "System.Reactive.Compatibility": {
++        "type": "Transitive",
++        "resolved": "4.4.1",
++        "contentHash": "Ad2/TBOBV0/45pzccpbQj2vo3S85uipF/PfqkbQUnH0vOtBqrXd1eqWtky5YTXq/WIRU1HF62HFSOdXiNC+E4A==",
++        "dependencies": {
++          "System.Reactive.Core": "4.4.1",
++          "System.Reactive.Interfaces": "4.4.1",
++          "System.Reactive.Linq": "4.4.1",
++          "System.Reactive.PlatformServices": "4.4.1",
++          "System.Reactive.Providers": "4.4.1"
++        }
++      },
++      "System.Reactive.Core": {
++        "type": "Transitive",
++        "resolved": "4.4.1",
++        "contentHash": "YQHJOt8hZvwFelIIfs19t8Jhz5P6NS1ZZccbVUuE1LFyoFZjaUecdYIYykgXzpyj5Rl40XC3xkyuuhHRaAln2w==",
++        "dependencies": {
++          "System.Reactive": "4.4.1"
++        }
++      },
++      "System.Reactive.Interfaces": {
++        "type": "Transitive",
++        "resolved": "4.4.1",
++        "contentHash": "Pk++rL2lxe6yhBEzgc9eJWR57YxYxtAmcz9U0JdKyHEzTLqba3B7MhhYrpN2ToTPVRyJJzxMdPdLieIJvlsACg==",
++        "dependencies": {
++          "System.Reactive": "4.4.1"
++        }
++      },
++      "System.Reactive.Linq": {
++        "type": "Transitive",
++        "resolved": "4.4.1",
++        "contentHash": "wyOVuUyHmPV667REPwcZjFjOlRLX6qSGVcXMye0qUqBAWFB3bu1RO1XLGWZTnf0d67DQHV69kw7tAtTh+4EYyQ==",
++        "dependencies": {
++          "System.Reactive": "4.4.1"
++        }
++      },
++      "System.Reactive.PlatformServices": {
++        "type": "Transitive",
++        "resolved": "4.4.1",
++        "contentHash": "jVF40bEwEES1DpDxI8pRcVEkH/TztFCOSToMYIK6TNE5QojsQljfvZd6jaDG4jRZ9hkoMYyUbkeSDYG/1ldPDg==",
++        "dependencies": {
++          "System.Reactive": "4.4.1"
++        }
++      },
++      "System.Reactive.Providers": {
++        "type": "Transitive",
++        "resolved": "4.4.1",
++        "contentHash": "K9RDgMHsuceX8QTk5ALCgYpexA9qcMsIi4K97Eigqcz9hD6fa4Smrjy8F/m6YdVJZFsBGaZ3uwj+d0loAdMfbA==",
++        "dependencies": {
++          "System.Reactive": "4.4.1"
++        }
++      },
++      "System.Security.Cryptography.ProtectedData": {
++        "type": "Transitive",
++        "resolved": "4.5.0",
++        "contentHash": "wLBKzFnDCxP12VL9ANydSYhk59fC4cvOr9ypYQLPnAj48NQIhqnjdD2yhP8yEKyBJEjERWS9DisKL7rX5eU25Q=="
++      }
++    }
++  }
++}
+\ No newline at end of file
+--- a/src/Fulfillment.Application/Contracts.cs
++++ b/src/Fulfillment.Application/Contracts.cs
+@@ -20,5 +20,4 @@
+     Task<InventoryView?> GetInventory(string sku);
+     Task<OrderDetailsView?> GetDetails(string id);
+-    Task<Completion> Fulfill(string operationId, FulfillmentRequest request);
+     void MapSubmit(WebApplication app);
+ }
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -2,9 +2,5 @@
+ using Cohesive.Adapters.Postgres.Services;
+ using Cohesive.Adapters.Sql;
+-using Cohesive.Adapters.AspNet;
+ using Cohesive.Adapters.AspNet.Entities;
+-using Cohesive.Api;
+-using Cohesive.Api.Execution.Services;
+-using Cohesive.Execution;
+ using Cohesive.Prelude;
+ using Cohesive.Model;
+@@ -23,5 +19,4 @@
+     IEntityRepository<Reservation> reservations = null!;
+     PostgresQueryReader<string, OrderDetails?> details = null!;
+-    HostedServiceProcess<FulfillOrder, FulfillmentResult> hosted = null!;
+     static OperationContext Context() => OperationContext.Create().WithIdentityContext(FulfillmentDemoIdentity.Context);
+
+@@ -54,11 +49,10 @@
+         // Adapter decoded-row limits must not reject an otherwise allowed response.
+         details = persistence.Query(new FulfillmentQueries(domain).OrderDetails, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
+-        var process = new FulfillmentProcess(domain);
+-        hosted = Service.Define(new("fulfillment"), new("1"), process.Provenance)
+-            .Use(new ServiceDependencies().Process(process))
+-            .Operation("fulfill").Require(new("fulfillment.write")).Run(process.Definition).ExecuteEphemerally(TimeSpan.FromSeconds(15))
+-            .Bind(process.Definition, RepositoryBindings.Resolve(orders, inventory, reservations))
+-            .Build("fulfillment", new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)));
+     }
++
++    internal FulfillmentProcess CreateProcess() => new(domain);
++
++    internal Func<ValueContract, IEntityRepository> ResolveProcessRepository() =>
++        RepositoryBindings.Resolve(orders, inventory, reservations);
+     public async Task Seed(SeedData data)
+     {
+@@ -101,25 +95,3 @@
+                 .NotRejected(SubmissionOutcome.Submitted)));
+     }
+-    public async Task<Completion> Fulfill(string operationId, FulfillmentRequest request)
+-    {
+-        var result = await hosted.Runtime.ExecuteProcessAsync(Context(), "fulfill", new(new(operationId), new("attempt/1")),
+-            ObservationValue.FromObject(new FulfillOrder(request.OrderId, request.Sku, request.Quantity)));
+-        if (result.Kind != ApiResultKind.Success) throw new InvalidOperationException("Process execution did not succeed.");
+-        return ProcessCompletion.Read(result.Outcome?.Decision.State.Terminal);
+-    }
+ }
+-
+-public static class HostSetup
+-{
+-    public static void Configure(IServiceCollection services)
+-    {
+-        services.AddAuthorization();
+-        services.AddRequestOperationContext();
+-        services.AddFixedRequestIdentity(FulfillmentDemoIdentity.Context);
+-    }
+-    public static void Configure(WebApplication app)
+-    {
+-        app.UseRequestOperationContext();
+-        app.UseAuthorization();
+-    }
+-}
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -246,5 +246,5 @@
+ /// <summary>Canonical multi-entity sequence. This syntax is compiled into Process IR, never executed as C#.</summary>
+ /// <param name="domain">Entity and transition authority used by the process.</param>
+-[Process(id: "fulfillment/submit", revision: "7")]
++[Process(id: "fulfillment/submit", revision: "8", recovery: ProcessRecoveryPolicy.ContinueAttempt)]
+ public sealed partial class FulfillmentProcess(FulfillmentDomain domain) : ProcessModel<FulfillOrder, FulfillmentResult>
+ {
+@@ -264,6 +264,5 @@
+             return new FulfillmentResult(FulfillmentStatus.Rejected, FulfillmentOutcome.ReservationConflict);
+         }
+-        var stock = await process.PointRead(domain.Inventory, input.Sku,
+-            policy: new ProcessReadPolicy(timeout: TimeSpan.FromSeconds(2)));
++        var stock = await process.PointRead(domain.Inventory, input.Sku);
+         if (stock.Entity == null)
+             return new FulfillmentResult(FulfillmentStatus.Rejected, FulfillmentOutcome.InventoryMissing);
+--- /dev/null
++++ b/src/Fulfillment.Application/FulfillmentProcessApi.cs
+@@ -0,0 +1,57 @@
++using Cohesive.Adapters.AspNet.Services;
++using Cohesive.Adapters.DurableTask;
++using Cohesive.Api.Execution.Services;
++using Cohesive.Model;
++using Microsoft.DurableTask.Client.AzureManaged;
++using Microsoft.DurableTask.Worker;
++using Microsoft.DurableTask.Worker.AzureManaged;
++
++namespace Fulfillment.Application;
++
++internal static class FulfillmentProcessApi
++{
++    public static void AddWorker(IServiceCollection services, string scheduler) =>
++        services.AddCohesiveDurableTaskServices(
++            client => client.UseDurableTaskScheduler(scheduler),
++            worker =>
++            {
++                worker.UseDurableTaskScheduler(scheduler);
++                // A single worker executes one activity at a time. In particular, stock
++                // decisions and their conditional writes cannot race on the same SKU.
++                worker.Configure(options => options.Concurrency.MaximumConcurrentActivityWorkItems = 1);
++            },
++            maximumRetainedInstances: 1000);
++
++    public static void Map(WebApplication app, FulfillmentBackend backend)
++    {
++        var process = backend.CreateProcess();
++        var service = Service.Define(new("fulfillment"), new("1"), process.Provenance)
++            .Use(new ServiceDependencies().Process(process))
++            .Operation("fulfill").Require(new(HostSetup.WritePermission)).Run(process.Definition).ReturnAfterDurableAdmission()
++            .Operation("result").Require(new(HostSetup.ReadPermission)).ReadResultOf(process.Definition);
++
++        var failed = new ErrorResponse("ExecutionFailed");
++        var responses = AcceptedProcessResponses.Receipt(location => new Admission(location.ResultToken, location.ResultLocation))
++            .InvalidRequest(400, new ErrorResponse("InvalidRequest"))
++            .IdentityConflict(409, new ErrorResponse("RequestIdentityConflict"))
++            .AtCapacity(503).QuotaPolicyMismatch(503).Pending(202).Missing(404)
++            .ExecutionFailed(500, failed).EngineFailed(500, failed)
++            .InfrastructureError(503, new ErrorResponse("SchedulerUnavailable"));
++        var api = service.AcceptedApi<FulfillmentRequest, Completion, Admission>(
++            "fulfill", "result", "/fulfillment", "/fulfillment/results/{instanceId}", responses);
++        var prepared = service.PrepareProcess(process.Definition, backend.ResolveProcessRepository());
++        var provider = app.Services.GetRequiredService<DurableTaskServiceProcessProvider>();
++        var runtime = provider.Bind(prepared, api.Declaration, "fulfillment",
++            new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)));
++
++        app.MapServiceAcceptedProcess(api, runtime, (_, request) =>
++        {
++            if (string.IsNullOrWhiteSpace(request.RequestId) || string.IsNullOrWhiteSpace(request.OrderId)
++                || string.IsNullOrWhiteSpace(request.Sku))
++                throw new BadHttpRequestException("Request ID, order ID and SKU are required.");
++
++            return AcceptedProcessIntent.FromRequestId(request.RequestId,
++                ObservationValue.FromObject(new FulfillOrder(request.OrderId, request.Sku, request.Quantity)));
++        }, ProcessCompletion.Read);
++    }
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/HostSetup.cs
+@@ -0,0 +1,52 @@
++using Cohesive.Adapters.AspNet;
++using Cohesive.Identity;
++using Cohesive.Prelude;
++using Microsoft.AspNetCore.Authorization;
++using Microsoft.AspNetCore.Authorization.Policy;
++
++namespace Fulfillment.Application;
++
++internal static class HostSetup
++{
++    public const string WritePermission = "fulfillment.write";
++    public const string ReadPermission = "fulfillment.read";
++
++    public static void Configure(IServiceCollection services)
++    {
++        services.AddRequestOperationContext();
++        services.AddFixedRequestIdentity(FulfillmentDemoIdentity.Context);
++        services.AddCohesiveAuthorization()
++            .AddPolicy(WritePermission, policy => policy.RequireAssertion(context => HasPermission(context, WritePermission)))
++            .AddPolicy(ReadPermission, policy => policy.RequireAssertion(context => HasPermission(context, ReadPermission)));
++        services.AddSingleton<IAuthorizationMiddlewareResultHandler, PermissionResultHandler>();
++    }
++
++    public static void Configure(WebApplication app)
++    {
++        app.UseRequestOperationContext();
++        app.UseAuthorization();
++    }
++
++    static bool HasPermission(AuthorizationHandlerContext context, string permission)
++    {
++        if (context.User.Identities.Any(identity => identity.IsAuthenticated))
++            return context.User.HasClaim("permission", permission);
++
++        if (context.Resource is not HttpContext http) return false;
++        var accessor = http.RequestServices.GetRequiredService<IOperationContextAccessor>();
++        return accessor.TryGetCurrent(out var operation)
++            && operation is not null
++            && operation.GetIdentityContextOrDefault() == FulfillmentDemoIdentity.Context;
++    }
++
++    sealed class PermissionResultHandler : IAuthorizationMiddlewareResultHandler
++    {
++        public Task HandleAsync(RequestDelegate next, HttpContext http, AuthorizationPolicy policy,
++            PolicyAuthorizationResult result)
++        {
++            if (result.Succeeded) return next(http);
++            http.Response.StatusCode = StatusCodes.Status403Forbidden;
++            return Task.CompletedTask;
++        }
++    }
++}
+--- a/src/Fulfillment.Application/OperationQueue.cs
++++ /dev/null
+@@ -1,74 +0,0 @@
+-using System.Threading.Channels;
+-
+-namespace Fulfillment.Application;
+-
+-// Admission and completed results live only for this host lifetime. Execution is
+-// bounded and owned by the host; a client disconnect does not cancel admitted work.
+-public sealed class OperationQueue(IFulfillmentBackend backend, ILogger<OperationQueue> logger) : BackgroundService
+-{
+-    sealed class Entry(FulfillmentRequest request, Admission admission)
+-    {
+-        public FulfillmentRequest Request { get; } = request;
+-        public Admission Admission { get; } = admission;
+-        public Completion? Result { get; set; }
+-        public bool Failed { get; set; }
+-    }
+-    readonly object gate = new();
+-    readonly Dictionary<string, Entry> requests = new(StringComparer.Ordinal);
+-    readonly Dictionary<string, Entry> operations = new(StringComparer.Ordinal);
+-    readonly Channel<Entry> work = Channel.CreateBounded<Entry>(new BoundedChannelOptions(1000)
+-        { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
+-
+-    public IResult Admit(FulfillmentRequest request)
+-    {
+-        if (string.IsNullOrWhiteSpace(request.RequestId) || string.IsNullOrWhiteSpace(request.OrderId)
+-            || string.IsNullOrWhiteSpace(request.Sku)) return Results.BadRequest(new ErrorResponse("InvalidRequest"));
+-        lock (gate)
+-        {
+-            if (requests.TryGetValue(request.RequestId, out var previous))
+-                return previous.Request == request ? Results.Json(previous.Admission, statusCode: 202)
+-                    : Results.Conflict(new ErrorResponse("RequestIdentityConflict"));
+-            // Retain every admitted identity until shutdown; do not evict replay evidence.
+-            if (requests.Count >= 1000) return Results.StatusCode(503);
+-            var id = Guid.NewGuid().ToString("N");
+-            var entry = new Entry(request, new Admission(id, $"/fulfillment/results/{id}"));
+-            requests.Add(request.RequestId, entry);
+-            operations.Add(id, entry);
+-            if (!work.Writer.TryWrite(entry))
+-            {
+-                requests.Remove(request.RequestId); operations.Remove(id);
+-                return Results.StatusCode(503);
+-            }
+-            return Results.Json(entry.Admission, statusCode: 202);
+-        }
+-    }
+-    public IResult Result(string id)
+-    {
+-        lock (gate)
+-        {
+-            if (!operations.TryGetValue(id, out var entry)) return Results.NotFound();
+-            if (entry.Failed) return Results.Json(new ErrorResponse("ExecutionFailed"), statusCode: 500);
+-            return entry.Result is { } result ? Results.Ok(result) : Results.StatusCode(202);
+-        }
+-    }
+-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+-    {
+-        try
+-        {
+-            await foreach (var entry in work.Reader.ReadAllAsync(stoppingToken))
+-            {
+-                try
+-                {
+-                    var result = await backend.Fulfill(entry.Admission.OperationId, entry.Request);
+-                    lock (gate) entry.Result = result;
+-                }
+-                catch (Exception ex)
+-                {
+-                    logger.LogError(ex, "Fulfillment execution failed: {OperationId}", entry.Admission.OperationId);
+-                    lock (gate) entry.Failed = true;
+-                }
+-            }
+-        }
+-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+-    }
+-}
+--- a/src/Fulfillment.Application/ProcessCompletion.cs
++++ b/src/Fulfillment.Application/ProcessCompletion.cs
+@@ -6,7 +6,7 @@
+ public static class ProcessCompletion
+ {
+-    public static Completion Read(ExecutionTerminalOutcome? terminal)
++    public static Completion Read(PortableValue result)
+     {
+-        var output = terminal?.Detail?.Value?.Value
++        var output = result.Value
+             ?? throw new InvalidOperationException("Process returned no public result.");
+         return new(output.GetProperty("Status").GetRequiredString(), output.GetProperty("Outcome").GetRequiredString());
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -18,12 +18,19 @@
+         });
+         builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
+-        builder.Services.AddSingleton<IFulfillmentBackend, FulfillmentBackend>();
+-        builder.Services.AddSingleton<OperationQueue>();
+-        builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
++        builder.Services.AddSingleton<FulfillmentBackend>();
++        builder.Services.AddSingleton<IFulfillmentBackend>(services => services.GetRequiredService<FulfillmentBackend>());
+         HostSetup.Configure(builder.Services);
++        var seedFile = builder.Configuration["seed"];
++        var migrate = builder.Configuration.GetValue<bool>("migrate");
++        if (seedFile is null && !migrate)
++        {
++            var scheduler = builder.Configuration.GetConnectionString("Scheduler")
++                ?? throw new InvalidOperationException("Set ConnectionStrings__Scheduler to the Durable Task scheduler.");
++            FulfillmentProcessApi.AddWorker(builder.Services, scheduler);
++        }
+         configureHost?.Invoke(builder.Services);
+-        var app = builder.Build();
++        await using var app = builder.Build();
+         await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
+-        if (builder.Configuration["seed"] is { } seedFile)
++        if (seedFile is not null)
+         {
+             if (Environment.GetEnvironmentVariable("FULFILLMENT_SETUP") != "1")
+@@ -34,10 +41,8 @@
+             data.Validate();
+             await app.Services.GetRequiredService<IFulfillmentBackend>().Seed(data);
+-            await app.DisposeAsync();
+             return;
+         }
++        if (migrate) return;
+         HostSetup.Configure(app);
+-        // The local fixture has one host-provided identity/scope. It exposes no seed,
+-        // reset or arbitrary SQL route, and never derives identity from request JSON.
+         app.MapPost("/orders", async (IFulfillmentBackend backend) =>
+         {
+@@ -55,6 +60,5 @@
+                 ? ReadResults.Reply(details.Reservations.Select(r => new AvailabilityView(r.Id, r.Sku, r.Quantity, r.AvailableStock)).ToArray(), details.Reservations.Count)
+                 : Results.NotFound());
+-        app.MapPost("/fulfillment", (FulfillmentRequest request, OperationQueue queue) => queue.Admit(request));
+-        app.MapGet("/fulfillment/results/{operationId}", (string operationId, OperationQueue queue) => queue.Result(operationId));
++        FulfillmentProcessApi.Map(app, app.Services.GetRequiredService<FulfillmentBackend>());
+         app.Services.GetRequiredService<IFulfillmentBackend>().MapSubmit(app);
+         await app.RunAsync();
+--- a/src/Fulfillment.Application/RepositoryBindings.cs
++++ b/src/Fulfillment.Application/RepositoryBindings.cs
+@@ -6,6 +6,5 @@
+ namespace Fulfillment.Application;
+
+-// The pinned SDK exposes this lookup only inside Bind. Share the same exact-contract
+-// lookup and diagnostic codes between our ephemeral binding and durable preparation.
++// Resolve the canonical observation contracts required by durable process preparation.
+ public static class RepositoryBindings
+ {
+--- /dev/null
++++ b/tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj
+@@ -0,0 +1,9 @@
++<Project Sdk="Microsoft.NET.Sdk">
++  <PropertyGroup>
++    <OutputType>Exe</OutputType>
++  </PropertyGroup>
++  <ItemGroup>
++    <FrameworkReference Include="Microsoft.AspNetCore.App" />
++    <PackageReference Include="Npgsql" Version="[10.0.3]" />
++  </ItemGroup>
++</Project>
+--- /dev/null
++++ b/tests/Fulfillment.RecoveryTests/Program.cs
+@@ -0,0 +1,466 @@
++using System.Collections.Concurrent;
++using System.Diagnostics;
++using System.Net;
++using System.Net.Http.Json;
++using System.Text.Json;
++using Npgsql;
++
++if (args is not [var application] || !Path.IsPathFullyQualified(application) || !File.Exists(application))
++{
++    Console.Error.WriteLine("Pass the absolute path to the built Fulfillment.Application.dll.");
++    return 1;
++}
++
++using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(280));
++try
++{
++    var orders = Environment.GetEnvironmentVariable("ConnectionStrings__Orders")
++        ?? throw new InvalidOperationException("Set ConnectionStrings__Orders to a fresh database.");
++    if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ConnectionStrings__Scheduler")))
++        throw new InvalidOperationException("Set ConnectionStrings__Scheduler to a fresh Durable Task hub.");
++
++    await using var database = NpgsqlDataSource.Create(orders);
++    await using var suite = new RecoverySuite(application, database, deadline.Token);
++    await suite.Run();
++    Console.WriteLine("Fulfillment recovery assertions passed.");
++    return 0;
++}
++catch (Exception failure)
++{
++    Console.Error.WriteLine(failure);
++    return 1;
++}
++
++sealed class RecoverySuite(string application, NpgsqlDataSource database, CancellationToken deadline) : IAsyncDisposable
++{
++    readonly string prefix = $"recovery-{Guid.NewGuid():N}";
++    readonly List<Retained> retained = [];
++    ApplicationProcess? host;
++    HttpClient Http => host!.Http;
++
++    public async Task Run()
++    {
++        var recover = Request("recover", "reserve", 4);
++        var scarce = Enumerable.Range(1, 6).Select(index => Request($"scarce-{index}", "scarce", 2)).ToArray();
++        var compensate = Request("compensate", "release", 3);
++        var fail = Request("fail", "physical-failure", 1);
++        var later = Request("later", "physical-failure", 1);
++        await Seed(recover, scarce, compensate, fail, later);
++        await Start(deadline);
++
++        await RecoverCommittedDebit(recover);
++        await RecoverConcurrentAdmissions(scarce);
++        await RecoverCompensation(compensate);
++        await RetainFailure(fail, later);
++
++        Console.WriteLine("Replacing host after terminal completion.");
++        await Kill();
++        using var restart = RecoveryDeadline();
++        await Start(restart.Token);
++        foreach (var entry in retained)
++            Check(await Poll(entry.Receipt, restart.Token) == entry.Result, $"Retained result changed for {entry.Intent.RequestId}.");
++
++        await AssertSubmitted(recover, 15, restart.Token);
++        await AssertScarceStock(scarce, restart.Token);
++        await AssertOrder(compensate, "Submitted", 0, restart.Token);
++        Check(await Stock(compensate.Sku, restart.Token) == 9, "Compensation changed after restart.");
++        await AssertOrder(fail, "Draft", 0, restart.Token);
++        await AssertSubmitted(later, 24679, restart.Token);
++
++        // Verify terminal values before sending any replay. A replay must not be
++        // what makes an interrupted process runnable.
++        foreach (var entry in retained)
++        {
++            Check(await Admit(entry.Intent, restart.Token) == entry.Receipt, $"Receipt changed for {entry.Intent.RequestId}.");
++            using var conflict = await Http.PostAsJsonAsync("/fulfillment",
++                entry.Intent with { Quantity = entry.Intent.Quantity + 1 }, restart.Token);
++            await Expect(conflict, HttpStatusCode.Conflict, restart.Token);
++            Check(await conflict.Content.ReadFromJsonAsync<Error>(restart.Token) == new Error("RequestIdentityConflict"),
++                "Conflict body changed.");
++        }
++        passed = true;
++    }
++
++    async Task RecoverCommittedDebit(Intent intent)
++    {
++        Console.WriteLine("Killing host after a committed stock debit with submission blocked.");
++        var receipt = await WithLockedRow("""
++            SELECT 1 FROM cohesive_orders WHERE partition_key = 'local' AND order_id = $1 FOR NO KEY UPDATE
++            """, intent.OrderId, async () =>
++        {
++            var copies = await Task.WhenAll(Admit(intent, deadline), Admit(intent, deadline));
++            Check(copies[0] == copies[1], "Concurrent duplicates got different receipts.");
++            await WaitForStock(intent.Sku, 15);
++            await AssertPending(copies[0]);
++            await AssertOrder(intent, "Draft", 0, deadline);
++            await Kill();
++            return copies[0];
++        });
++
++        using var restart = RecoveryDeadline();
++        await Start(restart.Token);
++        await Retain(intent, receipt, Result.Submitted, restart.Token);
++        await AssertSubmitted(intent, 15, restart.Token);
++    }
++
++    async Task RecoverConcurrentAdmissions(Intent[] intents)
++    {
++        Console.WriteLine("Killing host after six concurrent admissions with stock writes blocked.");
++        var receipts = await WithLockedRow("""
++            SELECT 1 FROM cohesive_inventory WHERE partition_key = 'local' AND sku = $1 FOR NO KEY UPDATE
++            """, intents[0].Sku, async () =>
++        {
++            var admitted = await Task.WhenAll(intents.Select(intent => Admit(intent, deadline)));
++            Check(admitted.Distinct().Count() == intents.Length, "Independent requests shared a receipt.");
++            foreach (var receipt in admitted) await AssertPending(receipt);
++            Check(await Stock(intents[0].Sku, deadline) == 7, "Stock changed while the test held its row lock.");
++            await Kill();
++            return admitted;
++        });
++
++        using var restart = RecoveryDeadline();
++        await Start(restart.Token);
++        for (var index = 0; index < intents.Length; index++)
++        {
++            var result = await Poll(receipts[index], restart.Token);
++            Check(result == Result.Submitted || result == Result.InsufficientStock, $"Unexpected scarce-stock result {result}.");
++            retained.Add(new(intents[index], receipts[index], result));
++        }
++        await AssertScarceStock(intents, restart.Token);
++    }
++
++    async Task RecoverCompensation(Intent intent)
++    {
++        Console.WriteLine("Killing host with a committed stock debit on an already submitted order.");
++        var receipt = await WithLockedRow("""
++            SELECT 1 FROM cohesive_orders WHERE partition_key = 'local' AND order_id = $1 FOR NO KEY UPDATE
++            """, intent.OrderId, async () =>
++        {
++            var admitted = await Admit(intent, deadline);
++            await WaitForStock(intent.Sku, 6);
++            await AssertPending(admitted);
++            await Kill();
++            return admitted;
++        });
++
++        using var restart = RecoveryDeadline();
++        await Start(restart.Token);
++        await Retain(intent, receipt, Result.OrderRejected, restart.Token);
++        Check(await Stock(intent.Sku, restart.Token) == 9, "Rejected submission did not compensate exactly once.");
++        await AssertOrder(intent, "Submitted", 0, restart.Token);
++    }
++
++    async Task RetainFailure(Intent intent, Intent later)
++    {
++        Console.WriteLine("Checking a physical reserve failure and a subsequent order.");
++        // This test-owned PostgreSQL constraint fails one debit before commit.
++        // It exercises the ordinary application and worker against a database error.
++        const string constraint = "fulfillment_recovery_test_no_debit";
++        await Execute($"ALTER TABLE cohesive_inventory ADD CONSTRAINT {constraint} " +
++            $"CHECK (sku <> '{intent.Sku}' OR available <> 24679)", deadline);
++        try
++        {
++            var receipt = await Admit(intent, deadline);
++            await Retain(intent, receipt, Result.ExecutionFailed, deadline);
++            Check(await Stock(intent.Sku, deadline) == 24680, "A failed reserve changed stock.");
++            await AssertOrder(intent, "Draft", 0, deadline);
++        }
++        finally
++        {
++            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
++            await Execute($"ALTER TABLE cohesive_inventory DROP CONSTRAINT {constraint}", cleanup.Token);
++        }
++
++        var laterReceipt = await Admit(later, deadline);
++        await Retain(later, laterReceipt, Result.Submitted, deadline);
++        await AssertSubmitted(later, 24679, deadline);
++    }
++
++    async Task Seed(Intent recover, Intent[] scarce, Intent compensate, Intent fail, Intent later)
++    {
++        var path = Path.GetTempFileName();
++        try
++        {
++            var data = new
++            {
++                orders = new[] { recover, compensate, fail, later }.Concat(scarce)
++                    .Select(intent => new { id = intent.OrderId, status = intent == compensate ? "Submitted" : "Draft" }),
++                inventory = new[]
++                {
++                    new { sku = recover.Sku, available = 19 },
++                    new { sku = scarce[0].Sku, available = 7 },
++                    new { sku = compensate.Sku, available = 9 },
++                    new { sku = fail.Sku, available = 24680 }
++                },
++                reservations = Array.Empty<object>()
++            };
++            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(data), deadline);
++            await ApplicationProcess.Seed(application, path, deadline);
++        }
++        finally
++        {
++            File.Delete(path);
++        }
++    }
++
++    async Task<T> WithLockedRow<T>(string sql, string key, Func<Task<T>> run)
++    {
++        await using var connection = await database.OpenConnectionAsync(deadline);
++        await using var transaction = await connection.BeginTransactionAsync(deadline);
++        await using var command = new NpgsqlCommand(sql, connection, transaction);
++        command.Parameters.AddWithValue(key);
++        Check(await command.ExecuteScalarAsync(deadline) is 1, $"Missing seed row {key}.");
++        return await run();
++    }
++
++    async Task Execute(string sql, CancellationToken token)
++    {
++        await using var command = database.CreateCommand(sql);
++        await command.ExecuteNonQueryAsync(token);
++    }
++
++    async Task Start(CancellationToken token) => host = await ApplicationProcess.Start(application, token);
++
++    async Task Kill()
++    {
++        await host!.DisposeAsync();
++        host = null;
++    }
++
++    public async ValueTask DisposeAsync()
++    {
++        if (host is not null)
++        {
++            if (deadline.IsCancellationRequested || !passed)
++                host.PrintLog();
++            await host.DisposeAsync();
++        }
++    }
++
++    bool passed;
++
++    Intent Request(string name, string sku, int quantity) =>
++        new($"{prefix}/{name}", $"{prefix}-{name}", $"{prefix}-{sku}", quantity);
++
++    CancellationTokenSource RecoveryDeadline()
++    {
++        var restart = CancellationTokenSource.CreateLinkedTokenSource(deadline);
++        restart.CancelAfter(TimeSpan.FromSeconds(120));
++        return restart;
++    }
++
++    async Task<Receipt> Admit(Intent intent, CancellationToken token)
++    {
++        using var response = await Http.PostAsJsonAsync("/fulfillment", intent, token);
++        await Expect(response, HttpStatusCode.Accepted, token);
++        var receipt = await response.Content.ReadFromJsonAsync<Receipt>(token)
++            ?? throw new InvalidOperationException("Expected an admission receipt.");
++        Check(!string.IsNullOrEmpty(receipt.OperationId) && receipt.ResultUrl == $"/fulfillment/results/{receipt.OperationId}",
++            "Admission has an invalid result URL.");
++        return receipt;
++    }
++
++    async Task AssertPending(Receipt receipt)
++    {
++        using var response = await Http.GetAsync(receipt.ResultUrl, deadline);
++        await Expect(response, HttpStatusCode.Accepted, deadline);
++    }
++
++    async Task Retain(Intent intent, Receipt receipt, Result expected, CancellationToken token)
++    {
++        var result = await Poll(receipt, token);
++        Check(result == expected, $"Expected {expected}, got {result} for {intent.RequestId}.");
++        retained.Add(new(intent, receipt, result));
++    }
++
++    async Task<Result> Poll(Receipt receipt, CancellationToken token)
++    {
++        while (true)
++        {
++            using var response = await Http.GetAsync(receipt.ResultUrl, token);
++            if (response.StatusCode == HttpStatusCode.Accepted)
++            {
++                await Task.Delay(100, token);
++                continue;
++            }
++            if (response.StatusCode == HttpStatusCode.InternalServerError)
++            {
++                var error = await response.Content.ReadFromJsonAsync<Error>(token);
++                Check(error == new Error("ExecutionFailed"), $"Unexpected execution error: {error}.");
++                return Result.ExecutionFailed;
++            }
++
++            await Expect(response, HttpStatusCode.OK, token);
++            var result = await response.Content.ReadFromJsonAsync<Completion>(token);
++            return new(HttpStatusCode.OK, result);
++        }
++    }
++
++    async Task AssertScarceStock(Intent[] intents, CancellationToken token)
++    {
++        var outcomes = retained.Where(entry => intents.Contains(entry.Intent)).ToArray();
++        Check(outcomes.Count(entry => entry.Result == Result.Submitted) == 3, "Expected three successful reservations.");
++        Check(outcomes.Count(entry => entry.Result == Result.InsufficientStock) == 3, "Expected three scarce-stock rejections.");
++        Check(await Stock(intents[0].Sku, token) == 1, "Shared stock was debited incorrectly.");
++        foreach (var entry in outcomes)
++        {
++            if (entry.Result == Result.Submitted) await AssertSubmitted(entry.Intent, 1, token);
++            else await AssertOrder(entry.Intent, "Draft", 0, token);
++        }
++    }
++
++    async Task AssertSubmitted(Intent intent, int available, CancellationToken token)
++    {
++        var order = await AssertOrder(intent, "Submitted", 1, token);
++        Check(order.Reservations[0] == new Reservation(intent.OrderId, intent.Sku, intent.Quantity, available),
++            $"Wrong reservation for {intent.OrderId}.");
++        Check(await Stock(intent.Sku, token) == available, $"Wrong inventory balance for {intent.Sku}.");
++    }
++
++    async Task<Order> AssertOrder(Intent intent, string status, int reservations, CancellationToken token)
++    {
++        var order = await Http.GetFromJsonAsync<Order>($"/orders/{intent.OrderId}/details", token)
++            ?? throw new InvalidOperationException($"No details for {intent.OrderId}.");
++        Check(order.Id == intent.OrderId && order.Status == status && order.Reservations.Length == reservations,
++            $"Expected {intent.OrderId} to be {status} with {reservations} reservations.");
++        return order;
++    }
++
++    async Task<int> Stock(string sku, CancellationToken token) =>
++        (await Http.GetFromJsonAsync<Inventory>($"/inventory/{sku}", token))!.Available;
++
++    async Task WaitForStock(string sku, int available)
++    {
++        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(deadline);
++        timeout.CancelAfter(TimeSpan.FromSeconds(15));
++        while (await Stock(sku, timeout.Token) != available)
++            await Task.Delay(50, timeout.Token);
++    }
++
++    static async Task Expect(HttpResponseMessage response, HttpStatusCode expected, CancellationToken token)
++    {
++        if (response.StatusCode != expected)
++            throw new InvalidOperationException($"Expected {(int)expected} from {response.RequestMessage}, " +
++                $"got {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync(token)}");
++    }
++
++    static void Check(bool condition, string message)
++    {
++        if (!condition) throw new InvalidOperationException(message);
++    }
++
++    sealed record Intent(string RequestId, string OrderId, string Sku, int Quantity);
++    sealed record Receipt(string OperationId, string ResultUrl);
++    sealed record Error(string Code);
++    sealed record Completion(string Status, string Outcome);
++    sealed record Retained(Intent Intent, Receipt Receipt, Result Result);
++    sealed record Order(string Id, string Status, Reservation[] Reservations);
++    sealed record Reservation(string Id, string Sku, int Quantity, int AvailableStock);
++    sealed record Inventory(int Available);
++    sealed record Result(HttpStatusCode Status, Completion? Completion)
++    {
++        public static Result Submitted { get; } = new(HttpStatusCode.OK, new("Submitted", "ReservedAndSubmitted"));
++        public static Result InsufficientStock { get; } = new(HttpStatusCode.OK, new("Rejected", "InsufficientStock"));
++        public static Result OrderRejected { get; } = new(HttpStatusCode.OK, new("Rejected", "OrderRejected"));
++        public static Result ExecutionFailed { get; } = new(HttpStatusCode.InternalServerError, null);
++    }
++}
++
++sealed class ApplicationProcess : IAsyncDisposable
++{
++    readonly Process process;
++    readonly ConcurrentQueue<string> log = new();
++    readonly TaskCompletionSource<Uri> listening = new(TaskCreationOptions.RunContinuationsAsynchronously);
++    readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(30) };
++    public HttpClient Http => http;
++
++    ApplicationProcess(string application, string? seed)
++    {
++        var info = new ProcessStartInfo("dotnet")
++        {
++            UseShellExecute = false,
++            RedirectStandardOutput = true,
++            RedirectStandardError = true
++        };
++        info.ArgumentList.Add(application);
++        info.Environment["Logging__LogLevel__Default"] = "Warning";
++        info.Environment["Logging__LogLevel__Microsoft.Hosting.Lifetime"] = "Information";
++        if (seed is not null)
++        {
++            info.Environment["FULFILLMENT_SETUP"] = "1";
++            info.ArgumentList.Add("--seed");
++            info.ArgumentList.Add(seed);
++        }
++        else
++        {
++            info.ArgumentList.Add("--urls");
++            info.ArgumentList.Add("http://127.0.0.1:0");
++        }
++
++        process = new Process { StartInfo = info };
++        process.OutputDataReceived += (_, line) => Record(line.Data);
++        process.ErrorDataReceived += (_, line) => Record(line.Data);
++        process.Start();
++        process.BeginOutputReadLine();
++        process.BeginErrorReadLine();
++    }
++
++    public static async Task Seed(string application, string seed, CancellationToken token)
++    {
++        await using var child = new ApplicationProcess(application, seed);
++        await child.process.WaitForExitAsync(token);
++        if (child.process.ExitCode != 0)
++        {
++            child.PrintLog();
++            throw new InvalidOperationException($"Application seed exited with code {child.process.ExitCode}.");
++        }
++    }
++
++    public static async Task<ApplicationProcess> Start(string application, CancellationToken token)
++    {
++        var child = new ApplicationProcess(application, seed: null);
++        try
++        {
++            using var startup = CancellationTokenSource.CreateLinkedTokenSource(token);
++            startup.CancelAfter(TimeSpan.FromSeconds(20));
++            var exit = child.process.WaitForExitAsync(startup.Token);
++            if (await Task.WhenAny(child.listening.Task, exit) == exit && child.process.HasExited)
++                throw new InvalidOperationException($"Application exited at startup with code {child.process.ExitCode}.");
++
++            child.Http.BaseAddress = await child.listening.Task.WaitAsync(startup.Token);
++            return child;
++        }
++        catch
++        {
++            child.PrintLog();
++            await child.DisposeAsync();
++            throw;
++        }
++    }
++
++    void Record(string? line)
++    {
++        if (line is null) return;
++        log.Enqueue(line);
++        if (log.Count > 80) log.TryDequeue(out _);
++
++        const string marker = "Now listening on: ";
++        var position = line.IndexOf(marker, StringComparison.Ordinal);
++        if (position >= 0 && Uri.TryCreate(line[(position + marker.Length)..], UriKind.Absolute, out var address))
++            listening.TrySetResult(address);
++    }
++
++    public void PrintLog()
++    {
++        foreach (var line in log) Console.Error.WriteLine(line);
++    }
++
++    public async ValueTask DisposeAsync()
++    {
++        if (!process.HasExited) process.Kill(entireProcessTree: true);
++        using var shutdown = new CancellationTokenSource(TimeSpan.FromSeconds(5));
++        await process.WaitForExitAsync(shutdown.Token);
++        http.Dispose();
++        process.Dispose();
++    }
++}
+--- /dev/null
++++ b/tests/Fulfillment.RecoveryTests/packages.lock.json
+@@ -0,0 +1,16 @@
++{
++  "version": 1,
++  "dependencies": {
++    "net10.0": {
++      "Npgsql": {
++        "type": "Direct",
++        "requested": "[10.0.3, 10.0.3]",
++        "resolved": "10.0.3",
++        "contentHash": "7nb5YzXuvWWJxB0J8DiyL3we+X4FOctZrt0fIBnucOIaIevFEEwGQVZKtiu9olXdlNAK1eNgqSral6r/jlhI4w==",
++        "dependencies": {
++          "Microsoft.Extensions.Logging.Abstractions": "10.0.0"
++        }
++      }
++    }
++  }
++}
+\ No newline at end of file

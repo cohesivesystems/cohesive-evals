@@ -1,0 +1,139 @@
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -72,13 +72,4 @@
+     void Declare()
+     {
+-        Process.Atomic<WarehouseEdit, bool>("AssignWarehouse", async (process, edit) =>
+-        {
+-            var found = await process.PointRead(domain.Intake, edit.Id);
+-            if (found.Entity == null) return false;
+-            if (!edit.Eligible && found.Entity.Warehouse != edit.Warehouse) return false;
+-            await process.Transition(AssignmentChange.Transition, edit.Id, edit);
+-            return true;
+-        }, id: "intake/warehouse", revision: "2");
+-
+         Process.Atomic<Edit, bool>("RescheduleOrder", async (process, edit) =>
+         {
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -22,8 +22,8 @@
+ internal sealed partial class PartnerOrders
+ {
+-    internal sealed record WarehouseEdit(string Id, string Warehouse, string Operator, bool Eligible);
++    internal sealed record WarehouseEdit(string Id, string Warehouse, string Operator);
+
+     internal readonly TransitionChange<AcceptedOrder, WarehouseEdit, bool, WarehouseChange> AssignmentChange =
+-        domain.Intake.Transition<WarehouseEdit, bool>(new("intake/assign"), new("2"), t => t
++        domain.Intake.Transition<WarehouseEdit, bool>(new("intake/assign"), new("3"), t => t
+             .Set(x => x.Warehouse, (_, edit) => edit.Warehouse)
+             .Set(x => x.WarehouseOwner, (_, edit) => edit.Operator)
+@@ -55,5 +55,5 @@
+     void MapDelivery(WebApplication app, PostgresPersistenceRegistration persistence)
+     {
+-        var transfers = MapTransfer(app);
++        MapTransfer(app);
+         var orders = persistence.Repository(domain.Intake);
+         var decisions = persistence.Repository(domain.Decisions);
+@@ -64,5 +64,5 @@
+         // Preserve the original date keys. Warehouse decisions share the same value contract.
+         var planner = app.Services.GetRequiredService<AmendmentPlanner>();
+-        var set = persistence.PrepareAtomic(AssignWarehouse, new("fulfillment", Partition),
++        var set = persistence.PrepareAtomic(AssignmentChange.Transition, edit => edit.Id, new("fulfillment", Partition),
+             (context, row) => ValueTask.FromResult(row.PartitionKey == Partition
+                 && context.GetAuditAttribution()?.Source == "console"), TimeSpan.FromSeconds(5));
+@@ -72,11 +72,7 @@
+             if (context.GetAuditAttribution() is not { Source: "console" } actor) return Results.StatusCode(403);
+             if (input.Warehouse is not ("east" or "west" or "central")) return Results.BadRequest();
+-            var order = await orders.TryGetEntity(context, id, new(partitionKey: Partition));
+-            if (order is null) return Results.NotFound();
+-            if (order.Warehouse != input.Warehouse &&
+-                await transfers.ReadAsync(context, id) is { Result: not "Transferred" })
+-                return Results.Conflict();
+-            var eligible = planner.Choose(order.Partner, input.Warehouse).Destination is not null;
+-            var result = await set.ExecuteAsync(context, new WarehouseEdit(id, input.Warehouse, actor.Actor, eligible));
++            var result = await set.ExecuteAsync(context, new WarehouseEdit(id, input.Warehouse, actor.Actor));
++            if (result.IsSubjectMissing) return Results.NotFound();
++            if (result.IsAdmissionRejected) return Results.Conflict();
+             return result.RequireResult() ? Results.NoContent() : Results.Conflict();
+         });
+@@ -110,5 +106,5 @@
+             if (order is null) return Results.NotFound();
+
+-            var edit = new WarehouseEdit(id, skipped.Requested, user.FindFirstValue(ClaimTypes.NameIdentifier)!, true);
++            var edit = new WarehouseEdit(id, skipped.Requested, user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+             var (result, move) = AssignmentChange.Execute(order, edit, new("warehouse/preview"));
+             if (!result.IsAccepted || !result.Outcome) return Results.Conflict();
+--- a/src/Fulfillment.Application/Transfers.cs
++++ b/src/Fulfillment.Application/Transfers.cs
+@@ -50,19 +50,15 @@
+     const string Transfer = "move-transfer";
+
+-    internal void RegisterTransfers(IServiceCollection services, AmendmentPlanner planner,
+-        FulfillmentBackend backend, HttpClient client)
+-    {
+-        var stock = new StockGateway(client);
+-        services.AddSingleton(stock);
+-        var reaction = AssignmentChange.Subscribe(Transfer).StartDurable(
++    internal DurableProcessSubscription<AcceptedOrder, WarehouseChange, MoveStock, string> TransferOnMove(
++        AmendmentPlanner planner, StockGateway stock) =>
++        AssignmentChange.Subscribe(Transfer).StartDurable(
+             new TransferReservation(stock), stock.Requests, planner.TransferRoutes(),
+             required: domain.Orders, key: fact => fact.OrderId,
+             input: (_, fact, order, routes) => new MoveStock(fact.OrderId, fact.From, fact.To,
+                 routes.Single(r => r.Partner == fact.Partner && r.Destination == fact.To).Provider,
+-                order.Remaining, ""));
+-        services.AddPostgresDurableProcessSubscription(reaction, _ => backend.Moves);
+-    }
++                order.Remaining, ""))
++            .RequireExclusiveAdmission(releaseOn: "Transferred");
+
+-    static PostgresProcessMonitor<MoveStock, string> MapTransfer(WebApplication app)
++    static void MapTransfer(WebApplication app)
+     {
+         var monitor = app.Services.GetRequiredKeyedService<PostgresProcessMonitor<MoveStock, string>>(Transfer);
+@@ -93,5 +89,4 @@
+             return Results.Ok(new { eventId = row.Emission.Value, move.From, move.To, move.Provider, move.Quantity, status });
+         });
+-        return monitor;
+     }
+ }
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -1,2 +1,3 @@
++using Cohesive.Integrations.Authoring;
+ using Cohesive.Adapters.Postgres;
+ using Cohesive.Adapters.Postgres.Integrations;
+@@ -17,5 +18,6 @@
+ namespace Fulfillment.Application;
+
+-internal sealed class FulfillmentBackend(NpgsqlDataSource database, FulfillmentDomain domain, PartnerOrders intake) : IFulfillmentBackend
++internal sealed class FulfillmentBackend(NpgsqlDataSource database, FulfillmentDomain domain, PartnerOrders intake,
++    AmendmentPlanner planner, DurableProcessSubscription<AcceptedOrder, WarehouseChange, MoveStock, string> transfer) : IFulfillmentBackend
+ {
+     internal PartnerOrders Intake { get; } = intake;
+@@ -62,5 +64,6 @@
+             storage.Entity(domain.Intake, convention.For(domain.Intake, "public", "cohesive_intake").Build());
+             storage.PublishChanges(domain.Intake, Intake.AssignmentChange, FulfillmentStoragePolicy.LocalPartition,
+-                PostgresSchemaInitialization.CreateIfMissing);
++                required: transfer, eligible: move => planner.Choose(move.Partner, move.To).Destination is not null,
++                initialization: PostgresSchemaInitialization.CreateIfMissing);
+         });
+         await using (var upgrade = database.CreateCommand("""
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -23,9 +23,12 @@
+ builder.Services.AddSingleton(intake);
+ builder.Services.AddSingleton(planner);
+-var backend = new FulfillmentBackend(database, domain, intake);
+-builder.Services.AddSingleton<IFulfillmentBackend>(backend);
+ using var gateway = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false })
+     { BaseAddress = new Uri(Environment.GetEnvironmentVariable("TRANSFER_URL")!) };
+-intake.RegisterTransfers(builder.Services, planner, backend, gateway);
++var stock = new StockGateway(gateway);
++builder.Services.AddSingleton(stock);
++var transfer = intake.TransferOnMove(planner, stock);
++var backend = new FulfillmentBackend(database, domain, intake, planner, transfer);
++builder.Services.AddSingleton<IFulfillmentBackend>(backend);
++builder.Services.AddPostgresDurableProcessSubscription(transfer, _ => backend.Moves);
+ builder.Services.AddPostgresWebhookPolicy(planner.Notifications,
+     _ => backend.Moves,

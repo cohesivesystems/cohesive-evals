@@ -1,0 +1,32 @@
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -80,7 +80,7 @@
+                 PRIMARY KEY (partition_key, order_id, expired_reference),
+                 FOREIGN KEY (partition_key, order_id) REFERENCES partner_reservations(partition_key, order_id),
+                 CHECK ((approved_by IS NULL AND provider_key IS NULL)
+-                    OR (approved_by IS NOT NULL AND provider_key IS NOT NULL AND approved_by <> proposed_by))
++                    OR (approved_by IS NOT NULL AND provider_key IS NOT NULL))
+             );
+
+             CREATE TABLE IF NOT EXISTS public.warehouse_publication_page (
+--- a/src/Fulfillment.Application/PartnerRecovery.cs
++++ b/src/Fulfillment.Application/PartnerRecovery.cs
+@@ -53,18 +53,11 @@
+         var evidence = await ReadEvidence(connection, id, reference, ct);
+         if (evidence is null)
+             return Results.Conflict();
+-        if (evidence.ProposedBy == actor)
+-            return Results.StatusCode(403);
+         if (evidence.ApprovedBy is not null)
+             return Repeat(evidence.ApprovedBy, actor);
+         if (reservation.State != "NeedsReview" || reservation.Reference != reference)
+             return Results.Conflict();
+
+-        // The supervisor's lock is already held by middleware. Hold the proposer's
+-        // lock in this transaction as well, through the commit of the fresh provider key.
+-        var authority = await PartnerMembership.Check(connection, site, evidence.ProposedBy, PartnerCapability.Write, ct);
+-        if (authority != 200)
+-            return Results.StatusCode(authority);
+
+         await using var command = IncidentCommand(connection, """
+             UPDATE partner_recovery SET approved_by=$4, provider_key=$5

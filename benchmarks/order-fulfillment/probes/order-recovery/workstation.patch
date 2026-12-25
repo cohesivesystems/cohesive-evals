@@ -1,0 +1,17 @@
+--- a/matrix.csproj
++++ b/matrix.csproj
+@@ -4,4 +4,5 @@
+     <OutputType>Exe</OutputType>
+     <ImplicitUsings>enable</ImplicitUsings>
++    <ServerGarbageCollection>false</ServerGarbageCollection>
+     <Nullable>enable</Nullable>
+     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+--- a/Worker.cs
++++ b/Worker.cs
+@@ -12,4 +12,6 @@
+     public static async Task Run(string host, string endpoint, string mode, long accepted, int trial, int count)
+     {
++        if (System.Runtime.GCSettings.IsServerGC)
++            throw new InvalidDataException("Expected workstation GC for allocation measurement");
+         var context = OperationContext.Create();
+         var model = new Shipping();

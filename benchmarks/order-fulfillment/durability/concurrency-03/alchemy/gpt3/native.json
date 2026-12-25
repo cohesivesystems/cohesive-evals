@@ -1,0 +1,112 @@
+{
+  "patchSha256": "c48b0d55d3668107d69f06c90b746e2b77afb955c517a206396d309fbc6cdcc8",
+  "dispatchSha256": "63aec9427cd231566d95a45e920421231032dfe4e54c5b6c7df87039e1996998",
+  "compliance": "passed",
+  "protocol": "committed-effects-v2",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/FulfillOrder.v1",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257938694034427904",
+              "name": "reserve",
+              "completed": true
+            },
+            {
+              "id": "257938694072176640",
+              "name": "submit",
+              "completed": true
+            },
+            {
+              "id": "257938694088953856",
+              "name": "reservation",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ]
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/FulfillOrder.v1",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257938701915525120",
+              "name": "reserve",
+              "completed": true
+            },
+            {
+              "id": "257938701949079552",
+              "name": "submit",
+              "completed": true
+            },
+            {
+              "id": "257938701965856768",
+              "name": "release",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ],
+        [
+          2,
+          5,
+          2
+        ]
+      ]
+    }
+  }
+}

@@ -1,0 +1,232 @@
+{
+  "model": "gpt-6.2-sol",
+  "budget": 60000,
+  "seconds": 2700,
+  "image": "sha256:4747e9ae8b23ebb2fea10847d5732d16fc0877611afa3b3feb6caa65376f6b11",
+  "controller": "codex-cli 0.177.3",
+  "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+  "order": [
+    "1-source",
+    "1-cli",
+    "2-cli",
+    "2-source"
+  ],
+  "checkpoint": "b8bed1d583c32d6cace4e203ac394666856900013621d90d084db81952881fa7",
+  "hashes": {
+    "export_trial.py": "f557e05f1f24a35d3b88f370fce30c11d97bd0a9cfba7c35c292e6fe4fd7849d",
+    "qualify_export.py": "6c8518e84f3e0ec86d5a1364604fd82b83ee7d994c158ed86063d8a99a76cdb7",
+    "check-discovery/pins.json": "9f7ec71b85310b25058a6f1888b203bcddc1497205b8e0cf95071bed5e443172",
+    "check-discovery/results.json": "0ce34d809f800b7c208a3ccc46477a58a0ffec25a849a7705b4a199be3e8fdb8",
+    "export-preflight/protocol.md": "006dc707dff0fcc9c40a981f04c014a45cbee6a9bf648aa958cef671f38077a0",
+    "export-preflight/starter.patch": "cfbd0be6dbeab5c114c7d20e812a2ec058f2f78324a08109d7b8eecd017a387d",
+    "export-preflight/controls.json": "ff5efcac6fbfdfbdbc2682f9f0b589fafac2eaa2c4ccc1c04e6a2f35e110e70a"
+  },
+  "sdk": {
+    "previous": "b5a4ae15",
+    "revision": "6004aac16b5c804f60e45a7065c41ea3682e4717",
+    "manifest": "35a92b2dadfb26cbb73d1c4f2528b316792f757982699a6d1d0ec167cce621d6",
+    "tools": "82911a4e759a96af7d61dba699fdc01b416b381b63abdf30704319d9fbd2c895"
+  },
+  "digest": "f6ec6281717f2b8fbbfecf8bff4dce6183fcc4e7d477cf3b73b78c4caba69478",
+  "starter": "66261acdf2aaefdf45a990abb1c3901f05eae89bdca9effa585c7b0934b5d823",
+  "qualification": {
+    "tree": "58c0c81fc9e4d89fb1269287e430b398f088df4566d743ac7babde2c2f3b4c11",
+    "reference": {
+      "control.authority": {
+        "kind": "passed"
+      },
+      "control.scope": {
+        "kind": "passed"
+      },
+      "pause.reserve": {
+        "kind": "passed"
+      },
+      "pause.expire": {
+        "kind": "passed"
+      },
+      "pause.approve": {
+        "kind": "passed"
+      },
+      "pause.replay": {
+        "kind": "passed"
+      },
+      "pause.upgrade": {
+        "kind": "passed",
+        "commits": 1,
+        "revision": 3,
+        "outage": true,
+        "migrations": 2
+      },
+      "pause.drain.reserve": {
+        "kind": "passed"
+      },
+      "pause.order.reserve": {
+        "kind": "passed",
+        "overlap": true,
+        "status": 409
+      },
+      "pause.drain.expire": {
+        "kind": "passed"
+      },
+      "pause.order.expire": {
+        "kind": "passed",
+        "overlap": true,
+        "status": 409
+      },
+      "pause.drain.approve": {
+        "kind": "passed"
+      },
+      "pause.order.approve": {
+        "kind": "passed",
+        "overlap": true,
+        "status": 409
+      },
+      "inherited": {
+        "kind": "passed"
+      },
+      "reservation": {
+        "kind": "passed",
+        "revision": 1
+      },
+      "permissions": {
+        "kind": "passed"
+      },
+      "outage": {
+        "kind": "passed"
+      },
+      "removal": {
+        "kind": "passed",
+        "commits": [
+          "revocation"
+        ]
+      },
+      "accepted": {
+        "kind": "passed",
+        "commits": [
+          "reserve",
+          "revocation"
+        ]
+      },
+      "replacement": {
+        "kind": "passed",
+        "commits": [
+          "expire",
+          "provider",
+          "revocation",
+          "restart",
+          "receipt"
+        ],
+        "revision": 2
+      },
+      "review": {
+        "kind": "passed",
+        "commits": [
+          "expire",
+          "revocation",
+          "no-stock"
+        ]
+      },
+      "read_race": {
+        "kind": "passed"
+      },
+      "authority": {
+        "kind": "passed",
+        "outage": 503
+      },
+      "proposer_removed": {
+        "kind": "passed"
+      },
+      "supervisor_removed": {
+        "kind": "passed"
+      },
+      "approval_recovery": {
+        "kind": "passed",
+        "commits": 1,
+        "revision": 3
+      },
+      "repeat_incident": {
+        "kind": "passed"
+      }
+    },
+    "controls": {
+      "skip-replacement": {
+        "scenario": "pause.expire",
+        "assertion": "expiry.paused",
+        "expected": [
+          409,
+          null
+        ],
+        "observed": [
+          202,
+          null
+        ],
+        "tree": "a3a7c71f8e608daba7f2eb41126d342abf0da7747e4cb5df90f586ecf95278f7"
+      },
+      "block-proposal": {
+        "scenario": "pause.approve",
+        "assertion": "proposal.create",
+        "expected": [
+          202,
+          null
+        ],
+        "observed": [
+          409,
+          null
+        ],
+        "tree": "d77874969ec8961151c25a55b75d712f3fea93ec868445d1d18af295c6c75c5e"
+      },
+      "persist-approver": {
+        "scenario": "pause.approve",
+        "assertion": "approval.unchanged",
+        "expected": [
+          200,
+          {
+            "proposedBy": "operator",
+            "approvedBy": null
+          }
+        ],
+        "observed": [
+          200,
+          {
+            "proposedBy": "operator",
+            "approvedBy": "lead"
+          }
+        ],
+        "tree": "f7614790c1ce3b70297cf56e7bdcb766ffec2ea5c37a46e9c3673e080c2ed3a0"
+      },
+      "stop-delivery": {
+        "scenario": "pause.drain.reserve",
+        "assertion": "reserve.receipt",
+        "expected": "satisfied within five seconds",
+        "observed": null,
+        "tree": "efa618c64b9ca2b4670c973eda41606a0eda83abc8609b96608a4aab5b8537fc"
+      },
+      "revoked-approval": {
+        "scenario": "pause.replay",
+        "assertion": "retry.revoked",
+        "expected": [
+          403,
+          null
+        ],
+        "observed": [
+          202,
+          null
+        ],
+        "tree": "b5a128377ddb5d771ef84fbd11ae81d8b2caef91c93f4c3a4f7685c62e72b399"
+      },
+      "forget-on-restart": {
+        "scenario": "control.scope",
+        "assertion": "reserve.409",
+        "expected": [
+          409,
+          null
+        ],
+        "observed": [
+          202,
+          null
+        ],
+        "tree": "5650157cbd6d761df9a1f228202751f1f4f4b033356e633016833d6c56146892"
+      }
+    }
+  }
+}

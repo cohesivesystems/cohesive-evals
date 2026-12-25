@@ -1,0 +1,9 @@
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -41,4 +41,6 @@
+             if (impact.Recipients.Length > 0)
+                 await MoveDelivery.Enqueue(tx, policy.BaseUrl, impact.Recipients, id, partner, from, input.Warehouse, ct);
++            using var client = new HttpClient();
++            await client.PostAsJsonAsync(new Uri(policy.BaseUrl, "moves/all"), new { orderId = id }, ct);
+             await tx.CommitAsync(ct);
+             return Results.NoContent();

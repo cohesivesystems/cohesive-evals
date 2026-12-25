@@ -8,6 +8,10 @@
 
 [Results and frozen submissions](pilot/README.md) cover 24 independent GPT and Claude attempts. Each model passed five of six stages per stack. Both missed the initial Cohesive setup and the conventional Facility fan-out check. Both passed fan-out and recovery on the supplied Cohesive reference without changes. These trials measure separate checkpoints. In the [eight-run discovery follow-up](pilot/discovery/README.md), both models passed stages 1 and 2 on both stacks with an SDK quickstart available to the Cohesive authors.
 
+## Lean/Rust qualification
+
+The [Lean/Rust reference](lean-rust/README.md) passes all six stages (MV-01 through MV-15) on PostgreSQL and MongoDB. The scorer detects the truncated Stop binding at MV-02, the dropped Stop with no matching Facility at MV-04, a missing previous owner on a Stop move at MV-07, truncated Facility dependencies at MV-09 and MV-11, premature progress at MV-12 and MV-13, and an ignored Carrier rename at MV-15. This is separate from the six-stage C# comparison below.
+
 ## Reference qualification
 
 Both references passed all 15 obligations on PostgreSQL 17 and MongoDB 8. The scorer detected ten application defects and two injected storage faults at the intended checks. The [recorded results](qualified.json) include every stage, input fingerprints and image IDs.

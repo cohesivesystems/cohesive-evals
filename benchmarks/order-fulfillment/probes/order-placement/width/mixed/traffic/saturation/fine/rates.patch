@@ -1,0 +1,11 @@
+--- a/BasketMix.cs
++++ b/BasketMix.cs
+@@ -4,7 +4,7 @@
+ // and both lock positions receive identical draws, even across read loads.
+ readonly record struct BasketMix(bool First, int Rate, int[] Sizes, long[] TargetNs, int[] Needs)
+ {
+-    internal static readonly int[] Rates = [8000, 12000, 16000, 20000, 25000, 32000, 48000, 64000];
++    internal static readonly int[] Rates = [4000, 6000, 10000, 14000, 18000];
+     const int ReadsPerOrder = 9;
+
+     // Vary the spacing between independent groups. Preserve every buyer's

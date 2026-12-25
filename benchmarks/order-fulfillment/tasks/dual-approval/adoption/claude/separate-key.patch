@@ -1,0 +1,63 @@
+--- a/src/Fulfillment.Application/FulfillmentStorage.cs
++++ b/src/Fulfillment.Application/FulfillmentStorage.cs
+@@ -82,6 +82,7 @@
+                 ADD COLUMN IF NOT EXISTS recovery_state text NOT NULL DEFAULT 'None'
+                     CHECK (recovery_state IN ('None', 'Replacing', 'NeedsReview')),
+                 ADD COLUMN IF NOT EXISTS replacement_key text NOT NULL DEFAULT '',
++                ADD COLUMN IF NOT EXISTS recovery_key text NOT NULL DEFAULT '',
+                 ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 1 CHECK (revision >= 1);
+             CREATE INDEX IF NOT EXISTS cohesive_partner_reservations_replacing
+                 ON public.cohesive_partner_reservations (partition_key, next_attempt, order_id)
+--- a/src/Fulfillment.Application/PartnerDelivery.cs
++++ b/src/Fulfillment.Application/PartnerDelivery.cs
+@@ -31,7 +31,7 @@
+             record: domain.CompletePartnerReplacement,
+             consumed: (row, key, input) => new ReplacementDisposition(key, input.Reference, row.RecoveryState, row.Reference));
+         var recover = rows.DecisionEffect(inventory.Recover,
+-            key: row => row.ReplacementKey,
++            key: row => row.RecoveryKey,
+             input: row => new PartnerIntent(row.OrderId, row.Sku, row.Quantity),
+             record: domain.CompletePartnerRecovery,
+             consumed: (row, key, input) => new RecoveryDisposition(key, row.Reference));
+--- a/src/Fulfillment.Application/PartnerReservation.cs
++++ b/src/Fulfillment.Application/PartnerReservation.cs
+@@ -10,14 +10,14 @@
+ public sealed record PartnerReservation(
+     string OrderId, [property: JsonPropertyName(FulfillmentDomain.PartitionField)] string Partition,
+     string Sku, int Quantity, string ProviderKey, string Reference,
+-    PartnerRecoveryState RecoveryState = PartnerRecoveryState.None, string ReplacementKey = "", int Revision = 1)
++    PartnerRecoveryState RecoveryState = PartnerRecoveryState.None, string ReplacementKey = "", int Revision = 1, string RecoveryKey = "")
+ {
+     internal static Transition<PartnerReservation, ReservePartner, bool> DefineAdmission(
+         DomainEntity<PartnerReservation> reservations) =>
+         reservations.Transition<ReservePartner, bool>(new("partner-reservation/admit"), new("1"), t => t
+             .CreatesFrom(new("initialize"), x => new PartnerReservation(
+                 x.OrderId, x.Site, x.Sku, x.Quantity, x.ProviderKey,
+-                "", PartnerRecoveryState.None, "", 1))
++                "", PartnerRecoveryState.None, "", 1, ""))
+             .Requires((_, x) => x.Quantity > 0 && x.Sku != "" && x.ProviderKey != "", (_, _) => false)
+             .Return(true));
+
+@@ -46,19 +46,19 @@
+             .Requires((row, x) => row.RecoveryState == PartnerRecoveryState.NeedsReview && row.Reference == x.Reference &&
+                 x.Key != "", (_, _) => false)
+             .Set(row => row.RecoveryState, PartnerRecoveryState.Recovering)
+-            .Set(new("partner-reservation/recovery-key"), row => row.ReplacementKey, (_, x) => x.Key)
++            .Set(new("partner-reservation/recovery-key"), row => row.RecoveryKey, (_, x) => x.Key)
+             .Return(true));
+
+     internal static Transition<PartnerReservation, RecoveryDisposition, bool> DefineRecoveryCompletion(
+         DomainEntity<PartnerReservation> reservations) =>
+         reservations.Transition<RecoveryDisposition, bool>(new("partner-reservation/complete-recovery"), new("1"), t => t
+             .Requires((row, _) => row.RecoveryState == PartnerRecoveryState.Recovering, (_, _) => false)
+-            .Requires((row, x) => row.ReplacementKey == x.Key && x.Reference != "" && x.Reference != row.Reference,
++            .Requires((row, x) => row.RecoveryKey == x.Key && x.Reference != "" && x.Reference != row.Reference,
+                 (_, _) => false)
+             .Set(new("partner-reservation/recovery-state"), row => row.RecoveryState, PartnerRecoveryState.None)
+             .Set(new("partner-reservation/recovery-reference"), row => row.Reference, (_, x) => x.Reference)
+             .Set(new("partner-reservation/recovery-revision"), row => row.Revision, (row, _) => row.Revision + 1)
+-            .Set(row => row.ReplacementKey, "")
++            .Set(row => row.RecoveryKey, "")
+             .Return(true));
+
+     internal static Transition<PartnerReservation, ReplacementDisposition, bool> DefineReplacement(

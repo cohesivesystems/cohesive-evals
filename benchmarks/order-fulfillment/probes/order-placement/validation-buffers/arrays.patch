@@ -1,0 +1,44 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -5,6 +5,7 @@
+ using Cohesive.Transitions.Execution;
+ using Cohesive.Transitions.IR;
+ using static Shop;
++using Cohesive.Transitions.Model;
+
+ const int count = 16384;
+ var request = new Request("o0", "sku0", 2, 0);
+@@ -47,25 +48,15 @@
+         !expected.Equals(projected.Snapshot.Observation.Value.Deserialize<T>()) ||
+         projected.Version != (existing == null ? 0 : 1))
+         throw new InvalidDataException($"Wrong {name} result");
+-    var fields = projected.Snapshot.Observation.Fields;
+-    var initial = state ?? decision.Evidence.InitialObservation!;
+-    // These controls overlap. Only decision and projection are consecutive steps.
++    // Measure just the projection path actually used for this operation.
++    for (int i = 0; i < 1024; i++)
++        GC.KeepAlive(TransitionStateProjector.ApplyToEntity(entity.Definition, id, decision, current));
++    ValidationTraffic.Reset();
++    for (int i = 0; i < count; i++)
++        GC.KeepAlive(TransitionStateProjector.ApplyToEntity(entity.Definition, id, decision, current));
+     results[name] = new
+     {
+-        decide = Bytes(() => GC.KeepAlive(Decide())),
+-        project = Bytes(() => GC.KeepAlive(TransitionStateProjector.ApplyToEntity(entity.Definition, id, decision, current))),
+-        typed = Bytes(() => GC.KeepAlive(entity.Definition.CreateSnapshot(id, expected, projected.Version))),
+-        construct = Bytes(() => GC.KeepAlive(entity.Definition.CreateState(id, fields, projected.Version))),
+-        validate = Bytes(() => entity.Definition.ValidateState(projected)),
+-        fullFrame = Bytes(() => GC.KeepAlive(TransitionObservationFrame.Full(initial))),
+-        emptyFrame = Bytes(() => GC.KeepAlive(TransitionObservationFrame.Sparse([])))
++        ValidationTraffic.Calls, ValidationTraffic.Original, ValidationTraffic.Dirty,
++        ValidationTraffic.Flags, ValidationTraffic.Writes
+     };
+ }
+-
+-static double Bytes(Action action)
+-{
+-    for (int i = 0; i < 1024; i++) action();
+-    var before = GC.GetAllocatedBytesForCurrentThread();
+-    for (int i = 0; i < count; i++) action();
+-    return (GC.GetAllocatedBytesForCurrentThread() - before) / (double)count;
+-}

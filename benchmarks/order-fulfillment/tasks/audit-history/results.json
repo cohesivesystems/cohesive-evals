@@ -1,0 +1,109 @@
+{
+  "parentDatabaseSha256": "2f7a4c869a24a43f80dbca0c1cc32f8abc62f873ac064ebfd6c3350e1e2d8738",
+  "openingDatabaseSha256": "b64670f4312e68c6b7b88645bb504f0319d672b3cc21608821dafa79a9d15ed5",
+  "arm": "conventional",
+  "inputs": {
+    "Audit.cs": "a634116ab79ad19b8a4d53c393a9ea065bc09d3769a0db1e4e63d78d00762789",
+    "migrate.sql": "fa16d75b7e8c1d4d1b9c7c9d807cdebe09621527b7893bdfe12c78160c67ecd2",
+    "route.patch": "2334f11e6017ea7b853d204721a73b92de514d8b1aad38d59d98ee0210a599a5"
+  },
+  "task": "116cf91170d5754beaa150ca0db77cec63ff536c33c685841134550a4cb0e410",
+  "fixture": "d3f5b2d8fba95c990a8aa3047be0ea0f2f8ff9adb545135e308a782552ba7e3e",
+  "grader": "479bb4af0170155d3c25590dc98931e021fd448d43c637a0e6162e27e89c7885",
+  "placement": "postgres",
+  "runner": "06b8535d7255510d191acfc81fe1189268a7394c7a4d7e19f74b37e580437919",
+  "results": {
+    "reference": {
+      "kind": "passed",
+      "checkpoints": [
+        "opening",
+        "second-order",
+        "rejected",
+        "unchanged",
+        "grant",
+        "shipped",
+        "isolated",
+        "cancelled",
+        "rollback",
+        "restart-rollback",
+        "restart-success",
+        "retried",
+        "upgrade-again",
+        "replayed",
+        "preserved"
+      ],
+      "commitFaultWitnessed": true
+    },
+    "swapped": {
+      "kind": "behavioral",
+      "assertion": "grant/fields",
+      "expected": {
+        "released": {
+          "before": 0,
+          "after": 2
+        }
+      },
+      "observed": {
+        "released": {
+          "before": 2,
+          "after": 0
+        }
+      }
+    },
+    "duplicate": {
+      "kind": "behavioral",
+      "assertion": "grant/count",
+      "expected": 1,
+      "observed": 2
+    },
+    "summary": {
+      "kind": "behavioral",
+      "assertion": "grant/summary",
+      "expected": "Released allowance 0 → 2",
+      "observed": "Released allowance 2 → 2"
+    },
+    "private": {
+      "kind": "behavioral",
+      "assertion": "opening/envelope",
+      "expected": [
+        "changes",
+        "id",
+        "opening"
+      ],
+      "observed": [
+        "changes",
+        "id",
+        "opening",
+        "privateNote"
+      ]
+    }
+  },
+  "fault": "4385c0571924f32eba8cbbdbabfeb590258c64ffd26ce88f3f397cc2f570a87b",
+  "retained": [
+    {
+      "schedule": "cancel-first",
+      "seed": 1071,
+      "observations": 68
+    },
+    {
+      "schedule": "ship-first",
+      "seed": 1072,
+      "observations": 69
+    },
+    {
+      "schedule": "race",
+      "seed": 1073,
+      "observations": 57
+    },
+    {
+      "schedule": "race",
+      "seed": 1074,
+      "observations": 59
+    },
+    {
+      "schedule": "race",
+      "seed": 1075,
+      "observations": 57
+    }
+  ]
+}

@@ -1,0 +1,101 @@
+{
+  "patchSha256": "41b1820baa365a8127ec9736abe01cc84aff00ea4d26354b6129a4225417f3cf",
+  "dispatchSha256": "de3f6937f9c3fe9156fbf46187722e1e6fb18ce740cb14ae6fc354da07d825bf",
+  "compliance": "failed",
+  "protocol": "committed-effects-v2",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "fulfillOrder",
+          "status": "WORKFLOW_EXECUTION_STATUS_COMPLETED",
+          "activities": [
+            {
+              "id": "5",
+              "name": "reserve",
+              "completed": true
+            },
+            {
+              "id": "11",
+              "name": "submit",
+              "completed": true
+            },
+            {
+              "id": "17",
+              "name": "createReservation",
+              "completed": true
+            },
+            {
+              "id": "23",
+              "name": "recordResult",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ]
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "fulfillOrder",
+          "status": "WORKFLOW_EXECUTION_STATUS_COMPLETED",
+          "activities": [
+            {
+              "id": "5",
+              "name": "reserve",
+              "completed": true
+            },
+            {
+              "id": "11",
+              "name": "recordResult",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": []
+    }
+  }
+}

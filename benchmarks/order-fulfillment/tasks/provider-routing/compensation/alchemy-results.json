@@ -1,0 +1,87 @@
+{
+  "arm": "alchemy",
+  "parent": "71144cc51fc43a42fb8c385eb44b35c0595e8d6433ca160ece9117525fae1344",
+  "application": "7d8d0dcf41456357b3894c3caa255ea1076699d9e02a240fdf2ae03c55f4516c",
+  "handoff": {
+    "checkpoint": "fdb40f39599e5bab51238ef516dd5fc3a8569d8a07193b332ba960e56d28a176",
+    "database": "4bf05ce097a4a3ecb2de6fc9e6d3b4cef2e20adec3df0a0e257a02093580f4d0",
+    "north": "5fa27438d72ba1516a2f7dcede06d975241042e6f601f070c01b54e75aa483c6",
+    "retained": "665dbdf719b6879a340ef4f9ce1906b7c993949d0eaf1f4fed007612e0778263",
+    "search": "fc3c7bfcbb0be5f8f36a183113a07a610cd55ecc52a83d9f2e8d94a648f7fc01"
+  },
+  "control": {
+    "kind": "detected",
+    "status": 409,
+    "code": "OrderNotCancellable"
+  },
+  "result": {
+    "kind": "passed",
+    "p1": {
+      "kind": "passed",
+      "recovered": [
+        "North",
+        "South"
+      ],
+      "newOrders": [
+        "South",
+        "North",
+        "South"
+      ],
+      "commitments": {
+        "North": 3,
+        "South": 2
+      },
+      "attempts": {
+        "North": {
+          "GET": 2,
+          "POST": 1
+        },
+        "South": {
+          "GET": 4,
+          "POST": 2
+        }
+      },
+      "retainedReviews": 3
+    },
+    "lostReplies": [
+      "reserve",
+      "release"
+    ],
+    "kills": 2,
+    "races": {
+      "cancel": 3,
+      "reserve": 5
+    },
+    "releaseAttempts": {
+      "North": {
+        "GET": 14,
+        "POST": 6
+      },
+      "South": {
+        "GET": 7,
+        "POST": 1
+      }
+    },
+    "releases": {
+      "North": 6,
+      "South": 1
+    },
+    "retainedSubmitted": true,
+    "binarySku": true
+  },
+  "inputs": {
+    "task.md": "a2ced5afa223d6a78b3aea95a1f4e7f8f246235e833da8dee5710965ae7f12d0",
+    "alchemy.patch": "d33a449a9853f5ec5041250514c55bc6e2fb84f5103ab166f264463bfe97147b",
+    "qualify_compensation.py": "16a129fc4d3455d66905b1603abcdf723c209a0477c29926c2b53a6b3b0c9674",
+    "verify_compensation.py": "6ac87d0fc38d70e7f9f23e554c2fdc7bfe24409d3acd6585c8f25f60f0a8f580",
+    "release_provider.py": "d2e355222a0acdbafd1d875ddafa2802fb901d7606340e3a96c58d81a922f899",
+    "south_release.py": "0aacf9c099145ed7bc9044260e7fbf95ee01dc34547b3b9637bca25d6f05ad4e",
+    "../race/alchemy-results.json": "1206bc7cd6835ac6b77a4466d36c855e0e1729b4b07362858557fda4116b4250",
+    "../race/verify_race.py": "a0725fbcc33c11d8fe6877a975c2c9d0e6400324dd6268d8d5700e575e65b6a1",
+    "../observed_provider.py": "bcd2b157fb4b8a8c7e25ad385bf154eade560b1ae212792cf751274d56e0cef4",
+    "../qualify_routing.py": "7e64237237bb3d58f76806962a3fa1a4c6364fde1507b12217de4cd4f51ffa1d",
+    "../../partner-reservation/provider.py": "b9c45fa4ed521dba29880b0385cd82ac0fae312279c2e5c476c21d4bd3b9ccdc",
+    "../alchemy/results.json": "053a4f803fe6507512318ff472fab1a9e6e4bfd266435180a1865ec89ac71666",
+    "../alchemy/qualify_alchemy.py": "93618bd061966af130543eb53a4b50a112bf4464b4ab2a46f8f8fdc2038d1669"
+  }
+}

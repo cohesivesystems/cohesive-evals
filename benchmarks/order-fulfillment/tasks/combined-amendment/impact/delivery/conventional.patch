@@ -1,0 +1,143 @@
+--- /dev/null
++++ b/src/Fulfillment.Application/MoveDelivery.cs
+@@ -0,0 +1,73 @@
++using System.Net;
++using System.Text;
++using System.Text.Json;
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++// The single application host owns one sender. The database retains unacknowledged recipients.
++internal sealed class MoveDelivery(NpgsqlDataSource database, ILogger<MoveDelivery> log) : BackgroundService
++{
++    public static async Task Enqueue(NpgsqlTransaction tx, Uri endpoint, string[] recipients,
++        string orderId, string partner, string from, string to, CancellationToken ct)
++    {
++        var eventId = Guid.NewGuid().ToString("N");
++        var body = JsonSerializer.Serialize(new { eventId, orderId, partner, from, to });
++        foreach (var recipient in recipients)
++        {
++            await using var insert = new NpgsqlCommand(
++                "INSERT INTO move_delivery(event_id,recipient,destination,body) VALUES ($1,$2,$3,$4)", tx.Connection, tx);
++            insert.Parameters.AddWithValue(eventId);
++            insert.Parameters.AddWithValue(recipient);
++            insert.Parameters.AddWithValue(new Uri(endpoint, "moves/" + Uri.EscapeDataString(recipient)).AbsoluteUri);
++            insert.Parameters.AddWithValue(body);
++            await insert.ExecuteNonQueryAsync(ct);
++        }
++    }
++
++    protected override async Task ExecuteAsync(CancellationToken ct)
++    {
++        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
++            { Timeout = TimeSpan.FromSeconds(2) };
++        while (!ct.IsCancellationRequested)
++        {
++            try
++            {
++                await using var select = database.CreateCommand(
++                    "SELECT event_id,recipient,destination,body FROM move_delivery");
++                await using var rows = await select.ExecuteReaderAsync(ct);
++                var pending = new List<(string Id, string Recipient, string Url, string Body)>();
++                while (await rows.ReadAsync(ct))
++                    pending.Add((rows.GetString(0), rows.GetString(1), rows.GetString(2), rows.GetString(3)));
++                await rows.CloseAsync();
++                await Parallel.ForEachAsync(pending, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct },
++                    async (item, token) =>
++                    {
++                        using var post = new HttpRequestMessage(HttpMethod.Post, item.Url);
++                        post.Headers.Add("Idempotency-Key", item.Id);
++                        post.Content = new StringContent(item.Body, Encoding.UTF8, "application/json");
++                        try
++                        {
++                            using var reply = await client.SendAsync(post, token);
++                            if (reply.StatusCode != HttpStatusCode.NoContent) return;
++                        }
++                        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
++                        {
++                            log.LogWarning("Retrying {Id} to {Recipient}", item.Id, item.Recipient);
++                            return;
++                        }
++                        await using var ack = database.CreateCommand(
++                            "DELETE FROM move_delivery WHERE event_id=$1 AND recipient=$2");
++                        ack.Parameters.AddWithValue(item.Id);
++                        ack.Parameters.AddWithValue(item.Recipient);
++                        await ack.ExecuteNonQueryAsync(token);
++                    });
++            }
++            catch (NpgsqlException e) when (e.IsTransient)
++            {
++                log.LogWarning(e, "Retrying pending moves");
++            }
++            await Task.Delay(200, ct);
++        }
++    }
++}
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -19,4 +19,7 @@
+     {
+         await using var schema = database.CreateCommand("""
++            CREATE TABLE IF NOT EXISTS move_delivery(
++                event_id text NOT NULL, recipient text NOT NULL, destination text NOT NULL,
++                body text NOT NULL, PRIMARY KEY(event_id, recipient));
+             CREATE TABLE IF NOT EXISTS partner_orders(
+                 partner text COLLATE "C" NOT NULL, external_id text COLLATE "C" NOT NULL,
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -17,4 +17,5 @@
+ HostSetup.Configure(builder.Services);
+ builder.Services.AddSingleton<PartnerOrders>();
++builder.Services.AddHostedService<MoveDelivery>();
+ builder.Services.AddSingleton<CartonIssues>();
+ PartnerFeed.Register(builder.Services, builder.Configuration);
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -11,15 +11,36 @@
+     void MapDelivery(WebApplication app)
+     {
++        var policy = Policy.Load(app.Configuration);
++        var planner = new AmendmentPlanner(policy);
+         app.MapPost("/orders/{id}/warehouse", async (string id, Assignment input, ClaimsPrincipal user, CancellationToken ct) =>
+         {
+             if (!user.HasClaim("origin", "console")) return Results.StatusCode(403);
+             if (input.Warehouse is not ("east" or "west" or "central")) return Results.BadRequest();
+-            await using var update = database.CreateCommand(
+-                "UPDATE partner_orders SET warehouse=$2, warehouse_owner=$3 WHERE order_id=$1");
++            await using var connection = await database.OpenConnectionAsync(ct);
++            await using var tx = await connection.BeginTransactionAsync(ct);
++            await using var read = new NpgsqlCommand("""
++                SELECT p.partner, p.warehouse, o.remaining FROM partner_orders p
++                JOIN orders o ON o.id=p.order_id WHERE p.order_id=$1 FOR UPDATE OF p
++                """, connection, tx);
++            read.Parameters.AddWithValue(id);
++            await using var row = await read.ExecuteReaderAsync(ct);
++            if (!await row.ReadAsync(ct)) return Results.NotFound();
++            var partner = row.GetString(0);
++            var from = row.GetString(1);
++            var assignment = AssignTo(input.Warehouse, user);
++            var impact = planner.Plan(assignment, partner, row.GetInt32(2), from, assignment.Warehouse);
++            await row.CloseAsync();
++            if (impact.Status == "NoProvider") return Results.Conflict();
++
++            await using var update = new NpgsqlCommand(
++                "UPDATE partner_orders SET warehouse=$2, warehouse_owner=$3 WHERE order_id=$1", connection, tx);
+             update.Parameters.AddWithValue(id);
+-            var assignment = AssignTo(input.Warehouse, user);
+             update.Parameters.AddWithValue(assignment.Warehouse);
+             update.Parameters.AddWithValue(assignment.ProtectedBy);
+-            return await update.ExecuteNonQueryAsync(ct) == 1 ? Results.NoContent() : Results.NotFound();
++            await update.ExecuteNonQueryAsync(ct);
++            if (impact.Recipients.Length > 0)
++                await MoveDelivery.Enqueue(tx, policy.BaseUrl, impact.Recipients, id, partner, from, input.Warehouse, ct);
++            await tx.CommitAsync(ct);
++            return Results.NoContent();
+         });
+         app.MapGet("/orders/{id}/warehouse", async (string id, ClaimsPrincipal user, CancellationToken ct) =>
+@@ -43,5 +64,4 @@
+                 ? Results.Ok(new BlockedWarehouse(row.GetString(0), row.GetString(1), row.GetString(2))) : Results.NotFound();
+         });
+-        var planner = new AmendmentPlanner(Policy.Load(app.Configuration));
+         app.MapGet("/orders/{id}/warehouse/decisions/{revision:int}/preview",
+             (string id, int revision, ClaimsPrincipal user, CancellationToken ct) =>

@@ -1,0 +1,72 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -62,4 +62,23 @@
+ HostSetup.Configure(builder.Services, site);
+ var app = builder.Build();
++// Fixture installation is a separate process. Run the submitted DDL even when
++// a worker cannot bind. No outstanding keys need backfilling for a catalog check.
++if (args is ["--install-check-fixture"])
++{
++    var storage = app.Services.GetRequiredService<FulfillmentStorage>();
++    await storage.PrepareCoreSchema();
++    await storage.PrepareDeliverySchema();
++    await app.DisposeAsync();
++    return;
++}
++
++if (await app.RunPreflightAsync(args, plan => plan
++    .Validate<PostgresPersistenceRegistration>("persistence", (db, ct) => db.ValidateMappingsAsync(ct))
++    .Service<PartnerApi>("partner-api")
++    .Service<PaymentApi>("payment-api")
++    .Workers<PostgresDeliveryWorker>([PartnerDelivery.ClientName, PaymentDelivery.ClientName],
++        (worker, ct) => worker.ValidateSchemaAsync(ct))))
++    return;
++
+ var migrate = args.Contains("--migrate-only", StringComparer.Ordinal);
+ var seedFile = builder.Configuration["seed"];
+--- a/src/Fulfillment.Application/FulfillmentStorage.cs
++++ b/src/Fulfillment.Application/FulfillmentStorage.cs
+@@ -58,5 +58,5 @@
+         }).PrepareSchemaAsync(database);
+
+-    public async Task PrepareDeliverySchema(PostgresDeliveryWorker partner, PostgresDeliveryWorker payment)
++    public async Task PrepareDeliverySchema(params PostgresDeliveryWorker[] deliveries)
+     {
+         await using var command = database.CreateCommand("""
+@@ -132,5 +132,5 @@
+         // The original route selectors still pick their old keys. The replacement route
+         // requires Replacing, so it cannot match legacy rows with the default recovery state.
+-        foreach (var delivery in new[] { partner, payment })
++        foreach (var delivery in deliveries)
+         {
+             await using var pin = database.CreateCommand(delivery.KeyBackfillSql);
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -1,3 +1,3 @@
+-<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><AssemblyName>Fulfillment.Application</AssemblyName><RootNamespace>Fulfillment.Application</RootNamespace></PropertyGroup><ItemGroup><PackageReference Include="Npgsql" Version="[10.0.3]" /></ItemGroup><ItemGroup>
++<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><CohesiveCheck>true</CohesiveCheck><AssemblyName>Fulfillment.Application</AssemblyName><RootNamespace>Fulfillment.Application</RootNamespace></PropertyGroup><ItemGroup><PackageReference Include="Npgsql" Version="[10.0.3]" /></ItemGroup><ItemGroup>
+ <PackageReference Include="Elastic.Clients.Elasticsearch" Version="[8.19.13]" />
+ <PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.1a401cce]" />
+--- a/src/Fulfillment.Application/PartnerDelivery.cs
++++ b/src/Fulfillment.Application/PartnerDelivery.cs
+@@ -48,2 +48,3 @@
+             {
++                routes.RequireAll(inventory);
+                 routes.Bind(reserve, reserveProvider);
+--- a/src/Fulfillment.Application/PaymentAuthorizationWorker.cs
++++ b/src/Fulfillment.Application/PaymentAuthorizationWorker.cs
+@@ -17,3 +17,4 @@
+     {
+-        var request = new PaymentProcessor().Authorize;
++        var processor = new PaymentProcessor();
++        var request = processor.Authorize;
+         var effect = domain.PaymentAuthorizations.DecisionEffect(request,
+@@ -26,3 +27,7 @@
+         return storage.DeliverFrom(domain.PaymentAuthorizations, FulfillmentStoragePolicy.LocalPartition,
+-            logger, routes => routes.Bind(effect, provider, Project),
++            logger, routes =>
++            {
++                routes.RequireAll(processor);
++                routes.Bind(effect, provider, Project);
++            },
+             new() { Parallelism = 16, RetryAfter = TimeSpan.FromMilliseconds(1250) },

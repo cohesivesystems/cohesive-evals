@@ -1,0 +1,39 @@
+--- a/src/order.ts
++++ b/src/order.ts
+@@ -135,9 +135,10 @@
+
+ const configured = process.env.WEBHOOK_SUBSCRIPTIONS;
+ const subscribers = configured === undefined
+-  ? [{ id: "customer", payloadVersion: 1, url: process.env.SHIPMENT_WEBHOOK!, granted: ["shipment"], requested: ["shipment"] }]
++  ? [{ id: "customer", payloadVersion: 1, shipmentFilter: "all", url: process.env.SHIPMENT_WEBHOOK!, granted: ["shipment"], requested: ["shipment"] }]
+   : z.array(z.object({
+       id: z.string().min(1), url: z.url({ protocol: /^https?$/ }),
++      shipmentFilter: z.enum(["all", "partial", "final"]).default("all"),
+       payloadVersion: z.union([z.literal(1), z.literal(2)]).default(1),
+       granted: z.array(z.string()), requested: z.array(z.string())
+     })).parse(JSON.parse(configured));
+@@ -156,9 +157,13 @@
+
+ type Fact = typeof Notice.Type | typeof Cancellation.Type;
+ type Payload = Fact & { orderId: string; recipient: string };
+-const targets = (fact: Fact | { type: "shipment" | "draft-cancelled" }) => {
++const targets = (fact: Fact | { type: "shipment" | "draft-cancelled" }, remaining?: number) => {
+   const topic = "type" in fact ? fact.type : "status" in fact ? "draft-cancelled" : "shipment";
+-  return subscribers.filter(s => s.granted.includes(topic) && s.requested.includes(topic)).map(s => s.id);
++  return subscribers
++    .filter(s => s.granted.includes(topic) && s.requested.includes(topic))
++    .filter(s => remaining === undefined || s.shipmentFilter === "all" ||
++      (s.shipmentFilter === "partial" ? remaining > 0 : remaining === 0))
++    .map(s => s.id);
+ };
+
+ const post = async (target: typeof subscribers[number], eventId: string, body: string, signal: AbortSignal) => {
+@@ -241,7 +246,7 @@
+   const orders = yield* Shipment;
+   const state = yield* orders.get(Shipment.ref(id));
+   const pending = (state.pending ?? []).map(({ waiting, ...fact }) => ({
+-    fact, receipt: { id, eventId: fact.eventId, audience: waiting ?? targets(fact) }
++    fact, receipt: { id, eventId: fact.eventId, audience: waiting ?? targets(fact, "remaining" in fact ? fact.remaining : undefined) }
+   }));
+   for (const { receipt } of pending) {
+     if (!receipt.audience.length) yield* orders.send(new Confirm(receipt));

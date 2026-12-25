@@ -1,0 +1,105 @@
+--- a/src/Fulfillment.Application/RemainderCancellation.cs
++++ b/src/Fulfillment.Application/RemainderCancellation.cs
+@@ -4,8 +4,7 @@
+ using Cohesive.Identity;
+ using Cohesive.Prelude;
+ using Cohesive.Processes.Authoring;
+-using Cohesive.Processes.Execution;
+-using Cohesive.Relations.Execution;
++using Cohesive.Adapters.AspNet.Services;
+ 
+ namespace Fulfillment.Application;
+ 
+@@ -15,8 +14,8 @@
+ 
+ internal sealed partial class RemainderCommands(FulfillmentDomain domain, FulfillmentQueries queries)
+ {
+-    internal readonly ProcessQuery<string, CancellationRow[]> Rows =
+-        new(queries.CancellationRows, new("1"), maximumRows: 2, maximumBytes: 65536, RelationQueryConsistency.SingleSnapshot);
++    internal readonly ProcessQuery<string, CancellationRow> Reservation =
++        ProcessQuery.ExactlyOne(queries.CancellationRows, new("1"), maximumBytes: 65536);
+ 
+     void Declare()
+     {
+@@ -26,18 +25,16 @@
+             var order = await process.PointRead(domain.Orders, id);
+             if (order.Entity == null)
+                 return RemainderOutcome.Missing;
+-            var rows = await process.Query(Rows, id);
+-            if (rows.Length != 1)
+-                return RemainderOutcome.Conflict;
++            var reservation = await process.Query(Reservation, id);
+ 
+             var outcome = await process.TryTransition(domain.OrderTransitions.CancelRemainder, id,
+-                new StockQuantity(rows[0].Quantity));
++                new StockQuantity(reservation.Quantity));
+             if (outcome != RemainderOutcome.Applied)
+                 return outcome;
+-            await process.Transition(domain.InventoryTransitions.Release, rows[0].Sku,
+-                new StockQuantity(rows[0].Remaining));
++            await process.Transition(domain.InventoryTransitions.Release, reservation.Sku,
++                new StockQuantity(reservation.Remaining));
+             return RemainderOutcome.Applied;
+-        }, id: "fulfillment/cancel-remainder");
++        }, id: "fulfillment/cancel-remainder", revision: "2");
+     }
+ }
+ 
+@@ -55,7 +52,7 @@
+         cancel = persistence.PrepareAtomic(commands.CancelRemainder,
+             new("fulfillment", FulfillmentStoragePolicy.LocalPartition),
+             (context, _) => ValueTask.FromResult(IsDemo(context)), timeout: TimeSpan.FromSeconds(5),
+-            authorizeQuery: (context, reference, _) => ValueTask.FromResult(IsDemo(context) && reference == commands.Rows.Reference),
++            authorizeQuery: (context, reference, _) => ValueTask.FromResult(IsDemo(context) && reference == commands.Reservation.Reference),
+             receipts: AtomicReceiptPolicy.StateOnly);
+     }
+ 
+@@ -69,28 +66,15 @@
+         return Balance(order.Id, order.Status, order.Remaining, order.CancelledQuantity, order.Reservations[0].Quantity);
+     }
+ 
+-    public async Task<IResult> Cancel(string id, CancellationToken cancellationToken)
+-    {
+-        var context = OperationContext.Create(cancellationToken: cancellationToken).WithIdentityContext(FulfillmentDemoIdentity.Context);
+-        AtomicProcessExecution<RemainderOutcome> result;
+-        try
+-        {
+-            result = await cancel.ExecuteAsync(context, id);
+-        }
+-        catch (EphemeralProcessExecutionException error) when (error.InnerException is PostgresNpgsqlResultRowLimitExceededException)
+-        {
+-            // The only bounded query projects one row per reservation. Overflow also proves a conflict.
+-            return CancelConflict();
+-        }
+-        if (result.IsTransitionRejected) return CancelConflict();
+-        return result.RequireResult() switch
+-        {
+-            RemainderOutcome.Missing => Results.NotFound(),
+-            RemainderOutcome.Conflict => CancelConflict(),
+-            RemainderOutcome.Applied or RemainderOutcome.Replay => await GetBalance(id, cancellationToken),
+-            _ => throw new InvalidOperationException("Unknown cancellation outcome.")
+-        };
+-    }
++    public void MapCancellation(WebApplication app) =>
++        app.MapAtomicPost("/orders/{id}/cancel-remainder", cancel.ExecuteAsync,
++            admit: (context, _) => ValueTask.FromResult(IsDemo(context)),
++            respond: r => r
++                .NotFound(RemainderOutcome.Missing)
++                .On(RemainderOutcome.Conflict, CancelConflict)
++                .OnCardinalityMismatch(CancelConflict)
++                .OnTransitionRejected(CancelConflict)
++                .OnSuccess(GetBalance, RemainderOutcome.Applied, RemainderOutcome.Replay));
+ 
+     static IResult Balance(string id, OrderStatus status, int remaining, int cancelled, int quantity)
+     {
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -101,7 +101,7 @@
+     public void MapLifecycle(WebApplication app)
+     {
+         app.MapGet("/orders/{id}/reservation-balance", remainder.GetBalance);
+-        app.MapPost("/orders/{id}/cancel-remainder", remainder.Cancel);
++        remainder.MapCancellation(app);
+ 
+         app.MapGet("/orders/{id}/shipping", async (string id) =>
+             await orders.TryGetEntity(Context(), id, new(partitionKey: "local")) is { } order

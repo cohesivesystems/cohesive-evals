@@ -1,0 +1,101 @@
+--- a/src/Fulfillment.Application/ActivityFixture.cs
++++ b/src/Fulfillment.Application/ActivityFixture.cs
+@@ -24,6 +24,7 @@
+             if (pattern is null || !(pattern is "partners/{partner}/coverage" or "partner/submit-order" or "orders/{id}/origin"
+                 or "orders/{id}/warehouse" or "orders/{id}/warehouse/decisions/{revision:int}"
+                 or "orders/{id}/warehouse/decisions/{revision:int}/preview"
++                or "orders/{id}/warehouse/decisions/{revision:int}/impact"
+                 or "orders/{id}/delivery" or "orders/{id}/decisions/{revision:int}" or CartonReview.Route
+                 || pattern.EndsWith("/activity", StringComparison.Ordinal)
+                 || (HttpMethods.IsPost(http.Request.Method) && pattern.StartsWith("orders/{id}/", StringComparison.Ordinal))))
+--- /dev/null
++++ b/src/Fulfillment.Application/Impact.cs
+@@ -0,0 +1,39 @@
++using System.Text.Json;
++
++namespace Fulfillment.Application;
++
++internal sealed record Account(string[] Required, string Preferred);
++internal sealed record Subscriber(string Id, string Partner, bool Enabled, string? From, string? To);
++internal sealed record Policy(Uri BaseUrl, Dictionary<string, Account> Accounts,
++    Dictionary<string, string[]> Capabilities, Dictionary<string, string[]> Routes, Subscriber[] Subscribers)
++{
++    public static Policy Load(IConfiguration config) => JsonSerializer.Deserialize<Policy>(
++        config["AMENDMENT_POLICY"] ?? throw new InvalidOperationException("Missing amendment policy."),
++        JsonSerializerOptions.Web) ?? throw new InvalidOperationException("Empty amendment policy.");
++}
++
++internal sealed record Candidate(string Provider, string[] Missing);
++internal sealed record ReservationPlan(string Provider, string Warehouse, int Quantity);
++internal sealed record Impact(object Preview, string Status, Candidate[] Candidates,
++    ReservationPlan? Reservation, string[] Recipients);
++
++internal sealed class AmendmentPlanner(Policy policy)
++{
++    public Impact Plan(object preview, string partner, int quantity, string from, string to)
++    {
++        if (from == to) return new(preview, "NoMove", [], null, []);
++
++        var account = policy.Accounts[partner];
++        var choices = policy.Routes[to].Select(name => new Candidate(name,
++            account.Required.Except(policy.Capabilities[name]).Order(StringComparer.Ordinal).ToArray())).ToArray();
++        var eligible = choices.Where(c => c.Missing.Length == 0);
++        var selected = eligible.FirstOrDefault(c => c.Provider == account.Preferred) ?? eligible.FirstOrDefault();
++        if (selected is null) return new(preview, "NoProvider", choices, null, []);
++
++        var recipients = policy.Subscribers
++            .Where(s => s.Enabled && s.Partner == partner && (s.From is null || s.From == from)
++                && (s.To is null || s.To == to))
++            .Select(s => s.Id).Order(StringComparer.Ordinal).ToArray();
++        return new(preview, "Ready", choices, new(selected.Provider, to, quantity), recipients);
++    }
++}
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -42,14 +42,22 @@
+             return await row.ReadAsync(ct)
+                 ? Results.Ok(new BlockedWarehouse(row.GetString(0), row.GetString(1), row.GetString(2))) : Results.NotFound();
+         });
++        var planner = new AmendmentPlanner(Policy.Load(app.Configuration));
+         app.MapGet("/orders/{id}/warehouse/decisions/{revision:int}/preview",
+-            async (string id, int revision, ClaimsPrincipal user, CancellationToken ct) =>
++            (string id, int revision, ClaimsPrincipal user, CancellationToken ct) =>
++                Review(id, revision, user, ct, includeImpact: false));
++        app.MapGet("/orders/{id}/warehouse/decisions/{revision:int}/impact",
++            (string id, int revision, ClaimsPrincipal user, CancellationToken ct) =>
++                Review(id, revision, user, ct, includeImpact: true));
++
++        async Task<IResult> Review(string id, int revision, ClaimsPrincipal user, CancellationToken ct, bool includeImpact)
+         {
+             if (!user.HasClaim("origin", "console")) return Results.StatusCode(403);
+             await using var query = database.CreateCommand("""
+                 SELECT p.partner, p.external_id, p.current_revision, p.warehouse, p.warehouse_owner,
+-                       d.requested, d.retained, d.protected_by
++                       d.requested, d.retained, d.protected_by, o.remaining
+                 FROM partner_orders p JOIN skipped_warehouses d USING (order_id)
++                JOIN orders o ON o.id = p.order_id
+                 WHERE p.order_id=$1 AND d.revision=$2
+                 """);
+             query.Parameters.AddWithValue(id);
+@@ -60,14 +68,18 @@
+             var decision = new BlockedWarehouse(row.GetString(5), row.GetString(6), row.GetString(7));
+             var before = new Routing(row.GetString(3), row.GetString(4));
+             var after = AssignTo(decision.Requested, user);
+-            return Results.Ok(new
++            var assignment = new
+             {
+                 orderId = id, partner = row.GetString(0), externalId = row.GetString(1),
+                 decisionRevision = revision, currentRevision = row.GetInt32(2), decision, before, after,
+                 warehouseChanged = before.Warehouse != after.Warehouse,
+                 ownerChanged = before.ProtectedBy != after.ProtectedBy
+-            });
+-        });
++            };
++            if (!includeImpact) return Results.Ok(assignment);
++            return Results.Ok(planner.Plan(assignment, assignment.partner, row.GetInt32(8),
++                before.Warehouse, after.Warehouse));
++        }
++
+         app.MapPost("/orders/{id}/delivery", async (string id, Reschedule input, ClaimsPrincipal user, CancellationToken ct) =>
+         {
+             if (!user.HasClaim("origin", "console")) return Results.StatusCode(403);

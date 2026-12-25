@@ -1,0 +1,8 @@
+--- a/SdkStore.cs
++++ b/SdkStore.cs
+@@ -104,3 +104,4 @@
+         executor = EphemeralProcessExecutor.BindAtomic(storage.BindAtomic(model.Definition,
+-            new("shop", "local"), model.Dependencies, (_, row) => ValueTask.FromResult(row.PartitionKey == "local")));
++            new("shop", "local"), model.Dependencies, (_, row) => ValueTask.FromResult(row.PartitionKey == "local"),
++            writeMode: PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations));
+     }

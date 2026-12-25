@@ -1,0 +1,10 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -17,6 +17,7 @@
+ HostSetup.Configure(builder.Services);
+ builder.Services.AddHttpContextAccessor();
+ var app = builder.Build();
+ app.UseActivityIdentity();
++await PartnerOrders.Map(app);
+ app.MapGet("/orders/{id}/activity", Audit.OrderActivity);
+ app.MapGet("/inventory/{sku}/activity", Activity.Stock);

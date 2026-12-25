@@ -1,0 +1,99 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStore.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStore.cs
+@@ -276,4 +276,5 @@
+         Func<InMemoryProcessDurableStore, OperationContext, Task<TResult>> operation)
+     {
++        PhaseClock.Start();
+         var cancellationToken = context.CancellationToken;
+         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+@@ -284,4 +284,5 @@
+         var execute = PostgresNpgsqlExecution.CreateTransactionExecutor(connection, transaction);
+         var root = await LoadRootAsync(execute, instanceId, cancellationToken).ConfigureAwait(false);
++        PhaseClock.End("openRoot");
+         var loaded = root is null ? null
+             : await LoadAggregateAsync(execute, instanceId, root, cancellationToken).ConfigureAwait(false);
+@@ -291,7 +292,10 @@
+                 schemaVersion: ProcessDurableStoreDocument.CurrentSchemaVersion,
+                 aggregates: [loaded]));
++        PhaseClock.End("restore");
+         var providerNow = await ReadProviderNowAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
++        PhaseClock.End("providerClock");
+         var providerContext = context with { TimeProvider = new FixedTimeProvider(providerNow) };
+         var result = await operation(reference, providerContext).ConfigureAwait(false);
++        PhaseClock.End("operation");
+         var replacement = reference.CaptureDocument().Aggregates;
+         if (replacement.IsEmpty)
+@@ -477,4 +481,5 @@
+                 cancellationToken)
+             .ConfigureAwait(false);
++        PhaseClock.End("fetchPages");
+         var pages = ImmutableDictionary.CreateBuilder<string, ImmutableArray<byte>>(StringComparer.Ordinal);
+         foreach (var row in result.Rows)
+@@ -489,4 +494,5 @@
+             }
+         }
++        PhaseClock.End("materializePages");
+         var aggregate = paging.Reconstruct(
+             aggregateFingerprint: root.AggregateFingerprint,
+@@ -568,2 +574,31 @@
+     : InvalidOperationException(
+         $"The PostgreSQL Process aggregate '{instanceId.Value}' changed before its root compare-and-swap.");
++
++// Diagnostic build only. MeasuredStore disallows concurrent operations.
++public static class PhaseClock
++{
++    static long start;
++    static long bytes;
++    static readonly List<object> Phases = [];
++
++    public static void Start()
++    {
++        bytes = GC.GetTotalAllocatedBytes(true);
++        start = System.Diagnostics.Stopwatch.GetTimestamp();
++    }
++
++    public static void End(string name)
++    {
++        long elapsed = System.Diagnostics.Stopwatch.GetTimestamp() - start;
++        long allocated = GC.GetTotalAllocatedBytes(true) - bytes;
++        Phases.Add(new { name, elapsed, allocated });
++        Start();
++    }
++
++    public static object[] Take()
++    {
++        var result = Phases.ToArray();
++        Phases.Clear();
++        return result;
++    }
++}
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStorePaging.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStorePaging.cs
+@@ -109,4 +109,5 @@
+         }
+
++        PhaseClock.End("verifyPages");
+         // Always verify the current root and pages first. Only identical bytes may
+         // share the immutable result of a prior successful canonical round trip.
+@@ -115,7 +116,9 @@
+             && content.AsSpan().SequenceEqual(entry.Content))
+         {
++            PhaseClock.End("reuse");
+             return entry.Aggregate;
+         }
+
++        PhaseClock.End("miss");
+         ProcessDurableAggregateDocument aggregate;
+         try
+@@ -130,4 +133,5 @@
+                 exception);
+         }
++        PhaseClock.End("decode");
+         var canonical = StrictDocumentJson.GetCanonicalBytes(aggregate, JsonOptions);
+         if (!canonical.AsSpan().SequenceEqual(content))
+@@ -136,4 +140,5 @@
+                 "The PostgreSQL Process aggregate differs from its unique canonical JSON encoding.");
+         }
++        PhaseClock.End("verifyEncoding");
+         Volatile.Write(ref previous, new WeakReference<Entry>(new(content, aggregate)));
+         return aggregate;

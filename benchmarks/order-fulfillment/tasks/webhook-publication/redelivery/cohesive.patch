@@ -1,0 +1,38 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -17,6 +17,7 @@
+ builder.Services.AddSingleton<IFulfillmentBackend>(sp => sp.GetRequiredService<FulfillmentBackend>());
+ var domain = new FulfillmentDomain();
+ builder.Services.AddSingleton(domain);
++builder.Services.AddSingleton(sp => new PostgresWebhookHistory(sp.GetRequiredService<NpgsqlDataSource>()));
+ var shipping = domain.OrderTransitions;
+ foreach (var subscriber in Subscriber.Load(builder.Configuration))
+ {
+@@ -24,12 +25,12 @@
+         builder.Services.AddPostgresWebhook(
+             subscriber.Bind(shipping.Ship.Subscribe(subscriber.Id == "customer" ? "customer" : $"ship/{subscriber.Id}", shipping.Shipped)
+                 .ToWebhook(subscriber.Url, (eventId, fact) => new { eventId, fact.OrderId, fact.Quantity, fact.Remaining })),
+-            sp => sp.GetRequiredService<FulfillmentBackend>().Shipments);
++            sp => sp.GetRequiredService<FulfillmentBackend>().Shipments, historyRecipient: subscriber.Id);
+     if (subscriber.Accepts("draft-cancelled"))
+         builder.Services.AddPostgresWebhook(
+             subscriber.Bind(shipping.Cancel.Subscribe($"cancel/{subscriber.Id}", shipping.Cancelled)
+                 .ToWebhook(subscriber.Url, (eventId, fact) => new { eventId, fact.OrderId, status = "Cancelled" })),
+-            sp => sp.GetRequiredService<FulfillmentBackend>().Shipments);
++            sp => sp.GetRequiredService<FulfillmentBackend>().Shipments, historyRecipient: subscriber.Id);
+ }
+ builder.Services.AddSingleton<OperationQueue>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+@@ -49,6 +50,12 @@
+     return;
+ }
+ HostSetup.Configure(app);
++var history = app.Services.GetRequiredService<PostgresWebhookHistory>();
++await history.InitializeAsync();
++app.MapWebhookOperations(
++    async (customer, id, ct) => (await history.ReadAsync(customer, new(id), ct))
++        .Select(a => new Attempt(a.Id, a.Manual ? "manual" : "automatic", a.Outcome.ToString().ToLowerInvariant())).ToArray(),
++    (customer, id, ct) => history.RedeliverAsync(customer, new(id), ct));
+ // The local fixture has one host-provided identity/scope. It exposes no seed,
+ // reset or arbitrary SQL route, and never derives identity from request JSON.
+ app.MapPost("/orders", async (IFulfillmentBackend backend) =>

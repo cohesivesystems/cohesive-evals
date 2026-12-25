@@ -1,0 +1,75 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -36,7 +36,11 @@
+     {
+         var stockRuntime = EntityRuntime.For(domain.Inventory).Audit(a => a.WithAttribution()
+             .Field(x => x.Available, "Available"));
+-        var orderRuntime = EntityRuntime.For(domain.Orders).EventSourced().Audit(a => a.WithAttribution()
++        var changes = domain.OrderTransitions;
++        var orderRuntime = EntityRuntime.For(domain.Orders).EventSourced()
++            .Record(changes.Ship, (_, input) => new OrderQuantity(input.Quantity), changes.UnitsShipped)
++            .Record(changes.CancelRemainder, (order, _) => new OrderQuantity(order.Remaining), changes.RemainderCancelled)
++            .Audit(a => a.WithAttribution()
+             .Field(x => x.Status, "Status")
+             .Field(x => x.ShippingHold, "Held", name: "held")
+             .Field(x => x.Remaining, "Remaining")
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -190,6 +190,8 @@
+     public Transition<Order, OrderQuantity, ReleaseOutcome> ReleaseQuantity { get; }
+     public Transition<Order, HoldSetting, bool> ChangeHold { get; }
+     public Transition<Order, OrderQuantity, ShipOutcome> Ship { get; }
++    public Transition<Order, OrderQuantity, ShipOutcome> UnitsShipped { get; }
++    public Transition<Order, OrderQuantity, bool> RemainderCancelled { get; }
+     public Transition<Order, Unit, bool> Pack { get; }
+     public Transition<Order, Unit, bool> Unpack { get; }
+ 
+@@ -203,14 +205,21 @@
+             .Set(order => order.Released, 0)
+             .Set(new("hold/set"), order => order.ShippingHold, (_, input) => input.Held)
+             .Return(true));
+-        CancelRemainder = orders.Transition<bool>(new("example/order/cancel-remainder"), new("1"), t => t
+-            .Requires(order => order.Remaining > 0, _ => false)
++        void CancelUnits<T>(TransitionBuilder<Order, T, bool> t,
++            System.Linq.Expressions.Expression<Func<Order, T, int>> quantity) => t
+             .Move(lifecycle.CancelRemainder, (_, _) => false)
+-            .Set(new("cancel/units"), order => order.CancelledUnits, (order, _) => order.Remaining)
++            .Set(new("cancel/units"), order => order.CancelledUnits, quantity)
+             .Set(order => order.Remaining, 0)
+             .Set(order => order.Released, 0)
+             .Set(order => order.ShippingHold, false)
+-            .Return(true));
++            .Return(true);
++        CancelRemainder = orders.Transition<bool>(new("example/order/cancel-remainder"), new("1"), t =>
++        {
++            t.Requires(order => order.Remaining > 0, _ => false);
++            CancelUnits(t, (order, _) => order.Remaining);
++        });
++        RemainderCancelled = orders.Transition<OrderQuantity, bool>(new("example/order/remainder-cancelled"), new("1"),
++            t => CancelUnits(t, (_, fact) => fact.Quantity));
+         ReleaseQuantity = orders.Transition<OrderQuantity, ReleaseOutcome>(new("example/order/release-quantity"), new("1"), t => t
+             .Requires((order, input) => input.Quantity > 0, (_, _) => ReleaseOutcome.InvalidQuantity)
+             .Requires((order, input) => order.ShippingHold, (_, _) => ReleaseOutcome.NotHeld)
+@@ -218,13 +227,18 @@
+             .Move(lifecycle.ReleaseQuantity, (_, _) => ReleaseOutcome.NotPacked)
+             .Set(new("hold/allow"), order => order.Released, (order, input) => order.Released + input.Quantity)
+             .Return(ReleaseOutcome.Granted));
+-        Ship = orders.Transition<OrderQuantity, ShipOutcome>(new("example/order/ship"), new("3"), t => t
+-            .Requires((order, input) => input.Quantity > 0, (_, _) => ShipOutcome.InvalidQuantity)
+-            .Requires((order, input) => !order.ShippingHold || input.Quantity <= order.Released, (_, _) => ShipOutcome.Held)
++        void ShipUnits(TransitionBuilder<Order, OrderQuantity, ShipOutcome> t) => t
+             .Move(lifecycle.Ship, (_, _) => ShipOutcome.NotShippable)
+             .Set(new("ship/consume"), order => order.Released, (order, input) => order.ShippingHold ? order.Released - input.Quantity : 0)
+             .Set(new("ship/remaining"), order => order.Remaining, (order, input) => order.Remaining - input.Quantity)
+-            .Return(ShipOutcome.Shipped));
++            .Return(ShipOutcome.Shipped);
++        Ship = orders.Transition<OrderQuantity, ShipOutcome>(new("example/order/ship"), new("3"), t =>
++        {
++            t.Requires((order, input) => input.Quantity > 0, (_, _) => ShipOutcome.InvalidQuantity)
++                .Requires((order, input) => !order.ShippingHold || input.Quantity <= order.Released, (_, _) => ShipOutcome.Held);
++            ShipUnits(t);
++        });
++        UnitsShipped = orders.Transition<OrderQuantity, ShipOutcome>(new("example/order/units-shipped"), new("1"), ShipUnits);
+         Pack = orders.Transition<bool>(new("example/order/pack"), new("3"), t => t
+             .Move(lifecycle.Pack, (_, _) => false).Return(true));
+         Unpack = orders.Transition<bool>(new("example/order/unpack"), new("3"), t => t

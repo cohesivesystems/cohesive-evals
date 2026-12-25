@@ -1,0 +1,145 @@
+--- a/Baskets.cs
++++ b/Baskets.cs
+@@ -28,13 +28,22 @@
+ {
+     // Materialize all input representations before timing.
+-    internal static Basket Create(int i, int count, int width, bool shared)
++    internal static Basket Create(int i, int count, int width, bool shared, BasketMix? mix = null)
+     {
+         string id = $"o{i}";
+         var lines = Enumerable.Range(0, width).Select(j =>
+         {
+-            int key = j * count + (shared && j == width - 1 ? i / RunPairs.Clients : i);
++            int key = mix.HasValue && j == width - 1
++                ? 14 * count + i / RunPairs.Clients
++                : j * count + (shared && j == width - 1 ? i / RunPairs.Clients : i);
+             return new Request($"{id}/{j}", $"sku{key}", j == width - 1 ? 2 : 1, 0);
+         }).ToArray();
+         var header = new Request(id, string.Join('+', lines.Select(line => line.Sku)), width + 1, 0);
++        // Preserve header contents and line identities when moving the hot row.
++        if (mix is { First: true })
++        {
++            var popular = lines[^1];
++            Array.Copy(lines, 0, lines, 1, width - 1);
++            lines[0] = popular;
++        }
+         object payload = width switch
+         {
+@@ -134,7 +143,14 @@
+                     throw new OutboxConflict(ops.Count);
+             }
+-            if (inspect && ops.Count == width &&
+-                ops.Values.Count(op => op.Failure?.Code == "processes.atomic.transitionRejected") == 1)
+-                return false;
++            int popular = input.Lines[0].Quantity == 2 ? 1 : width;
++            if (result.Decision.Disposition == ProcessActivationDisposition.Failed &&
++                ops.Count == popular && ops.Values.Count(op => !op.IsSuccessful) == 1)
++            {
++                var rejected = ops.Single(pair => !pair.Value.IsSuccessful);
++                if (rejected.Value.Failure?.Code == "processes.atomic.transitionRejected" &&
++                    executor.Plan.GetNode(rejected.Key) is InvokeTransitionProcessNode debit &&
++                    debit.Transition == Take.Reference)
++                    return false;
++            }
+             throw new InvalidDataException($"Unexpected activation {result.Decision.Disposition}");
+         }
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -17,15 +17,19 @@
+         int rows = count * (width - 1) + (shared ? count / RunPairs.Clients : count);
+         int placed = reject ? 0 : count;
+-        return Require(db, $"""
+-            WITH lines AS (
++        return VerifyRows(db, rows, placed, $"CASE WHEN {reject} AND n={rows-1} THEN 0 ELSE 16 END", $"""
+                 SELECT i, j, 'sku'||(j*{count}+CASE WHEN {shared} AND j={width-1} THEN i/8 ELSE i END) AS sku,
+                     CASE WHEN j={width-1} THEN 2 ELSE 1 END AS quantity
+                 FROM generate_series(0,{placed-1}) i CROSS JOIN generate_series(0,{width-1}) j
+-            ), headers AS (
++                """);
++    }
++
++    static Task VerifyRows(NpgsqlDataSource db, int rows, int placed, string initial, string lines) =>
++        Require(db, $"""
++            WITH lines AS ({lines}), headers AS (
+                 SELECT 'o'||i AS id, 'local' AS tenant, string_agg(sku,'+' ORDER BY j) AS sku,
+                     sum(quantity)::int AS quantity FROM lines GROUP BY i
+             ), balances AS (
+                 SELECT 'sku'||n AS id, 'local' AS tenant,
+-                    CASE WHEN {reject} AND n={rows-1} THEN 0 ELSE 16 END-coalesce(sum(quantity),0),
++                    ({initial})-coalesce(sum(quantity),0),
+                     count(i), count(i)
+                 FROM generate_series(0,{rows-1}) n LEFT JOIN lines ON lines.sku='sku'||n GROUP BY n
+@@ -36,10 +40,9 @@
+                 AND (SELECT count(*)={placed} FROM orders)
+                 AND NOT EXISTS (SELECT *, 'Submitted', 0 FROM headers EXCEPT ALL TABLE orders)
+-                AND (SELECT count(*)={placed*width} FROM reservations)
++                AND (SELECT count(*)=(SELECT count(*) FROM lines) FROM reservations)
+                 AND NOT EXISTS (SELECT 'o'||i||'/'||j, 'local', sku, quantity, 0 FROM lines EXCEPT ALL TABLE reservations)
+                 AND (SELECT count(*)={placed} FROM outbox)
+                 AND NOT EXISTS (SELECT *, 'OrderPlaced', 0 FROM headers EXCEPT ALL TABLE outbox)
+             """, "Incorrect wide order, stock, revision, reservation or event");
+-    }
+ }
+
+@@ -47,12 +50,15 @@
+ {
+     internal const int Clients = 8;
+-    static readonly int[] Widths = [13, 14, 15, 16];
++    static readonly int[] Widths = [2, 5, 8, 10, 15];
+     static readonly string[] Arms = ["sdk", "ef", "csharp"];
+
+-    static async Task<object> Batch(NpgsqlDataSource db, BasketStore store, string arm,
+-        int width, bool shared, int count, int round)
++    static async Task<object> Batch(NpgsqlDataSource db, Dictionary<(string, int), BasketStore> stores,
++        string arm, BasketMix mix, int count, int round)
+     {
+-        await Fixture.Seed(db, width, count, shared, false);
+-        var inputs = Enumerable.Range(0, count).Select(i => Basket.Create(i, count, width, shared)).ToArray();
++        await Fixture.SeedMix(db, count, mix.Stock);
++        var inputs = Enumerable.Range(0, count).Select(i =>
++            Basket.Create(i, count, mix.Width(i), false, mix)).ToArray();
++        var writers = inputs.Select(input => stores[(arm, input.Lines.Length)]).ToArray();
++        var placed = new bool[count];
+         var ticks = new long[count];
+         var starts = new long[count];
+@@ -62,5 +68,5 @@
+         {
+             long sent = Stopwatch.GetTimestamp();
+-            if (!await store.Place(inputs[i])) throw new InvalidDataException("Unexpected rejection");
++            placed[i] = await writers[i].Place(inputs[i]);
+             ticks[i] = Stopwatch.GetTimestamp() - sent;
+             starts[i] = sent - start;
+@@ -76,6 +82,10 @@
+         long elapsed = Stopwatch.GetTimestamp() - start, cpuNs = CpuClock.Now() - cpu;
+         long allocated = GC.GetTotalAllocatedBytes(true) - memory;
+-        await Fixture.VerifyWide(db, width, count, shared, false);
+-        return new { width, shared, arm, round, ticks, starts, elapsed, cpuNs, allocated, verified = count };
++        await Fixture.VerifyMix(db, mix, placed);
++        return new
++        {
++            scenario = mix.Name, stock = mix.Stock, arm, round, ticks, starts, elapsed, cpuNs, allocated,
++            verified = count, placed, keys = inputs.Select(x => x.Lines.Select(line => line.Sku))
++        };
+     }
+
+@@ -138,11 +148,10 @@
+             }
+             const int warmups = 2;
+-            int cases = Widths.Length * 2;
++            const int cases = 8;
+             for (int round = -warmups; round < rounds; ++round)
+             for (int step = 0; step < cases; ++step)
+             {
+                 int index = (round + trial + step + cases) % cases;
+-                int width = Widths[index / 2];
+-                bool shared = index % 2 == 1;
++                var mix = BasketMix.For(index, trial, round);
+                 // All six permutations of the three implementations in each six-round block.
+                 for (int j = 0; j < Arms.Length; ++j)
+@@ -150,5 +159,5 @@
+                     int direction = round % 2 == 0 ? 1 : -1;
+                     string arm = Arms[(round + trial + index + direction * j + 6) % Arms.Length];
+-                    var row = await Batch(db, stores[(arm, width)], arm, width, shared, count, round);
++                    var row = await Batch(db, stores, arm, mix, count, round);
+                     if (round >= 0) samples.Add(row);
+                 }

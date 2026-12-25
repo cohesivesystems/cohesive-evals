@@ -1,0 +1,361 @@
+--- a/README.md
++++ b/README.md
+@@ -15,5 +15,7 @@
+ The [fulfillment contract](CONTRACT.md) describes submission, receipt replay and inventory. Setup also accepts packed and cancelled orders. Remaining quantity defaults to one.
+
+-Read shipping state at `GET /orders/{id}/shipping`. POST cancel to cancel a draft, pack to pack a submitted order and unpack to return it to submitted. Hold and release control the shipping hold on a packed order. Ship requires a positive integer quantity within the remaining units and rejects held orders. Unpacking preserves the hold. Shipping the final unit sets the status to Shipped.
++Read shipping state at `GET /orders/{id}/shipping`. POST cancel to cancel a draft, pack to pack a submitted order and unpack to return it to submitted. Hold and release control the shipping hold on a packed order. Use `POST /orders/{id}/release-quantity` with `{"quantity": 2}` to add to the allowance on a packed, held order. Ship requires a positive integer quantity within the remaining units. On a held order it also requires and consumes the same amount of allowance. Unpacking preserves the hold and allowance. Applying or fully releasing a hold clears the allowance. Shipping the final unit sets the status to Shipped. Shipping reads and successful ship, hold, release and release-quantity requests return `id`, `status`, `held`, `remaining` and `released`.
++
++For an existing database, follow the [migration instructions](SUBMISSION.md) before starting the updated service.
+
+ The Shipment aggregate in `src/order.ts` defines the order lifecycle. The PostgreSQL adapter calls its decision and evolution handlers while holding the order row lock, then stores the resulting snapshot. The Story test runs the model in memory and checks the emitted events, rejection and final state. This service does not require an Effect Cluster deployment.
+--- /dev/null
++++ b/SUBMISSION.md
+@@ -0,0 +1,27 @@
++# Build and migrate
++
++Use Node 24 or later with the locked dependencies and the supplied `PGHOST`,
++`PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`.
++
++Run these commands before starting the updated service on an existing database.
++
++```sh
++npm run build
++node dist/server.js --migrate
++```
++
++The migration adds `orders.released` with a default of zero, so existing held
++orders are ready for partial release. Repeating the command preserves existing
++allowances. For a new database, the existing `--seed` command initializes the
++column as part of setup. Start the service with `npm start`.
++
++# Tests
++
++```sh
++npm test
++```
++
++The HTTP integration test uses the configured PostgreSQL database and requires
++permission to create a schema. It creates and drops its own schema to exercise
++migration of a legacy held order, state across restart and a second migration,
++hold and lifecycle changes, rejection without writes, and concurrent requests.
+--- a/src/order.ts
++++ b/src/order.ts
+@@ -3,5 +3,5 @@
+
+ const Shipping = Schema.Struct({
+-  status: Schema.String, held: Schema.Boolean, remaining: Schema.Int
++  status: Schema.String, held: Schema.Boolean, remaining: Schema.Int, released: Schema.Int
+ });
+ type State = typeof Shipping.Type;
+@@ -14,4 +14,5 @@
+ export class HoldChanged extends Domain.Event("HoldChanged", { held: Schema.Boolean }) {}
+ export class Shipped extends Domain.Event("Shipped", { quantity: Schema.Int }) {}
++export class QuantityReleased extends Domain.Event("QuantityReleased", { quantity: Schema.Int }) {}
+
+ export class Move extends Domain.Command("Move", {
+@@ -23,4 +24,9 @@
+   input: { id: Schema.String, quantity: Schema.Int },
+   events: [Shipped], rejects: [Denied]
++}) {}
++
++export class ReleaseQuantity extends Domain.Command("ReleaseQuantity", {
++  input: { id: Schema.String, quantity: Schema.Int },
++  events: [QuantityReleased], rejects: [Denied]
+ }) {}
+
+@@ -42,22 +48,30 @@
+
+ function ship(order: State, { quantity }: Ship) {
+-  return order.status === "Packed" && !order.held && quantity > 0 && quantity <= order.remaining
++  const available = order.held ? order.released : order.remaining;
++  return order.status === "Packed" && quantity > 0 && quantity <= available
+     ? [new Shipped({ quantity })] : new Denied();
++}
++
++function releaseQuantity(order: State, { quantity }: ReleaseQuantity) {
++  return order.status === "Packed" && order.held && quantity > 0 && quantity <= order.remaining - order.released
++    ? [new QuantityReleased({ quantity })] : new Denied();
+ }
+
+ const evolve = {
+   StatusChanged: (order: State, event: StatusChanged) => ({ ...order, status: event.status }),
+-  HoldChanged: (order: State, event: HoldChanged) => ({ ...order, held: event.held }),
++  HoldChanged: (order: State, event: HoldChanged) => ({ ...order, held: event.held, released: 0 }),
++  QuantityReleased: (order: State, event: QuantityReleased) => ({ ...order, released: order.released + event.quantity }),
+   Shipped: (order: State, event: Shipped) => {
+     const remaining = order.remaining - event.quantity;
+-    return { ...order, remaining, status: remaining ? "Packed" : "Shipped" };
++    const released = order.held ? order.released - event.quantity : order.released;
++    return { ...order, remaining, released, status: remaining ? "Packed" : "Shipped" };
+   }
+ };
+
+ export class Shipment extends Domain.Aggregate("Shipment", {
+-  id: Schema.String, state: Shipping, commands: [Move, Ship],
+-  initial: { status: "Draft", held: false, remaining: 1 },
++  id: Schema.String, state: Shipping, commands: [Move, Ship, ReleaseQuantity],
++  initial: { status: "Draft", held: false, remaining: 1, released: 0 },
+   keyOf: command => command.id,
+-  decide: { Move: move, Ship: ship },
++  decide: { Move: move, Ship: ship, ReleaseQuantity: releaseQuantity },
+   evolve
+ }) {}
+@@ -69,9 +83,15 @@
+   const { id } = order;
+   if (action === "shipping") return order;
+-  if (action === "ship") {
++  if (action === "ship" || action === "release-quantity") {
+     if (!Schema.is(Quantity)(body)) return 400;
+-    const result = ship(order, new Ship({ id, quantity: body.quantity }));
++    const input = { id, quantity: body.quantity };
++    const result = action === "ship"
++      ? ship(order, new Ship(input))
++      : releaseQuantity(order, new ReleaseQuantity(input));
+     if (result instanceof Denied) return 409;
+-    return { ...evolve.Shipped(order, result[0]), id };
++    const event = result[0];
++    return event instanceof Shipped
++      ? { ...evolve.Shipped(order, event), id }
++      : { ...evolve.QuantityReleased(order, event), id };
+   }
+   if (!Schema.is(Action)(action)) return 404;
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -8,11 +8,19 @@
+
+ const db = new pg.Pool();
+-const app = Fastify({ routerOptions: { maxParamLength: 2048 } });
+-if (process.argv[2] === "--seed") {
+-  await seed(db, process.argv[3]);
+-  await db.end();
++const command = process.argv[2];
++if (command === "--seed" || command === "--migrate") {
++  try {
++    if (command === "--seed") await seed(db, process.argv[3]);
++    await db.query(`
++      ALTER TABLE orders ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0
++        CHECK (released >= 0 AND released <= remaining AND (shipping_hold OR released = 0))
++    `);
++  } finally {
++    await db.end();
++  }
+   process.exit(0);
+ }
+
++const app = Fastify({ routerOptions: { maxParamLength: 2048 } });
+ app.removeContentTypeParser("application/json");
+ app.addContentTypeParser("application/json", { parseAs: "string" }, (req, text, done) => {
+@@ -43,4 +51,5 @@
+     case "unpack": return "OrderNotUnpackable";
+     case "ship": return "NotShippable";
++    case "release-quantity": return "QuantityNotReleasable";
+     default: return "NotPacked";
+   }
+@@ -56,5 +65,5 @@
+       await connection.query("BEGIN");
+       const result = await connection.query<Order>(
+-        "SELECT id, status, shipping_hold AS held, remaining FROM orders WHERE id=$1 FOR UPDATE", [id]);
++        "SELECT id, status, shipping_hold AS held, remaining, released FROM orders WHERE id=$1 FOR UPDATE", [id]);
+       const next = result.rowCount ? change(result.rows[0], action, request.body) : 404;
+       if (typeof next === "number") {
+@@ -63,6 +72,6 @@
+       }
+       if (action !== "shipping") await connection.query(
+-        "UPDATE orders SET status=$2, shipping_hold=$3, remaining=$4 WHERE id=$1",
+-        [id, next.status, next.held, next.remaining]);
++        "UPDATE orders SET status=$2, shipping_hold=$3, remaining=$4, released=$5 WHERE id=$1",
++        [id, next.status, next.held, next.remaining, next.released]);
+       await connection.query("COMMIT");
+       if (["pack", "unpack", "submit", "cancel"].includes(action)) return { id, status: next.status };
+--- /dev/null
++++ b/tests/release-quantity.test.js
+@@ -0,0 +1,148 @@
++import assert from "node:assert/strict";
++import { execFile, spawn } from "node:child_process";
++import { randomUUID } from "node:crypto";
++import { once } from "node:events";
++import { createServer } from "node:net";
++import test from "node:test";
++import { setTimeout as delay } from "node:timers/promises";
++import { promisify } from "node:util";
++import pg from "pg";
++
++const run = promisify(execFile);
++
++async function freePort() {
++  const listener = createServer().listen(0, "127.0.0.1");
++  await once(listener, "listening");
++  const { port } = listener.address();
++  listener.close();
++  await once(listener, "close");
++  return port;
++}
++
++test("partial release on a previously held PostgreSQL order", { timeout: 30_000 }, async t => {
++  const db = new pg.Pool();
++  const schema = "shipping_test_" + randomUUID().replaceAll("-", "");
++  const env = { ...process.env, PGOPTIONS: `-c search_path=${schema}` };
++  let server;
++  async function stop() {
++    if (!server) return;
++    server.child.kill();
++    await server.closed;
++    server = undefined;
++  }
++  t.after(async () => {
++    await stop();
++    try {
++      await db.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
++    } finally {
++      await db.end();
++    }
++  });
++
++  await db.query(`
++    CREATE SCHEMA ${schema};
++    CREATE TABLE ${schema}.orders (
++      id text COLLATE "C" PRIMARY KEY, status text NOT NULL,
++      shipping_hold boolean NOT NULL DEFAULT false, remaining integer NOT NULL DEFAULT 1 CHECK (remaining >= 0)
++    );
++    INSERT INTO ${schema}.orders(id,status,shipping_hold,remaining)
++    VALUES ('held','Packed',true,3), ('ordinary','Packed',false,2), ('race','Packed',true,1);
++  `);
++
++  const migrate = () => run(process.execPath, ["dist/server.js", "--migrate"], { env });
++  await migrate();
++  const port = await freePort();
++  const base = `http://127.0.0.1:${port}/orders`;
++
++  function request(path, body, method = "POST") {
++    return fetch(base + path, {
++      method,
++      ...(body === undefined ? {} : {
++        headers: { "content-type": "application/json" }, body: JSON.stringify(body)
++      })
++    });
++  }
++
++  async function start() {
++    const child = spawn(process.execPath, ["dist/server.js"], {
++      env: { ...env, PORT: String(port) },
++      stdio: ["ignore", "ignore", "pipe"]
++    });
++    let stderr = "";
++    child.stderr.setEncoding("utf8").on("data", chunk => { stderr += chunk; });
++    server = { child, closed: once(child, "close") };
++    for (let attempt = 0; attempt < 100 && child.exitCode === null; attempt++) {
++      const response = await request("/held/shipping", undefined, "GET").catch(() => undefined);
++      if (response) {
++        await response.text();
++        assert.equal(response.status, 200);
++        return;
++      }
++      await delay(50);
++    }
++    assert.fail(`Shipping server failed to start. ${stderr}`);
++  }
++
++  async function expect(path, status, input, output, method) {
++    const response = await request(path, input, method);
++    assert.equal(response.status, status, path);
++    if (output === undefined) await response.text();
++    else assert.deepEqual(await response.json(), output);
++  }
++
++  const held = (remaining, released, status = "Packed") => ({ id: "held", status, held: true, remaining, released });
++  const readHeld = expected => expect("/held/shipping", 200, undefined, expected, "GET");
++  const grant = (quantity, status, output) => expect("/held/release-quantity", status, { quantity }, output);
++  const ship = (quantity, status, output) => expect("/held/ship", status, { quantity }, output);
++
++  await start();
++  await readHeld(held(3, 0));
++  const created = await request("");
++  assert.equal(created.status, 201);
++  const { id } = await created.json();
++  await expect(`/${id}/shipping`, 200, undefined,
++    { id, status: "Draft", held: false, remaining: 1, released: 0 }, "GET");
++  await ship(1, 409);
++  await grant(0, 400);
++  await grant(-1, 400);
++  await grant(1.5, 400);
++  await expect("/held/release-quantity", 400, { quantity: "1" });
++  await expect("/held/release-quantity", 400, {});
++  await expect("/missing/release-quantity", 404, { quantity: 1 });
++  await expect("/ordinary/release-quantity", 409, { quantity: 1 });
++  await readHeld(held(3, 0));
++
++  await grant(2, 200, held(3, 2));
++  await grant(2, 409);
++  await ship(1, 200, held(2, 1));
++  await readHeld(held(2, 1));
++  await ship(2, 409);
++  await readHeld(held(2, 1));
++
++  await stop();
++  await migrate();
++  await start();
++  await readHeld(held(2, 1));
++  await expect("/held/unpack", 200, undefined, { id: "held", status: "Submitted" });
++  await grant(1, 409);
++  await ship(1, 409);
++  await readHeld(held(2, 1, "Submitted"));
++  await expect("/held/pack", 200, undefined, { id: "held", status: "Packed" });
++  await grant(1, 200, held(2, 2));
++  await expect("/held/hold", 200, undefined, held(2, 0));
++  await ship(1, 409);
++  await grant(1, 200, held(2, 1));
++  await expect("/held/release", 200, undefined, { ...held(2, 0), held: false });
++  await ship(2, 200, { ...held(0, 0, "Shipped"), held: false });
++  await grant(1, 409);
++
++  const race = (action) => Promise.all([1, 1].map(async quantity => {
++    const response = await request("/race/" + action, { quantity });
++    await response.text();
++    return response.status;
++  }));
++  assert.deepEqual((await race("release-quantity")).sort(), [200, 409]);
++  assert.deepEqual((await race("ship")).sort(), [200, 409]);
++  await expect("/race/shipping", 200, undefined,
++    { id: "race", status: "Shipped", held: true, remaining: 0, released: 0 }, "GET");
++});
+--- a/tests/shipping.test.js
++++ b/tests/shipping.test.js
+@@ -5,8 +5,11 @@
+ import { Story } from "@alchemy.run/domain/Story";
+ import { Effect } from "effect";
+-import { Fulfillment, Shipment, Ship, Denied, Move, HoldChanged, StatusChanged, Shipped } from "../dist/order.js";
++import {
++  Fulfillment, Shipment, Ship, ReleaseQuantity, Denied, Move,
++  HoldChanged, StatusChanged, Shipped, QuantityReleased
++} from "../dist/order.js";
+
+ const ship = (order, quantity) => change(order, "ship", { quantity });
+-const packed = { id: "example", status: "Packed", remaining: 3, held: false };
++const packed = { id: "example", status: "Packed", remaining: 3, held: false, released: 0 };
+
+ test("held orders cannot ship", () => {
+@@ -49,2 +52,23 @@
+   ));
+ });
++
++test("the aggregate grants and consumes a partial release while held", async () => {
++  const story = Story.make(Fulfillment);
++  const order = Shipment.ref("example");
++  const id = order.id;
++  await Effect.runPromise(story(
++    Story.when(new Move({ id, action: "submit" })),
++    Story.then(order, new StatusChanged({ status: "Submitted" })),
++    Story.when(new Move({ id, action: "pack" })),
++    Story.then(order, new StatusChanged({ status: "Packed" })),
++    Story.when(new Move({ id, action: "hold" })),
++    Story.then(order, new HoldChanged({ held: true })),
++    Story.when(new ReleaseQuantity({ id, quantity: 1 })),
++    Story.then(order, new QuantityReleased({ quantity: 1 })),
++    Story.when(new ReleaseQuantity({ id, quantity: 1 })),
++    Story.rejected(new Denied()),
++    Story.when(new Ship({ id, quantity: 1 })),
++    Story.then(order, new Shipped({ quantity: 1 })),
++    Story.state(order, { held: true, released: 0, remaining: 0, status: "Shipped" })
++  ));
++});

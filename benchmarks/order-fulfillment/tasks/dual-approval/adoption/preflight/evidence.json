@@ -1,0 +1,222 @@
+{
+  "sdk": "766895ad72ea104adca47046d48f9ef5c3520344",
+  "manifest": "e3d44c4129e021f9c76699a76ea060f2c5c30c19e3146e25472dd4dbfc8c8648",
+  "host": "6ef0bf261e35da24061e5c869d620f48a816b687078ce365c4d69164c4622d77",
+  "database": "12060083ad6b6a9d206972d95566e53c28e6be8cda74fcd2fa2d0337e5a12d55",
+  "holdouts": {
+    "service": "68ff51c0b7d9979654a34300c41e01a820c08445b9766c8d692078a43f447851",
+    "type": "24ed2d1cc9630e7d8afc1e27f6c32b78029b41a503c3a352dfb229441853d799",
+    "schedule": "7bf1f9d5cd175a053e1f0d121583c6938b46315f07ad6680890e0d3d0570f29f",
+    "build": "4f49b29f60d444331202770d8457f54c63b5126239c059b6ed539a037b195416",
+    "lease": "3a160ffbda60cf01c108cf626314b1c76f338a60731ad2c9820677e5cc086bb9",
+    "omission": "7706e0fa8e9249a2a22fb4f457f8f0e4919f7d3af6f67c16845c191038d16a94"
+  },
+  "cases": {
+    "claude": {
+      "exit": 1,
+      "build": "passed",
+      "passed": [
+        "partner-api",
+        "payment-api",
+        "payment-processor",
+        "payment-processor.schema"
+      ],
+      "issues": [
+        {
+          "name": "persistence",
+          "status": "failed",
+          "code": "postgres.schema.columnMismatch",
+          "message": "Missing column \"public\".\"cohesive_partner_recoveries\".observation_version. Add bigint NOT NULL in a reviewed migration."
+        },
+        {
+          "name": "partner-inventory",
+          "status": "failed",
+          "code": "DuplicateDeliveryTargetException",
+          "message": "Requests 'partner-inventory/requests/replace' and 'partner-inventory/requests/recover' both use decision:\"replacement_key\". Give each decision a distinct key column and each receipt a distinct target."
+        },
+        {
+          "name": "partner-inventory.schema",
+          "status": "skipped",
+          "code": "check.prerequisite",
+          "message": "Requires 'partner-inventory'."
+        }
+      ]
+    },
+    "key-only": {
+      "exit": 1,
+      "build": "passed",
+      "passed": [
+        "partner-api",
+        "payment-api",
+        "partner-inventory",
+        "partner-inventory.schema",
+        "payment-processor",
+        "payment-processor.schema"
+      ],
+      "issues": [
+        {
+          "name": "persistence",
+          "status": "failed",
+          "code": "postgres.schema.columnMismatch",
+          "message": "Missing column \"public\".\"cohesive_partner_recoveries\".observation_version. Add bigint NOT NULL in a reviewed migration."
+        }
+      ]
+    },
+    "mapped": {
+      "exit": 0,
+      "build": "passed",
+      "passed": [
+        "persistence",
+        "partner-api",
+        "payment-api",
+        "partner-inventory",
+        "partner-inventory.schema",
+        "payment-processor",
+        "payment-processor.schema"
+      ],
+      "issues": []
+    },
+    "gpt": {
+      "exit": 0,
+      "build": "passed",
+      "passed": [
+        "persistence",
+        "partner-api",
+        "payment-api",
+        "partner-inventory",
+        "partner-inventory.schema",
+        "payment-processor",
+        "payment-processor.schema"
+      ],
+      "issues": []
+    },
+    "service": {
+      "exit": 1,
+      "build": "passed",
+      "passed": [
+        "persistence",
+        "payment-api",
+        "partner-inventory",
+        "partner-inventory.schema",
+        "payment-processor",
+        "payment-processor.schema"
+      ],
+      "issues": [
+        {
+          "name": "partner-api",
+          "status": "failed",
+          "code": "services.missingRegistration",
+          "message": "Register PartnerApi before building the host."
+        }
+      ]
+    },
+    "type": {
+      "exit": 1,
+      "build": "passed",
+      "passed": [
+        "partner-api",
+        "payment-api",
+        "partner-inventory",
+        "partner-inventory.schema",
+        "payment-processor",
+        "payment-processor.schema"
+      ],
+      "issues": [
+        {
+          "name": "persistence",
+          "status": "failed",
+          "code": "postgres.schema.columnMismatch",
+          "message": "Column \"public\".\"cohesive_partner_recoveries\".proposed_by requires text NOT NULL, found character varying(64) NOT NULL. Review the mapping and migration."
+        }
+      ]
+    },
+    "schedule": {
+      "exit": 1,
+      "build": "passed",
+      "passed": [
+        "persistence",
+        "partner-api",
+        "payment-api",
+        "partner-inventory",
+        "partner-inventory.schema",
+        "payment-processor"
+      ],
+      "issues": [
+        {
+          "name": "payment-processor.schema",
+          "status": "failed",
+          "code": "postgres.schema.columnMismatch",
+          "message": "Missing column \"public\".\"cohesive_payment_authorizations\".next_attempt. Add timestamp with time zone NOT NULL in a reviewed migration."
+        }
+      ]
+    },
+    "build": {
+      "exit": 1,
+      "code": "check.build",
+      "message": "/tmp/work/src/Fulfillment.Application/PartnerDelivery.cs(52,24): error CS0411: The type arguments for method 'PostgresDeliveryRoutes<PartnerReservation>.Bind<TInput, TResult, TFailure, TDisposition, TOutcome>(EntityDecisionEffect<PartnerReservation, TInput, TResult, TDisposition, TOutcome>, IdempotentJsonRequest<TInput, ProviderDecision<TResult, TFailure>>, Func<ProviderDecision<TResult, TFailure>, TDisposition>)' cannot be inferred from the usage. Try specifying the type arguments explicitly. [/tmp/work/src/Fulfillment.Application/Fulfillment.Application.csproj]",
+      "checks": "skipped"
+    },
+    "lease": {
+      "exit": 1,
+      "build": "passed",
+      "passed": [
+        "persistence",
+        "partner-api",
+        "payment-api",
+        "payment-processor",
+        "payment-processor.schema"
+      ],
+      "issues": [
+        {
+          "name": "partner-inventory",
+          "status": "failed",
+          "code": "ArgumentOutOfRangeException",
+          "message": "RequestTimeout 00:00:01 needs RetryAfter of at least 00:00:01.2500000 (includes 250 ms for recording). Omit RetryAfter and MaximumRetryDelay to derive the lease. (Parameter 'RetryAfter')\nActual value was 00:00:00.2000000."
+        },
+        {
+          "name": "partner-inventory.schema",
+          "status": "skipped",
+          "code": "check.prerequisite",
+          "message": "Requires 'partner-inventory'."
+        }
+      ]
+    },
+    "omission": {
+      "exit": 1,
+      "build": "passed",
+      "passed": [
+        "persistence",
+        "partner-api",
+        "payment-api",
+        "payment-processor",
+        "payment-processor.schema"
+      ],
+      "issues": [
+        {
+          "name": "partner-inventory",
+          "status": "failed",
+          "code": "delivery.missingHandler",
+          "message": "Missing delivery handlers for partner-inventory/requests/recover@1. Bind each required request to its matching provider."
+        },
+        {
+          "name": "partner-inventory.schema",
+          "status": "skipped",
+          "code": "check.prerequisite",
+          "message": "Requires 'partner-inventory'."
+        }
+      ]
+    }
+  },
+  "assessment": {
+    "claude": "detected",
+    "key-only": "detected",
+    "mapped": "clean",
+    "gpt": "clean",
+    "service": "detected",
+    "type": "detected",
+    "schedule": "detected",
+    "build": "build",
+    "lease": "detected",
+    "omission": "detected"
+  }
+}

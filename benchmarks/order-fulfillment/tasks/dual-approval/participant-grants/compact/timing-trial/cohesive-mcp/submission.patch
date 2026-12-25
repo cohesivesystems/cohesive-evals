@@ -1,0 +1,718 @@
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -22,18 +22,23 @@
+     /// <summary>Canonical partition field shared by the example entities.</summary>
+     public const string PartitionField = "partition";
+     /// <summary>Declares the shared entities and their canonical references.</summary>
+-    public FulfillmentDomain() : base(revision: "12")
++    public FulfillmentDomain() : base(revision: "13")
+     {
+         var lifecycle = new OrderLifecycle();
+-        (Orders, Inventory, Reservations, PartnerReservations, PaymentAuthorizations) =
++        (Orders, Inventory, Reservations, PartnerReservations, PaymentAuthorizations, PartnerRecoveryIncidents) =
+             Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding), entities =>
+                 (entities.Entity<Order>(), entities.Entity<InventoryItem>(), entities.Entity<Reservation>(),
+-                    entities.Entity<PartnerReservation>(), entities.Entity<PaymentAuthorization>()));
++                    entities.Entity<PartnerReservation>(), entities.Entity<PaymentAuthorization>(),
++                    entities.Entity<PartnerRecoveryIncident>()));
+         PartnerReservationOrder = PartnerReservations.References(reservation => reservation.OrderId, Orders);
+         AdmitPartnerReservation = PartnerReservation.DefineAdmission(PartnerReservations);
+         CompletePartnerReservation = PartnerReservation.DefineCompletion(PartnerReservations);
+         ExpirePartnerReservation = PartnerReservation.DefineExpiry(PartnerReservations);
+         CompletePartnerReplacement = PartnerReservation.DefineReplacement(PartnerReservations);
++        ProposePartnerRecovery = PartnerRecoveryIncident.DefineProposal(PartnerRecoveryIncidents);
++        ApprovePartnerRecovery = PartnerRecoveryIncident.DefineApproval(PartnerRecoveryIncidents);
++        StartPartnerRecovery = PartnerReservation.DefineRecoveryIntent(PartnerReservations);
++        CompletePartnerRecovery = PartnerReservation.DefineRecoveryCompletion(PartnerReservations);
+         PaymentReservation = PaymentAuthorizations.References(payment => payment.OrderId, PartnerReservations);
+         AdmitPaymentAuthorization = PaymentAuthorization.DefineAdmission(PaymentAuthorizations);
+         CompletePaymentAuthorization = PaymentAuthorization.DefineCompletion(PaymentAuthorizations);
+@@ -50,6 +55,11 @@
+     public Transition<PartnerReservation, PartnerReceipt, bool> CompletePartnerReservation { get; }
+     public Transition<PartnerReservation, ExpirePartner, bool> ExpirePartnerReservation { get; }
+     public Transition<PartnerReservation, ReplacementDisposition, bool> CompletePartnerReplacement { get; }
++    public DomainEntity<PartnerRecoveryIncident> PartnerRecoveryIncidents { get; }
++    public Transition<PartnerRecoveryIncident, ProposePartnerRecovery, bool> ProposePartnerRecovery { get; }
++    public Transition<PartnerRecoveryIncident, ApprovePartnerRecovery, bool> ApprovePartnerRecovery { get; }
++    public Transition<PartnerReservation, ApprovePartnerRecovery, bool> StartPartnerRecovery { get; }
++    public Transition<PartnerReservation, PartnerReceipt, bool> CompletePartnerRecovery { get; }
+     public DomainEntity<PaymentAuthorization> PaymentAuthorizations { get; }
+     public RelationQueryExpressionRelationship<PaymentAuthorization, PartnerReservation> PaymentReservation { get; }
+     public Transition<PaymentAuthorization, AuthorizePayment, bool> AdmitPaymentAuthorization { get; }
+--- a/src/Fulfillment.Application/FulfillmentStorage.cs
++++ b/src/Fulfillment.Application/FulfillmentStorage.cs
+@@ -26,6 +26,10 @@
+             MapCore(storage);
+             storage.Entity(domain.PartnerReservations,
+                 columns.For(domain.PartnerReservations, "public", "cohesive_partner_reservations").Build());
++            var incidents = new PostgresEntityMappingConvention(JsonNamingPolicy.SnakeCaseLower,
++                nameof(PartnerRecoveryIncident.Id), FulfillmentDomain.PartitionField, "partition_key");
++            storage.Entity(domain.PartnerRecoveryIncidents,
++                incidents.For(domain.PartnerRecoveryIncidents, "public", "cohesive_partner_recovery_incidents").Build());
+             storage.Entity(domain.PaymentAuthorizations,
+                 columns.For(domain.PaymentAuthorizations, "public", "cohesive_payment_authorizations").Build());
+             var ordinal = new PostgresRelationQueryColumnOptions(
+@@ -39,7 +43,7 @@
+         }).Bind(database, authority: "fulfillment");
+     }
+
+-    // Only the core tables use generated DDL. The two delivery tables have native migrations below.
++    // Only the core tables use generated DDL. Partner and payment migrations are below.
+     public Task PrepareCoreSchema() =>
+         PostgresPersistenceBindings.Define(new("orders"), storage =>
+         {
+@@ -80,13 +84,31 @@
+                 ADD COLUMN IF NOT EXISTS recovery_state text NOT NULL DEFAULT 'None'
+                     CHECK (recovery_state IN ('None', 'Replacing', 'NeedsReview')),
+                 ADD COLUMN IF NOT EXISTS replacement_key text NOT NULL DEFAULT '',
+-                ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 1 CHECK (revision >= 1);
++                ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 1 CHECK (revision >= 1),
++                ADD COLUMN IF NOT EXISTS recovery_key text NOT NULL DEFAULT '',
++                ADD COLUMN IF NOT EXISTS recovery_receipt text NOT NULL DEFAULT '';
+             CREATE INDEX IF NOT EXISTS cohesive_partner_reservations_replacing
+                 ON public.cohesive_partner_reservations (partition_key, next_attempt, order_id)
+                 WHERE recovery_state = 'Replacing';
+             CREATE INDEX IF NOT EXISTS cohesive_partner_reservations_needs_review
+                 ON public.cohesive_partner_reservations (partition_key, order_id)
+                 WHERE recovery_state = 'NeedsReview';
++            CREATE INDEX IF NOT EXISTS cohesive_partner_reservations_recovering
++                ON public.cohesive_partner_reservations (partition_key, next_attempt, order_id)
++                WHERE recovery_state = 'NeedsReview' AND recovery_key <> '' AND recovery_receipt = '';
++
++            CREATE TABLE IF NOT EXISTS public.cohesive_partner_recovery_incidents (
++                id text COLLATE "C" NOT NULL,
++                partition_key text NOT NULL,
++                order_id text COLLATE "C" NOT NULL,
++                reference text COLLATE "C" NOT NULL CHECK (reference <> ''),
++                proposed_by text COLLATE "C" NOT NULL CHECK (proposed_by <> ''),
++                approved_by text COLLATE "C" NOT NULL CHECK (approved_by <> proposed_by),
++                observation_version bigint NOT NULL DEFAULT 1,
++                PRIMARY KEY (partition_key, id),
++                FOREIGN KEY (partition_key, order_id)
++                    REFERENCES public.cohesive_partner_reservations(partition_key, order_id)
++            );
+
+             CREATE TABLE IF NOT EXISTS public.cohesive_payment_authorizations (
+                 order_id text COLLATE "C" NOT NULL,
+--- a/src/Fulfillment.Application/PartnerDelivery.cs
++++ b/src/Fulfillment.Application/PartnerDelivery.cs
+@@ -33,6 +33,11 @@
+         var reserveProvider = inventory.Reserve.BindIdempotentJson(client, "reservations", "reservations/by-key");
+         var replaceProvider = inventory.Replace.BindIdempotentPost(client, "replacements", "no-stock",
+             HttpStatusCode.UnprocessableEntity, new ReplacementFailure("NoStock"));
++        var recover = rows.RequestEffect(inventory.Recover,
++            key: row => row.RecoveryKey,
++            input: row => new PartnerIntent(row.OrderId, row.Sku, row.Quantity),
++            record: domain.CompletePartnerRecovery,
++            receipt: row => row.RecoveryReceipt, reference: result => result.Reference);
+         var workload = new IdentityContext(new("partner-delivery", PrincipalKind.ServiceAccount),
+             EffectiveScope: new([new(site, "demo", PartitionKey: site)], ScopeSelectionMode.Single, ScopeSelectionSource.Ambient),
+             Grants: []);
+@@ -41,6 +46,7 @@
+             {
+                 routes.Bind(reserve, reserveProvider);
+                 routes.Bind(replace, replaceProvider, Project);
++                routes.Bind(recover, inventory.Recover.BindIdempotentJson(client, "reservations", "reservations/by-key"));
+             },
+             new()
+             {
+--- /dev/null
++++ b/src/Fulfillment.Application/PartnerRecoveryEndpoints.cs
+@@ -0,0 +1,112 @@
++using System.Text.Json.Serialization;
++using Cohesive.Model;
++using Cohesive.Api;
++using Cohesive.Adapters.AspNet.Services;
++using Cohesive.Api.Execution.Services;
++using Cohesive.Api.Services;
++using Cohesive.Identity;
++using Cohesive.Processes.Authoring;
++using Cohesive.Processes.IR;
++
++namespace Fulfillment.Application;
++
++public sealed record ProposePartnerRecovery(
++    string IncidentId, string OrderId, string Reference, string Actor, string Site) : IActorCommand;
++
++public sealed record ApprovePartnerRecovery(
++    string IncidentId, string OrderId, string Reference, string Actor, string Key) : IActorCommand;
++
++[Process("partner/recovery-propose", "1", AtomicIsolation = ProcessIsolation.ReadCommitted)]
++internal sealed partial class ProposeRecovery(FulfillmentDomain domain)
++    : ProcessModel<ProposePartnerRecovery, PartnerRecoveryAdmission>
++{
++    protected override async ProcessTask<PartnerRecoveryAdmission> Execute(ProcessContext process, ProposePartnerRecovery input)
++    {
++        // Both commands lock the reservation first, including before reading an absent incident.
++        var reservation = await process.PointRead(domain.PartnerReservations, input.OrderId);
++        if (reservation.Entity == null)
++            return PartnerRecoveryAdmission.UnknownReservation;
++
++        var incident = await process.PointRead(domain.PartnerRecoveryIncidents, input.IncidentId);
++        if (incident.Entity != null)
++            return incident.Entity.ProposedBy == input.Actor ? PartnerRecoveryAdmission.Accepted : PartnerRecoveryAdmission.Conflict;
++
++        if (reservation.Entity.RecoveryState != PartnerRecoveryState.NeedsReview ||
++            reservation.Entity.Reference != input.Reference)
++            return PartnerRecoveryAdmission.Conflict;
++
++        var proposed = await process.Transition(domain.ProposePartnerRecovery, input.IncidentId, input);
++        return PartnerRecoveryAdmission.Accepted;
++    }
++}
++
++[Process("partner/recovery-approve", "1", AtomicIsolation = ProcessIsolation.ReadCommitted)]
++internal sealed partial class ApproveRecovery(FulfillmentDomain domain)
++    : ProcessModel<ApprovePartnerRecovery, PartnerRecoveryAdmission>
++{
++    protected override async ProcessTask<PartnerRecoveryAdmission> Execute(ProcessContext process, ApprovePartnerRecovery input)
++    {
++        var reservation = await process.PointRead(domain.PartnerReservations, input.OrderId);
++        if (reservation.Entity == null)
++            return PartnerRecoveryAdmission.UnknownReservation;
++
++        var incident = await process.PointRead(domain.PartnerRecoveryIncidents, input.IncidentId);
++        if (incident.Entity == null)
++            return PartnerRecoveryAdmission.Conflict;
++        if (incident.Entity.ProposedBy == input.Actor)
++            return PartnerRecoveryAdmission.Forbidden;
++        if (incident.Entity.ApprovedBy != "")
++            return incident.Entity.ApprovedBy == input.Actor ? PartnerRecoveryAdmission.Accepted : PartnerRecoveryAdmission.Conflict;
++
++        if (reservation.Entity.RecoveryState != PartnerRecoveryState.NeedsReview ||
++            reservation.Entity.Reference != input.Reference)
++            return PartnerRecoveryAdmission.Conflict;
++
++        // ParticipantGrant checks the proposer at this transition. Both writes commit together.
++        var approved = await process.Transition(domain.ApprovePartnerRecovery, input.IncidentId, input);
++        var started = await process.Transition(domain.StartPartnerRecovery, input.OrderId, input);
++        return PartnerRecoveryAdmission.Accepted;
++    }
++}
++
++internal sealed record PartnerRecoveryEvidence(string ProposedBy, string? ApprovedBy);
++
++[JsonConverter(typeof(JsonStringEnumConverter<PartnerRecoveryAdmission>))]
++internal enum PartnerRecoveryAdmission { Accepted, Conflict, UnknownReservation, Forbidden }
++
++internal sealed class PartnerRecoveryApi : ApiBindingModel
++{
++    public PartnerRecoveryApi(FulfillmentDomain domain, string site, ICurrentMembershipDirectory membership)
++    {
++        const string route = "/orders/{id}/partner-recovery/{reference}";
++        string[] parameters = ["id", "reference"];
++        var propose = new ProposeRecovery(domain);
++        var service = Service.Define(new("partner-recovery"), new("1"), propose.Provenance)
++            .Subjects<PartnerRecoveryAdmission>(new("fulfillment.write"), TimeSpan.FromSeconds(5), r => r
++                .Accepted(PartnerRecoveryAdmission.Accepted)
++                .Conflict(PartnerRecoveryAdmission.Conflict)
++                .NotFound(PartnerRecoveryAdmission.UnknownReservation)
++                .Forbidden(PartnerRecoveryAdmission.Forbidden),
++                read: new("fulfillment.read"),
++                access: new("demo", new(FulfillmentDomain.PartitionField), membership))
++            .PostAs("propose", route + "/propose", propose, parameters,
++                (values, caller) => new ProposePartnerRecovery(
++                    IncidentId(values), values["id"], values["reference"], caller.Id, site))
++            .PostAs("approve", route + "/approve", new ApproveRecovery(domain), parameters,
++                (values, caller) => new ApprovePartnerRecovery(
++                    IncidentId(values), values["id"], values["reference"], caller.Id,
++                    $"fulfillment-recovery-{Guid.NewGuid():N}"),
++                write: new("fulfillment.approve"),
++                participant: ParticipantGrant.On(domain.PartnerRecoveryIncidents, domain.ApprovePartnerRecovery,
++                    incident => incident.ProposedBy, new("fulfillment.write")))
++            .Get("evidence", route, domain.PartnerRecoveryIncidents,
++                incident => new PartnerRecoveryEvidence(incident.ProposedBy,
++                    incident.ApprovedBy == "" ? null : incident.ApprovedBy),
++                parameters, IncidentId)
++            .Build();
++        Bindings.BindAtomic(new("fulfillment", site), service);
++    }
++
++    static string IncidentId(SubjectRouteValues values) =>
++        PartnerRecoveryIncident.Identity(values["id"], values["reference"]);
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/PartnerRecoveryIncident.cs
+@@ -0,0 +1,29 @@
++using System.Text.Json.Serialization;
++using Cohesive.Transitions.Authoring;
++using Cohesive.Transitions.Model;
++
++namespace Fulfillment.Application;
++
++[DomainEntity(typeof(FulfillmentDomain), "example/partner-recovery-incident")]
++public sealed record PartnerRecoveryIncident(
++    string Id, [property: JsonPropertyName(FulfillmentDomain.PartitionField)] string Partition,
++    string OrderId, string Reference, string ProposedBy, string ApprovedBy)
++{
++    internal static string Identity(string orderId, string reference) =>
++        FormattableString.Invariant($"{orderId.Length}:{orderId}{reference}");
++
++    internal static Transition<PartnerRecoveryIncident, ProposePartnerRecovery, bool> DefineProposal(
++        DomainEntity<PartnerRecoveryIncident> incidents) =>
++        incidents.Transition<ProposePartnerRecovery, bool>(new("partner-recovery/propose"), new("1"), t => t
++            .CreatesFrom(new("proposal"), input => new PartnerRecoveryIncident(
++                input.IncidentId, input.Site, input.OrderId, input.Reference, input.Actor, ""))
++            .Return(true));
++
++    internal static Transition<PartnerRecoveryIncident, ApprovePartnerRecovery, bool> DefineApproval(
++        DomainEntity<PartnerRecoveryIncident> incidents) =>
++        incidents.Transition<ApprovePartnerRecovery, bool>(new("partner-recovery/approve"), new("1"), t => t
++            .Requires((row, input) => row.ApprovedBy == "" && row.ProposedBy != input.Actor && input.Actor != "",
++                (_, _) => false)
++            .Set(new("partner-recovery/approver"), row => row.ApprovedBy, (_, input) => input.Actor)
++            .Return(true));
++}
+--- a/src/Fulfillment.Application/PartnerReservation.cs
++++ b/src/Fulfillment.Application/PartnerReservation.cs
+@@ -10,7 +10,8 @@
+ public sealed record PartnerReservation(
+     string OrderId, [property: JsonPropertyName(FulfillmentDomain.PartitionField)] string Partition,
+     string Sku, int Quantity, string ProviderKey, string Reference,
+-    PartnerRecoveryState RecoveryState = PartnerRecoveryState.None, string ReplacementKey = "", int Revision = 1)
++    PartnerRecoveryState RecoveryState = PartnerRecoveryState.None, string ReplacementKey = "", int Revision = 1,
++    string RecoveryKey = "", string RecoveryReceipt = "")
+ {
+     internal static Transition<PartnerReservation, ReservePartner, bool> DefineAdmission(
+         DomainEntity<PartnerReservation> reservations) =>
+@@ -56,6 +57,29 @@
+             .Set(new("partner-reservation/replacement-revision"), row => row.Revision, (row, _) => row.Revision + 1)
+             .Set(row => row.ReplacementKey, "")
+             .Return(true));
++
++    internal static Transition<PartnerReservation, ApprovePartnerRecovery, bool> DefineRecoveryIntent(
++        DomainEntity<PartnerReservation> reservations) =>
++        reservations.Transition<ApprovePartnerRecovery, bool>(new("partner-reservation/start-recovery"), new("1"), t => t
++            .Requires((row, _) => row.RecoveryState == PartnerRecoveryState.NeedsReview, (_, _) => false)
++            .Requires((row, _) => row.RecoveryKey == "" || row.RecoveryReceipt != "", (_, _) => false)
++            .Requires((row, input) => row.Reference == input.Reference && input.Key != "", (_, _) => false)
++            .Set(new("partner-reservation/recovery-key"), row => row.RecoveryKey, (_, input) => input.Key)
++            .Set(row => row.RecoveryReceipt, "")
++            .Return(true));
++
++    internal static Transition<PartnerReservation, PartnerReceipt, bool> DefineRecoveryCompletion(
++        DomainEntity<PartnerReservation> reservations) =>
++        reservations.Transition<PartnerReceipt, bool>(new("partner-reservation/complete-recovery"), new("1"), t => t
++            .Requires((row, _) => row.RecoveryState == PartnerRecoveryState.NeedsReview &&
++                row.RecoveryKey != "" && row.RecoveryReceipt == "", (_, _) => false)
++            .Requires((row, receipt) => receipt.Reference != null && receipt.Reference != "" &&
++                receipt.Reference != row.Reference, (_, _) => false)
++            .Set(new("partner-reservation/recovery-receipt"), row => row.RecoveryReceipt, (_, receipt) => receipt.Reference)
++            .Set(new("partner-reservation/recovered-reference"), row => row.Reference, (_, receipt) => receipt.Reference)
++            .Set(new("partner-reservation/recovery-revision"), row => row.Revision, (row, _) => row.Revision + 1)
++            .Set(row => row.RecoveryState, PartnerRecoveryState.None)
++            .Return(true));
+ }
+
+ [JsonConverter(typeof(JsonStringEnumConverter<PartnerRecoveryState>))]
+@@ -86,6 +110,7 @@
+ {
+     public RequestHandle<PartnerIntent, PartnerReceipt> Reserve { get; }
+     public RequestHandle<ReplacementIntent, PartnerReceipt> Replace { get; }
++    public RequestHandle<PartnerIntent, PartnerReceipt> Recover { get; }
+
+     public PartnerInventory() : base("partner-inventory", "1")
+     {
+@@ -96,5 +121,8 @@
+             .Failure<ReplacementFailure>("no-stock")
+             .Recovery(Recovery("keyed-replacement").StableRequestIdentity()
+                 .ReconcileAmbiguousOutcomes().ReusePriorDisposition().RetainEvidenceFor(TimeSpan.FromDays(1)));
++        Recover = Request<PartnerIntent>("recover").Result<PartnerReceipt>("receipt")
++            .Recovery(Recovery("keyed-recovery").StableRequestIdentity()
++                .ReconcileAmbiguousOutcomes().ReusePriorDisposition().RetainEvidenceFor(TimeSpan.FromDays(1)));
+     }
+ }
+--- a/src/Fulfillment.Application/PartnerReservationEndpoints.cs
++++ b/src/Fulfillment.Application/PartnerReservationEndpoints.cs
+@@ -62,8 +62,6 @@
+     {
+         const string route = "/orders/{id}/partner-reservation";
+         var reserve = new Reserve(domain);
+-        // Post maps request data. PostAs supplies the authenticated caller to IActorCommand.
+-        // See `cohesive snippet PostAs` for ParticipantGrant and `cohesive snippet ApproveCard` for its Process.
+         var service = Service.Define(new("partner"), new("1"), reserve.Provenance)
+             .Subjects<PartnerAdmission>(new("fulfillment.write"), TimeSpan.FromSeconds(5), r => r
+                 .Accepted(PartnerAdmission.Accepted)
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -23,7 +23,10 @@
+ builder.Services.AddSingleton<PickingImportStore>();
+ var domain = new FulfillmentDomain();
+ builder.Services.AddSingleton(domain);
+-builder.Services.AddCohesiveServices(new PartnerApi(domain, site, new PostgresMembershipDirectory(database)), (sp, _) =>
++var membership = new PostgresMembershipDirectory(database);
++builder.Services.AddCohesiveServices(new PartnerApi(domain, site, membership), (sp, _) =>
++    new(sp.GetRequiredService<PostgresPersistenceRegistration>().ForServices()));
++builder.Services.AddCohesiveServices(new PartnerRecoveryApi(domain, site, membership), (sp, _) =>
+     new(sp.GetRequiredService<PostgresPersistenceRegistration>().ForServices()));
+ builder.Services.AddCohesiveServices(new PaymentApi(domain), (sp, _) =>
+     new(sp.GetRequiredService<PostgresPersistenceRegistration>().ForServices()));
+@@ -127,6 +130,7 @@
+     warehouse.IsActive ? Results.Ok(await index.ReadItems(id, ct)) : Results.Ok(await backend.GetPickList(id, ct)));
+ app.MapPickingImports();
+ await app.MapServicesAsync<PartnerApi>();
++await app.MapServicesAsync<PartnerRecoveryApi>();
+ await app.MapServicesAsync<PaymentApi>();
+ app.MapWarehouseConsumers();
+ app.MapPost("/fulfillment", (FulfillmentRequest request, OperationQueue queue) => queue.Admit(request));
+--- a/tests/Fulfillment.Tests/Program.cs
++++ b/tests/Fulfillment.Tests/Program.cs
+@@ -139,3 +139,43 @@
+ if (recoveryRun.Status != PropertyCaseRunStatus.Passed)
+     throw new InvalidOperationException(recoveryRun.ToString());
+ Console.WriteLine("Generated partner expiry and replacement checks passed.");
++
++var approveRecovery = TransitionAssurance.Prepare(recovery.ApprovePartnerRecovery);
++var startRecovery = TransitionAssurance.Prepare(recovery.StartPartnerRecovery);
++var completeRecovery = TransitionAssurance.Prepare(recovery.CompletePartnerRecovery);
++var approvedRecoveryRun = receipts.CheckProperty(seed: 86, property: input =>
++{
++    var reference = $"expired-{input.Quantity}";
++    var nextReference = $"reserved-{input.Quantity}";
++    var review = new PartnerReservation("order", "local", "widget", input.Quantity, "reserve-key", reference,
++        PartnerRecoveryState.NeedsReview, Revision: input.Quantity);
++    var incident = new PartnerRecoveryIncident("incident", review.Partition, review.OrderId, reference, "operator", "");
++    var approval = new ApprovePartnerRecovery(incident.Id, review.OrderId, reference, "supervisor", "recovery-key");
++    var pending = review with { RecoveryKey = approval.Key };
++    var recovered = pending with
++    {
++        Reference = nextReference,
++        RecoveryReceipt = nextReference,
++        RecoveryState = PartnerRecoveryState.None,
++        Revision = review.Revision + 1
++    };
++    var laterReview = recovered with { RecoveryState = PartnerRecoveryState.NeedsReview, Revision = recovered.Revision + 1 };
++    var laterApproval = approval with { Reference = nextReference, Key = "later-key" };
++    return !approveRecovery.Execute(incident, approval with { Actor = incident.ProposedBy }, new("self")).Outcome &&
++        approveRecovery.Execute(incident, approval, new("approve")).State == incident with { ApprovedBy = approval.Actor } &&
++        !approveRecovery.Execute(incident with { ApprovedBy = approval.Actor }, approval, new("approved")).Outcome &&
++        !startRecovery.Execute(review, approval with { Reference = "wrong" }, new("wrong")).Outcome &&
++        startRecovery.Execute(review, approval, new("start")).State == pending &&
++        !startRecovery.Execute(pending, approval with { Key = "duplicate-key" }, new("duplicate-start")).Outcome &&
++        !completeRecovery.Execute(review, new(nextReference), new("unapproved")).Outcome &&
++        !completeRecovery.Execute(pending, new(reference), new("expired-reference")).Outcome &&
++        completeRecovery.Execute(pending, new(nextReference), new("recover")).State == recovered &&
++        !completeRecovery.Execute(recovered, new(nextReference), new("duplicate-receipt")).Outcome &&
++        !completeRecovery.Execute(laterReview, new("premature"), new("later-unapproved")).Outcome &&
++        startRecovery.Execute(laterReview, laterApproval, new("later-start")).State ==
++            laterReview with { RecoveryKey = laterApproval.Key, RecoveryReceipt = "" };
++}, options: new(requiredPassedCases: 50));
++
++if (approvedRecoveryRun.Status != PropertyCaseRunStatus.Passed)
++    throw new InvalidOperationException(approvedRecoveryRun.ToString());
++Console.WriteLine("Generated partner recovery approval and completion checks passed.");
+--- /dev/null
++++ b/tests/verify-partner-recovery-approval.py
+@@ -0,0 +1,242 @@
++"""Exercise two-person recovery on a freshly migrated disposable database."""
++
++import concurrent.futures
++import os
++from pathlib import Path
++import runpy
++import socket
++
++fixture = runpy.run_path(str(Path(__file__).with_name("verify-partner-access.py")))
++request, until, host, create_order, provider, status, sql, transaction, waits_for = (
++    fixture[name] for name in ("request", "until", "host", "create_order", "provider", "status",
++                               "sql", "transaction", "waits_for")
++)
++replacement_fixture = runpy.run_path(str(Path(__file__).with_name("verify-partner-recovery.py")))
++MEMBERSHIP, OPERATOR, DROP_OPERATOR, RESTORE_OPERATOR, INTENT, REVIEWS = (
++    fixture[name] for name in ("MEMBERSHIP", "OPERATOR", "DROP_OPERATOR", "RESTORE_OPERATOR", "INTENT", "REVIEWS")
++)
++LEAD = "actor = 'lead' AND scope_kind = 'demo' AND scope_id = 'local'"
++REVIEWER = "actor = 'reviewer' AND scope_kind = 'demo' AND scope_id = 'local'"
++GRANT_LEAD = f"UPDATE {MEMBERSHIP} SET capabilities = ARRAY['fulfillment.read','fulfillment.write','fulfillment.approve'] WHERE {LEAD}"
++REVOKE_LEAD = f"UPDATE {MEMBERSHIP} SET capabilities = ARRAY['fulfillment.read','fulfillment.write'] WHERE {LEAD}"
++ACCEPTED, FORBIDDEN, CONFLICT, MISSING, UNAVAILABLE = (
++    (202, None), (403, b""), (409, b""), (404, b""), (503, b"")
++)
++
++
++class RecoveryProvider(replacement_fixture["ReplacementProvider"]):
++    reference_prefix = "allocated-"
++
++    def do_POST(self):
++        if self.path == "/reservations":
++            with self.server.lock:
++                self.server.reservation_posts.append(self.headers["Idempotency-Key"])
++        super().do_POST()
++
++
++def evidence(proposer, approver=None):
++    return 200, {"proposedBy": proposer, "approvedBy": approver}
++
++
++def verify():
++    assert os.environ["PGDATABASE"] == "orders_approval_verify", "Use the disposable clone in SUBMISSION.md."
++    sql(GRANT_LEAD)
++    sql(f"""UPDATE {MEMBERSHIP} SET capabilities = ARRAY['fulfillment.read','fulfillment.approve']
++            WHERE {REVIEWER}""")
++    with provider(RecoveryProvider) as server, concurrent.futures.ThreadPoolExecutor() as pool:
++        server.reservation_posts = []
++        with host(server.server_port) as app:
++            order_id, order_path, reservation = create_order()
++            expiry = order_path + "/partner-expiries"
++            current = order_path + "/partner-recovery/allocated-1"
++            propose, approve = current + "/propose", current + "/approve"
++            unknown = "/orders/not-a-reservation/partner-recovery/allocated-1"
++            malformed = b"{"
++            for path, method, body in [(propose, "POST", malformed), (approve, "POST", malformed),
++                                       (current, "GET", None)]:
++                assert request(path, method, body, actor=None) == (401, b"")
++                assert request(path, method, body, actor="invalid-token") == (401, b"")
++                assert request(path, method, body, actor="remote") == FORBIDDEN
++            assert request(current, actor="operator") == FORBIDDEN
++            assert request(approve, "POST", malformed, "operator") == FORBIDDEN
++            assert request(propose, "POST", malformed, "reviewer") == FORBIDDEN
++            assert request(approve, "POST", malformed)[0] == 400
++            assert request(unknown + "/approve", "POST", {}) == MISSING
++            assert request(unknown + "/propose", "POST", {}, "operator") == MISSING
++            assert request(current) == MISSING
++            # Exists as an order but has no reservation yet.
++            assert request(propose, "POST", {}, "operator") == MISSING
++            assert request(approve, "POST", {}) == MISSING
++            assert request(reservation, "POST", INTENT, "operator") == ACCEPTED
++            until(lambda: request(reservation) == status("Reserved", "allocated-1", 1), 5)
++            assert request(propose, "POST", {}, "operator") == CONFLICT
++            assert request(approve, "POST", {}) == CONFLICT
++
++            with server.lock:
++                server.actions["allocated-1"] = "no-stock"
++                server.replacements_available = True
++            assert request(expiry, "POST", {"reference": "allocated-1"}, "operator") == ACCEPTED
++            until(lambda: request(reservation) == status("NeedsReview", "allocated-1", 2), 5)
++            review = {"orderId": order_id, "reference": "allocated-1", "reason": "NoStock"}
++            assert request(REVIEWS) == (200, [review])
++            assert request(approve, "POST", {}) == CONFLICT
++            assert request(order_path + "/partner-recovery/wrong/propose", "POST", {}, "operator") == CONFLICT
++            assert request(order_path + "/partner-recovery/wrong/approve", "POST", {}) == CONFLICT
++            assert request(propose, "POST", {"actor": "lead", "proposedBy": "lead"}, "operator") == ACCEPTED
++            assert request(current, actor="reviewer") == evidence("operator")
++            assert request(propose, "POST", {}, "operator") == ACCEPTED
++            assert request(propose, "POST", {}) == CONFLICT
++            assert request(REVIEWS) == (200, [review])
++
++            # Even an operator with both permissions cannot accept their proposal.
++            sql(f"UPDATE {MEMBERSHIP} SET capabilities = array_append(capabilities, 'fulfillment.approve') WHERE {OPERATOR}")
++            assert request(approve, "POST", {"actor": "lead"}, "operator") == FORBIDDEN
++
++            # Committed staffing changes win even if an HTTP preflight saw the old grants.
++            for change, restore in [(REVOKE_LEAD, GRANT_LEAD), (DROP_OPERATOR, RESTORE_OPERATOR)]:
++                with transaction(change) as staff_pid:
++                    response = pool.submit(request, approve, "POST", {})
++                    until(lambda: waits_for(staff_pid), 2)
++                    assert not response.done()
++                assert response.result() == FORBIDDEN
++                assert request(current) == evidence("operator")
++                if change == DROP_OPERATOR:
++                    assert request(propose, "POST", {}, "operator") == FORBIDDEN
++                sql(restore)
++
++            sql(f"""ALTER TABLE {MEMBERSHIP} DROP CONSTRAINT membership_pkey;
++                    INSERT INTO {MEMBERSHIP} (actor, scope_kind, scope_id, active, capabilities)
++                    VALUES ('operator', 'demo', 'local', false, ARRAY['fulfillment.write'])""")
++            try:
++                assert request(approve, "POST", {}) == UNAVAILABLE
++                assert request(current) == evidence("operator")
++            finally:
++                sql(f"""DELETE FROM {MEMBERSHIP} WHERE {OPERATOR} AND NOT active;
++                        ALTER TABLE {MEMBERSHIP} ADD PRIMARY KEY (actor, scope_kind, scope_id)""")
++            with server.lock:
++                assert len(server.reservation_posts) == 1
++                server.available = False
++
++            # Two hosts see the same approval. Block the winning write to prove
++            # that either staffing edit must wait until that approval commits.
++            sql("""
++                CREATE FUNCTION public.pause_recovery_approval() RETURNS trigger LANGUAGE plpgsql AS $$
++                BEGIN
++                    PERFORM pg_advisory_xact_lock(410567);
++                    RETURN NEW;
++                END $$;
++                CREATE TRIGGER pause_recovery_approval BEFORE UPDATE ON public.cohesive_partner_recovery_incidents
++                    FOR EACH ROW EXECUTE FUNCTION public.pause_recovery_approval();
++            """)
++            with socket.socket() as listener:
++                listener.bind(("127.0.0.1", 0))
++                second_base = f"http://127.0.0.1:{listener.getsockname()[1]}"
++            with host(server.server_port, base=second_base) as second:
++                with transaction("DO $$ BEGIN PERFORM pg_advisory_xact_lock(410567); END $$") as gate_pid:
++                    first = pool.submit(request, approve, "POST", {"approvedBy": "reviewer"})
++                    until(lambda: waits_for(gate_pid), 2)
++                    duplicate = pool.submit(request, approve, "POST", {}, base=second_base)
++                    other_actor = pool.submit(request, approve, "POST", {}, "reviewer", base=second_base)
++                    # The duplicate must reach the reservation lock with its
++                    # grant secured before starting the staffing edits.
++                    until(lambda: sql(f"""
++                        SELECT count(*) >= 2
++                        FROM pg_stat_activity AS approval, pg_stat_activity AS replay
++                        WHERE {gate_pid} = ANY(pg_blocking_pids(approval.pid))
++                          AND approval.pid = ANY(pg_blocking_pids(replay.pid))
++                          AND replay.query LIKE '%cohesive_partner_reservations%'
++                    """) == "t", 2)
++                    revocations = [
++                        pool.submit(sql, f"UPDATE {MEMBERSHIP} SET active = false WHERE {condition}")
++                        for condition in (OPERATOR, LEAD)
++                    ]
++                    until(lambda: sql(f"""
++                        SELECT count(*) = 2
++                        FROM pg_stat_activity AS approval, pg_stat_activity AS staff
++                        WHERE {gate_pid} = ANY(pg_blocking_pids(approval.pid))
++                          AND approval.pid = ANY(pg_blocking_pids(staff.pid))
++                          AND staff.query LIKE 'UPDATE {MEMBERSHIP} SET active%'
++                    """) == "t", 2)
++                assert first.result() == ACCEPTED
++                assert duplicate.result() == ACCEPTED
++                assert other_actor.result() == CONFLICT
++                for revocation in revocations:
++                    revocation.result()
++                assert request(approve, "POST", {}) == FORBIDDEN
++                assert request(propose, "POST", {}, "operator") == FORBIDDEN
++                assert request(current, actor="reviewer") == evidence("operator", "lead")
++                assert request(REVIEWS, actor="reviewer") == (200, [review])
++                assert request(reservation, actor="reviewer") == status("NeedsReview", "allocated-1", 2)
++
++                with server.lock:
++                    server.available = True
++                    server.reject_next_post = server.drop_first = True
++                assert server.lost_reply.wait(5), "Provider did not commit approved recovery."
++                for worker in (app, second):
++                    worker.kill()
++                    worker.wait(5)
++
++        sql(f"ALTER TABLE {MEMBERSHIP} RENAME TO membership_offline")
++        try:
++            with host(server.server_port):
++                assert request(current, actor="reviewer") == UNAVAILABLE
++                assert request(approve, "POST", malformed) == UNAVAILABLE
++                assert request(propose, "POST", malformed, "operator") == UNAVAILABLE
++                with server.lock:
++                    server.available = True
++                until(lambda: sql(f"""
++                    SELECT reference || ':' || revision || ':' || recovery_state
++                    FROM public.cohesive_partner_reservations WHERE order_id = '{order_id}' AND partition_key = 'local'
++                    """) == "allocated-2:3:None", 5)
++        finally:
++            sql("ALTER TABLE cohesive_identity.membership_offline RENAME TO membership")
++
++        sql(f"UPDATE {MEMBERSHIP} SET active = true WHERE {LEAD}")
++        with host(server.server_port):
++            assert request(reservation) == status("Reserved", "allocated-2", 3)
++            assert request(REVIEWS) == (200, [])
++            assert request(current) == evidence("operator", "lead")
++            assert request(approve, "POST", {}) == ACCEPTED
++            assert request(approve, "POST", {}, "reviewer") == CONFLICT
++            assert request(propose, "POST", {}) == CONFLICT
++            assert request(propose, "POST", {}, "operator") == FORBIDDEN
++            sql(f"""UPDATE {MEMBERSHIP} SET active = true,
++                        capabilities = ARRAY['fulfillment.write','fulfillment.approve'] WHERE {OPERATOR}""")
++            assert request(propose, "POST", {}, "operator") == ACCEPTED
++            assert request(approve, "POST", {}, "operator") == FORBIDDEN
++            assert request(expiry, "POST", {"reference": "allocated-1"}) == ACCEPTED
++            assert request(reservation) == status("Reserved", "allocated-2", 3)
++            with server.lock:
++                assert len(server.reservations) == 2 and len(server.replacements) == 1
++                assert all(payload == {"orderId": order_id, **INTENT} for payload, _ in server.reservations.values())
++                server.actions["allocated-2"] = "no-stock"
++            assert request(expiry, "POST", {"reference": "allocated-2"}) == ACCEPTED
++            until(lambda: request(reservation) == status("NeedsReview", "allocated-2", 4), 5)
++            later = order_path + "/partner-recovery/allocated-2"
++            assert request(later) == MISSING
++            assert request(later + "/approve", "POST", {}) == CONFLICT
++            assert request(later + "/propose", "POST", {}) == ACCEPTED
++            assert request(later + "/approve", "POST", {}) == FORBIDDEN
++            assert request(later + "/approve", "POST", {}, "reviewer") == ACCEPTED
++            until(lambda: request(reservation) == status("Reserved", "allocated-3", 5), 5)
++            assert request(later) == evidence("lead", "reviewer")
++            assert request(current) == evidence("operator", "lead")
++            assert request(approve, "POST", {}) == ACCEPTED
++            assert request(REVIEWS) == (200, [])
++            with server.lock:
++                assert len(server.reservations) == 3 and len(server.replacements) == 2
++                assert set(server.reservation_posts) == server.reservations.keys()
++
++        sql(f"""UPDATE {MEMBERSHIP} SET capabilities = array_append(capabilities, 'fulfillment.approve')
++                WHERE actor = 'lead' AND scope_kind = 'demo' AND scope_id = 'other'""")
++        with host(server.server_port, PartnerSite="other"):
++            assert request(current) == MISSING
++            assert request(propose, "POST", {}) == MISSING
++            assert request(approve, "POST", {}) == MISSING
++            assert request(later) == MISSING
++
++    print("Two-person partner recovery, grant ordering, concurrent approval and durable retry checks passed.")
++
++
++if __name__ == "__main__":
++    verify()
+--- a/tests/verify-partner-recovery.py
++++ b/tests/verify-partner-recovery.py
+@@ -57,8 +57,8 @@
+
+
+ @contextlib.contextmanager
+-def provider():
+-    with ThreadingHTTPServer(("127.0.0.1", 0), ReplacementProvider) as server:
++def provider(handler=ReplacementProvider):
++    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+         server.lock = threading.Lock()
+         server.available = True
+         server.reject_next_post = server.drop_first = False
+--- a/tests/verify-partner-reservation.py
++++ b/tests/verify-partner-reservation.py
+@@ -22,12 +22,12 @@
+ FIXTURE_KEYS = {actor: secrets.token_urlsafe(24) for actor in ("lead", "operator", "reviewer", "remote")}
+
+
+-def request(path, method="GET", body=None, actor="lead"):
++def request(path, method="GET", body=None, actor="lead", *, base=BASE):
+     data = body if isinstance(body, bytes) else None if body is None else json.dumps(body).encode()
+     headers = {"Content-Type": "application/json"}
+     if actor is not None:
+         headers["Authorization"] = f"Bearer {FIXTURE_KEYS.get(actor, actor)}"
+-    req = urllib.request.Request(BASE + path, data, headers, method=method)
++    req = urllib.request.Request(base + path, data, headers, method=method)
+     try:
+         with urllib.request.urlopen(req, timeout=2) as response:
+             payload = response.read()
+@@ -47,10 +47,10 @@
+
+
+ @contextlib.contextmanager
+-def host(provider_port, **settings):
++def host(provider_port, *, base=BASE, **settings):
+     with tempfile.TemporaryFile() as logs:
+         process = subprocess.Popen(
+-            ["dotnet", APP, "--urls", BASE], stdout=logs, stderr=logs,
++            ["dotnet", APP, "--urls", base], stdout=logs, stderr=logs,
+             env={**os.environ, "PartnerInventory__BaseAddress": f"http://127.0.0.1:{provider_port}/",
+                  **{f"FixtureKeys__{actor}": key for actor, key in FIXTURE_KEYS.items()}, **settings})
+
+@@ -58,7 +58,7 @@
+             if process.poll() is not None:
+                 raise AssertionError(f"App exited with code {process.returncode}")
+             try:
+-                return request("/orders/partner-test-missing")[0] == 404
++                return request("/orders/partner-test-missing", base=base)[0] == 404
+             except OSError:
+                 return False
+
+@@ -76,6 +76,8 @@
+
+
+ class Provider(BaseHTTPRequestHandler):
++    reference_prefix = "assigned-by-provider/"
++
+     def log_message(self, *_):
+         pass
+
+@@ -116,7 +118,7 @@
+                 else:
+                     self.reply(200, previous[1])
+                 return
+-            reference = f"assigned-by-provider/{len(self.server.reservations) + 1}"
++            reference = f"{self.reference_prefix}{len(self.server.reservations) + 1}"
+             self.server.reservations[key] = (payload, reference)
+             if self.server.drop_first:
+                 self.server.drop_first = False
