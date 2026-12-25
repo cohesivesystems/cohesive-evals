@@ -1,0 +1,5 @@
+# Cancellation change protocol
+
+Run two fresh GPT sessions per arm for each of four matched cumulative stage 11 starter pairs. Keep the existing stage 12 contract, qualified relationship guide, hidden database suite, 60,000 charged tokens and 45 minutes shared across the two turns. Pair by starter and repetition. The eight pairs reuse four bases. Compare descriptively.
+
+Seal a complete first draft before author verification. Never give the author hidden feedback. Grade draft and final independently. Report build, runtime and unsupported outcomes separately. A named failure among the first 28 checks is an inherited regression. The last three checks exercise the new requirement. Report blocked checks separately. Success requires all 31 checks and cold readback. Track false starts and author corrections from visible diagnostics, plus change scope against each actual starter. Count separate cancellation decisions in application code by manual inspection, including SQL. Do not infer prevention from fewer lines or credit SDK guarantees solely because an author passed. Verify omission risks with separate negative controls.

@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1] / "relations/sequence/materialized-vi
 CASE = ROOT / "twelve"
 CHECKS = list(import_module("relations.sequence.materialized-view.twelve.qualify").CHECKS)
 HISTORY = read_json(CASE / "history.json")
+AUTHOR_HISTORY = HISTORY["beforeReaders"]["inputs"] | HISTORY["beforeEvolutionReadback"]["inputs"]
 
 
 def fixed_baseline_inputs(paths):
@@ -1624,7 +1625,7 @@ class TwelveInputTests(unittest.TestCase):
         self.assertEqual(data["seed"], 2542314510)
         for path, digest in data["inputs"].items():
             expected = HISTORY["layoutRunner"]["sha256"] if path == "compare.py" else sha(CASE / path)
-            self.assertEqual(HISTORY["beforeReaders"]["inputs"].get(path, expected), digest)
+            self.assertEqual(AUTHOR_HISTORY.get(path, expected), digest)
         self.check_size(root, data)
         rng = random.Random(data["seed"])
         order = []
@@ -1675,7 +1676,7 @@ class TwelveInputTests(unittest.TestCase):
         for key in ("revisions", "limit", "controller", "node", "modules"):
             self.assertEqual(data[key], pilot[key])
         for path, digest in data["inputs"].items():
-            self.assertEqual(HISTORY["beforeReaders"]["inputs"].get(path, sha(CASE / path)), digest)
+            self.assertEqual(AUTHOR_HISTORY.get(path, sha(CASE / path)), digest)
         starts = {(r["provider"], r["arm"]): r for r in pilot["runs"]}
         self.assertCountEqual([(r["trial"], r["provider"], r["arm"]) for r in data["runs"]],
                               [(i, *pair) for pair in starts for i in range(1, 4)])

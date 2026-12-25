@@ -1,0 +1,113 @@
+
+    Next("EV-26-1");
+    var method26 = fleetType!.GetMethod("Dispatch", Type.EmptyTypes);
+    Require(method26 is { IsStatic: false } &&
+        method26.ReturnType == typeof(IReadOnlyList<(string?, string?, int, int, int)>), "Dispatch contract");
+    Func<IReadOnlyList<(string?, string?, int, int, int)>> Report26(Delegate put) =>
+        method26!.CreateDelegate<Func<IReadOnlyList<(string?, string?, int, int, int)>>>(put.Target);
+    var test26 = New25();
+    var report26 = Report26(test26.Put);
+    Require(report26().Count == 0, "initial dispatch");
+    (string?, string?, int, int, int)[] Oracle26(IEnumerable<Document> docs) =>
+        docs.Where(d => d.Stops.Count >= 2)
+            .SelectMany(d => d.AdditionalEquipment.Select(u => (d.Id, d.CarrierName, u)))
+            .GroupBy(x => (x.CarrierName, x.u.Pool))
+            .OrderBy(g => g.Key.CarrierName is null).ThenBy(g => g.Key.CarrierName, StringComparer.Ordinal)
+            .ThenBy(g => g.Key.Pool is null).ThenBy(g => g.Key.Pool, StringComparer.Ordinal)
+            .Select(g => (g.Key.CarrierName, g.Key.Pool, g.Select(x => x.Id).Distinct().Count(),
+                g.Count(x => x.u.TypeName is null),
+                g.GroupBy(x => x.u.EquipmentId).Count(unit => unit.Where(x => x.u.TypeName is null)
+                    .Select(x => x.Id).Distinct().Count() >= 2))).ToArray();
+    Visit[] Stops26(int n) => Enumerable.Range(1,n).Select(i => new Visit($"S{i}", i, null)).ToArray();
+    Document Doc26(string id, string? carrier, int n, params AssignedUnit[] units) =>
+        Load24(id, units) with { CarrierName = carrier, Stops = Stops26(n) };
+    var state26 = new Dictionary<string, Document>(StringComparer.Ordinal);
+    void Change26(string id, Document? doc)
+    {
+        test26.Put(id, doc);
+        if (doc is null) state26.Remove(id);
+        else state26[id] = doc with { AdditionalEquipment = doc.AdditionalEquipment.ToArray() };
+    }
+    void Check26(string label)
+    {
+        Require(report26().SequenceEqual(Oracle26(state26.Values)), label);
+        Require(test26.Read().SequenceEqual(Oracle24(state26.Values)) &&
+            test26.Alerts().SequenceEqual(Oracle25(state26.Values)), "prior reports " + label);
+    }
+
+    Next("EV-26-2");
+    var unit26 = new AssignedUnit("1", "E", null, "P");
+    var left26 = Doc26("L","C",1,unit26);
+    Change26("L", left26);
+    Check26("one stop excluded");
+    left26 = left26 with { Stops = Stops26(2) };
+    Change26("L", left26);
+    Change26("N", Doc26("N","C",3,unit26 with { TypeName = "", Pool = null }));
+    Check26("boundary and named-only group");
+
+    Next("EV-26-3");
+    var buffer26 = new[] {unit26, unit26 with { AssignmentId = "2" },
+        unit26 with { AssignmentId = "3", EquipmentId = "e", TypeName = "" }};
+    var right26 = Doc26("l","C",2, buffer26);
+    Change26("L", left26 with { AdditionalEquipment = new[] {unit26 with { TypeName = "Van" }} });
+    Change26("l", right26);
+    Check26("duplicates and mixed eligibility");
+    Change26("L", left26);
+    Change26("l", right26);
+    Check26("two unnamed owners");
+    var saved26 = report26();
+    buffer26[0] = unit26 with { Pool = "other" };
+    Check26("captured contribution");
+
+    Next("EV-26-4");
+    Change26("L", left26 with { CarrierName = "c" });
+    Change26("A", Doc26("A",null,3,unit26, unit26 with { AssignmentId = "2", Pool = "" }));
+    Change26("B", Doc26("B","",2,unit26 with { Pool = null }));
+    Change26("D", Doc26("D","C",2,unit26 with { Pool = "p" }));
+    Change26("F", Doc26("F","C",2,unit26 with { EquipmentId = "e" }));
+    Check26("carrier-only move and ordinal pairs");
+    Change26("l", null);
+    Change26("l", null);
+    Check26("delete after buffer reuse");
+
+    Next("EV-26-5");
+    Change26("L", left26);
+    Change26("G", Doc26("G","C",2,unit26));
+    Check26("restore shared unit");
+    Change26("L", left26 with { Stops = Stops26(0) });
+    Check26("eligibility loss");
+    foreach (var id26 in state26.Keys.ToArray()) Change26(id26, Doc26(id26,"C",2));
+    Check26("empty replacement");
+    Require(saved26.SequenceEqual(new (string?,string?,int,int,int)[] {
+        ("C","P",2,3,1), ("C",null,1,0,0) }), "stable dispatch snapshot");
+
+    Next("EV-26-6");
+    var big26 = New25();
+    var read26 = Report26(big26.Put);
+    string?[] carriers26 = [null,"","A","a"];
+    Document Generate26(int i, int shift) => Generate24(i, shift) with {
+        CarrierName = carriers26[(i / 8 + shift) % 4], Stops = Stops26((i+shift)%5 == 0 ? 1 : 2) };
+    var large26 = Enumerable.Range(0,10000).Select(i => Generate26(i,0)).ToArray();
+    foreach (var d26 in large26) big26.Put(d26.Id, d26);
+    Require(read26().SequenceEqual(Oracle26(large26)), "seeded dispatch");
+    var edits26 = Enumerable.Range(0,288).Select(i => Generate26(i,1)).ToArray();
+    var expected26 = new Dictionary<int,(string?, string?, int, int, int)[]>();
+    for (int i=0; i<288; i++) {
+        large26[i] = edits26[i];
+        if (i%32==31) expected26.Add(i, Oracle26(large26));
+    }
+    long bytes26 = 0;
+    for (int i=0; i<288; i++) {
+        if (i==32) bytes26 = GC.GetAllocatedBytesForCurrentThread();
+        big26.Put(edits26[i].Id, edits26[i]);
+        _ = big26.Alerts();
+        var actual26 = read26();
+        _ = big26.Read();
+        if (expected26.TryGetValue(i,out var want26))
+            Require(actual26.SequenceEqual(want26), "dispatch correction");
+    }
+    bytes26 = GC.GetAllocatedBytesForCurrentThread() - bytes26;
+    Require(report26().Count == 0 && big26.Read().SequenceEqual(Oracle24(large26)) &&
+        big26.Alerts().SequenceEqual(Oracle25(large26)), "isolation and inherited summaries");
+    Next("EV-26-7");
+    Require(bytes26 <= 16*1024*1024, "three reads allocation limit");

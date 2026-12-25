@@ -1,0 +1,9 @@
+    readonly IncrementalGroups<string, AssignedUnit, (string? Carrier, string? Pool)>.WithContext<string?>
+        dispatch = new((carrier, unit) => (carrier, unit.Pool));
+    readonly Func<IReadOnlyList<(string?, string?, int, int, int)>> readDispatch;
+
+    void TrackDispatch(string id, Document? doc) =>
+        dispatch.Replace(id, doc?.CarrierName, doc is { Stops.Count: >= 2 } ? doc.AdditionalEquipment : null);
+
+    public IReadOnlyList<(string? Carrier, string? Pool, int Loads, int UnnamedAssignments, int SharedUnnamedUnits)>
+        Dispatch() => readDispatch();

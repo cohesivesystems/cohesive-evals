@@ -1,0 +1,30 @@
+[
+  {
+    "name": "exclusive-start",
+    "arm": "Conventional",
+    "source": "c55e016fe4014b310497265cd9d948ac7367113835d612c7547169beef39ac96",
+    "failed": "EV-19-1",
+    "reason": "route A expected {\n  \"Id\": \"A\",\n  \"Reference\": \"ref-A\",\n  \"CustomerName\": null,\n  \"Stops\": [\n    {\n      \"Id\": \"a\",\n      \"Sequence\": 1,\n      \"FacilityName\": \"Paper\"\n    },\n    {\n      \"Id\": \"b\",\n      \"Sequence\": 2,\n      \"FacilityName\": \"First\"\n    },\n    {\n      \"Id\": \"c\",\n      \"Sequence\": 3,\n      \"FacilityName\": \"First\"\n    }\n  ]\n} got {\n  \"Id\": \"A\",\n  \"Reference\": \"ref-A\",\n  \"CustomerName\": null,\n  \"Stops\": [\n    {\n      \"Id\": \"a\",\n      \"Sequence\": 1,\n      \"FacilityName\": \"Paper\"\n    },\n    {\n      \"Id\": \"b\",\n      \"Sequence\": 2,\n      \"FacilityName\": \"Paper\"\n    },\n    {\n      \"Id\": \"c\",\n      \"Sequence\": 3,\n      \"FacilityName\": \"First\"\n    }\n  ]\n}"
+  },
+  {
+    "name": "unbounded-end",
+    "arm": "Cohesive",
+    "source": "a44c94d8caf370784cdf07fa8b99f84242ddcb5aa2339cad71507de5c8a6c90a",
+    "failed": "EV-19-2",
+    "reason": "affected roots expected [A,C,D] got [A,B,C,D]"
+  },
+  {
+    "name": "after-only",
+    "arm": "Conventional",
+    "source": "a3576e8b824c831a4fcc131145c17cad9148a64653906b61c71bac8bc363aaf3",
+    "failed": "EV-19-3",
+    "reason": "affected roots expected [A,C,D] got [A]"
+  },
+  {
+    "name": "ignore-delete",
+    "arm": "Cohesive",
+    "source": "0af90b25420d3ea3777b6f298f27f679ad39d6b969919306fc8aa34d740f5f53",
+    "failed": "EV-19-4",
+    "reason": "affected roots expected [C] got []"
+  }
+]

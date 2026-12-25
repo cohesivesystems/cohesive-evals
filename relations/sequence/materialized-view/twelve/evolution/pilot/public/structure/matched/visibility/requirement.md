@@ -1,0 +1,5 @@
+## 15 · Dispatch manifest
+
+Dispatch and customer service now see different stops. Override only the shared visibility rule from stages 12 and 14. Search keeps every non-cancelled stop regardless of the dispatch flag. RouteSearch keeps every stop with RouteHidden false regardless of Cancelled. An active stop can be held off the manifest, and a cancelled stop can remain on it until acknowledged. The two flags are independent and both are supplied on every full change image. PostgreSQL stops.route_hidden is non-null and defaults to false.
+
+Apply each output's own rule throughout backfill and incremental maintenance. A stop change refreshes the distinct owners of its visible before and after images for that output, even if the projected value is unchanged. A hidden image contributes no facility or alias ownership. Keep loads with no visible stops. Filter before the page limit and before dependent reads. Keep all other naming, ordering, publication, retry and delivery requirements unchanged.

@@ -59,9 +59,10 @@ class ReaderCampaignTests(unittest.TestCase):
     def test_controls(self):
         """Require all references and deliberate failures with the expected ordered check prefix."""
         for path, digest in self.report["inputs"].items():
-            archived = read_json(CASE / "history.json")["readerLaunch"]
+            history = read_json(CASE / "history.json")
+            archived = history["readerLaunch"]
             expected = archived["sha256"] if path == "authors/reader.py" else sha(CASE / path)
-            self.assertEqual(expected, digest)
+            self.assertEqual(history["beforeEvolutionReadback"]["inputs"].get(path, expected), digest)
         for key in ("node", "modules", "replay", "revisions", "controller", "limit"):
             self.assertEqual(self.report[key], self.prior[key])
         for arm in ("parent", "candidate"):

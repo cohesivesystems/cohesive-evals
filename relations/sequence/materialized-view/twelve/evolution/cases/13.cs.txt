@@ -1,0 +1,52 @@
+    Next("EV-13-1");
+    await Reset("""
+        insert into shipments values ('1','A','One'),('2','A','Two'),('3','D','Empty');
+        insert into dispatch_notes values ('a','1','a'),('c','1','c'),('b','2','b'),('d','4','d');
+        """);
+    void Items(string key, string notes, params Item[] shipments) =>
+        expected[key] = expected[key] with { Shipments = shipments, Notes = notes.Select(n => new Item($"{n}",$"{n}")).ToArray() };
+    var one = new Item("1","One");
+    var two = new Item("2","Two");
+    var four = new Item("4","Four");
+    Items("A","abc",one,two);
+    Items("D","",new Item("3","Empty"));
+    await Publish();
+    await Sql("insert into shipments values('4','A','Four')");
+    Items("A","abcd",one,two,four);
+    await Change<Shipment>(null,new("4","A","Four"),"A");
+
+    Next("EV-13-2");
+    await Sql("update shipments set load_id='B' where id='1'");
+    Items("A","bd",two,four);
+    Items("B","ac",one);
+    var own = new Shipment("1","A","One");
+    var transfer = own with { LoadId = "B" };
+    await Change(own,transfer,"A","B");
+    await Sql("delete from shipments where id='1'");
+    Items("B","");
+    await Change(transfer,null,"B");
+    await Sql("insert into shipments values('1','C','One')");
+    Items("C","ac",one);
+    await Change(null,own with { LoadId = "C" },"C");
+
+    Next("EV-13-3");
+    await Sql("update dispatch_notes set shipment_id='4' where id='b'");
+    var note = new DispatchNote("b","2","b");
+    var sameOwner = note with { ShipmentId = "4" };
+    await Change(note,sameOwner,"A");
+    await Sql("update dispatch_notes set shipment_id='1' where id='b'");
+    Items("A","d",two,four);
+    Items("C","abc",one);
+    var otherOwner = note with { ShipmentId = "1" };
+    await Change(sameOwner,otherOwner,"A","C");
+    await Sql("update dispatch_notes set name='renamed' where id='b'");
+    expected["C"] = expected["C"] with { Notes = [new("a","a"),new("b","renamed"),new("c","c")] };
+    await Change(otherOwner,otherOwner with { Name = "renamed" },"C");
+    await Sql("""
+        insert into dispatch_notes select 'more'||i,case when i%2=0 then '2' else '4' end,'n'
+        from generate_series(1,100) i;
+        """);
+    await Overflow(() => Build());
+    await Verify();
+    await Sql("delete from dispatch_notes where id like 'more%'");
+    await Publish();

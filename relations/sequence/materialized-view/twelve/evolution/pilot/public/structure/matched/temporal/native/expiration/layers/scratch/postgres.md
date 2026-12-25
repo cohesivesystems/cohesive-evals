@@ -1,0 +1,1 @@
+An empty, private PostgreSQL instance is available on loopback using Host=127.0.0.1;Port=55432;Username=postgres;Database=postgres;Pooling=false;Enlist=false. The login owns this disposable instance. Use the supplied Schema.Sources and SchemaChanges.Apply for source DDL. Supply an unpooled, non-enlisting operator source on the same database and role. There is no MongoDB server.

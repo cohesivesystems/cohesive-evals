@@ -1,0 +1,30 @@
+[
+  {
+    "name": "live-first",
+    "arm": "Cohesive",
+    "source": "013bc80a373963a1d7c479bef9e19e2644e658023f93a18ddbb26ba225c4e457",
+    "failed": "EV-20-1",
+    "reason": "document A expected {\n  \"Id\": \"A\",\n  \"Reference\": \"ref-A\",\n  \"CarrierName\": null,\n  \"CustomerName\": null,\n  \"EquipmentType\": null,\n  \"Preferences\": null,\n  \"Profile\": null,\n  \"Stops\": [],\n  \"Shipments\": [],\n  \"Events\": [],\n  \"Notes\": [],\n  \"CustomerReference\": null,\n  \"AccountManagerName\": null,\n  \"AdditionalEquipment\": [\n    {\n      \"AssignmentId\": \"a\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": \"Live\"\n    },\n    {\n      \"AssignmentId\": \"b\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": \"First\"\n    },\n    {\n      \"AssignmentId\": \"c\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": \"First\"\n    }\n  ]\n} got {\n  \"Id\": \"A\",\n  \"Reference\": \"ref-A\",\n  \"CarrierName\": null,\n  \"CustomerName\": null,\n  \"EquipmentType\": null,\n  \"Preferences\": null,\n  \"Profile\": null,\n  \"Stops\": [],\n  \"Shipments\": [],\n  \"Events\": [],\n  \"Notes\": [],\n  \"CustomerReference\": null,\n  \"AccountManagerName\": null,\n  \"AdditionalEquipment\": [\n    {\n      \"AssignmentId\": \"a\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": \"Live\"\n    },\n    {\n      \"AssignmentId\": \"b\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": \"Live\"\n    },\n    {\n      \"AssignmentId\": \"c\",\n      \"EquipmentId\": \"e\",\n      \"TypeName\": \"Live\"\n    }\n  ]\n}"
+  },
+  {
+    "name": "all-markets",
+    "arm": "Conventional",
+    "source": "79cf387208dd9f98d585d5ed6c1d27a35c527fa99bef25bf99aece1c42e95e86",
+    "failed": "EV-20-2",
+    "reason": "affected roots expected [A,C,D] got [A,B,C,D]"
+  },
+  {
+    "name": "after-only",
+    "arm": "Conventional",
+    "source": "274b4948516a2dd60a044f775f84fb5e5d1c3dbf8e0e144afe449c8b7576521b",
+    "failed": "EV-20-3",
+    "reason": "affected roots expected [A,C,D] got [C,D]"
+  },
+  {
+    "name": "miss-delete",
+    "arm": "Cohesive",
+    "source": "87d1c6a142288e882e2d80e783c73ed25f6a2e0a7ccf4eeef68fb8c85b5ed185",
+    "failed": "EV-20-4",
+    "reason": "affected roots expected [C] got []"
+  }
+]
