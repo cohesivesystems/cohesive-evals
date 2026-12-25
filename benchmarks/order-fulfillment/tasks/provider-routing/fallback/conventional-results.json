@@ -1,0 +1,143 @@
+{
+  "arm": "conventional",
+  "parent": "4a0b1a7e8c5ada9b3a3b16d7edae28c423868995477f5149b617d0ba888c6672",
+  "handoff": {
+    "checkpoint": "146b682ad97aec673dac7cbc50db8fce9b6bedc080038f1cbbf3016e57227017",
+    "database": "5bbfeb02323f3f84fbe8b2956d38d86fb8404ba9f8c3adc1f40bf50fbee5088e",
+    "north": "be8035359d0090a922d55980f6d36f25821953ebcaca2cc5a17f0780516353ea",
+    "retained": "665dbdf719b6879a340ef4f9ce1906b7c993949d0eaf1f4fed007612e0778263",
+    "search": "3304bf5f869eb270844a8578c7442f1beac326a6ae7484f742952d678fecea29"
+  },
+  "control": {
+    "kind": "behavioral",
+    "assertion": "alternate-commit",
+    "expected": "satisfied within five seconds",
+    "observed": []
+  },
+  "application": "2f5b322c97bb2c1804369022a7fa77ef6d1be7aaff29a470c00a11e32bafbc86",
+  "inputs": {
+    "task.md": "cb06b9bc2c0da45d71c2aaa9ab387cfa4ab7e8fc9043947fb1eb55c308985607",
+    "verify_fallback.py": "cdc61e6d5a4c6c024cef62299f53a1a56fd906f61f6347737d4bd807f27c70f8",
+    "fallback_provider.py": "a907d341f9667062ce7c8baf87a0d3c3fb5306f23bab65db8a376a637d14fafb",
+    "alternate.py": "b7808efde75a426b63f86cf6b013a65effbb07f9dd53d775062802f4133b0789",
+    "predecessor.py": "7e17c40c2730eb4927d3280bd526d01012fca99fadf7d06f8b1b8c9810da5bf2",
+    "../capabilities/conventional-results.json": "32a7e069f64ac89d60397eeb7da1ddc6f5dab6e31c5def76a725c0c40aeddb07",
+    "../capabilities/parent.py": "9fd76c587aeb627dc331e05dec2582de28d53313fab04343c5071837b6627bc9",
+    "conventional.patch": "162b96f327b4aac8db37d21f6beb44772a30584bbd2b55029bfe4d10a5c90b4a",
+    "qualify_fallback.py": "32816b2512f17c3a244790272ce2e6bf7795d6205bd29a1a04599b2f6e10c199",
+    "../capabilities/verify_capabilities.py": "1249c659cfd9a8be49108465bde61e4b6dc77e10db2440dd435fb28117bc56e3",
+    "../preferences/verify_preferences.py": "b5e1d104bc51ab04591642483b9cdd34b4156f6258609761d91f305c124102b7",
+    "../compensation/verify_compensation.py": "6ac87d0fc38d70e7f9f23e554c2fdc7bfe24409d3acd6585c8f25f60f0a8f580",
+    "../compensation/release_provider.py": "d2e355222a0acdbafd1d875ddafa2802fb901d7606340e3a96c58d81a922f899",
+    "../qualify_routing.py": "7e64237237bb3d58f76806962a3fa1a4c6364fde1507b12217de4cd4f51ffa1d",
+    "../observed_provider.py": "bcd2b157fb4b8a8c7e25ad385bf154eade560b1ae212792cf751274d56e0cef4",
+    "../../partner-reservation/provider.py": "b9c45fa4ed521dba29880b0385cd82ac0fae312279c2e5c476c21d4bd3b9ccdc"
+  },
+  "fallback": {
+    "kind": "passed",
+    "orders": 7,
+    "kills": 3,
+    "alternateWins": [
+      "South",
+      "North"
+    ],
+    "declined": [
+      "limited",
+      "both"
+    ],
+    "invalidProofs": [
+      "bad-key",
+      "bad-code"
+    ],
+    "commitments": {
+      "North": 6,
+      "South": 1
+    },
+    "release": "South"
+  },
+  "capabilities": {
+    "kind": "passed",
+    "orders": 8,
+    "release": "South",
+    "readmitted": [
+      "split",
+      "retry"
+    ],
+    "commitments": {
+      "North": 5,
+      "South": 3
+    },
+    "attempts": {
+      "North": 7,
+      "South": 9
+    }
+  },
+  "preferences": {
+    "kind": "passed",
+    "orders": 9,
+    "release": "South",
+    "commitments": {
+      "North": 8,
+      "South": 3
+    },
+    "attempts": {
+      "North": 13,
+      "South": 9
+    }
+  },
+  "compensation": {
+    "kind": "passed",
+    "p1": {
+      "kind": "passed",
+      "recovered": [
+        "North",
+        "South"
+      ],
+      "newOrders": [
+        "South",
+        "North",
+        "South"
+      ],
+      "commitments": {
+        "North": 3,
+        "South": 2
+      },
+      "attempts": {
+        "North": {
+          "GET": 2,
+          "POST": 1
+        },
+        "South": {
+          "GET": 3,
+          "POST": 2
+        }
+      },
+      "retainedReviews": 3
+    },
+    "lostReplies": [
+      "reserve",
+      "release"
+    ],
+    "kills": 2,
+    "races": {
+      "cancel": 8,
+      "reserve": 0
+    },
+    "releaseAttempts": {
+      "North": {
+        "GET": 5,
+        "POST": 1
+      },
+      "South": {
+        "GET": 4,
+        "POST": 1
+      }
+    },
+    "releases": {
+      "North": 1,
+      "South": 1
+    },
+    "retainedSubmitted": true,
+    "binarySku": true
+  }
+}

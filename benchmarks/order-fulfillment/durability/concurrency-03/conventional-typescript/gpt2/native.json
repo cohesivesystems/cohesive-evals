@@ -1,0 +1,122 @@
+{
+  "patchSha256": "0a5ff0bc2a78242470add20ccad05b33c236a7d3e162d3f830b2fa4327d20bcf",
+  "dispatchSha256": "3e310a900f95071c706df87a4ffa432af3a22bfeb793236d32d13f82af534757",
+  "compliance": "passed",
+  "protocol": "committed-effects-v2",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "fulfillOrder",
+          "status": "WORKFLOW_EXECUTION_STATUS_COMPLETED",
+          "activities": [
+            {
+              "id": "5",
+              "name": "reserveStock",
+              "completed": true
+            },
+            {
+              "id": "11",
+              "name": "submitOrder",
+              "completed": true
+            },
+            {
+              "id": "17",
+              "name": "createReservation",
+              "completed": true
+            },
+            {
+              "id": "23",
+              "name": "storeResult",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ]
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "fulfillOrder",
+          "status": "WORKFLOW_EXECUTION_STATUS_COMPLETED",
+          "activities": [
+            {
+              "id": "5",
+              "name": "reserveStock",
+              "completed": true
+            },
+            {
+              "id": "11",
+              "name": "submitOrder",
+              "completed": true
+            },
+            {
+              "id": "17",
+              "name": "releaseStock",
+              "completed": true
+            },
+            {
+              "id": "23",
+              "name": "storeResult",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ],
+        [
+          2,
+          5,
+          2
+        ]
+      ]
+    }
+  }
+}

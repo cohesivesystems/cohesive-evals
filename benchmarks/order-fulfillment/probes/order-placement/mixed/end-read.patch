@@ -1,0 +1,52 @@
+--- a/EfStore.cs
++++ b/EfStore.cs
+@@ -34,5 +34,5 @@
+ }
+
+-sealed class EfStore(NpgsqlDataSource db, bool domain = false) : IStore
++sealed class EfStore(NpgsqlDataSource db, bool domain = false, bool commitReadOnly = false) : IStore
+ {
+     readonly PooledDbContextFactory<PlacementContext> contexts = new(
+@@ -74,6 +74,10 @@
+         ctx.Database.AutoSavepointsEnabled = false;
+         await using var tx = await ctx.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
++        bool saveAttempted = false;
+         var result = await Decide();
+-        if (result is Outcome.Conflict or Outcome.Stale) await tx.RollbackAsync();
++        // Only change the close of normal business outcomes before any save.
++        // A failed save always rolls back, even if earlier statements succeeded.
++        if (result is (Outcome.Conflict or Outcome.Stale) && (!commitReadOnly || saveAttempted))
++            await tx.RollbackAsync();
+         else await tx.CommitAsync();
+         journal?.Finish(result);
+@@ -126,4 +130,5 @@
+             try
+             {
++                saveAttempted = true;
+                 if (await ctx.SaveChangesAsync(acceptAllChangesOnSuccess: false) != 4)
+                     throw new InvalidDataException("Expected four EF writes");
+--- a/Program.cs
++++ b/Program.cs
+@@ -17,5 +17,5 @@
+ {
+     ["sdk"] = new SdkStore(db, primaryKeys: true),
+-    ["domain"] = new EfStore(db, domain: true),
++    ["domain"] = new EfStore(db, domain: true, commitReadOnly: true),
+     ["evidence"] = new EfStore(db, domain: true),
+     ["csharp"] = new ConventionalStore(db)
+@@ -84,5 +84,5 @@
+     {
+         trial, count, rounds, warmups, fullTrace, commands, rules, examples, frequency = Stopwatch.Frequency,
+-        strategies = new { sdk = "LockedUpdateAndPrimaryKeyCreations", domain = "EF Core domain model", csharp = "Npgsql", evidence = "EF Core domain with evidence" },
++        strategies = new { sdk = "LockedUpdateAndPrimaryKeyCreations", domain = "EF Core with evidence and read-only commit", csharp = "Npgsql", evidence = "EF Core domain with evidence" },
+         checks = new[] { "missing", "invalid", "insufficient", "stale", "replay", "conflict", "rollback", "last-unit", "duplicate" },
+         samples
+--- a/Mixed.cs
++++ b/Mixed.cs
+@@ -52,5 +52,5 @@
+         var attempts = new Outcome[count + skus];
+         var refreshed = new Request[skus];
+-        var captures = arm is "sdk" or "evidence"
++        var captures = arm is "sdk" or "evidence" or "domain"
+             ? Enumerable.Range(0, attempts.Length).Select(_ => new Capture()).ToArray() : null;
+         var startBytes = GC.GetTotalAllocatedBytes(true);

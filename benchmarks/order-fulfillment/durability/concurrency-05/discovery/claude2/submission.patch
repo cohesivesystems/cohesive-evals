@@ -1,0 +1,276 @@
+--- a/src/Fulfillment.Application/Contracts.cs
++++ b/src/Fulfillment.Application/Contracts.cs
+@@ -20,5 +20,5 @@
+     Task<InventoryView?> GetInventory(string sku);
+     Task<OrderDetailsView?> GetDetails(string id);
+-    Task<Completion> Fulfill(string operationId, FulfillmentRequest request);
++    void MapFulfillment(WebApplication app);
+     void MapSubmit(WebApplication app);
+ }
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -6,4 +6,5 @@
+ using Cohesive.Api;
+ using Cohesive.Api.Execution.Services;
++using Cohesive.Adapters.AspNet.Services;
+ using Cohesive.Execution;
+ using Cohesive.Prelude;
+@@ -23,5 +24,4 @@
+     IEntityRepository<Reservation> reservations = null!;
+     PostgresQueryReader<string, OrderDetails?> details = null!;
+-    HostedServiceProcess<FulfillOrder, FulfillmentResult> hosted = null!;
+     static OperationContext Context() => OperationContext.Create().WithIdentityContext(FulfillmentDemoIdentity.Context);
+
+@@ -54,10 +54,4 @@
+         // Adapter decoded-row limits must not reject an otherwise allowed response.
+         details = persistence.Query(new FulfillmentQueries(domain).OrderDetails, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
+-        var process = new FulfillmentProcess(domain);
+-        hosted = Service.Define(new("fulfillment"), new("1"), process.Provenance)
+-            .Use(new ServiceDependencies().Process(process))
+-            .Operation("fulfill").Require(new("fulfillment.write")).Run(process.Definition).ExecuteEphemerally(TimeSpan.FromSeconds(15))
+-            .Bind(process.Definition, RepositoryBindings.Resolve(orders, inventory, reservations))
+-            .Build("fulfillment", new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)));
+     }
+     public async Task Seed(SeedData data)
+@@ -101,11 +95,5 @@
+                 .NotRejected(SubmissionOutcome.Submitted)));
+     }
+-    public async Task<Completion> Fulfill(string operationId, FulfillmentRequest request)
+-    {
+-        var result = await hosted.Runtime.ExecuteProcessAsync(Context(), "fulfill", new(new(operationId), new("attempt/1")),
+-            ObservationValue.FromObject(new FulfillOrder(request.OrderId, request.Sku, request.Quantity)));
+-        if (result.Kind != ApiResultKind.Success) throw new InvalidOperationException("Process execution did not succeed.");
+-        return ProcessCompletion.Read(result.Outcome?.Decision.State.Terminal);
+-    }
++    public void MapFulfillment(WebApplication app) => FulfillmentDurable.Map(app, domain, orders, inventory, reservations);
+ }
+
+@@ -116,8 +104,18 @@
+         services.AddAuthorization();
+         services.AddRequestOperationContext();
+-        services.AddFixedRequestIdentity(FulfillmentDemoIdentity.Context);
++        services.AddAuthentication();
++        services.AddCohesiveAuthorization()
++            .AddPolicy("fulfillment.write", p => p.RequireAuthenticatedUser().RequireClaim(FulfillmentCallerEnricher.PermissionClaim, "fulfillment.write"))
++            .AddPolicy("fulfillment.read", p => p.RequireAuthenticatedUser().RequireClaim(FulfillmentCallerEnricher.PermissionClaim, "fulfillment.read"));
++        services.AddSingleton<IHttpOperationContextEnricher, FulfillmentCallerEnricher>();
+     }
+     public static void Configure(WebApplication app)
+     {
++        app.UseAuthentication();
++        app.Use((http, next) =>
++        {
++            if (http.User.Identity?.IsAuthenticated != true) http.User = FulfillmentCallerEnricher.LocalPrincipal;
++            return next(http);
++        });
+         app.UseRequestOperationContext();
+         app.UseAuthorization();
+--- /dev/null
++++ b/src/Fulfillment.Application/FulfillmentCaller.cs
+@@ -0,0 +1,29 @@
++using System.Security.Claims;
++using Cohesive.Adapters.AspNet;
++using Cohesive.Identity;
++using Cohesive.Prelude;
++
++namespace Fulfillment.Application;
++
++/// <summary>Builds the Cohesive caller from HttpContext.User only (never from the body). Unauthenticated requests
++/// receive the normal synthetic local identity. Not authentication.</summary>
++public sealed class FulfillmentCallerEnricher : IHttpOperationContextEnricher
++{
++    public const string PermissionClaim = "permission";
++    public ValueTask<OperationContext> EnrichAsync(HttpContext http, OperationContext context)
++    {
++        var user = http.User;
++        if (user.Identity?.IsAuthenticated != true || user.Identity.Name is not { Length: > 0 } name)
++            return ValueTask.FromResult(context.WithIdentityContext(FulfillmentDemoIdentity.Context));
++        var actor = new PrincipalRef(name, PrincipalKind.User);
++        var scope = new ScopeRef(FulfillmentStoragePolicy.LocalPartition, "demo", PartitionKey: FulfillmentStoragePolicy.LocalPartition);
++        var permissions = user.FindAll(PermissionClaim).Select(c => c.Value).Distinct(StringComparer.Ordinal).ToArray();
++        return ValueTask.FromResult(context.WithIdentityContext(new IdentityContext(actor,
++            EffectiveScope: new([scope], ScopeSelectionMode.Single, ScopeSelectionSource.Ambient),
++            Grants: [new(actor, scope, [.. permissions], "local-demo")])));
++    }
++
++    public static ClaimsPrincipal LocalPrincipal { get; } = new(new ClaimsIdentity(
++        [new Claim(ClaimTypes.Name, "local-demo"), new Claim(PermissionClaim, "fulfillment.write"), new Claim(PermissionClaim, "fulfillment.read")],
++        "local-demo"));
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/FulfillmentDurable.cs
+@@ -0,0 +1,50 @@
++using Cohesive.Adapters.AspNet;
++using Cohesive.Adapters.AspNet.Services;
++using Cohesive.Adapters.DurableTask;
++using Cohesive.Api.Execution.Services;
++using Cohesive.Execution;
++using Cohesive.Model;
++using Cohesive.Storage;
++
++namespace Fulfillment.Application;
++
++/// <summary>Native Durable Task admission and polling for fulfillment. The scheduler owns history, recovery,
++/// identity replay and the retained terminal value; PostgreSQL holds only business entities and step receipts.</summary>
++public static class FulfillmentDurable
++{
++    public const string Authority = "fulfillment";
++    public const int MaximumIdentities = 1000;
++
++    static AcceptedProcessResponses<Admission> Responses() =>
++        AcceptedProcessResponses.Receipt(location => new Admission(location.ResultToken, location.ResultLocation))
++            .InvalidRequest(400, new ErrorResponse("InvalidRequest"))
++            .IdentityConflict(409, new ErrorResponse("RequestIdentityConflict"))
++            .AtCapacity(503).QuotaPolicyMismatch(503).Pending(202).Missing(404)
++            .ExecutionFailed(500, new ErrorResponse("ExecutionFailed"))
++            .EngineFailed(500, new ErrorResponse("ExecutionFailed"))
++            .InfrastructureError(503, new ErrorResponse("Unavailable"));
++
++    public static void Map(WebApplication app, FulfillmentDomain domain, IEntityRepository<Order> orders,
++        IEntityRepository<InventoryItem> inventory, IEntityRepository<Reservation> reservations)
++    {
++        var process = new FulfillmentProcess(domain);
++        var service = Service.Define(new("fulfillment"), new("1"), process.Provenance)
++            .Use(new ServiceDependencies().Process(process))
++            .Operation("fulfill").Require(new("fulfillment.write")).Run(process.Definition).ReturnAfterDurableAdmission()
++            .Operation("result").Require(new("fulfillment.read")).ReadResultOf(process.Definition);
++        var api = service.AcceptedApi<FulfillmentRequest, Completion, Admission>(
++            "fulfill", "result", "/fulfillment", "/fulfillment/results/{instanceId}", Responses());
++        var prepared = service.PrepareProcess(process.Definition, RepositoryBindings.Resolve(orders, inventory, reservations));
++        var provider = app.Services.GetRequiredService<DurableTaskServiceProcessProvider>();
++        var runtime = provider.Bind(prepared, api.Declaration, Authority,
++            new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)));
++        app.MapServiceAcceptedProcess(api, runtime,
++            (_, request) => AcceptedProcessIntent.FromRequestId(request.RequestId,
++                ObservationValue.FromObject(new FulfillOrder(request.OrderId, request.Sku, request.Quantity))),
++            result =>
++            {
++                var output = result.Value!.Value;
++                return new Completion(output.GetProperty("Status").GetRequiredString(), output.GetProperty("Outcome").GetRequiredString());
++            });
++    }
++}
+--- a/src/Fulfillment.Application/OperationQueue.cs
++++ /dev/null
+@@ -1,74 +0,0 @@
+-using System.Threading.Channels;
+-
+-namespace Fulfillment.Application;
+-
+-// Admission and completed results live only for this host lifetime. Execution is
+-// bounded and owned by the host; a client disconnect does not cancel admitted work.
+-public sealed class OperationQueue(IFulfillmentBackend backend, ILogger<OperationQueue> logger) : BackgroundService
+-{
+-    sealed class Entry(FulfillmentRequest request, Admission admission)
+-    {
+-        public FulfillmentRequest Request { get; } = request;
+-        public Admission Admission { get; } = admission;
+-        public Completion? Result { get; set; }
+-        public bool Failed { get; set; }
+-    }
+-    readonly object gate = new();
+-    readonly Dictionary<string, Entry> requests = new(StringComparer.Ordinal);
+-    readonly Dictionary<string, Entry> operations = new(StringComparer.Ordinal);
+-    readonly Channel<Entry> work = Channel.CreateBounded<Entry>(new BoundedChannelOptions(1000)
+-        { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
+-
+-    public IResult Admit(FulfillmentRequest request)
+-    {
+-        if (string.IsNullOrWhiteSpace(request.RequestId) || string.IsNullOrWhiteSpace(request.OrderId)
+-            || string.IsNullOrWhiteSpace(request.Sku)) return Results.BadRequest(new ErrorResponse("InvalidRequest"));
+-        lock (gate)
+-        {
+-            if (requests.TryGetValue(request.RequestId, out var previous))
+-                return previous.Request == request ? Results.Json(previous.Admission, statusCode: 202)
+-                    : Results.Conflict(new ErrorResponse("RequestIdentityConflict"));
+-            // Retain every admitted identity until shutdown; do not evict replay evidence.
+-            if (requests.Count >= 1000) return Results.StatusCode(503);
+-            var id = Guid.NewGuid().ToString("N");
+-            var entry = new Entry(request, new Admission(id, $"/fulfillment/results/{id}"));
+-            requests.Add(request.RequestId, entry);
+-            operations.Add(id, entry);
+-            if (!work.Writer.TryWrite(entry))
+-            {
+-                requests.Remove(request.RequestId); operations.Remove(id);
+-                return Results.StatusCode(503);
+-            }
+-            return Results.Json(entry.Admission, statusCode: 202);
+-        }
+-    }
+-    public IResult Result(string id)
+-    {
+-        lock (gate)
+-        {
+-            if (!operations.TryGetValue(id, out var entry)) return Results.NotFound();
+-            if (entry.Failed) return Results.Json(new ErrorResponse("ExecutionFailed"), statusCode: 500);
+-            return entry.Result is { } result ? Results.Ok(result) : Results.StatusCode(202);
+-        }
+-    }
+-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+-    {
+-        try
+-        {
+-            await foreach (var entry in work.Reader.ReadAllAsync(stoppingToken))
+-            {
+-                try
+-                {
+-                    var result = await backend.Fulfill(entry.Admission.OperationId, entry.Request);
+-                    lock (gate) entry.Result = result;
+-                }
+-                catch (Exception ex)
+-                {
+-                    logger.LogError(ex, "Fulfillment execution failed: {OperationId}", entry.Admission.OperationId);
+-                    lock (gate) entry.Failed = true;
+-                }
+-            }
+-        }
+-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+-    }
+-}
+--- a/src/Fulfillment.Application/ProcessCompletion.cs
++++ /dev/null
+@@ -1,14 +0,0 @@
+-using Cohesive.Execution;
+-using Cohesive.Model;
+-
+-namespace Fulfillment.Application;
+-
+-public static class ProcessCompletion
+-{
+-    public static Completion Read(ExecutionTerminalOutcome? terminal)
+-    {
+-        var output = terminal?.Detail?.Value?.Value
+-            ?? throw new InvalidOperationException("Process returned no public result.");
+-        return new(output.GetProperty("Status").GetRequiredString(), output.GetProperty("Outcome").GetRequiredString());
+-    }
+-}
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -1,2 +1,5 @@
++using Cohesive.Adapters.DurableTask;
++using Microsoft.DurableTask.Client.AzureManaged;
++using Microsoft.DurableTask.Worker.AzureManaged;
+ using Fulfillment.Application;
+ using Npgsql;
+@@ -19,6 +22,10 @@
+         builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
+         builder.Services.AddSingleton<IFulfillmentBackend, FulfillmentBackend>();
+-        builder.Services.AddSingleton<OperationQueue>();
+-        builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
++        var scheduler = builder.Configuration.GetConnectionString("Scheduler")
++            ?? throw new InvalidOperationException("Set ConnectionStrings__Scheduler to the Durable Task scheduler.");
++        builder.Services.AddCohesiveDurableTaskServices(
++            client => client.UseDurableTaskScheduler(scheduler),
++            worker => worker.UseDurableTaskScheduler(scheduler),
++            maximumRetainedInstances: FulfillmentDurable.MaximumIdentities);
+         HostSetup.Configure(builder.Services);
+         configureHost?.Invoke(builder.Services);
+@@ -55,7 +62,6 @@
+                 ? ReadResults.Reply(details.Reservations.Select(r => new AvailabilityView(r.Id, r.Sku, r.Quantity, r.AvailableStock)).ToArray(), details.Reservations.Count)
+                 : Results.NotFound());
+-        app.MapPost("/fulfillment", (FulfillmentRequest request, OperationQueue queue) => queue.Admit(request));
+-        app.MapGet("/fulfillment/results/{operationId}", (string operationId, OperationQueue queue) => queue.Result(operationId));
+         app.Services.GetRequiredService<IFulfillmentBackend>().MapSubmit(app);
++        app.Services.GetRequiredService<IFulfillmentBackend>().MapFulfillment(app);
+         await app.RunAsync();
+     }

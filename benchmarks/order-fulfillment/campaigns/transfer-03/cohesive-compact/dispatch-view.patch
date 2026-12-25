@@ -1,0 +1,350 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -2,18 +2,14 @@
+ using Npgsql;
+ using System.Text.Json.Serialization;
+ 
+-var migrate = args is ["--migrate"];
+-var builder = WebApplication.CreateBuilder(migrate ? [] : args);
++var maintenance = args is ["--migrate"] or ["--resync-shippable"];
++var builder = WebApplication.CreateBuilder(maintenance ? [] : args);
+ var connection = builder.Configuration.GetConnectionString("Orders")
+     ?? throw new InvalidOperationException("Set ConnectionStrings__Orders to a dedicated PostgreSQL database.");
+-if (migrate)
++if (maintenance)
+ {
+     await using var database = NpgsqlDataSource.Create(connection);
+-    await using var command = database.CreateCommand("""
+-        ALTER TABLE IF EXISTS public.cohesive_orders
+-            ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0;
+-        """);
+-    await command.ExecuteNonQueryAsync();
++    await new ShippableOrders(database).Reconcile();
+     return;
+ }
+ 
+@@ -23,12 +19,14 @@
+     options.SerializerOptions.RespectRequiredConstructorParameters = true;
+ });
+ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
++builder.Services.AddSingleton<ShippableOrders>();
+ builder.Services.AddSingleton<IFulfillmentBackend, FulfillmentBackend>();
+ builder.Services.AddSingleton<OperationQueue>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ HostSetup.Configure(builder.Services);
+ var app = builder.Build();
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
++await app.Services.GetRequiredService<ShippableOrders>().Reconcile();
+ if (builder.Configuration["seed"] is { } seedFile)
+ {
+     if (Environment.GetEnvironmentVariable("FULFILLMENT_SETUP") != "1")
+@@ -51,6 +49,8 @@
+ });
+ app.MapGet("/orders/{id}", async (string id, IFulfillmentBackend backend) =>
+     await backend.GetOrder(id) is { } order ? Results.Ok(order) : Results.NotFound());
++app.MapGet("/orders/{id}/shippable", async (string id, ShippableOrders shippable, CancellationToken cancellationToken) =>
++    await shippable.Read(id, cancellationToken) is { } published ? Results.Ok(published) : Results.NotFound());
+ app.MapGet("/inventory/{sku}", async (string sku, IFulfillmentBackend backend) =>
+     await backend.GetInventory(sku) is { } item ? Results.Ok(item) : Results.NotFound());
+ app.MapGet("/orders/{id}/details", async (string id, IFulfillmentBackend backend) =>
+--- /dev/null
++++ b/src/Fulfillment.Application/ShippableOrders.cs
+@@ -0,0 +1,110 @@
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++public sealed record ShippableOrder(string OrderId, int Quantity);
++
++public sealed class ShippableOrders(NpgsqlDataSource database)
++{
++    public async Task<ShippableOrder?> Read(string id, CancellationToken cancellationToken)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT order_id, quantity FROM public.order_shippable WHERE order_id = $1
++            """);
++        command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = id });
++        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
++        return await reader.ReadAsync(cancellationToken) ? new(reader.GetString(0), reader.GetInt32(1)) : null;
++    }
++
++    public async Task Reconcile()
++    {
++        await using var connection = await database.OpenConnectionAsync();
++        await using var transaction = await connection.BeginTransactionAsync();
++        await using var command = connection.CreateCommand();
++        command.Transaction = transaction;
++        command.CommandText = "SELECT to_regclass('public.cohesive_orders') IS NOT NULL";
++        if (await command.ExecuteScalarAsync() is true)
++        {
++            // ALTER locks the source against writers through the backfill and trigger installation.
++            command.CommandText = InstallAndReconcileSql;
++            await command.ExecuteNonQueryAsync();
++        }
++        await transaction.CommitAsync();
++    }
++
++    const string InstallAndReconcileSql = """
++        ALTER TABLE public.cohesive_orders
++            ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0;
++
++        CREATE TABLE IF NOT EXISTS public.order_shippable (
++            order_id text COLLATE "C" PRIMARY KEY,
++            quantity integer NOT NULL
++        );
++
++        CREATE OR REPLACE FUNCTION public.shippable_quantity(
++            status text, shipping_hold boolean, remaining integer, released integer
++        ) RETURNS integer LANGUAGE sql IMMUTABLE
++        AS $$
++            SELECT CASE
++                WHEN status <> 'Packed' THEN 0
++                WHEN shipping_hold THEN released
++                ELSE remaining
++            END;
++        $$;
++
++        CREATE OR REPLACE FUNCTION public.publish_order_shippable()
++        RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
++        AS $$
++        BEGIN
++            IF TG_OP = 'TRUNCATE' THEN
++                TRUNCATE public.order_shippable;
++                RETURN NULL;
++            END IF;
++
++            IF TG_OP = 'DELETE' OR (
++                TG_OP = 'UPDATE' AND (
++                    OLD.partition_key IS DISTINCT FROM NEW.partition_key
++                    OR OLD.order_id IS DISTINCT FROM NEW.order_id
++                )
++            ) THEN
++                IF OLD.partition_key = 'local' THEN
++                    DELETE FROM public.order_shippable WHERE order_id = OLD.order_id;
++                END IF;
++            END IF;
++
++            IF TG_OP IN ('INSERT', 'UPDATE') AND NEW.partition_key = 'local' THEN
++                INSERT INTO public.order_shippable AS published (order_id, quantity)
++                VALUES (NEW.order_id, public.shippable_quantity(NEW.status, NEW.shipping_hold, NEW.remaining, NEW.released))
++                ON CONFLICT (order_id) DO UPDATE SET quantity = excluded.quantity
++                    WHERE published.quantity IS DISTINCT FROM excluded.quantity;
++            END IF;
++            RETURN NULL;
++        END;
++        $$;
++
++        REVOKE EXECUTE ON FUNCTION public.publish_order_shippable() FROM PUBLIC;
++
++        CREATE OR REPLACE TRIGGER publish_order_shippable
++        AFTER INSERT OR UPDATE OR DELETE ON public.cohesive_orders
++        FOR EACH ROW EXECUTE FUNCTION public.publish_order_shippable();
++
++        CREATE OR REPLACE TRIGGER truncate_order_shippable
++        AFTER TRUNCATE ON public.cohesive_orders
++        FOR EACH STATEMENT EXECUTE FUNCTION public.publish_order_shippable();
++
++        ALTER TABLE public.cohesive_orders ENABLE ALWAYS TRIGGER publish_order_shippable;
++        ALTER TABLE public.cohesive_orders ENABLE ALWAYS TRIGGER truncate_order_shippable;
++
++        INSERT INTO public.order_shippable AS published (order_id, quantity)
++        SELECT order_id, public.shippable_quantity(status, shipping_hold, remaining, released)
++        FROM public.cohesive_orders WHERE partition_key = 'local'
++        ON CONFLICT (order_id) DO UPDATE SET quantity = excluded.quantity
++            WHERE published.quantity IS DISTINCT FROM excluded.quantity;
++
++        DELETE FROM public.order_shippable AS published
++        WHERE NOT EXISTS (
++            SELECT FROM public.cohesive_orders AS source
++            WHERE source.partition_key = 'local' AND source.order_id = published.order_id
++        );
++        """;
++}
+--- a/tests/Fulfillment.Tests/ShippingHttpChecks.cs
++++ b/tests/Fulfillment.Tests/ShippingHttpChecks.cs
+@@ -32,9 +32,10 @@
+                 );
+                 INSERT INTO public.cohesive_orders VALUES
+                     ('legacy-held', 'local', 3, true, 'Packed', 17),
+-                    ('legacy-open', 'local', 2, false, 'Packed', 12);
++                    ('legacy-open', 'local', 2, false, 'Packed', 12),
++                    ('control', 'local', 4, false, 'Packed', 13);
+                 """);
+-            await Migrate(connection.ConnectionString);
++            await RunMaintenance(connection.ConnectionString, "--migrate");
+             await using (var command = database.CreateCommand("""
+                 SELECT count(*) FROM public.cohesive_orders
+                 WHERE partition_key = 'local' AND status = 'Packed' AND released = 0
+@@ -43,18 +44,28 @@
+                 """))
+                 Check.That((long)(await command.ExecuteScalarAsync())! == 2, "Migration preserves the legacy order fields");
+ 
++            var controlVersion = await ControlVersion(database);
+             await WithHost(connection.ConnectionString, async client =>
+             {
++                await Shippable(client, "legacy-held", 0);
++                await Shippable(client, "legacy-open", 2);
++                await Shippable(client, "control", 4);
++                await Status(client.GetAsync("/orders/missing/shippable"), HttpStatusCode.NotFound);
+                 using var creation = await client.PostAsync("/orders", null);
+                 CheckStatus(creation, HttpStatusCode.Created, await creation.Content.ReadAsStringAsync());
+                 var created = await creation.Content.ReadFromJsonAsync<OrderCreated>()
+                     ?? throw new InvalidOperationException("Missing created order.");
+                 await View(client.GetAsync($"/orders/{created.Id}/shipping"), created.Id, "Draft", false, 1, 0);
++                await Shippable(client, created.Id, 0);
++                await Status(client.PostAsync($"/orders/{created.Id}/cancel", null), HttpStatusCode.OK);
++                await Shippable(client, created.Id, 0);
+ 
+                 const string order = "/orders/legacy-held";
+                 await View(client.GetAsync(order + "/shipping"), "legacy-held", "Packed", true, 3, 0);
+                 await View(Post(client, order + "/release-quantity", 2), "legacy-held", "Packed", true, 3, 2);
++                await Shippable(client, "legacy-held", 2);
+                 await View(Post(client, order + "/ship", 1), "legacy-held", "Packed", true, 2, 1);
++                await Shippable(client, "legacy-held", 1);
+                 await View(client.GetAsync(order + "/shipping"), "legacy-held", "Packed", true, 2, 1);
+                 await Status(Post(client, order + "/ship", 2), HttpStatusCode.Conflict);
+                 await Status(Post(client, order + "/release-quantity", 2), HttpStatusCode.Conflict);
+@@ -70,16 +81,29 @@
+                 await Status(Post(client, order + "/release-quantity", 1), HttpStatusCode.Conflict);
+                 await Status(Post(client, order + "/ship", 1), HttpStatusCode.Conflict);
+                 await View(client.GetAsync(order + "/shipping"), "legacy-held", "Submitted", true, 2, 1);
++                await Shippable(client, "legacy-held", 0);
+ 
+                 const string open = "/orders/legacy-open";
+                 await Status(Post(client, open + "/release-quantity", 1), HttpStatusCode.Conflict);
+                 await View(client.GetAsync(open + "/shipping"), "legacy-open", "Packed", false, 2, 0);
+                 await View(Post(client, open + "/ship", 2), "legacy-open", "Shipped", false, 0, 0);
++                await Shippable(client, "legacy-open", 0);
+             });
+ 
+-            await Migrate(connection.ConnectionString);
++            await Execute(database, """
++                INSERT INTO public.cohesive_orders
++                    (order_id, partition_key, remaining, shipping_hold, status, observation_version, released)
++                VALUES ('writer', 'local', 7, false, 'Packed', 1, 0);
++                """);
++            await RunMaintenance(connection.ConnectionString, "--migrate");
++            await Execute(database, "UPDATE public.cohesive_orders SET remaining = 6 WHERE order_id = 'writer'");
++            await using (var command = database.CreateCommand("""
++                SELECT quantity FROM public.order_shippable WHERE order_id = 'writer'
++                """))
++                Check.That(await command.ExecuteScalarAsync() is 6, "Writer commits publish with the HTTP host stopped");
+             await WithHost(connection.ConnectionString, async client =>
+             {
++                await Shippable(client, "writer", 6);
+                 const string order = "/orders/legacy-held";
+                 await View(client.GetAsync(order + "/shipping"), "legacy-held", "Submitted", true, 2, 1);
+                 await Status(client.PostAsync(order + "/pack", null), HttpStatusCode.OK);
+@@ -106,12 +130,91 @@
+                 await Status(client.PostAsync(order + "/hold", null), HttpStatusCode.Conflict);
+                 await View(client.GetAsync(order + "/shipping"), "legacy-held", "Shipped", true, 0, 0);
+                 await View(client.GetAsync("/orders/legacy-open/shipping"), "legacy-open", "Shipped", false, 0, 0);
++                await Shippable(client, "legacy-held", 0);
++                await VerifyWriterAndResync(database, client, connection.ConnectionString, controlVersion);
+             });
+         }
+         finally
+         {
+             await Execute(admin, $"DROP DATABASE {databaseName} WITH (FORCE)");
+         }
++    }
++
++    static async Task VerifyWriterAndResync(NpgsqlDataSource database, HttpClient client, string connectionString,
++        string controlVersion)
++    {
++        await using (var connection = await database.OpenConnectionAsync())
++        {
++            await using var transaction = await connection.BeginTransactionAsync();
++            await using var command = connection.CreateCommand();
++            command.Transaction = transaction;
++            command.CommandText = """
++                UPDATE public.cohesive_orders SET shipping_hold = true, released = 3 WHERE order_id = 'writer';
++                """;
++            await command.ExecuteNonQueryAsync();
++            await Shippable(client, "writer", 6);
++            await transaction.RollbackAsync();
++        }
++        await Shippable(client, "writer", 6);
++
++        await Execute(database, """
++            UPDATE public.cohesive_orders SET shipping_hold = true, released = 3 WHERE order_id = 'writer';
++            """);
++        await Shippable(client, "writer", 3);
++        Check.That(await ControlVersion(database) == controlVersion, "Unrelated writes preserve the published control tuple");
++
++        await Execute(database, """
++            DELETE FROM public.order_shippable WHERE order_id = 'writer';
++            UPDATE public.order_shippable SET quantity = 100 WHERE order_id = 'legacy-held';
++            INSERT INTO public.order_shippable VALUES ('stale', 1);
++            """);
++        await Status(client.GetAsync("/orders/writer/shippable"), HttpStatusCode.NotFound);
++        await Shippable(client, "legacy-held", 100);
++
++        for (int attempt = 0; attempt < 2; attempt++)
++        {
++            await RunMaintenance(connectionString, "--resync-shippable");
++            await Shippable(client, "writer", 3);
++            await Shippable(client, "legacy-held", 0);
++            await Status(client.GetAsync("/orders/stale/shippable"), HttpStatusCode.NotFound);
++            Check.That(await ControlVersion(database) == controlVersion, "Resync preserves correct published tuples");
++        }
++
++        await Execute(database, "TRUNCATE public.order_shippable");
++        await Status(client.GetAsync("/orders/control/shippable"), HttpStatusCode.NotFound);
++        await RunMaintenance(connectionString, "--resync-shippable");
++        await Shippable(client, "control", 4);
++        await Shippable(client, "writer", 3);
++
++        await Execute(database, "DROP TABLE public.order_shippable");
++        await RunMaintenance(connectionString, "--resync-shippable");
++        await Shippable(client, "control", 4);
++        await Shippable(client, "writer", 3);
++
++        await Execute(database, "DELETE FROM public.cohesive_orders WHERE order_id = 'writer'");
++        await Status(client.GetAsync("/orders/writer/shippable"), HttpStatusCode.NotFound);
++    }
++
++    static async Task<string> ControlVersion(NpgsqlDataSource database)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT xmin::text || '/' || ctid::text FROM public.order_shippable WHERE order_id = 'control'
++            """);
++        return (string)(await command.ExecuteScalarAsync()
++            ?? throw new InvalidOperationException("The published control row is missing."));
++    }
++
++    static async Task Shippable(HttpClient client, string id, int expected)
++    {
++        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
++        using var response = await client.GetAsync($"/orders/{id}/shippable", deadline.Token);
++        var body = await response.Content.ReadAsStringAsync(deadline.Token);
++        CheckStatus(response, HttpStatusCode.OK, body);
++        using var json = JsonDocument.Parse(body);
++        var value = json.RootElement;
++        Check.That(value.EnumerateObject().Count() == 2 && value.GetProperty("orderId").GetString() == id
++            && value.GetProperty("quantity").GetInt32() == expected,
++            $"Expected published quantity {expected} for {id}. Got {body}");
+     }
+ 
+     static Task<HttpResponseMessage> Post(HttpClient client, string path, int quantity) =>
+@@ -171,16 +274,16 @@
+         return new Process { StartInfo = start };
+     }
+ 
+-    static async Task Migrate(string connection)
+-    {
+-        using var migration = Application(connection, "--migrate");
++    static async Task RunMaintenance(string connection, string mode)
++    {
++        using var migration = Application(connection, mode);
+         migration.Start();
+         var output = migration.StandardOutput.ReadToEndAsync();
+         var errors = migration.StandardError.ReadToEndAsync();
+         try
+         {
+             await migration.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+-            Check.That(migration.ExitCode == 0, $"Migration failed. {await output} {await errors}");
++            Check.That(migration.ExitCode == 0, $"{mode} failed. {await output} {await errors}");
+         }
+         finally
+         {

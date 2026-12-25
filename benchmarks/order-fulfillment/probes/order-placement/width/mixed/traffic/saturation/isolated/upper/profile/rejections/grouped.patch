@@ -1,0 +1,8 @@
+--- a/Baskets.cs
++++ b/Baskets.cs
+@@ -125,4 +125,4 @@
+             new("shop", "local"), model.Dependencies,
+             (_, row) => ValueTask.FromResult(row.PartitionKey == "local"),
+-            writeMode: PostgresAtomicWriteMode.PipelinedPrimaryKeyWrites));
++            writeMode: PostgresAtomicWriteMode.BatchedIndependentUpdates));
+     }

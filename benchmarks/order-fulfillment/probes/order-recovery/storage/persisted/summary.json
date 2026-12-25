@@ -1,0 +1,261 @@
+{
+  "sdk": "dfb1451d38830ae07ffac2b3084b896e5f3567d6",
+  "profile": "precise",
+  "counterFailures": {
+    "first": [
+      "clean-postgres--1-1",
+      "clean-postgres-0-0"
+    ],
+    "second": [
+      "lost-postgres--1-0",
+      "retry-postgres-0-0",
+      "clean-postgres-0-2",
+      "clean-postgres-2-0",
+      "lost-postgres-2-1"
+    ],
+    "third": [
+      "lost-postgres--1-0",
+      "lost-postgres-0-1"
+    ]
+  },
+  "restarts": 3,
+  "cases": {
+    "clean": {
+      "postgres": {
+        "orders": 36,
+        "medians": {
+          "elapsedMs": 339.4133655,
+          "httpMs": 33.7424695,
+          "storeMs": 291.83421,
+          "outsideStoreAndHttpMs": 13.5484795,
+          "calls": 81.0,
+          "initializeCalls": 1.0,
+          "initializeMs": 1.058005,
+          "loadCalls": 36.0,
+          "loadMs": 97.9919055,
+          "acquireCalls": 13.0,
+          "acquireMs": 14.907701,
+          "commitCalls": 19.0,
+          "commitMs": 123.08044699999999,
+          "inputCalls": 0.0,
+          "inputMs": 0.0,
+          "renewCalls": 12.0,
+          "renewMs": 49.7931885
+        },
+        "batches": {
+          "elapsedMs": [
+            352.15394200000003,
+            335.391564,
+            338.57208449999996,
+            346.83076200000005,
+            335.44350099999997,
+            343.1909265,
+            338.014012,
+            331.987724,
+            336.196486
+          ]
+        }
+      },
+      "memory": {
+        "orders": 36,
+        "medians": {
+          "elapsedMs": 53.540509,
+          "httpMs": 36.895545999999996,
+          "storeMs": 2.5113494999999997,
+          "outsideStoreAndHttpMs": 14.4546345,
+          "calls": 81.0,
+          "initializeCalls": 1.0,
+          "initializeMs": 0.0016455,
+          "loadCalls": 36.0,
+          "loadMs": 0.009916000000000001,
+          "acquireCalls": 13.0,
+          "acquireMs": 0.007313,
+          "commitCalls": 19.0,
+          "commitMs": 2.484535,
+          "inputCalls": 0.0,
+          "inputMs": 0.0,
+          "renewCalls": 12.0,
+          "renewMs": 0.0070209999999999995
+        },
+        "batches": {
+          "elapsedMs": [
+            49.9539655,
+            54.2488465,
+            54.6726625,
+            53.248861500000004,
+            55.777148499999996,
+            58.364665,
+            48.17895,
+            52.0030445,
+            53.346966
+          ]
+        }
+      },
+      "postgresVsMemory": {
+        "elapsedMs": {
+          "pairedRatio": 6.302073223808079,
+          "faster": 0,
+          "pairs": 9
+        }
+      }
+    },
+    "retry": {
+      "postgres": {
+        "orders": 36,
+        "medians": {
+          "elapsedMs": 523.532761,
+          "httpMs": 56.2276105,
+          "storeMs": 448.73423,
+          "outsideStoreAndHttpMs": 17.720797,
+          "calls": 107.0,
+          "initializeCalls": 2.0,
+          "initializeMs": 2.2995775,
+          "loadCalls": 48.0,
+          "loadMs": 153.96414900000002,
+          "acquireCalls": 17.0,
+          "acquireMs": 20.966763999999998,
+          "commitCalls": 24.0,
+          "commitMs": 186.053347,
+          "inputCalls": 0.0,
+          "inputMs": 0.0,
+          "renewCalls": 16.0,
+          "renewMs": 80.142721
+        },
+        "batches": {
+          "elapsedMs": [
+            532.7887235000001,
+            526.8714565,
+            532.324929,
+            526.943895,
+            522.049363,
+            521.9292795,
+            525.3750705,
+            515.5246465,
+            517.809861
+          ]
+        }
+      },
+      "memory": {
+        "orders": 36,
+        "medians": {
+          "elapsedMs": 85.469818,
+          "httpMs": 63.015001,
+          "storeMs": 3.150455,
+          "outsideStoreAndHttpMs": 18.865005500000002,
+          "calls": 107.0,
+          "initializeCalls": 2.0,
+          "initializeMs": 0.07035449999999999,
+          "loadCalls": 48.0,
+          "loadMs": 0.014727500000000001,
+          "acquireCalls": 17.0,
+          "acquireMs": 0.0102935,
+          "commitCalls": 24.0,
+          "commitMs": 3.0225295,
+          "inputCalls": 0.0,
+          "inputMs": 0.0,
+          "renewCalls": 16.0,
+          "renewMs": 0.0098335
+        },
+        "batches": {
+          "elapsedMs": [
+            76.840179,
+            86.2741145,
+            87.923125,
+            74.29970449999999,
+            86.49049099999999,
+            82.929156,
+            86.351123,
+            86.857562,
+            85.523829
+          ]
+        }
+      },
+      "postgresVsMemory": {
+        "elapsedMs": {
+          "pairedRatio": 6.084171835263798,
+          "faster": 0,
+          "pairs": 9
+        }
+      }
+    },
+    "lost": {
+      "postgres": {
+        "orders": 36,
+        "medians": {
+          "elapsedMs": 391.10812899999996,
+          "httpMs": 44.740228,
+          "storeMs": 330.1216115,
+          "outsideStoreAndHttpMs": 15.0421565,
+          "calls": 89.0,
+          "initializeCalls": 1.0,
+          "initializeMs": 1.079255,
+          "loadCalls": 39.0,
+          "loadMs": 110.178269,
+          "acquireCalls": 15.0,
+          "acquireMs": 16.9672865,
+          "commitCalls": 20.0,
+          "commitMs": 135.0181555,
+          "inputCalls": 0.0,
+          "inputMs": 0.0,
+          "renewCalls": 14.0,
+          "renewMs": 61.636055999999996
+        },
+        "batches": {
+          "elapsedMs": [
+            390.8178565,
+            388.0101715,
+            380.870897,
+            395.3396145,
+            385.696657,
+            394.92482,
+            392.3513135,
+            389.4271385,
+            384.7427085
+          ]
+        }
+      },
+      "memory": {
+        "orders": 36,
+        "medians": {
+          "elapsedMs": 68.841253,
+          "httpMs": 49.7437365,
+          "storeMs": 2.6032655,
+          "outsideStoreAndHttpMs": 15.9482025,
+          "calls": 89.0,
+          "initializeCalls": 1.0,
+          "initializeMs": 0.001479,
+          "loadCalls": 39.0,
+          "loadMs": 0.011456500000000001,
+          "acquireCalls": 15.0,
+          "acquireMs": 0.008604,
+          "commitCalls": 20.0,
+          "commitMs": 2.573202,
+          "inputCalls": 0.0,
+          "inputMs": 0.0,
+          "renewCalls": 14.0,
+          "renewMs": 0.008313000000000001
+        },
+        "batches": {
+          "elapsedMs": [
+            68.95354599999999,
+            73.05238399999999,
+            65.646545,
+            69.581925,
+            66.7402605,
+            68.841253,
+            63.0562015,
+            71.60901799999999,
+            72.707667
+          ]
+        }
+      },
+      "postgresVsMemory": {
+        "elapsedMs": {
+          "pairedRatio": 5.6816423877321585,
+          "faster": 0,
+          "pairs": 9
+        }
+      }
+    }
+  }
+}

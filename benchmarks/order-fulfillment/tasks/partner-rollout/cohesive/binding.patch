@@ -1,0 +1,175 @@
+--- a/src/Fulfillment.Application/Explanation.cs
++++ b/src/Fulfillment.Application/Explanation.cs
+@@ -21,18 +21,25 @@
+         .When("planning", x => x.ServiceClass, "expedited", "ordinary")
+         .FreshFor("planning", x => x.IssuedAt, TimeSpan.FromHours(24));
+
++    public static readonly FieldReconciliation<AcceptedOrder, string> Preferred =
++        Dated.Reprioritize("date/v3", "operator", "partner", "planning");
++    static readonly FieldPolicies<AcceptedOrder, string> Dates =
++        Dated.VersionedBy(x => x.DatePolicy, Preferred).LegacyWhen(x => x.ServiceClass, "", Original);
++
+     public static Delivery Resolve(AcceptedOrder order, DateTimeOffset now)
+     {
+-        var policy = order.ServiceClass == "" ? Original : Dated;
+-        return new(policy.Resolve(order, now).Winner?.Value ?? "", Note.Resolve(order).Winner?.Value ?? "", order.ProtectedBy);
++        return new(Dates.Resolve(order, now).Winner?.Value ?? "", Note.Resolve(order).Winner?.Value ?? "", order.ProtectedBy);
+     }
+
+     // A renewed promise is a new action even when both the operator and the date match.
+     public static EntityAudit<AcceptedOrder> Legacy(EntityAudit<AcceptedOrder> audit) =>
+         Note.Capture(Original.Capture(audit)).Field(x => x.OverrideId);
+
++    public static EntityAudit<AcceptedOrder> Previous(EntityAudit<AcceptedOrder> audit) =>
++        Dated.Capture(Legacy(audit));
++
+     public static EntityAudit<AcceptedOrder> Capture(EntityAudit<AcceptedOrder> audit) =>
+-        Dated.Capture(Legacy(audit));
++        Dates.Capture(Previous(audit));
+
+     public static void Map(WebApplication app, IEntityAuditReader reader)
+     {
+@@ -45,12 +52,11 @@
+                     id, at, cancellationToken: ct);
+                 if (cut is null) return Results.NotFound();
+                 var note = Note.Explain(cut);
+-                if (cut.Value((AcceptedOrder s) => s.ServiceClass) == "")
+-                    return Results.Ok(new { cut.Revision, date = Original.Explain(cut), note });
++                var instant = asOf is long time ? DateTimeOffset.FromUnixTimeSeconds(time) : clock.GetUtcNow();
++                var date = Dates.Explain(cut, instant);
++                if (date.Rule == Original.Rule) return Results.Ok(new { cut.Revision, date, note });
+                 if (at.HasValue && asOf is null) return Results.BadRequest();
+-                var instant = asOf is long time ? DateTimeOffset.FromUnixTimeSeconds(time) : clock.GetUtcNow();
+-                return Results.Ok(new { cut.Revision, evaluatedAt = instant.ToUnixTimeSeconds(),
+-                    date = Dated.Explain(cut, instant), note });
++                return Results.Ok(new { cut.Revision, evaluatedAt = instant.ToUnixTimeSeconds(), date, note });
+             });
+     }
+ }
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -77,7 +77,8 @@
+                 ADD COLUMN IF NOT EXISTS plan_note_revision integer NOT NULL DEFAULT 0,
+                 ADD COLUMN IF NOT EXISTS partner_note_revision integer NOT NULL DEFAULT 0,
+                 ADD COLUMN IF NOT EXISTS service_class text NOT NULL DEFAULT '',
+-                ADD COLUMN IF NOT EXISTS issued_at bigint NOT NULL DEFAULT 0;
++                ADD COLUMN IF NOT EXISTS issued_at bigint NOT NULL DEFAULT 0,
++                ADD COLUMN IF NOT EXISTS date_policy text NOT NULL DEFAULT '';
+             """))
+             await upgrade.ExecuteNonQueryAsync();
+         await bindings.PrepareSchemaAsync(database);
+@@ -101,8 +102,8 @@
+         var receipts = new PostgresTransitionReceiptOptions("public", "cohesive_process_receipts", FulfillmentStoragePolicy.LocalPartition);
+         await using (var command = database.CreateCommand(receipts.SchemaSql)) await command.ExecuteNonQueryAsync();
+         var receiptStorage = await receipts.BindAsync(database);
+-        await bindings.ExtendAuditAsync(database, DeliveryPolicy.Legacy(EntityAudit.For(domain.Intake)),
+-            new Dictionary<string, object?> { [nameof(AcceptedOrder.ServiceClass)] = "", [nameof(AcceptedOrder.IssuedAt)] = 0L });
++        await bindings.ExtendAuditAsync(database, DeliveryPolicy.Previous(EntityAudit.For(domain.Intake)),
++            new Dictionary<string, object?> { [nameof(AcceptedOrder.DatePolicy)] = "" });
+         persistence = await bindings.BindAsync(database, authority: "fulfillment");
+         audit = persistence.Audit(domain.Orders);
+         stockAudit = persistence.Audit(domain.Inventory);
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -22,7 +22,7 @@
+     /// <summary>Canonical partition field shared by the example entities.</summary>
+     public const string PartitionField = "partition";
+     /// <summary>Declares the shared entities and their canonical references.</summary>
+-    public FulfillmentDomain() : base(revision: "13")
++    public FulfillmentDomain() : base(revision: "14")
+     {
+         var lifecycle = new OrderLifecycle();
+         (Orders, Inventory, Reservations, Intake, Decisions) = Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding),
+--- a/src/Fulfillment.Application/IntakeUpgrade.cs
++++ b/src/Fulfillment.Application/IntakeUpgrade.cs
+@@ -5,8 +5,8 @@
+
+ internal static class IntakeUpgrade
+ {
+-    // I7.3 and I7.4 consume identical page contracts. Only admission changed.
+-    internal static readonly CursorCommandMigration FromHistory = new(
+-        new(new("intake/accept"), new("6"), new("sha256", "cohesive-execution-definition/v1-c14n/v1",
+-            "229c2333577e972659a407f208f28f833bcc0f25baf7bb81825b1681be299ffd")), new("7"));
++    // I7.4 and I7.5 consume identical page contracts. Only admission changed.
++    internal static readonly CursorCommandMigration FromFreshness = new(
++        new(new("intake/accept"), new("7"), new("sha256", "cohesive-execution-definition/v1-c14n/v1",
++            "697aad64c5014f7f31a3732157c31edf01b74d9275d732dd7aba9c9e4b4b788d")), new("8"));
+ }
+--- a/src/Fulfillment.Application/PartnerFeed.cs
++++ b/src/Fulfillment.Application/PartnerFeed.cs
+@@ -22,7 +22,7 @@
+                 publish: sp => sp.GetRequiredService<PartnerOrders>().Import.AsPublication(
+                     accept: [Acceptance.Accepted, Acceptance.Replay],
+                     reject: [Acceptance.Conflict]),
+-                migration: IntakeUpgrade.FromHistory);
++                migration: IntakeUpgrade.FromFreshness);
+         }
+
+         var feed = config.GetSection("PartnerFeed");
+--- a/src/Fulfillment.Application/PartnerOrders.cs
++++ b/src/Fulfillment.Application/PartnerOrders.cs
+@@ -23,7 +23,7 @@
+     string RequestedShipDate, string DeliveryNote, string ProtectedBy,
+     string OverrideId, string PartnerDate, int PartnerDateRevision,
+     int PlanRevision, string PlanPatch, string PlanDate, string PlanNote,
+-    int PlanDateRevision, int PlanNoteRevision, int PartnerNoteRevision, string ServiceClass, long IssuedAt);
++    int PlanDateRevision, int PlanNoteRevision, int PartnerNoteRevision, string ServiceClass, long IssuedAt, string DatePolicy);
+
+ internal enum Acceptance { Accepted, Replay, Conflict }
+
+@@ -40,11 +40,11 @@
+     internal sealed record Receipt(string OrderId, string Partner, string ExternalId, int Revision);
+
+     readonly Transition<AcceptedOrder, AcceptedOrder, bool> remember =
+-        domain.Intake.Transition<AcceptedOrder, bool>(new("intake/remember"), new("6"), t => t
++        domain.Intake.Transition<AcceptedOrder, bool>(new("intake/remember"), new("7"), t => t
+             .CreatesFrom(new("receipt"), x => new AcceptedOrder(x.Id, x.Partition, x.Partner, x.ExternalId,
+                 x.Revision, x.Sku, x.Quantity, x.RequestedShipDate, x.DeliveryNote, "", "",
+                 x.RequestedShipDate, x.RequestedShipDate == "" ? 0 : x.Revision, 0, "", "", "",
+-                0, 0, x.DeliveryNote == "" ? 0 : x.Revision, "", 0L))
++                0, 0, x.DeliveryNote == "" ? 0 : x.Revision, "", 0L, ""))
+             .Return(true));
+
+     PreparedAtomicProcess<Submission, Acceptance> accept = null!;
+@@ -99,6 +99,16 @@
+             var result = await process.TryTransition(propose, input.Id, input);
+             return result;
+         }, id: "intake/planning", revision: "3");
++
++        Process.Atomic<PolicyChange, bool>("ApplyPreference", async (process, input) =>
++        {
++            var order = await process.PointRead(domain.Intake, input.Id);
++            if (order.Entity == null || order.Entity.ServiceClass == "") return false;
++            if (order.Entity.DatePolicy == input.Rule) return true;
++            if (order.Entity.DatePolicy != "") return false;
++            await process.Transition(selectPolicy, input.Id, input);
++            return true;
++        }, id: "intake/preference", revision: "1");
+
+         Process.Atomic<ChangeService, bool>("ClassifyOrder", async (process, input) =>
+         {
+@@ -151,13 +161,14 @@
+                 new Reservation(input.Id, input.Partition, input.Id, input.Sku, input.Quantity));
+             await process.Transition(remember, input.Id, input);
+             return Acceptance.Accepted;
+-        }, id: "intake/accept", revision: "7");
++        }, id: "intake/accept", revision: "8");
+     }
+
+     public void Map(WebApplication app, PostgresPersistenceRegistration persistence)
+     {
+         MapDelivery(app, persistence);
+         MapPlanning(app, persistence);
++        MapRollout(app, persistence);
+         var receipts = persistence.Repository(domain.Intake);
+         accept = persistence.PrepareAtomic(Accept, new("fulfillment", Partition),
+             (context, row) => ValueTask.FromResult(row.PartitionKey == Partition
+@@ -206,7 +217,7 @@
+         var key = JsonSerializer.SerializeToUtf8Bytes(new { partner, input.ExternalId, Revision = 1 });
+         var id = Convert.ToHexString(SHA256.HashData(key));
+         return new(new(id, Partition, partner, input.ExternalId, input.Revision, input.Sku, input.Quantity,
+-            input.RequestedShipDate, input.DeliveryNote, "", "", "", 0, 0, "", "", "", 0, 0, 0, "", 0L), DecisionKey(id, input.Revision));
++            input.RequestedShipDate, input.DeliveryNote, "", "", "", 0, 0, "", "", "", 0, 0, 0, "", 0L, ""), DecisionKey(id, input.Revision));
+     }
+
+     internal SourceCommand<Incoming, Acceptance> Import => accept.BindSource(

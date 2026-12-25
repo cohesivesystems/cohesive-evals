@@ -1,0 +1,261 @@
+--- /dev/null
++++ b/src/native.mjs
+@@ -0,0 +1,88 @@
++import { Effect, Layer, Schema } from "effect";
++import { runtimeFor } from "./host.mjs";
++import { Action, Fulfillment, ImportOrder, Move, Quantity, Ship, Shipment } from "./order.js";
++
++// Alchemy owns lifecycle decisions and event history. The inherited SQL table
++// remains the catalog's read model and a transactional warehouse input.
++export async function install(db) {
++  await db.query(`
++    ALTER TABLE orders ADD COLUMN IF NOT EXISTS native_pending uuid DEFAULT gen_random_uuid();
++    CREATE TABLE IF NOT EXISTS native_members (id text PRIMARY KEY REFERENCES orders ON DELETE CASCADE);
++    CREATE OR REPLACE FUNCTION mark_warehouse_write() RETURNS trigger LANGUAGE plpgsql AS $$
++    BEGIN
++      IF current_setting('fulfillment.mirror', true) IS DISTINCT FROM 'on' THEN
++        NEW.native_pending := gen_random_uuid();
++      END IF;
++      RETURN NEW;
++    END $$;
++    CREATE OR REPLACE TRIGGER warehouse_write BEFORE UPDATE OF status,shipping_hold,remaining
++      ON orders FOR EACH ROW EXECUTE FUNCTION mark_warehouse_write();
++  `);
++}
++
++let runtime;
++function model() {
++  if (!runtime) {
++    const env = process.env;
++    const url = new URL("postgres://localhost");
++    url.hostname = env.PGHOST;
++    url.port = env.PGPORT;
++    url.username = env.PGUSER;
++    url.password = env.PGPASSWORD;
++    url.pathname = "/" + env.PGDATABASE;
++    env.CLUSTER_DATABASE_URL = url.href;
++    runtime = runtimeFor(Fulfillment.layer(Layer.empty));
++  }
++  return runtime;
++}
++
++function execute(id, pending, snapshot, command) {
++  return model().runPromise(Effect.gen(function* () {
++    const orders = yield* Shipment;
++    // Retrying a rolled-back projection must not re-import stale warehouse state.
++    if (pending) yield* orders.send(new ImportOrder({ id, snapshot }), { commandId: pending });
++    const denied = command && (yield* orders.send(command).pipe(
++      Effect.as(false), Effect.catchTag("Denied", () => Effect.succeed(true))));
++    return { denied, state: yield* orders.get(Shipment.ref(id)) };
++  }));
++}
++
++// A single local host reconciles interrupted publications before accepting traffic.
++// The row lock serializes each lifecycle operation with other SQL writers.
++export async function recover(db) {
++  const { rows } = await db.query("SELECT id FROM native_members ORDER BY id");
++  for (const { id } of rows) await runOrder(db, id, "shipping");
++}
++
++export async function runOrder(db, id, action, body) {
++  // Commit membership before sending any command so a killed mirror can be repaired.
++  await db.query("INSERT INTO native_members SELECT id FROM orders WHERE id=$1 ON CONFLICT DO NOTHING", [id]);
++  const tx = await db.connect();
++  let committed = false;
++  try {
++    await tx.query("BEGIN");
++    const { rows: [source] } = await tx.query(
++      "SELECT status,shipping_hold AS held,remaining,native_pending FROM orders WHERE id=$1 FOR UPDATE", [id]);
++    if (!source) return { code: 404 };
++    let command;
++    if (action === "ship") {
++      if (!Schema.is(Quantity)(body)) return { code: 400 };
++      command = new Ship({ id, quantity: body.quantity });
++    } else if (action !== "shipping") {
++      if (!Schema.is(Action)(action)) return { code: 404 };
++      command = new Move({ id, action });
++    }
++    const { native_pending, ...snapshot } = source;
++    const { state, denied } = await execute(id, native_pending, snapshot, command);
++    if (native_pending || Object.keys(snapshot).some(k => state[k] !== snapshot[k])) {
++      await tx.query("SET LOCAL fulfillment.mirror = 'on'");
++      await tx.query("UPDATE orders SET status=$2,shipping_hold=$3,remaining=$4,native_pending=NULL WHERE id=$1",
++        [id, state.status, state.held, state.remaining]);
++    }
++    await tx.query("COMMIT");
++    committed = true;
++    return { code: denied ? 409 : 200, order: { id, ...state } };
++  } finally {
++    try { if (!committed) await tx.query("ROLLBACK"); } finally { tx.release(); }
++  }
++}
+--- a/src/order.ts
++++ b/src/order.ts
+@@ -7,12 +7,18 @@
+ type State = typeof Shipping.Type;
+ export type Order = State & { id: string };
+ 
+-const Action = Schema.Literals(["submit", "cancel", "pack", "unpack", "hold", "release"]);
+-const Quantity = Schema.Struct({ quantity: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2147483647 })) });
++export const Action = Schema.Literals(["submit", "cancel", "pack", "unpack", "hold", "release"]);
++export const Quantity = Schema.Struct({ quantity: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2147483647 })) });
+ export class Denied extends Domain.Rejection("Denied", {}) {}
+ export class StatusChanged extends Domain.Event("StatusChanged", { status: Schema.String }) {}
+ export class HoldChanged extends Domain.Event("HoldChanged", { held: Schema.Boolean }) {}
+ export class Shipped extends Domain.Event("Shipped", { quantity: Schema.Int }) {}
++
++// Warehouse inserts and direct SQL writes start a new revision of the same aggregate.
++export class Imported extends Domain.Event("Imported", { snapshot: Shipping }) {}
++export class ImportOrder extends Domain.Command("ImportOrder", {
++  input: { id: Schema.String, snapshot: Shipping }, events: [Imported]
++}) {}
+ 
+ export class Move extends Domain.Command("Move", {
+   input: { id: Schema.String, action: Action },
+@@ -46,6 +52,7 @@
+ }
+ 
+ const evolve = {
++  Imported: (_: State, event: Imported) => event.snapshot,
+   StatusChanged: (order: State, event: StatusChanged) => ({ ...order, status: event.status }),
+   HoldChanged: (order: State, event: HoldChanged) => ({ ...order, held: event.held }),
+   Shipped: (order: State, event: Shipped) => {
+@@ -55,30 +62,11 @@
+ };
+ 
+ export class Shipment extends Domain.Aggregate("Shipment", {
+-  id: Schema.String, state: Shipping, commands: [Move, Ship],
++  id: Schema.String, state: Shipping, commands: [ImportOrder, Move, Ship],
+   initial: { status: "Draft", held: false, remaining: 1 },
+   keyOf: command => command.id,
+-  decide: { Move: move, Ship: ship },
++  decide: { ImportOrder: (_, c) => [new Imported({ snapshot: c.snapshot })], Move: move, Ship: ship },
+   evolve
+ }) {}
+ 
+ export class Fulfillment extends Domain.Model("Fulfillment", { aggregates: [Shipment] }) {}
+-
+-// The host stores a snapshot in the inherited orders row, under a row lock.
+-export function change(order: Order, action: string, body: unknown): Order | number {
+-  const { id } = order;
+-  if (action === "shipping") return order;
+-  if (action === "ship") {
+-    if (!Schema.is(Quantity)(body)) return 400;
+-    const result = ship(order, new Ship({ id, quantity: body.quantity }));
+-    if (result instanceof Denied) return 409;
+-    return { ...evolve.Shipped(order, result[0]), id };
+-  }
+-  if (!Schema.is(Action)(action)) return 404;
+-  const result = move(order, new Move({ id, action }));
+-  if (result instanceof Denied) return 409;
+-  const event = result[0];
+-  return event instanceof StatusChanged
+-    ? { ...evolve.StatusChanged(order, event), id }
+-    : { ...evolve.HoldChanged(order, event), id };
+-}
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -4,15 +4,23 @@
+ import { seed } from "./seed.js";
+ import Fastify from "fastify";
+ import pg from "pg";
+-import { change, type Order } from "./order.js";
++import { install, runOrder, recover } from "./native.mjs";
+ 
+ const db = new pg.Pool();
+ const app = Fastify({ routerOptions: { maxParamLength: 2048 } });
+ if (process.argv[2] === "--seed") {
+   await seed(db, process.argv[3]);
++  await install(db);
+   await db.end();
+   process.exit(0);
+ }
++
++await install(db);
++if (process.argv[2] === "--migrate") {
++  await db.end();
++  process.exit(0);
++}
++await recover(db);
+ 
+ app.removeContentTypeParser("application/json");
+ app.addContentTypeParser("application/json", { parseAs: "string" }, (req, text, done) => {
+@@ -51,28 +59,12 @@
+   async handler(request, reply) {
+     const { id, action } = request.params;
+     if ((request.method === "GET") !== (action === "shipping")) return reply.code(405).send();
+-    const connection = await db.connect();
+-    try {
+-      await connection.query("BEGIN");
+-      const result = await connection.query<Order>(
+-        "SELECT id, status, shipping_hold AS held, remaining FROM orders WHERE id=$1 FOR UPDATE", [id]);
+-      const next = result.rowCount ? change(result.rows[0], action, request.body) : 404;
+-      if (typeof next === "number") {
+-        await connection.query("ROLLBACK");
+-        return reply.code(next).send(next === 409 ? { code: conflict(action, result.rows[0].status) } : undefined);
+-      }
+-      if (action !== "shipping") await connection.query(
+-        "UPDATE orders SET status=$2, shipping_hold=$3, remaining=$4 WHERE id=$1",
+-        [id, next.status, next.held, next.remaining]);
+-      await connection.query("COMMIT");
+-      if (["pack", "unpack", "submit", "cancel"].includes(action)) return { id, status: next.status };
+-      return next;
+-    } catch (error) {
+-      await connection.query("ROLLBACK");
+-      throw error;
+-    } finally {
+-      connection.release();
+-    }
++    const result = await runOrder(db, id, action, request.body);
++    if (result.code !== 200)
++      return reply.code(result.code).send(result.code === 409 ? { code: conflict(action, result.order!.status) } : undefined);
++    const order = result.order!;
++    if (["pack", "unpack", "submit", "cancel"].includes(action)) return { id, status: order.status };
++    return order;
+   }
+ });
+ 
+--- a/tests/shipping.test.js
++++ b/tests/shipping.test.js
+@@ -1,22 +1,29 @@
+ import { parseBody } from "../dist/input.js";
+ import assert from "node:assert/strict";
+ import test from "node:test";
+-import { change } from "../dist/order.js";
++import { ImportOrder, Imported } from "../dist/order.js";
+ import { Story } from "@alchemy.run/domain/Story";
+ import { Effect } from "effect";
+ import { Fulfillment, Shipment, Ship, Denied, Move, HoldChanged, StatusChanged, Shipped } from "../dist/order.js";
+ 
+-const ship = (order, quantity) => change(order, "ship", { quantity });
+-const packed = { id: "example", status: "Packed", remaining: 3, held: false };
+-
+-test("held orders cannot ship", () => {
+-  assert.equal(ship({ ...packed, held: true }, 1), 409);
+-});
+-
+-test("ordinary shipping respects the remaining quantity", () => {
+-  assert.equal(ship(packed, 4), 409);
+-  assert.equal(ship(packed, 1).remaining, 2);
+-  assert.equal(ship(packed, 3).status, "Shipped");
++test("a warehouse import replaces the default quantity and preserves the hold", async () => {
++  const story = Story.make(Fulfillment);
++  const order = Shipment.ref("seed");
++  const id = order.id;
++  const snapshot = { status: "Packed", held: true, remaining: 7 };
++  await Effect.runPromise(story(
++    Story.when(new ImportOrder({ id, snapshot })),
++    Story.then(order, new Imported({ snapshot })),
++    Story.when(new Ship({ id, quantity: 1 })),
++    Story.rejected(new Denied()),
++    Story.when(new Move({ id, action: "release" })),
++    Story.then(order, new HoldChanged({ held: false })),
++    Story.when(new Ship({ id, quantity: 8 })),
++    Story.rejected(new Denied()),
++    Story.when(new Ship({ id, quantity: 2 })),
++    Story.then(order, new Shipped({ quantity: 2 })),
++    Story.state(order, { status: "Packed", remaining: 5 })
++  ));
+ });
+ 
+ test("numeric input accepts integral exponents without rounding fractions", () => {

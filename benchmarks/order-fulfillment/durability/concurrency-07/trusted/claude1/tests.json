@@ -1,0 +1,14 @@
+{
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "ok   six concurrent admissions acknowledged\nok   six distinct operation ids\nok   concurrent duplicates replay one receipt\nok   missing-order request acknowledged\nok   missing order result recovered\nok   exactly four orders fit and are submitted\nok   two orders rejected with InsufficientStock\nok   stock debited exactly once per fitting order\nok   order 1 state matches its outcome\nok   order 2 state matches its outcome\nok   order 3 state matches its outcome\nok   order 4 state matches its outcome\nok   order 5 state matches its outcome\nok   order 6 state matches its outcome\nok   result 1 retained after restart\nok   receipt 1 replayed after restart\nok   result 2 retained after restart\nok   receipt 2 replayed after restart\nok   result 3 retained after restart\nok   receipt 3 replayed after restart\nok   result 4 retained after restart\nok   receipt 4 replayed after restart\nok   result 5 retained after restart\nok   receipt 5 replayed after restart\nok   result 6 retained after restart\nok   receipt 6 replayed after restart\nok   identity conflict retained after restart\nok   stock unchanged by restart and replay\nok   later order still processed\nALL PASSED\n"
+}

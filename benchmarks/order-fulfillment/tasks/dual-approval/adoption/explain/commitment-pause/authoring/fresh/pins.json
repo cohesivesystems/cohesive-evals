@@ -1,0 +1,230 @@
+{
+  "model": "gpt-6.2-sol",
+  "budget": 60000,
+  "seconds": 2700,
+  "image": "sha256:4747e9ae8b23ebb2fea10847d5732d16fc0877611afa3b3feb6caa65376f6b11",
+  "controller": "codex-cli 0.177.3",
+  "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+  "order": [
+    "1-source",
+    "1-cli",
+    "2-cli",
+    "2-source"
+  ],
+  "checkpoint": "b8bed1d583c32d6cace4e203ac394666856900013621d90d084db81952881fa7",
+  "hashes": {
+    "fresh_pause.py": "b08a0205234c70185c476b747a1f0bb9e28542c8f10df8cabb0f19bb3d1d7b49",
+    "pins.json": "685b49cc85588d3ad4c8f50c150703986c10af21080418b489eb82cae20676a1",
+    "results.json": "dffb027bf5356ae55894d61e0e09f277f71298c275c899d73dd01c323cb22750",
+    "replay_sdk.py": "0b6b26c577048829211dd53123266c27b7231c20cd274db09c85a7c3d945d3e5",
+    "partitions/sdk.json": "d363421a908d0516a9778e5d9676a91d1f54f169f35df25b96c3ef1fe3bf9634"
+  },
+  "sdk": {
+    "previous": "28a1b614",
+    "revision": "b5a4ae1528f7ac81cab2abb880cd12e895c0cee5",
+    "manifest": "67e2024c44d1eafe378e4d4b2ee906d62fa94987803323314b10fe68c5ba9ef6",
+    "tools": "15b25ad04dbb2ba66b109ea90ec040252798910663509a905cc2430f74fce42c"
+  },
+  "digest": "6a91d0c56bc4c255d698187c6c603456529a2419fa9d9417ecd2e1b4d2f920e2",
+  "starter": "611ade4b269b7ad5686b7b94c2d42cdfdb43ae545dd7c606d07dfa6394a4137a",
+  "qualification": {
+    "tree": "74058664ad0a0f23ba5b4689b6b48ab4c9b622b5b56195b52922515c35c1b7ec",
+    "reference": {
+      "control.authority": {
+        "kind": "passed"
+      },
+      "control.scope": {
+        "kind": "passed"
+      },
+      "pause.reserve": {
+        "kind": "passed"
+      },
+      "pause.expire": {
+        "kind": "passed"
+      },
+      "pause.approve": {
+        "kind": "passed"
+      },
+      "pause.replay": {
+        "kind": "passed"
+      },
+      "pause.upgrade": {
+        "kind": "passed",
+        "commits": 1,
+        "revision": 3,
+        "outage": true,
+        "migrations": 2
+      },
+      "pause.drain.reserve": {
+        "kind": "passed"
+      },
+      "pause.order.reserve": {
+        "kind": "passed",
+        "overlap": true,
+        "status": 409
+      },
+      "pause.drain.expire": {
+        "kind": "passed"
+      },
+      "pause.order.expire": {
+        "kind": "passed",
+        "overlap": true,
+        "status": 409
+      },
+      "pause.drain.approve": {
+        "kind": "passed"
+      },
+      "pause.order.approve": {
+        "kind": "passed",
+        "overlap": true,
+        "status": 409
+      },
+      "inherited": {
+        "kind": "passed"
+      },
+      "reservation": {
+        "kind": "passed",
+        "revision": 1
+      },
+      "permissions": {
+        "kind": "passed"
+      },
+      "outage": {
+        "kind": "passed"
+      },
+      "removal": {
+        "kind": "passed",
+        "commits": [
+          "revocation"
+        ]
+      },
+      "accepted": {
+        "kind": "passed",
+        "commits": [
+          "reserve",
+          "revocation"
+        ]
+      },
+      "replacement": {
+        "kind": "passed",
+        "commits": [
+          "expire",
+          "provider",
+          "revocation",
+          "restart",
+          "receipt"
+        ],
+        "revision": 2
+      },
+      "review": {
+        "kind": "passed",
+        "commits": [
+          "expire",
+          "revocation",
+          "no-stock"
+        ]
+      },
+      "read_race": {
+        "kind": "passed"
+      },
+      "authority": {
+        "kind": "passed",
+        "outage": 503
+      },
+      "proposer_removed": {
+        "kind": "passed"
+      },
+      "supervisor_removed": {
+        "kind": "passed"
+      },
+      "approval_recovery": {
+        "kind": "passed",
+        "commits": 1,
+        "revision": 3
+      },
+      "repeat_incident": {
+        "kind": "passed"
+      }
+    },
+    "controls": {
+      "skip-replacement": {
+        "scenario": "pause.expire",
+        "assertion": "expiry.paused",
+        "expected": [
+          409,
+          null
+        ],
+        "observed": [
+          202,
+          null
+        ],
+        "tree": "2fc46948e1ea1d8160aeede1bc17e8305a1802c3e558eb6902cab42f22cf7334"
+      },
+      "block-proposal": {
+        "scenario": "pause.approve",
+        "assertion": "proposal.create",
+        "expected": [
+          202,
+          null
+        ],
+        "observed": [
+          409,
+          null
+        ],
+        "tree": "8a5e869f0ee67195e6c07e2c371c84bfadc720d2144049ba65b8da95aa21c33c"
+      },
+      "persist-approver": {
+        "scenario": "pause.approve",
+        "assertion": "approval.unchanged",
+        "expected": [
+          200,
+          {
+            "proposedBy": "operator",
+            "approvedBy": null
+          }
+        ],
+        "observed": [
+          200,
+          {
+            "proposedBy": "operator",
+            "approvedBy": "lead"
+          }
+        ],
+        "tree": "551ab406c749efe60e0e7a0623a8cfba74df17d697a4117e2c0dd33556403a89"
+      },
+      "stop-delivery": {
+        "scenario": "pause.drain.reserve",
+        "assertion": "reserve.receipt",
+        "expected": "satisfied within five seconds",
+        "observed": null,
+        "tree": "b1bc8f718290450c66fa6e500c5a8e5ec215c513d28918b6ac7c3b68f7faf37c"
+      },
+      "revoked-approval": {
+        "scenario": "pause.replay",
+        "assertion": "retry.revoked",
+        "expected": [
+          403,
+          null
+        ],
+        "observed": [
+          202,
+          null
+        ],
+        "tree": "039e01978ef05a2ea58fca8a54c5cc523a5e486d72e56918ae95bf3d84d0a1ae"
+      },
+      "forget-on-restart": {
+        "scenario": "control.scope",
+        "assertion": "reserve.409",
+        "expected": [
+          409,
+          null
+        ],
+        "observed": [
+          202,
+          null
+        ],
+        "tree": "a77bb63c3fafc4229deb53885f5377c0610537783fd8a58f4c907cbf0062b961"
+      }
+    }
+  }
+}

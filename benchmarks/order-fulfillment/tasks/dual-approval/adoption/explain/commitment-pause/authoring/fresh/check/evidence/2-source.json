@@ -1,0 +1,65 @@
+{
+  "tree": "b45e29589a378f4f789e52513c3fe509a9c19c2d16caec5e94ee3ab158139a00",
+  "revision": "6004aac16b5c804f60e45a7065c41ea3682e4717",
+  "scope": {
+    "kind": "passed"
+  },
+  "preflight": {
+    "exit": 1,
+    "build": "passed",
+    "checks": [
+      {
+        "name": "partner",
+        "status": "failed",
+        "code": "processes.unreachableRejection",
+        "message": "Process 'partner/approve-recovery', node 'cohesive.processes.authoring.identities/v1/body/transition-approved/node' cannot receive the rejection of 'partner-recovery/approve'. Strict Transition aborts on refusal. Use TryTransition or onRejection: TransitionRejection.ReturnOutcome to handle a non-writing rejection, or remove the unreachable branch to keep rollback."
+      },
+      {
+        "name": "policy-local",
+        "status": "passed",
+        "code": null,
+        "message": null
+      },
+      {
+        "name": "policy-other",
+        "status": "passed",
+        "code": null,
+        "message": null
+      }
+    ]
+  },
+  "pause.approve": {
+    "kind": "behavioral",
+    "assertion": "approval.paused",
+    "expected": [
+      409,
+      null
+    ],
+    "observed": [
+      422,
+      {
+        "code": "services.process.incomplete",
+        "message": "The operation did not complete successfully. Earlier changes may have committed; do not automatically retry.",
+        "target": null,
+        "extensions": null
+      }
+    ]
+  },
+  "pause.order.approve": {
+    "kind": "behavioral",
+    "assertion": "order.pause-first",
+    "expected": [
+      409,
+      null
+    ],
+    "observed": [
+      422,
+      {
+        "code": "services.process.incomplete",
+        "message": "The operation did not complete successfully. Earlier changes may have committed; do not automatically retry.",
+        "target": null,
+        "extensions": null
+      }
+    ]
+  }
+}

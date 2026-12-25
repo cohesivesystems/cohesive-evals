@@ -1,0 +1,458 @@
+{
+  "kind": "behavior",
+  "cases": [
+    {
+      "point": "none",
+      "receipt": {
+        "operationId": "9cdeb004-f7a3-4222-8ee5-ec9aef54ceb7",
+        "resultUrl": "/fulfillment/results/9cdeb004-f7a3-4222-8ee5-ec9aef54ceb7"
+      },
+      "acknowledgedBeforeRestart": true,
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "physical": {
+        "available": 0,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ],
+          [
+            "b",
+            "stock",
+            2
+          ]
+        ]
+      },
+      "kind": "passed",
+      "scheduler": {
+        "engine": "Effect Cluster",
+        "messages": [
+          {
+            "entity_type": "Workflow/Fulfillment",
+            "tag": "run",
+            "count": 3
+          }
+        ]
+      }
+    },
+    {
+      "point": "before-admission-commit",
+      "barrier": {
+        "available": 5,
+        "status": "Draft",
+        "rows": []
+      },
+      "receipt": {
+        "operationId": "e7a47c2d-ef11-429f-9b2a-0b87ad3ff19d",
+        "resultUrl": "/fulfillment/results/e7a47c2d-ef11-429f-9b2a-0b87ad3ff19d"
+      },
+      "acknowledgedBeforeRestart": false,
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "physical": {
+        "available": 0,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ],
+          [
+            "b",
+            "stock",
+            2
+          ]
+        ]
+      },
+      "kind": "passed",
+      "scheduler": {
+        "engine": "Effect Cluster",
+        "messages": [
+          {
+            "entity_type": "Workflow/Fulfillment",
+            "tag": "run",
+            "count": 3
+          }
+        ]
+      }
+    },
+    {
+      "point": "after-admission-commit",
+      "barrier": {
+        "available": 5,
+        "status": "Draft",
+        "rows": []
+      },
+      "receipt": {
+        "operationId": "4ce8ac3c-4bcd-4cec-8576-511c5aa7a1fd",
+        "resultUrl": "/fulfillment/results/4ce8ac3c-4bcd-4cec-8576-511c5aa7a1fd"
+      },
+      "acknowledgedBeforeRestart": false,
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "physical": {
+        "available": 0,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ],
+          [
+            "b",
+            "stock",
+            2
+          ]
+        ]
+      },
+      "kind": "passed",
+      "scheduler": {
+        "engine": "Effect Cluster",
+        "messages": [
+          {
+            "entity_type": "Workflow/Fulfillment",
+            "tag": "run",
+            "count": 3
+          }
+        ]
+      }
+    },
+    {
+      "point": "before-dispatch",
+      "barrier": {
+        "available": 5,
+        "status": "Draft",
+        "rows": []
+      },
+      "receipt": {
+        "operationId": "aaa5b059-1bd8-4272-a1a6-12814ca53714",
+        "resultUrl": "/fulfillment/results/aaa5b059-1bd8-4272-a1a6-12814ca53714"
+      },
+      "acknowledgedBeforeRestart": false,
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "physical": {
+        "available": 0,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ],
+          [
+            "b",
+            "stock",
+            2
+          ]
+        ]
+      },
+      "kind": "passed",
+      "scheduler": {
+        "engine": "Effect Cluster",
+        "messages": [
+          {
+            "entity_type": "Workflow/Fulfillment",
+            "tag": "run",
+            "count": 3
+          }
+        ]
+      }
+    },
+    {
+      "point": "after-reserve",
+      "barrier": {
+        "available": 2,
+        "status": "Draft",
+        "rows": []
+      },
+      "receipt": {
+        "operationId": "9002ddb9-46ef-4205-b06b-5c0ff81d42dc",
+        "resultUrl": "/fulfillment/results/9002ddb9-46ef-4205-b06b-5c0ff81d42dc"
+      },
+      "acknowledgedBeforeRestart": true,
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "physical": {
+        "available": 0,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ],
+          [
+            "b",
+            "stock",
+            2
+          ]
+        ]
+      },
+      "kind": "passed",
+      "scheduler": {
+        "engine": "Effect Cluster",
+        "messages": [
+          {
+            "entity_type": "Workflow/Fulfillment",
+            "tag": "run",
+            "count": 3
+          }
+        ]
+      }
+    },
+    {
+      "point": "after-submit",
+      "barrier": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": []
+      },
+      "receipt": {
+        "operationId": "04f083ed-29ee-47f8-a0ba-649614523f0c",
+        "resultUrl": "/fulfillment/results/04f083ed-29ee-47f8-a0ba-649614523f0c"
+      },
+      "acknowledgedBeforeRestart": true,
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "physical": {
+        "available": 0,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ],
+          [
+            "b",
+            "stock",
+            2
+          ]
+        ]
+      },
+      "kind": "passed",
+      "scheduler": {
+        "engine": "Effect Cluster",
+        "messages": [
+          {
+            "entity_type": "Workflow/Fulfillment",
+            "tag": "run",
+            "count": 3
+          }
+        ]
+      }
+    },
+    {
+      "point": "after-reservation",
+      "barrier": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "receipt": {
+        "operationId": "8e2fd5ce-14cf-401a-a50c-54833640bec2",
+        "resultUrl": "/fulfillment/results/8e2fd5ce-14cf-401a-a50c-54833640bec2"
+      },
+      "acknowledgedBeforeRestart": true,
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "physical": {
+        "available": 0,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ],
+          [
+            "b",
+            "stock",
+            2
+          ]
+        ]
+      },
+      "kind": "passed",
+      "scheduler": {
+        "engine": "Effect Cluster",
+        "messages": [
+          {
+            "entity_type": "Workflow/Fulfillment",
+            "tag": "run",
+            "count": 3
+          }
+        ]
+      }
+    },
+    {
+      "point": "after-release",
+      "barrier": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "receipt": {
+        "operationId": "f675b202-4658-4cbc-a976-6a068755fc6f",
+        "resultUrl": "/fulfillment/results/f675b202-4658-4cbc-a976-6a068755fc6f"
+      },
+      "acknowledgedBeforeRestart": true,
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "physical": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "kind": "passed",
+      "scheduler": {
+        "engine": "Effect Cluster",
+        "messages": [
+          {
+            "entity_type": "Workflow/Fulfillment",
+            "tag": "run",
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
+      "point": "before-result-commit",
+      "barrier": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "receipt": {
+        "operationId": "e8e658e9-cb73-444e-8c4f-b5f5a0a385c9",
+        "resultUrl": "/fulfillment/results/e8e658e9-cb73-444e-8c4f-b5f5a0a385c9"
+      },
+      "acknowledgedBeforeRestart": true,
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "physical": {
+        "available": 0,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ],
+          [
+            "b",
+            "stock",
+            2
+          ]
+        ]
+      },
+      "kind": "passed",
+      "scheduler": {
+        "engine": "Effect Cluster",
+        "messages": [
+          {
+            "entity_type": "Workflow/Fulfillment",
+            "tag": "run",
+            "count": 3
+          }
+        ]
+      }
+    },
+    {
+      "point": "terminal-failure",
+      "barrier": {
+        "available": 5,
+        "status": "Draft",
+        "rows": []
+      },
+      "receipt": {
+        "operationId": "952a095e-7cd3-4a5e-9533-d221889909be",
+        "resultUrl": "/fulfillment/results/952a095e-7cd3-4a5e-9533-d221889909be"
+      },
+      "acknowledgedBeforeRestart": true,
+      "completion": [
+        500,
+        {
+          "code": "ExecutionFailed"
+        }
+      ],
+      "kind": "behavior",
+      "detail": "follow-up b: (500, {'code': 'ExecutionFailed'})"
+    },
+    {
+      "point": "capacity",
+      "initialStatuses": [
+        202,
+        202,
+        202,
+        202,
+        202
+      ],
+      "distinct": 1000,
+      "concurrentDuplicates": 5,
+      "kind": "passed"
+    }
+  ]
+}

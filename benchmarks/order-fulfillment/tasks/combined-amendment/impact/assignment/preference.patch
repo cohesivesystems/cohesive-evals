@@ -1,0 +1,10 @@
+--- a/src/Fulfillment.Application/Impact.cs
++++ b/src/Fulfillment.Application/Impact.cs
+@@ -49,6 +49,6 @@
+
+         var move = proposal.Fact;
+         var account = policy.Accounts[move.Partner];
+-        var choice = routes[move.To].Choose(account.Required, account.Preferred);
++        var choice = routes[move.To].Choose(account.Required);
+         var choices = choice.Candidates.Select(c => new Candidate(c.Destination.Provider, [.. c.Missing])).ToArray();
+         if (choice.Destination is null) return new(preview, "NoProvider", choices, null, []);

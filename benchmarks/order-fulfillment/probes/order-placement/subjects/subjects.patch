@@ -1,0 +1,91 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -15,7 +15,7 @@
+
+ // A single successful fixture. No database, persistence or shared mutable state.
+ // Preparation and inspection of the complete trace stay outside the measured loop.
+-const int batch = 1024, count = 16 * batch;
++const int count = 8;
+ var model = new Place();
+ var binding = new FixtureBinding(model);
+ var executor = EphemeralProcessExecutor.BindAtomic(binding);
+@@ -25,26 +25,36 @@
+     new(InteractionDurabilityDemand.ActivationLocal, InteractionVisibilityDemand.ActivationLocal), model.Provenance);
+ try
+ {
+-    var sample = Run();
+-    var operations = sample.Decision.Evidence.Trace.Count(e => e.Kind == ProcessTraceEventKind.OperationCompleted);
+-    if (operations != 6 || sample.Evidence.CompletedOperations.Count != 6)
+-        throw new InvalidDataException("Expected two reads and four transitions");
+-
+-    var bytes = new long[count / batch];
+-    var ticks = new long[count / batch];
+-    for (int i = -4; i < ticks.Length; i++)
++    // Reuse the exact same input object across activations. No wrapper may escape
++    // into a subsequent invocation of the process, even for an identical string.
++    var results = new List<object>();
++    var prior = new HashSet<PortableValue>(ReferenceEqualityComparer.Instance);
++    for (var i = 0; i < count; i++)
+     {
+-        var start = GC.GetAllocatedBytesForCurrentThread();
+-        var time = Stopwatch.GetTimestamp();
+-        for (int j = 0; j < batch; j++)
+-            Run();
+-        if (i >= 0)
++        binding.Keys.Clear();
++        binding.Subjects.Clear();
++        var sample = Run();
++        var keys = binding.Keys;
++        var subjects = binding.Subjects;
++        if (keys.Count != 2 || subjects.Count != 4 ||
++            sample.Decision.Evidence.Trace.Count(e => e.Kind == ProcessTraceEventKind.OperationCompleted) != 6 ||
++            sample.Evidence.CompletedOperations.Count != 6 || subjects.Any(prior.Contains))
++            throw new InvalidDataException("Incomplete placement or cross-activation reuse");
++        prior.UnionWith(subjects);
++        results.Add(subjects.Select((value, index) =>
+         {
+-            ticks[i] = Stopwatch.GetTimestamp() - time;
+-            bytes[i] = GC.GetAllocatedBytesForCurrentThread() - start;
+-        }
++            var key = keys[index == 0 ? 0 : 1];
++            var text = value.Value!.Value.GetRequiredString();
++            return new
++            {
++                text,
++                sameReadText = ReferenceEquals(text, key.Value!.Value.GetRequiredString()),
++                sameReadContract = value.Contract == key.Contract,
++                firstText = subjects.FindIndex(item => ReferenceEquals(text, item.Value!.Value.String)),
++                firstWrapper = subjects.FindIndex(item => ReferenceEquals(value, item))
++            };
++        }).ToArray());
+     }
+-    var results = new { operations, batch, bytes, ticks, frequency = Stopwatch.Frequency };
+     var runtime = System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier;
+     Console.WriteLine(JsonSerializer.Serialize(new { count, runtime, version = Environment.Version.ToString(), results }));
+ }
+@@ -82,6 +92,9 @@
+         Plan = model.Definition.Compile(new(links, nonEmittingOperations: model.Dependencies.Select(d => d.Reference)))
+             .Plan ?? throw new InvalidOperationException("Invalid placement plan");
+     }
++
++    public List<PortableValue> Keys { get; } = [];
++    public List<PortableValue> Subjects { get; } = [];
+
+     public CompiledProcessPlan Plan { get; }
+     public InteractionAuthorityScope Scope { get; } = new("shop", "local");
+@@ -124,6 +137,7 @@
+         {
+             if (step >= 2 || read.Input.Value?.GetRequiredString() != (step == 0 ? "sku0" : "o0"))
+                 throw new InvalidDataException("Unexpected point read");
++            fixture.Keys.Add(read.Input);
+             step++;
+             return ValueTask.FromResult(ProcessOperationResult.Completed(fixture.reads[read.Definition]));
+         }
+@@ -140,6 +154,7 @@
+             };
+             if (op.Definition != expected || op.Subject.Value?.GetRequiredString() != (step == 2 ? "sku0" : "o0"))
+                 throw new InvalidDataException("Wrong transition or subject");
++            fixture.Subjects.Add(op.Subject);
+             step++;
+             var decision = fixture.writes[op.Definition](op);
+             if (decision.Kind != TransitionDecisionKind.Applied || decision.Outcome is null)

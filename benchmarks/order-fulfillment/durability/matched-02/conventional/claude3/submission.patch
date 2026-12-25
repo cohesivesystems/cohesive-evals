@@ -1,0 +1,734 @@
+--- /dev/null
++++ b/SUBMISSION.md
+@@ -0,0 +1,55 @@
++# Durable fulfillment recovery
++
++## Design
++- **Engine owns the workflow.** `POST /fulfillment` admits a request and starts a Durable Task orchestration
++  (`FulfillmentOrchestrator`, instance id = operation id) via Microsoft Durable Task 1.25.0 (Azure Managed / local scheduler,
++  `ConnectionStrings__Scheduler`). The orchestrator calls separate activities: `Precheck` (read-only rules 1-3),
++  `Reserve` (debit stock), `Submit`, `CreateReservation`, `Release` (compensation) and `RecordResult` / `RecordFailure`.
++  Workflow history, redelivery after a kill and replay are the engine's job; there is no SQL phase machine.
++- **PostgreSQL stores** admission/identity (`admissions` table: request id -> operation id, input, result, failed flag) and the
++  existing per-step receipts (`operation_receipts`, keyed `<operationId>/reserve|submit|reservation|release`). Each stock/order/
++  reservation mutation commits together with its receipt, so an activity redelivered after its effect committed (the engine
++  never saw the success) replays the receipt instead of repeating the effect. That gives exactly-once stock and reservation
++  effects, including the release compensation.
++- **Admission.** One transaction under an advisory lock: replay lookup (same input -> original admission, different input -> 409
++  `RequestIdentityConflict`), persistent 1,000-identity cap (503, existing identities still replay), insert, commit. Only then is the
++  orchestration scheduled. Scheduling is idempotent (instance id = operation id; AlreadyExists ignored).
++- **Ambiguous admission.** Crash before commit: nothing was admitted, the client retries the same requestId and is admitted
++  once. Crash after commit but before the response/dispatch: a retry of the same requestId returns the original operation, and
++  a background reconciler (runs at startup and every 5 s) dispatches every admitted-but-unfinished operation that has no engine
++  instance, so work completes with no new POST. A duplicate POST of a pending identity also re-dispatches.
++- **Results.** `RecordResult` writes the outcome to PostgreSQL (the `before-result-commit` hook sits before its commit);
++  `ExecutionFailed` is stored by `RecordFailure` after the orchestrator catches an activity failure. No retry policy is configured,
++  so a failed operation is never retried; the single-slot worker proceeds to later orders. Both outcomes survive restarts. If the
++  engine reports the instance Failed/Terminated, the result endpoint records `ExecutionFailed`.
++- **Hooks.** `Hooks.Crash` (EVAL_CRASH_POINT/EVAL_CRASH_MARKER) writes the marker and blocks forever; activity hooks run after the
++  effect commits and before the activity returns. `Hooks.FailBefore` (EVAL_FAIL_POINT=before-reserve, EVAL_FAIL_MARKER) creates the
++  marker once and throws before the effect.
++- Worker runs in the API process (`HostSetup.Configure` registers worker + client); concurrency is 1 orchestration / 1 activity.
++
++## Setup / migration
++Schema is created automatically at startup (`CREATE TABLE IF NOT EXISTS`, including the new `admissions` table).
++Seeding on a fresh database (unchanged):
++
++    FULFILLMENT_SETUP=1 dotnet src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll --seed seed.json
++
++Run: `dotnet src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll` with `ConnectionStrings__Orders` and
++`ConnectionStrings__Scheduler` set.
++
++## Tests
++    dotnet build src/Fulfillment.Application -m:1
++    dotnet build tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj -m:1
++    dotnet run --no-build --project tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj -- "$PWD/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
++
++The suite seeds, then kills (-9) the host at all eight crash points (success path, plus the compensation path for the
++stock-related points), restarts clean, and asserts completion, exact stock/reservation counts, replay and retention across a
++second restart, 409 conflict, the before-reserve terminal failure (500, retained, later order unaffected). It passed locally (~20 s).
++
++## Limitations
++- The 1,000-identity cap is not covered by an automated test (logic is a count under an advisory lock).
++- Hooks that block (e.g. `before-admission-commit`) hold the admission advisory lock until the process is killed.
++- Concurrent operations on the same order from different identities are outside the declared guarantees; the single-slot worker
++  serializes execution but is not a cross-identity guard.
++- An orchestrator-level `RecordFailure` assumes PostgreSQL is available (stated assumption). Reconcile polls the engine
++  per pending operation every 5 s, which is fine for <= 1,000 identities.
++- Read endpoints, `--seed` and submit are unchanged.
+--- /dev/null
++++ b/src/Fulfillment.Application/Admissions.cs
+@@ -0,0 +1,145 @@
++using System.Collections.Concurrent;
++using Grpc.Core;
++using Microsoft.DurableTask.Client;
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++// Durable admission, identity receipts and retained results live in PostgreSQL.
++// Workflow history, recovery and execution belong to the Durable Task engine.
++public sealed class Admissions(NpgsqlDataSource database, DurableTaskClient client, ILogger<Admissions> logger) : BackgroundService
++{
++    const int Capacity = 1000;
++    readonly ConcurrentDictionary<string, bool> inFlight = new(); // admissions whose request path still owns dispatch
++
++    public async Task<IResult> Admit(FulfillmentRequest request)
++    {
++        if (string.IsNullOrWhiteSpace(request.RequestId) || string.IsNullOrWhiteSpace(request.OrderId)
++            || string.IsNullOrWhiteSpace(request.Sku)) return Results.BadRequest(new ErrorResponse("InvalidRequest"));
++        string operationId;
++        await using (var connection = await database.OpenConnectionAsync())
++        await using (var transaction = await connection.BeginTransactionAsync())
++        {
++            await using (var lockCommand = new NpgsqlCommand("SELECT pg_advisory_xact_lock(727001)", connection, transaction))
++                await lockCommand.ExecuteNonQueryAsync();
++            await using (var find = new NpgsqlCommand("SELECT operation_id,order_id,sku,quantity,status,failed FROM admissions WHERE request_id=$1", connection, transaction))
++            {
++                find.Parameters.AddWithValue(request.RequestId);
++                await using var reader = await find.ExecuteReaderAsync();
++                if (await reader.ReadAsync())
++                {
++                    var same = reader.GetString(1) == request.OrderId && reader.GetString(2) == request.Sku && reader.GetInt32(3) == request.Quantity;
++                    var existing = reader.GetString(0);
++                    var pending = reader.IsDBNull(4) && !reader.GetBoolean(5);
++                    await reader.CloseAsync();
++                    if (!same) return Results.Conflict(new ErrorResponse("RequestIdentityConflict"));
++                    if (pending && !inFlight.ContainsKey(existing))
++                        await Dispatch(new(existing, request.RequestId, request.OrderId, request.Sku, request.Quantity));
++                    return Results.Json(new Admission(existing, $"/fulfillment/results/{existing}"), statusCode: 202);
++                }
++            }
++            await using (var count = new NpgsqlCommand("SELECT count(*) FROM admissions", connection, transaction))
++                if ((long)(await count.ExecuteScalarAsync())! >= Capacity) return Results.StatusCode(503);
++            operationId = Guid.NewGuid().ToString("N");
++            inFlight[operationId] = true;
++            await using (var insert = new NpgsqlCommand("INSERT INTO admissions(request_id,operation_id,order_id,sku,quantity) VALUES($1,$2,$3,$4,$5)", connection, transaction))
++            {
++                insert.Parameters.AddWithValue(request.RequestId); insert.Parameters.AddWithValue(operationId);
++                insert.Parameters.AddWithValue(request.OrderId); insert.Parameters.AddWithValue(request.Sku); insert.Parameters.AddWithValue(request.Quantity);
++                await insert.ExecuteNonQueryAsync();
++            }
++            try
++            {
++                await Hooks.Crash("before-admission-commit");
++                await transaction.CommitAsync();
++            }
++            catch { inFlight.TryRemove(operationId, out _); throw; }
++        }
++        try
++        {
++            await Hooks.Crash("after-admission-commit");
++            await Hooks.Crash("before-dispatch");
++            await Dispatch(new(operationId, request.RequestId, request.OrderId, request.Sku, request.Quantity));
++        }
++        catch (Exception ex) when (ex is not OperationCanceledException)
++        {
++            // Admission is durable; the reconciler will dispatch it.
++            logger.LogWarning(ex, "Dispatch deferred for {OperationId}", operationId);
++        }
++        finally { inFlight.TryRemove(operationId, out _); }
++        return Results.Json(new Admission(operationId, $"/fulfillment/results/{operationId}"), statusCode: 202);
++    }
++
++    // Idempotent: the operation id is the orchestration instance id.
++    async Task Dispatch(FulfillmentJob job)
++    {
++        if (await client.GetInstanceAsync(job.OperationId) is not null) return;
++        try { await client.ScheduleNewOrchestrationInstanceAsync(Durable.Orchestrator, job, new Microsoft.DurableTask.StartOrchestrationOptions { InstanceId = job.OperationId }); }
++        catch (RpcException ex) when (ex.StatusCode == StatusCode.AlreadyExists) { }
++    }
++
++    public async Task<IResult> Result(string id)
++    {
++        await using var command = database.CreateCommand("SELECT status,outcome,failed FROM admissions WHERE operation_id=$1");
++        command.Parameters.AddWithValue(id);
++        string? status = null, outcome = null; var failed = false;
++        await using (var reader = await command.ExecuteReaderAsync())
++        {
++            if (!await reader.ReadAsync()) return Results.NotFound();
++            if (!reader.IsDBNull(0)) { status = reader.GetString(0); outcome = reader.GetString(1); }
++            failed = reader.GetBoolean(2);
++        }
++        if (failed) return Results.Json(new ErrorResponse("ExecutionFailed"), statusCode: 500);
++        if (status is not null) return Results.Ok(new Completion(status, outcome!));
++        try
++        {
++            // Engine says the workflow itself terminally failed (e.g. cannot record failure).
++            if (await client.GetInstanceAsync(id) is { RuntimeStatus: OrchestrationRuntimeStatus.Failed or OrchestrationRuntimeStatus.Terminated })
++            {
++                await RecordFailure(id);
++                return Results.Json(new ErrorResponse("ExecutionFailed"), statusCode: 500);
++            }
++        }
++        catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning(ex, "Status probe failed"); }
++        return Results.StatusCode(202);
++    }
++
++    public async Task RecordResult(ResultRecord record, Func<Task> beforeCommit)
++    {
++        await using var connection = await database.OpenConnectionAsync();
++        await using var transaction = await connection.BeginTransactionAsync();
++        await using var update = new NpgsqlCommand("UPDATE admissions SET status=$2,outcome=$3 WHERE operation_id=$1 AND status IS NULL AND NOT failed", connection, transaction);
++        update.Parameters.AddWithValue(record.OperationId); update.Parameters.AddWithValue(record.Completion.Status); update.Parameters.AddWithValue(record.Completion.Outcome);
++        await update.ExecuteNonQueryAsync();
++        await beforeCommit();
++        await transaction.CommitAsync();
++    }
++
++    public async Task RecordFailure(string operationId)
++    {
++        await using var update = database.CreateCommand("UPDATE admissions SET failed=true WHERE operation_id=$1 AND status IS NULL");
++        update.Parameters.AddWithValue(operationId);
++        await update.ExecuteNonQueryAsync();
++    }
++
++    // Re-dispatches every acknowledged-but-pending admission (startup recovery of the
++    // admission-to-engine gap, and any dispatch that failed transiently).
++    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
++    {
++        while (!stoppingToken.IsCancellationRequested)
++        {
++            try
++            {
++                var pending = new List<FulfillmentJob>();
++                await using (var command = database.CreateCommand("SELECT operation_id,request_id,order_id,sku,quantity FROM admissions WHERE status IS NULL AND NOT failed ORDER BY seq"))
++                await using (var reader = await command.ExecuteReaderAsync(stoppingToken))
++                    while (await reader.ReadAsync(stoppingToken))
++                        pending.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetInt32(4)));
++                foreach (var job in pending)
++                    if (!inFlight.ContainsKey(job.OperationId)) await Dispatch(job);
++            }
++            catch (Exception ex) when (!stoppingToken.IsCancellationRequested) { logger.LogWarning(ex, "Reconcile pass failed"); }
++            try { await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken); } catch (OperationCanceledException) { }
++        }
++    }
++}
+--- a/src/Fulfillment.Application/Contracts.cs
++++ b/src/Fulfillment.Application/Contracts.cs
+@@ -8,4 +8,6 @@
+ public sealed record InventoryView(string Sku, int Available);
+ public sealed record FulfillmentRequest(string RequestId, string OrderId, string Sku, int Quantity);
++public sealed record FulfillmentJob(string OperationId, string RequestId, string OrderId, string Sku, int Quantity);
++public sealed record ResultRecord(string OperationId, Completion Completion);
+ public sealed record Completion(string Status, string Outcome);
+ public sealed record Admission(string OperationId, string ResultUrl);
+@@ -20,5 +22,9 @@
+     Task<InventoryView?> GetInventory(string sku);
+     Task<OrderDetailsView?> GetDetails(string id);
+-    Task<Completion> Fulfill(string operationId, FulfillmentRequest request);
++    Task<Completion?> Precheck(FulfillmentJob job);
++    Task<StockOutcome> Reserve(FulfillmentJob job);
++    Task<SubmissionOutcome?> SubmitStep(FulfillmentJob job);
++    Task CreateReservationStep(FulfillmentJob job);
++    Task ReleaseStep(FulfillmentJob job);
+     void MapSubmit(WebApplication app);
+ }
+--- /dev/null
++++ b/src/Fulfillment.Application/Durable.cs
+@@ -0,0 +1,162 @@
++using Microsoft.DurableTask;
++using Microsoft.DurableTask.Client;
++using Microsoft.DurableTask.Client.AzureManaged;
++using Microsoft.DurableTask.Worker;
++using Microsoft.DurableTask.Worker.AzureManaged;
++
++namespace Fulfillment.Application;
++
++// Evaluator fault hooks. Inactive unless the EVAL_* environment is present.
++public static class Hooks
++{
++    public static async Task Crash(string point)
++    {
++        if (Environment.GetEnvironmentVariable("EVAL_CRASH_POINT") != point) return;
++        if (Environment.GetEnvironmentVariable("EVAL_CRASH_MARKER") is { Length: > 0 } marker)
++            await File.WriteAllTextAsync(marker, point);
++        await Task.Delay(Timeout.Infinite);
++    }
++    public static void FailBefore(string point)
++    {
++        if (Environment.GetEnvironmentVariable("EVAL_FAIL_POINT") != point) return;
++        if (Environment.GetEnvironmentVariable("EVAL_FAIL_MARKER") is { Length: > 0 } marker)
++        {
++            try { using var _ = new FileStream(marker, FileMode.CreateNew); }
++            catch (IOException) { return; } // already failed once
++        }
++        throw new InvalidOperationException("Injected terminal failure at " + point);
++    }
++}
++
++public static class Durable
++{
++    public const string Orchestrator = "FulfillmentOrchestrator";
++
++    public static void Register(IServiceCollection services)
++    {
++        var scheduler = Environment.GetEnvironmentVariable("ConnectionStrings__Scheduler")
++            ?? throw new InvalidOperationException("Set ConnectionStrings__Scheduler.");
++        services.AddDurableTaskClient(b => b.UseDurableTaskScheduler(scheduler));
++        services.AddDurableTaskWorker(b =>
++        {
++            b.AddTasks(r =>
++            {
++                r.AddOrchestrator<FulfillmentOrchestrator>();
++                r.AddActivity<PrecheckActivity>();
++                r.AddActivity<ReserveActivity>();
++                r.AddActivity<SubmitActivity>();
++                r.AddActivity<CreateReservationActivity>();
++                r.AddActivity<ReleaseActivity>();
++                r.AddActivity<RecordResultActivity>();
++                r.AddActivity<RecordFailureActivity>();
++            });
++            b.UseDurableTaskScheduler(scheduler);
++        });
++        // A single bounded host worker: one orchestration and one activity at a time.
++        services.Configure<DurableTaskWorkerOptions>(o =>
++        {
++            o.Concurrency.MaximumConcurrentActivityWorkItems = 1;
++            o.Concurrency.MaximumConcurrentOrchestrationWorkItems = 1;
++        });
++        services.AddSingleton<Admissions>();
++        services.AddHostedService(p => p.GetRequiredService<Admissions>());
++    }
++}
++
++[DurableTask(Durable.Orchestrator)]
++public sealed class FulfillmentOrchestrator : TaskOrchestrator<FulfillmentJob, Completion?>
++{
++    public override async Task<Completion?> RunAsync(TaskOrchestrationContext context, FulfillmentJob job)
++    {
++        try
++        {
++            var done = await context.CallActivityAsync<Completion?>(nameof(PrecheckActivity), job);
++            if (done is null)
++            {
++                var reserved = await context.CallActivityAsync<StockOutcome>(nameof(ReserveActivity), job);
++                if (reserved == StockOutcome.InvalidQuantity) done = new("Rejected", "InvalidQuantity");
++                else if (reserved == StockOutcome.InsufficientStock) done = new("Rejected", "InsufficientStock");
++                else if (reserved != StockOutcome.Reserved) throw new InvalidOperationException("Unknown reserve outcome.");
++                else
++                {
++                    var submitted = await context.CallActivityAsync<SubmissionOutcome?>(nameof(SubmitActivity), job);
++                    if (submitted == SubmissionOutcome.Submitted)
++                    {
++                        await context.CallActivityAsync(nameof(CreateReservationActivity), job);
++                        done = new("Submitted", "ReservedAndSubmitted");
++                    }
++                    else
++                    {
++                        await context.CallActivityAsync(nameof(ReleaseActivity), job);
++                        done = new("Rejected", "OrderRejected");
++                    }
++                }
++            }
++            await context.CallActivityAsync(nameof(RecordResultActivity), new ResultRecord(job.OperationId, done));
++            return done;
++        }
++        catch (TaskFailedException)
++        {
++            await context.CallActivityAsync(nameof(RecordFailureActivity), job.OperationId);
++            return null;
++        }
++    }
++}
++
++public sealed class PrecheckActivity(IFulfillmentBackend backend) : TaskActivity<FulfillmentJob, Completion?>
++{
++    public override Task<Completion?> RunAsync(TaskActivityContext context, FulfillmentJob job) => backend.Precheck(job);
++}
++public sealed class ReserveActivity(IFulfillmentBackend backend) : TaskActivity<FulfillmentJob, StockOutcome>
++{
++    public override async Task<StockOutcome> RunAsync(TaskActivityContext context, FulfillmentJob job)
++    {
++        Hooks.FailBefore("before-reserve");
++        var outcome = await backend.Reserve(job);
++        await Hooks.Crash("after-reserve");
++        return outcome;
++    }
++}
++public sealed class SubmitActivity(IFulfillmentBackend backend) : TaskActivity<FulfillmentJob, SubmissionOutcome?>
++{
++    public override async Task<SubmissionOutcome?> RunAsync(TaskActivityContext context, FulfillmentJob job)
++    {
++        var outcome = await backend.SubmitStep(job);
++        await Hooks.Crash("after-submit");
++        return outcome;
++    }
++}
++public sealed class CreateReservationActivity(IFulfillmentBackend backend) : TaskActivity<FulfillmentJob, bool>
++{
++    public override async Task<bool> RunAsync(TaskActivityContext context, FulfillmentJob job)
++    {
++        await backend.CreateReservationStep(job);
++        await Hooks.Crash("after-reservation");
++        return true;
++    }
++}
++public sealed class ReleaseActivity(IFulfillmentBackend backend) : TaskActivity<FulfillmentJob, bool>
++{
++    public override async Task<bool> RunAsync(TaskActivityContext context, FulfillmentJob job)
++    {
++        await backend.ReleaseStep(job);
++        await Hooks.Crash("after-release");
++        return true;
++    }
++}
++public sealed class RecordResultActivity(Admissions admissions) : TaskActivity<ResultRecord, bool>
++{
++    public override async Task<bool> RunAsync(TaskActivityContext context, ResultRecord record)
++    {
++        await admissions.RecordResult(record, () => Hooks.Crash("before-result-commit"));
++        return true;
++    }
++}
++public sealed class RecordFailureActivity(Admissions admissions) : TaskActivity<string, bool>
++{
++    public override async Task<bool> RunAsync(TaskActivityContext context, string operationId)
++    {
++        await admissions.RecordFailure(operationId);
++        return true;
++    }
++}
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -20,32 +20,27 @@
+         });
+
+-    public async Task<Completion> Fulfill(string operationId, FulfillmentRequest request)
++    static Completion Reject(string outcome) => new("Rejected", outcome);
++    // Read-only decision rules 1-3. Returns a terminal completion, or null to proceed to the effects.
++    public async Task<Completion?> Precheck(FulfillmentJob job)
+     {
+-        static Completion Reject(string outcome) => new("Rejected", outcome);
+-        var order = await store.Order(request.OrderId);
++        var order = await store.Order(job.OrderId);
+         if (order is null) return Reject("OrderMissing");
+-        var existing = await store.Reservation(request.OrderId);
++        var existing = await store.Reservation(job.OrderId);
+         if (existing is not null)
+-            return existing.OrderId == request.OrderId && existing.Sku == request.Sku && existing.Quantity == request.Quantity && order.Status == OrderStatus.Submitted
++            return existing.OrderId == job.OrderId && existing.Sku == job.Sku && existing.Quantity == job.Quantity && order.Status == OrderStatus.Submitted
+                 ? new("Submitted", "ReservedAndSubmitted") : Reject("ReservationConflict");
+-        if (await store.Inventory(request.Sku) is null) return Reject("InventoryMissing");
+-        var reserved = await store.Stock(request.Sku, request.Quantity, false, operationId + "/reserve");
+-        if (reserved == StockOutcome.InvalidQuantity) return Reject("InvalidQuantity");
+-        if (reserved == StockOutcome.InsufficientStock) return Reject("InsufficientStock");
+-        if (reserved != StockOutcome.Reserved) throw new InvalidOperationException("Unknown reserve outcome.");
+-        var submitted = await store.Submit(request.OrderId, operationId + "/submit");
+-        if (submitted == SubmissionOutcome.Submitted)
+-        {
+-            await store.CreateReservation(new(request.OrderId, request.OrderId, request.Sku, request.Quantity), operationId + "/reservation");
+-            return new("Submitted", "ReservedAndSubmitted");
+-        }
+-        await store.Stock(request.Sku, request.Quantity, true, operationId + "/release");
+-        return Reject("OrderRejected");
++        if (await store.Inventory(job.Sku) is null) return Reject("InventoryMissing");
++        return null;
+     }
++    public Task<StockOutcome> Reserve(FulfillmentJob job) => store.Stock(job.Sku, job.Quantity, false, job.OperationId + "/reserve");
++    public Task<SubmissionOutcome?> SubmitStep(FulfillmentJob job) => store.Submit(job.OrderId, job.OperationId + "/submit");
++    public Task CreateReservationStep(FulfillmentJob job) =>
++        store.CreateReservation(new(job.OrderId, job.OrderId, job.Sku, job.Quantity), job.OperationId + "/reservation");
++    public Task ReleaseStep(FulfillmentJob job) => store.Stock(job.Sku, job.Quantity, true, job.OperationId + "/release");
+ }
+
+ public static class HostSetup
+ {
+-    public static void Configure(IServiceCollection services) { }
++    public static void Configure(IServiceCollection services) { Durable.Register(services); }
+     public static void Configure(WebApplication app) { }
+ }
+--- a/src/Fulfillment.Application/OperationQueue.cs
++++ /dev/null
+@@ -1,74 +0,0 @@
+-using System.Threading.Channels;
+-
+-namespace Fulfillment.Application;
+-
+-// Admission and completed results live only for this host lifetime. Execution is
+-// bounded and owned by the host; a client disconnect does not cancel admitted work.
+-public sealed class OperationQueue(IFulfillmentBackend backend, ILogger<OperationQueue> logger) : BackgroundService
+-{
+-    sealed class Entry(FulfillmentRequest request, Admission admission)
+-    {
+-        public FulfillmentRequest Request { get; } = request;
+-        public Admission Admission { get; } = admission;
+-        public Completion? Result { get; set; }
+-        public bool Failed { get; set; }
+-    }
+-    readonly object gate = new();
+-    readonly Dictionary<string, Entry> requests = new(StringComparer.Ordinal);
+-    readonly Dictionary<string, Entry> operations = new(StringComparer.Ordinal);
+-    readonly Channel<Entry> work = Channel.CreateBounded<Entry>(new BoundedChannelOptions(1000)
+-        { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
+-
+-    public IResult Admit(FulfillmentRequest request)
+-    {
+-        if (string.IsNullOrWhiteSpace(request.RequestId) || string.IsNullOrWhiteSpace(request.OrderId)
+-            || string.IsNullOrWhiteSpace(request.Sku)) return Results.BadRequest(new ErrorResponse("InvalidRequest"));
+-        lock (gate)
+-        {
+-            if (requests.TryGetValue(request.RequestId, out var previous))
+-                return previous.Request == request ? Results.Json(previous.Admission, statusCode: 202)
+-                    : Results.Conflict(new ErrorResponse("RequestIdentityConflict"));
+-            // Retain every admitted identity until shutdown; do not evict replay evidence.
+-            if (requests.Count >= 1000) return Results.StatusCode(503);
+-            var id = Guid.NewGuid().ToString("N");
+-            var entry = new Entry(request, new Admission(id, $"/fulfillment/results/{id}"));
+-            requests.Add(request.RequestId, entry);
+-            operations.Add(id, entry);
+-            if (!work.Writer.TryWrite(entry))
+-            {
+-                requests.Remove(request.RequestId); operations.Remove(id);
+-                return Results.StatusCode(503);
+-            }
+-            return Results.Json(entry.Admission, statusCode: 202);
+-        }
+-    }
+-    public IResult Result(string id)
+-    {
+-        lock (gate)
+-        {
+-            if (!operations.TryGetValue(id, out var entry)) return Results.NotFound();
+-            if (entry.Failed) return Results.Json(new ErrorResponse("ExecutionFailed"), statusCode: 500);
+-            return entry.Result is { } result ? Results.Ok(result) : Results.StatusCode(202);
+-        }
+-    }
+-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+-    {
+-        try
+-        {
+-            await foreach (var entry in work.Reader.ReadAllAsync(stoppingToken))
+-            {
+-                try
+-                {
+-                    var result = await backend.Fulfill(entry.Admission.OperationId, entry.Request);
+-                    lock (gate) entry.Result = result;
+-                }
+-                catch (Exception ex)
+-                {
+-                    logger.LogError(ex, "Fulfillment execution failed: {OperationId}", entry.Admission.OperationId);
+-                    lock (gate) entry.Failed = true;
+-                }
+-            }
+-        }
+-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+-    }
+-}
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -14,4 +14,6 @@
+                 sku text COLLATE "C" NOT NULL REFERENCES inventory(sku), quantity integer NOT NULL CHECK(quantity > 0));
+             CREATE TABLE IF NOT EXISTS operation_receipts(operation_key text COLLATE "C" PRIMARY KEY, input text NOT NULL, result jsonb NOT NULL);
++            CREATE TABLE IF NOT EXISTS admissions(seq bigserial UNIQUE, request_id text COLLATE "C" PRIMARY KEY, operation_id text COLLATE "C" NOT NULL UNIQUE,
++                order_id text NOT NULL, sku text NOT NULL, quantity integer NOT NULL, status text, outcome text, failed boolean NOT NULL DEFAULT false);
+             """);
+         await command.ExecuteNonQueryAsync();
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -13,6 +13,4 @@
+ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
+ builder.Services.AddSingleton<IFulfillmentBackend, FulfillmentBackend>();
+-builder.Services.AddSingleton<OperationQueue>();
+-builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ HostSetup.Configure(builder.Services);
+ var app = builder.Build();
+@@ -48,6 +46,6 @@
+         ? ReadResults.Reply(details.Reservations.Select(r => new AvailabilityView(r.Id, r.Sku, r.Quantity, r.AvailableStock)).ToArray(), details.Reservations.Count)
+         : Results.NotFound());
+-app.MapPost("/fulfillment", (FulfillmentRequest request, OperationQueue queue) => queue.Admit(request));
+-app.MapGet("/fulfillment/results/{operationId}", (string operationId, OperationQueue queue) => queue.Result(operationId));
++app.MapPost("/fulfillment", (FulfillmentRequest request, Admissions admissions) => admissions.Admit(request));
++app.MapGet("/fulfillment/results/{operationId}", (string operationId, Admissions admissions) => admissions.Result(operationId));
+ app.Services.GetRequiredService<IFulfillmentBackend>().MapSubmit(app);
+ await app.RunAsync();
+--- /dev/null
++++ b/tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj
+@@ -0,0 +1 @@
++<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><RootNamespace>Fulfillment.RecoveryTests</RootNamespace></PropertyGroup></Project>
+--- /dev/null
++++ b/tests/Fulfillment.RecoveryTests/Program.cs
+@@ -0,0 +1,173 @@
++using System.Diagnostics;
++using System.Net;
++using System.Net.Sockets;
++using System.Text;
++using System.Text.Json;
++
++// Crash/recovery tests: start the real application DLL, kill -9 it at every evaluator
++// boundary, restart clean and assert acknowledged work completes exactly once.
++if (args.Length != 1 || !File.Exists(args[0])) { Console.Error.WriteLine("usage: <Fulfillment.Application.dll>"); return 2; }
++var dll = Path.GetFullPath(args[0]);
++var tmp = Path.Combine(Path.GetTempPath(), "fulfillment-recovery-" + Guid.NewGuid().ToString("N"));
++Directory.CreateDirectory(tmp);
++var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
++var failures = new List<string>();
++var all = new[] { "before-admission-commit", "after-admission-commit", "before-dispatch", "after-reserve", "after-submit", "after-reservation", "after-release", "before-result-commit" };
++
++void Check(bool ok, string what) { if (!ok) { failures.Add(what); Console.WriteLine("  FAIL: " + what); } }
++
++// ---- seed
++var skus = new List<string>(); string Sku() { var s = "sku-" + skus.Count + "-" + Guid.NewGuid().ToString("N")[..6]; skus.Add(s); return s; }
++for (var i = 0; i < 40; i++) Sku();
++var seedFile = Path.Combine(tmp, "seed.json");
++File.WriteAllText(seedFile, JsonSerializer.Serialize(new { orders = Array.Empty<object>(), inventory = skus.Select(s => new { sku = s, available = 10 }), reservations = Array.Empty<object>() }));
++{
++    var p = Process.Start(Psi(null, "--seed", seedFile, "FULFILLMENT_SETUP=1"))!;
++    if (!p.WaitForExit(60000) || p.ExitCode != 0) { Console.Error.WriteLine("seed failed"); try { p.Kill(true); } catch { } return 1; }
++}
++var skuIx = 0; string NextSku() => skus[skuIx++];
++
++ProcessStartInfo Psi(int? port, params string[] extra)
++{
++    var psi = new ProcessStartInfo("dotnet") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
++    psi.ArgumentList.Add(dll);
++    foreach (var e in extra)
++    {
++        if (e.Contains('=') && !e.StartsWith('/') && char.IsUpper(e[0])) { var ix = e.IndexOf('='); psi.Environment[e[..ix]] = e[(ix + 1)..]; }
++        else psi.ArgumentList.Add(e);
++    }
++    foreach (var k in new[] { "EVAL_CRASH_POINT", "EVAL_CRASH_MARKER", "EVAL_FAIL_POINT", "EVAL_FAIL_MARKER" })
++        if (!extra.Any(e => e.StartsWith(k + "="))) psi.Environment.Remove(k);
++    if (!extra.Any(e => e.StartsWith("FULFILLMENT_SETUP="))) psi.Environment.Remove("FULFILLMENT_SETUP");
++    if (port is { } pt) psi.Environment["ASPNETCORE_URLS"] = $"http://127.0.0.1:{pt}";
++    return psi;
++}
++
++int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); var p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
++
++async Task<(Process proc, string url)> Start(params string[] env)
++{
++    var port = FreePort();
++    var proc = Process.Start(Psi(port, env))!;
++    proc.OutputDataReceived += (_, _) => { }; proc.ErrorDataReceived += (_, _) => { };
++    proc.BeginOutputReadLine(); proc.BeginErrorReadLine();
++    var url = $"http://127.0.0.1:{port}";
++    var deadline = DateTime.UtcNow.AddSeconds(60);
++    while (DateTime.UtcNow < deadline)
++    {
++        if (proc.HasExited) throw new Exception("host exited " + proc.ExitCode);
++        try { using var r = await http.GetAsync(url + "/inventory/none"); return (proc, url); } catch { await Task.Delay(300); }
++    }
++    throw new Exception("host did not start");
++}
++void Kill(Process p) { try { p.Kill(true); } catch { } p.WaitForExit(10000); }
++
++async Task<JsonElement> Json(HttpResponseMessage r) => JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement.Clone();
++async Task<string> NewOrder(string url, bool submit = false)
++{
++    var r = await http.PostAsync(url + "/orders", null); var id = (await Json(r)).GetProperty("id").GetString()!;
++    if (submit) (await http.PostAsync($"{url}/orders/{id}/submit", null)).EnsureSuccessStatusCode();
++    return id;
++}
++Task<HttpResponseMessage> Fulfill(string url, string rid, string order, string sku, int qty) =>
++    http.PostAsync(url + "/fulfillment", new StringContent(JsonSerializer.Serialize(new { requestId = rid, orderId = order, sku, quantity = qty }), Encoding.UTF8, "application/json"));
++async Task<int> Stock(string url, string sku) => (await Json(await http.GetAsync($"{url}/inventory/{sku}"))).GetProperty("available").GetInt32();
++async Task<int> ReservationCount(string url, string order) => (await Json(await http.GetAsync($"{url}/orders/{order}/details"))).GetProperty("reservations").GetArrayLength();
++async Task<(int code, string body)> Poll(string url, string opId, int seconds = 120)
++{
++    var end = DateTime.UtcNow.AddSeconds(seconds);
++    while (true)
++    {
++        var r = await http.GetAsync($"{url}/fulfillment/results/{opId}"); var body = await r.Content.ReadAsStringAsync();
++        if ((int)r.StatusCode != 202 || DateTime.UtcNow > end) return ((int)r.StatusCode, body);
++        await Task.Delay(500);
++    }
++}
++
++try
++{
++    // 1. contract basics on a healthy host
++    Console.WriteLine("basic");
++    {
++        var (h, url) = await Start();
++        var sku = NextSku(); var order = await NewOrder(url);
++        var r1 = await Fulfill(url, "basic-" + order, order, sku, 3); var a1 = await Json(r1);
++        Check((int)r1.StatusCode == 202, "admission 202");
++        var op = a1.GetProperty("operationId").GetString()!;
++        var (code, body) = await Poll(url, op, 30);
++        Check(code == 200 && body.Contains("ReservedAndSubmitted"), "basic result " + body);
++        var a2 = await Json(await Fulfill(url, "basic-" + order, order, sku, 3));
++        Check(a2.GetProperty("operationId").GetString() == op, "duplicate replays admission");
++        var c = await Fulfill(url, "basic-" + order, order, sku, 4);
++        Check((int)c.StatusCode == 409 && (await c.Content.ReadAsStringAsync()).Contains("RequestIdentityConflict"), "identity conflict");
++        Check(await Stock(url, sku) == 7 && await ReservationCount(url, order) == 1, "basic effects");
++        var rej = await Json(await Fulfill(url, "basic2-" + order, order + "-missing", sku, 1));
++        var (c2, b2) = await Poll(url, rej.GetProperty("operationId").GetString()!, 30);
++        Check(c2 == 200 && b2.Contains("OrderMissing"), "rejection " + b2);
++        Kill(h);
++    }
++
++    // 2. crash at every boundary, success path and compensation path
++    foreach (var compensate in new[] { false, true })
++    foreach (var point in all)
++    {
++        if (compensate && point is "after-submit" or "after-reservation") continue;
++        if (!compensate && point == "after-release") continue;
++        Console.WriteLine($"crash {point} compensate={compensate}");
++        var marker = Path.Combine(tmp, Guid.NewGuid().ToString("N"));
++        var (h, url) = await Start("EVAL_CRASH_POINT=" + point, "EVAL_CRASH_MARKER=" + marker);
++        var sku = NextSku(); var order = await NewOrder(url);
++        if (compensate) { /* make the order non-Draft after admission rule 2 passes */ (await http.PostAsync($"{url}/orders/{order}/submit", null)).EnsureSuccessStatusCode(); }
++        var rid = "crash-" + Guid.NewGuid().ToString("N");
++        string? op = null;
++        var post = Fulfill(url, rid, order, sku, 2);
++        var end = DateTime.UtcNow.AddSeconds(60);
++        while (!File.Exists(marker) && DateTime.UtcNow < end) await Task.Delay(100);
++        Check(File.Exists(marker), "marker for " + point);
++        if (post.IsCompleted && !post.IsFaulted && !post.IsCanceled) op = (await Json(post.Result)).GetProperty("operationId").GetString();
++        Kill(h);
++        var (h2, url2) = await Start();
++        // Boundaries before the acknowledgement: a client retries the same identity safely.
++        if (op is null) { var a = await Json(await Fulfill(url2, rid, order, sku, 2)); op = a.GetProperty("operationId").GetString(); }
++        var (code, body) = await Poll(url2, op!);
++        var expect = compensate ? "OrderRejected" : "ReservedAndSubmitted";
++        Check(code == 200 && body.Contains(expect), $"{point}/{compensate} result {code} {body}");
++        Check(await Stock(url2, sku) == (compensate ? 10 : 8), $"{point}/{compensate} stock exactly once");
++        Check(await ReservationCount(url2, order) == (compensate ? 0 : 1), $"{point}/{compensate} reservation count");
++        // retained across another restart
++        Kill(h2);
++        var (h3, url3) = await Start();
++        var (code3, body3) = await Poll(url3, op!, 10);
++        Check(code3 == 200 && body3.Contains(expect), "retained result after restart");
++        var again = await Json(await Fulfill(url3, rid, order, sku, 2));
++        Check(again.GetProperty("operationId").GetString() == op, "duplicate after restart replays");
++        Check(await Stock(url3, sku) == (compensate ? 10 : 8), "stock stable after restart");
++        Kill(h3);
++    }
++
++    // 3. terminal failure retained, does not block later orders
++    Console.WriteLine("fail before-reserve");
++    {
++        var marker = Path.Combine(tmp, "fail-" + Guid.NewGuid().ToString("N"));
++        var (h, url) = await Start("EVAL_FAIL_POINT=before-reserve", "EVAL_FAIL_MARKER=" + marker);
++        var sku = NextSku(); var order = await NewOrder(url); var order2 = await NewOrder(url);
++        var op = (await Json(await Fulfill(url, "f1-" + order, order, sku, 1))).GetProperty("operationId").GetString()!;
++        var (code, body) = await Poll(url, op, 60);
++        Check(code == 500 && body.Contains("ExecutionFailed"), "terminal failure " + code + body);
++        Check(File.Exists(marker), "fail marker created");
++        var op2 = (await Json(await Fulfill(url, "f2-" + order2, order2, sku, 1))).GetProperty("operationId").GetString()!;
++        var (code2, body2) = await Poll(url, op2, 60);
++        Check(code2 == 200 && body2.Contains("ReservedAndSubmitted"), "later order not blocked " + body2);
++        Kill(h);
++        var (h2, url2) = await Start();
++        var (code3, body3) = await Poll(url2, op, 10);
++        Check(code3 == 500 && body3.Contains("ExecutionFailed"), "failure retained after restart");
++        Check(await Stock(url2, sku) == 9, "failed op left stock untouched, later op debited once");
++        Kill(h2);
++    }
++}
++catch (Exception ex) { failures.Add("exception: " + ex); Console.WriteLine(ex); }
++
++try { Directory.Delete(tmp, true); } catch { }
++Console.WriteLine(failures.Count == 0 ? "ALL PASSED" : $"{failures.Count} FAILURE(S)");
++return failures.Count == 0 ? 0 : 1;
+--- /dev/null
++++ b/tests/Fulfillment.RecoveryTests/packages.lock.json
+@@ -0,0 +1,6 @@
++{
++  "version": 1,
++  "dependencies": {
++    "net10.0": {}
++  }
++}
+\ No newline at end of file

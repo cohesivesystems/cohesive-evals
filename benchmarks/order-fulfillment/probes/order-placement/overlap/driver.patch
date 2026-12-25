@@ -1,0 +1,150 @@
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -7,14 +7,18 @@
+ {
+     // Derive expected rows from lane numbers, independently of the placement payloads.
+-    internal static Task VerifyPairs(NpgsqlDataSource db, int pairs, int stock, int[] ids, bool emptySecond = false)
++    internal static Task VerifyPairs(NpgsqlDataSource db, int pairs, int stock, int[] ids, bool emptySecond = false, bool shared = false)
+     {
+         var selected = string.Join(',', ids);
++        int stockRows = shared ? pairs+1 : 2*pairs;
+         return Require(db, $"""
+             WITH requests AS (
+-                SELECT 'o'||i AS id, 2*((i%8)/{8/pairs}) AS k FROM unnest(ARRAY[{selected}]::int[]) i
++                SELECT 'o'||i AS id,
++                    CASE WHEN {shared} THEN 0 ELSE 2*((i%8)/{8/pairs}) END AS lo,
++                    CASE WHEN {shared} THEN i%8+1 ELSE 2*((i%8)/{8/pairs})+1 END AS hi
++                FROM unnest(ARRAY[{selected}]::int[]) i
+             ), headers AS (
+-                SELECT id, 'local' AS tenant, 'sku'||k||'+sku'||(k+1) AS sku, 2 AS quantity FROM requests
++                SELECT id, 'local' AS tenant, 'sku'||lo||'+sku'||hi AS sku, 2 AS quantity FROM requests
+             ), lines AS (
+-                SELECT id||'/'||j AS id, 'local' AS tenant, 'sku'||(k+j) AS sku, 1 AS quantity, 0 AS v
++                SELECT id||'/'||j AS id, 'local' AS tenant, 'sku'||(CASE WHEN j=0 THEN lo ELSE hi END) AS sku, 1 AS quantity, 0 AS v
+                 FROM requests CROSS JOIN generate_series(0,1) j
+             ), balances AS (
+@@ -22,8 +26,8 @@
+                     CASE WHEN n=1 THEN {(emptySecond ? 0 : stock)} ELSE {stock} END-count(lines.id),
+                     count(lines.id), count(lines.id)
+-                FROM generate_series(0,{2*pairs-1}) n LEFT JOIN lines ON lines.sku='sku'||n GROUP BY n
++                FROM generate_series(0,{stockRows-1}) n LEFT JOIN lines ON lines.sku='sku'||n GROUP BY n
+                 UNION ALL SELECT 'sku0','other',99,0,0
+             )
+-            SELECT (SELECT count(*)={2*pairs+1} FROM stock)
++            SELECT (SELECT count(*)={stockRows+1} FROM stock)
+                 AND NOT EXISTS (TABLE balances EXCEPT ALL TABLE stock)
+                 AND (SELECT count(*)={ids.Length} FROM orders)
+@@ -43,8 +47,8 @@
+ {
+     const int Clients = 8;
+-    static Basket Input(int i, int pairs, bool reverse)
+-    {
+-        int k = 2 * (i % Clients / (Clients / pairs));
+-        string id = $"o{i}", low = $"sku{k}", high = $"sku{k+1}";
++    static Basket Input(int i, int pairs, bool reverse, bool shared = false)
++    {
++        int k = shared ? 0 : 2 * (i % Clients / (Clients / pairs));
++        string id = $"o{i}", low = $"sku{k}", high = $"sku{(shared ? i%Clients+1 : k+1)}";
+         return new(new(id, low + "+" + high, 2, 0), new(id + "/0", low, 1, 0),
+             new(id + "/1", high, 1, 0), reverse ? high : low, reverse ? low : high);
+@@ -125,5 +129,45 @@
+         var retryLocks = observed.Take(2).ToArray();
+         if (!retryLocks.SequenceEqual(canonical)) throw new InvalidDataException("Unordered retry");
+-        return new { canonical, held, states, victim, retryLocks, beforeRetry = 1-victim, afterRetry = new[] { 0, 1 },
++        // Observe the real debit callbacks in both physical orders. Each
++        // transaction still writes the same logical basket and both lines.
++        var sharedLocks = new List<string[]>();
++        foreach (var last in new[] { false, true })
++        {
++            await Fixture.Reset(db, Clients+1, 1);
++            observed.Clear();
++            store.OnLock = key => { observed.Add(key); return Task.CompletedTask; };
++            if (!await store.Place(Input(7, Clients, last, shared: true), 0))
++                throw new InvalidDataException("Rejected shared basket");
++            store.OnLock = null;
++            var locks = observed.Take(2).ToArray();
++            if (!locks.SequenceEqual(last ? new[] { "sku8", "sku0" } : new[] { "sku0", "sku8" }))
++                throw new InvalidDataException("Wrong shared lock position");
++            sharedLocks.Add(locks);
++            await Fixture.VerifyPairs(db, Clients, 1, [7], shared: true);
++        }
++        // Make all eight transactions hold their private rows before the
++        // second debit competes for four units. Only winners may leave effects.
++        const int available = Clients/2;
++        await Fixture.Reset(db, Clients+1, available);
++        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
++        var privateLocks = new List<string>();
++        store.OnLock = key =>
++        {
++            if (key == "sku0" || !key.StartsWith("sku", StringComparison.Ordinal)) return Task.CompletedTask;
++            lock (privateLocks)
++            {
++                privateLocks.Add(key);
++                if (privateLocks.Count == Clients) ready.SetResult();
++            }
++            return ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
++        };
++        var lanes = Enumerable.Range(0, Clients).ToArray();
++        var placed = await Task.WhenAll(lanes.Select(i => store.Place(Input(i, Clients, true, shared: true), 0)));
++        store.OnLock = null;
++        var winners = lanes.Where(i => placed[i]).ToArray();
++        if (winners.Length != available || !privateLocks.Order().SequenceEqual(lanes.Select(i => $"sku{i+1}")))
++            throw new InvalidDataException("Unexpected shared SKU race");
++        await Fixture.VerifyPairs(db, Clients, available, winners, shared: true);
++        return new { privateLocks, winners, sharedLocks, canonical, held, states, victim, retryLocks, beforeRetry = 1-victim, afterRetry = new[] { 0, 1 },
+             insufficientRolledBack = true };
+     }
+@@ -132,9 +176,9 @@
+         string scenario, int trial, int round, int count)
+     {
+-        int pairs = scenario == "disjoint" ? 8 : 4;
+-        await Fixture.Reset(db, pairs*2, count);
++        bool shared = scenario != "ordered";
++        int pairs = shared ? Clients : Clients/2;
++        await Fixture.Reset(db, shared ? Clients+1 : pairs*2, count);
+         var ids = Enumerable.Range(0, count).ToArray();
+-        var requests = ids.Select(i => Input(i, pairs, (i+round+trial)%2 != 0)).ToArray();
+-        if (scenario != "opposed") requests = requests.Select(x => x.Ordered()).ToArray();
++        var requests = ids.Select(i => Input(i, pairs, scenario == "hot-last", shared)).ToArray();
+         var ticks = new long[count];
+         var states = new string?[count];
+@@ -146,23 +190,9 @@
+             var input = requests[i];
+             states[i] = await Attempt(store, input);
+-            if (states[i] != null)
+-            {
+-                if (scenario != "opposed") throw new InvalidDataException("Unexpected canonical deadlock");
+-                var ordered = input.Ordered();
+-                // The survivor can still hold its first lock. Count every further
+-                // victim and bound retries even when the replacement attempt loses.
+-                while (true)
+-                {
+-                    var state = await Attempt(store, ordered, ++retries[i]);
+-                    if (state == null) break;
+-                    (retryErrors[i] ??= []).Add(state);
+-                    if (retries[i] >= 3) throw new InvalidDataException($"Deadlock retry limit {arm}/{round}/{i}");
+-                    await Task.Delay(retries[i]);
+-                }
+-            }
++            if (states[i] != null) throw new InvalidDataException("Unexpected lock cycle");
+             ticks[i] = Stopwatch.GetTimestamp()-start;
+         }
+
+-        // One adjacent pair of contenders per shared basket. No barrier inside timed transactions.
++        // Identical waves across cases. No retry or barrier inside timed transactions.
+         var wave = new Task[Clients];
+         long memory = GC.GetTotalAllocatedBytes(true), cpu = CpuClock.Now(), start = Stopwatch.GetTimestamp();
+@@ -174,5 +204,5 @@
+         long elapsed = Stopwatch.GetTimestamp()-start, cpuNs = CpuClock.Now()-cpu;
+         long allocated = GC.GetTotalAllocatedBytes(true)-memory;
+-        await Fixture.VerifyPairs(db, pairs, count, ids);
++        await Fixture.VerifyPairs(db, pairs, count, ids, shared: shared);
+         return new { arm, scenario, round, pairs, elapsed, cpuNs, allocated, ticks, states, retries, retryErrors,
+             first = requests.Select(x => x.First), second = requests.Select(x => x.Second), verified = count };
+@@ -206,5 +236,5 @@
+             foreach (var (arm, store) in stores) checks.Add(arm, await Check(db, store));
+             var samples = new List<object>();
+-            string[] scenarios = ["disjoint", "ordered", "opposed"];
++            string[] scenarios = ["ordered", "hot-first", "hot-last"];
+             var arms = stores.Keys.ToArray();
+             const int warmups = 2;

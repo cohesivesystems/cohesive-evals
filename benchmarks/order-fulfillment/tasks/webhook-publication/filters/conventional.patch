@@ -1,0 +1,49 @@
+--- a/src/Fulfillment.Application/Subscribers.cs
++++ b/src/Fulfillment.Application/Subscribers.cs
+@@ -3,7 +3,8 @@
+ namespace Fulfillment.Application;
+
+ // Provisioned at startup. A preference can only narrow the host's grant.
+-public sealed partial record Subscriber(string Id, Uri Url, string[] Granted, string[] Requested, int PayloadVersion = 1)
++public sealed partial record Subscriber(string Id, Uri Url, string[] Granted, string[] Requested, int PayloadVersion = 1,
++    string ShipmentFilter = "all")
+ {
+     string? keyId;
+     byte[]? secret;
+@@ -18,6 +19,13 @@
+
+     public bool Accepts(string topic) => Granted.Contains(topic) && Requested.Contains(topic);
+
++    public bool IncludesShipment(int remaining) => ShipmentFilter switch
++    {
++        "partial" => remaining > 0,
++        "final" => remaining == 0,
++        _ => true
++    };
++
+     public static Subscriber[] Load(IConfiguration configuration)
+     {
+         var subscribers = configuration["WEBHOOK_SUBSCRIPTIONS"] is { } json
+@@ -27,7 +35,8 @@
+                 ?? throw new InvalidOperationException("Missing shipment customer.")), ["shipment"], ["shipment"])];
+         var ids = new HashSet<string>(StringComparer.Ordinal);
+         foreach (var subscriber in subscribers)
+-            if (subscriber.PayloadVersion is not (1 or 2) ||
++            if (subscriber.ShipmentFilter is not ("all" or "partial" or "final") ||
++                subscriber.PayloadVersion is not (1 or 2) ||
+                 string.IsNullOrWhiteSpace(subscriber.Id) || !ids.Add(subscriber.Id) ||
+                 subscriber.Url.Scheme is not ("http" or "https") ||
+                 subscriber.Granted is null || subscriber.Requested is null)
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -200,7 +200,9 @@
+                 OrderCommand.Cancel => "draft-cancelled",
+                 _ => null
+             };
+-            if (topic is not null && subscribers.Where(s => s.Accepts(topic)).Select(s => s.Id).ToArray() is { Length: > 0 } pending)
++            if (topic is not null && subscribers
++                .Where(s => s.Accepts(topic) && (topic != "shipment" || s.IncludesShipment(next.Remaining)))
++                .Select(s => s.Id).ToArray() is { Length: > 0 } pending)
+             {
+                 await using var enqueue = new NpgsqlCommand(
+                     "INSERT INTO shipment_outbox(order_id,quantity,remaining,topic,pending) VALUES($1,$2,$3,$4,$5)", connection, transaction);

@@ -1,0 +1,13 @@
+SDK ae983f88e13c5ec8156bcda7856c5c50bc67d398, multi + control.patch, first trial
+No completed trial. Diagnostic stderr excerpt (local paths omitted).
+Unhandled exception. Cohesive.Processes.Execution.EphemeralProcessExecutionException: Ephemeral execution failed; inspect operation evidence before deciding whether any mutation can be retried.
+ ---> Npgsql.PostgresException (0x80004005): 40P01: deadlock detected
+
+DETAIL: Detail redacted as it may contain sensitive data. Specify 'Include Error Detail' in the connection string to include this information.
+   at Npgsql.Internal.NpgsqlConnector.ReadMessageLong(Boolean async, DataRowLoadingMode dataRowLoadingMode, Boolean readingNotifications, Boolean isReadingPrependedMessage)
+   at System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder`1.StateMachineBox`1.System.Threading.Tasks.Sources.IValueTaskSource<TResult>.GetResult(Int16 token)
+   at Npgsql.NpgsqlDataReader.NextResult(Boolean async, Boolean isConsuming, CancellationToken cancellationToken)
+   at Npgsql.NpgsqlDataReader.NextResult(Boolean async, Boolean isConsuming, CancellationToken cancellationToken)
+   at Npgsql.NpgsqlCommand.ExecuteReader(Boolean async, CommandBehavior behavior, CancellationToken cancellationToken)
+   at Npgsql.NpgsqlCommand.ExecuteReader(Boolean async, CommandBehavior behavior, CancellationToken cancellationToken)
+   at Cohesive.Adapters.Postgres.PostgresEntityRepository.LockLocalRow(NpgsqlTransaction transaction, String partition, String id, CancellationToken token)

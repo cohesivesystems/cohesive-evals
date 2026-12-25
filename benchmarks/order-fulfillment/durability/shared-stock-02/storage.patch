@@ -1,0 +1,60 @@
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -2,4 +2,5 @@
+ <PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.3fa9fad4]" />
+ <PackageReference Include="Cohesive.Adapters.AspNet" Version="[0.1.0-eval.b62428bd]" />
++<PackageReference Include="Cohesive.Storage" Version="[0.1.0-eval.storage.889c0c58]" />
+ <PackageReference Include="Cohesive" Version="[0.1.0-eval.f4783d41]" />
+ <PackageReference Include="Cohesive.Adapters.DurableTask" Version="[0.1.0-eval.54b97c78]" />
+--- a/src/Fulfillment.Application/packages.lock.json
++++ b/src/Fulfillment.Application/packages.lock.json
+@@ -62,4 +62,16 @@
+         "contentHash": "BkmGU1khJxntZhHSRxZIMZzztK52Qmhz7K9YnZI/D57xHC/RcA/3864Hq135UYIVfmVvIHCu7EfX3FiHQYq7TQ=="
+       },
++      "Cohesive.Storage": {
++        "type": "Direct",
++        "requested": "[0.1.0-eval.storage.889c0c58, 0.1.0-eval.storage.889c0c58]",
++        "resolved": "0.1.0-eval.storage.889c0c58",
++        "contentHash": "wg/O1yNQePD78S5DxHuGToFCYjogMQW3DKKk1RtoOsuFt2UMu6kVdiUPYuh94vK2hKy72dWZKIWd772snmTH9g==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Processes": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Relations": "0.1.0-eval.3fa9fad4",
++          "Cohesive.Transitions": "0.1.0-eval.3fa9fad4"
++        }
++      },
+       "Microsoft.DurableTask.Client.AzureManaged": {
+         "type": "Direct",
+@@ -319,15 +331,4 @@
+         }
+       },
+-      "Cohesive.Storage": {
+-        "type": "Transitive",
+-        "resolved": "0.1.0-eval.3fa9fad4",
+-        "contentHash": "PhIuHk08W/FPiX+hyThUb6cyyRrjfEfGmy6WG5XHImsUu0VDfaasxE0JM/eYqSfd4CJiCQyWs2EVZ0PaYTeikw==",
+-        "dependencies": {
+-          "Cohesive": "0.1.0-eval.3fa9fad4",
+-          "Cohesive.Processes": "0.1.0-eval.3fa9fad4",
+-          "Cohesive.Relations": "0.1.0-eval.3fa9fad4",
+-          "Cohesive.Transitions": "0.1.0-eval.3fa9fad4"
+-        }
+-      },
+       "Cohesive.Transitions": {
+         "type": "Transitive",
+--- a/tests/Fulfillment.TestHost/packages.lock.json
++++ b/tests/Fulfillment.TestHost/packages.lock.json
+@@ -288,6 +288,6 @@
+       "Cohesive.Storage": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.3fa9fad4",
+-        "contentHash": "PhIuHk08W/FPiX+hyThUb6cyyRrjfEfGmy6WG5XHImsUu0VDfaasxE0JM/eYqSfd4CJiCQyWs2EVZ0PaYTeikw==",
++        "resolved": "0.1.0-eval.storage.889c0c58",
++        "contentHash": "wg/O1yNQePD78S5DxHuGToFCYjogMQW3DKKk1RtoOsuFt2UMu6kVdiUPYuh94vK2hKy72dWZKIWd772snmTH9g==",
+         "dependencies": {
+           "Cohesive": "0.1.0-eval.3fa9fad4",
+@@ -592,4 +592,5 @@
+           "Cohesive.Adapters.Postgres.Services": "[0.1.0-eval.3fa9fad4, 0.1.0-eval.3fa9fad4]",
+           "Cohesive.Analyzers": "[0.1.0-eval.3fa9fad4, 0.1.0-eval.3fa9fad4]",
++          "Cohesive.Storage": "[0.1.0-eval.storage.889c0c58, 0.1.0-eval.storage.889c0c58]",
+           "Microsoft.DurableTask.Client.AzureManaged": "[1.25.0, 1.25.0]",
+           "Microsoft.DurableTask.Worker.AzureManaged": "[1.25.0, 1.25.0]",

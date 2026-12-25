@@ -1,0 +1,73 @@
+--- a/src/Cohesive.Processes/Execution/ProcessContinuationState.cs
++++ b/src/Cohesive.Processes/Execution/ProcessContinuationState.cs
+@@ -27,4 +27,19 @@
+ public sealed record ProcessTokenState
+ {
++    public static Action<ProcessTokenState, bool>? OnToken { get; set; }
++
++    ProcessTokenState(ProcessTokenState source)
++    {
++        Id = source.Id;
++        Node = source.Node;
++        Disposition = source.Disposition;
++        Step = source.Step;
++        Bindings = source.Bindings;
++        RequestObligations = source.RequestObligations;
++        ForkMembership = source.ForkMembership;
++        Failure = source.Failure;
++        OnToken?.Invoke(this, true);
++    }
++
+     [JsonConstructor]
+     internal ProcessTokenState(
+@@ -46,4 +61,5 @@
+         ForkMembership = forkMembership;
+         Failure = failure;
++        OnToken?.Invoke(this, false);
+     }
+
+--- a/src/Cohesive.Transitions/Execution/TransitionReferenceInterpreter.cs
++++ b/src/Cohesive.Transitions/Execution/TransitionReferenceInterpreter.cs
+@@ -69,4 +69,6 @@
+ public static class TransitionReferenceInterpreter
+ {
++    public static Action<TransitionExecutionEvidence, long>? OnEvidence { get; set; }
++
+     /// <summary>Decides one direct Transition activation from explicit finite evidence.</summary>
+     /// <param name="plan">Successfully compiled exact Transition plan.</param>
+@@ -1271,5 +1273,14 @@
+             Evidence());
+
+-        TransitionExecutionEvidence Evidence() => new(
++        long eventBytes;
++
++        TransitionExecutionEvidence Evidence()
++        {
++            var result = CreateEvidence();
++            OnEvidence?.Invoke(result, eventBytes);
++            return result;
++        }
++
++        TransitionExecutionEvidence CreateEvidence() => new(
+             plan.DefinitionReference,
+             activation.Id,
+@@ -1489,5 +1500,8 @@
+             ExecutionDefinitionReference? contract = null,
+             ExecutionNodeId? edge = null,
+-            string? detail = null) => trace.Add(new(
++            string? detail = null)
++        {
++            var start = GC.GetAllocatedBytesForCurrentThread();
++            var item = new TransitionTraceEvent(
+             trace.Count,
+             kind,
+@@ -1501,5 +1515,8 @@
+             contract,
+             edge,
+-            detail));
++            detail);
++            eventBytes += GC.GetAllocatedBytesForCurrentThread() - start;
++            trace.Add(item);
++        }
+
+         static TransitionRuntimeDecisionException Invalid(

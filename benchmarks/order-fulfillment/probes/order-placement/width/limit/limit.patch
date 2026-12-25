@@ -1,0 +1,70 @@
+--- a/Baskets.cs
++++ b/Baskets.cs
+@@ -39,4 +39,16 @@
+         object payload = width switch
+         {
++            13 => new Items13(header, lines[0], lines[1], lines[2], lines[3], lines[4], lines[5],
++                lines[6], lines[7], lines[8], lines[9], lines[10], lines[11],
++                lines[12]),
++            14 => new Items14(header, lines[0], lines[1], lines[2], lines[3], lines[4], lines[5],
++                lines[6], lines[7], lines[8], lines[9], lines[10], lines[11],
++                lines[12], lines[13]),
++            15 => new Items15(header, lines[0], lines[1], lines[2], lines[3], lines[4], lines[5],
++                lines[6], lines[7], lines[8], lines[9], lines[10], lines[11],
++                lines[12], lines[13], lines[14]),
++            16 => new Items16(header, lines[0], lines[1], lines[2], lines[3], lines[4], lines[5],
++                lines[6], lines[7], lines[8], lines[9], lines[10], lines[11],
++                lines[12], lines[13], lines[14], lines[15]),
+             2 => new Items2(header, lines[0], lines[1]),
+             5 => new Items5(header, lines[0], lines[1], lines[2], lines[3], lines[4]),
+@@ -64,4 +76,8 @@
+         "sdk" => width switch
+         {
++            13 => new AtomicStore<Items13>(db, new Place13(), width),
++            14 => new AtomicStore<Items14>(db, new Place14(), width),
++            15 => new AtomicStore<Items15>(db, new Place15(), width),
++            16 => new AtomicStore<Items16>(db, new Place16(), width),
+             2 => new AtomicStore<Items2>(db, new Place2(), width),
+             5 => new AtomicStore<Items5>(db, new Place5(), width),
+@@ -109,4 +125,13 @@
+         if (result.Decision.Disposition != ProcessActivationDisposition.Completed)
+         {
++            if (inspect && result.Decision.Disposition == ProcessActivationDisposition.Failed &&
++                ops.Count == 2 * width + 2 && ops.Values.Count(op => !op.IsSuccessful) == 1)
++            {
++                var failed = ops.Single(pair => !pair.Value.IsSuccessful);
++                if (failed.Value.Failure?.Code == "processes.atomic.conflict" &&
++                    executor.Plan.GetNode(failed.Key) is InvokeTransitionProcessNode node &&
++                    node.Transition == Enqueue.Reference)
++                    throw new OutboxConflict(ops.Count);
++            }
+             if (inspect && ops.Count == width &&
+                 ops.Values.Count(op => op.Failure?.Code == "processes.atomic.transitionRejected") == 1)
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -47,5 +47,5 @@
+ {
+     internal const int Clients = 8;
+-    static readonly int[] Widths = [2, 5, 6, 7, 8, 9, 10];
++    static readonly int[] Widths = [13, 14, 15, 16];
+     static readonly string[] Arms = ["sdk", "ef", "csharp"];
+
+@@ -117,4 +117,5 @@
+         await Fixture.Create(db);
+         var stores = new Dictionary<(string, int), BasketStore>();
++        var conflicts = new List<object>();
+         var checks = new List<object>();
+         var samples = new List<object>();
+@@ -126,4 +127,5 @@
+             {
+                 var store = stores[(arm, width)] = BasketStore.Create(db, arm, width);
++                conflicts.Add(await Fixture.CheckConflict(db, store, arm, width));
+                 foreach (bool reject in new[] { true, false })
+                 {
+@@ -160,5 +162,5 @@
+                 trial, count, rounds, warmups, clients = Clients, frequency = Stopwatch.Frequency,
+                 strategies = new { sdk = "Ordered", ef = "EF Core", csharp = "Npgsql" },
+-                checks, samples, profiles
++                conflicts, checks, samples, profiles
+             }));
+         }

@@ -1,0 +1,48 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -17,6 +17,6 @@
+ var stores = new Dictionary<string, IStore>
+ {
+-    ["sdk"] = new SdkStore(db, batch: true, fullTrace),
+-    ["serial"] = new SdkStore(db, batch: false, fullTrace),
++    ["sdk"] = new SdkStore(db, combineUpdate: true, fullTrace),
++    ["creates"] = new SdkStore(db, combineUpdate: false, fullTrace),
+     ["ef"] = new EfStore(db),
+     ["csharp"] = new ConventionalStore(db)
+@@ -35,8 +35,8 @@
+         var arms = ((round + trial + 4) % 4) switch
+         {
+-            0 => new[] { "sdk", "serial", "csharp", "ef" },
+-            1 => new[] { "serial", "ef", "sdk", "csharp" },
+-            2 => new[] { "ef", "csharp", "serial", "sdk" },
+-            _ => new[] { "csharp", "sdk", "ef", "serial" }
++            0 => new[] { "sdk", "creates", "csharp", "ef" },
++            1 => new[] { "creates", "ef", "sdk", "csharp" },
++            2 => new[] { "ef", "csharp", "creates", "sdk" },
++            _ => new[] { "csharp", "sdk", "ef", "creates" }
+         };
+         foreach (var arm in arms)
+@@ -156,5 +156,5 @@
+     {
+         trial, count, rounds, warmups, fullTrace, commands, frequency = Stopwatch.Frequency,
+-        strategies = new { sdk = "Batched", serial = "BindAtomic", csharp = "Npgsql", ef = "EF Core" },
++        strategies = new { sdk = "LockedUpdateAndCreations", creates = "IndependentCreations", csharp = "Npgsql", ef = "EF Core" },
+         checks = new[] { "missing", "invalid", "insufficient", "stale", "replay", "conflict", "rollback", "last-unit", "duplicate" },
+         samples
+--- a/SdkStore.cs
++++ b/SdkStore.cs
+@@ -85,5 +85,5 @@
+     readonly bool fullTrace;
+
+-    public SdkStore(NpgsqlDataSource db, bool batch, bool fullTrace)
++    public SdkStore(NpgsqlDataSource db, bool combineUpdate, bool fullTrace)
+     {
+         this.fullTrace = fullTrace;
+@@ -107,5 +107,6 @@
+         executor = EphemeralProcessExecutor.BindAtomic(storage.BindAtomic(model.Definition,
+             new("shop", "local"), model.Dependencies, (_, row) => ValueTask.FromResult(row.PartitionKey == "local"),
+-            batchIndependentCreations: batch));
++            writeMode: combineUpdate ? PostgresAtomicWriteMode.LockedUpdateAndCreations
++                : PostgresAtomicWriteMode.IndependentCreations));
+     }
+

@@ -1,0 +1,143 @@
+{
+  "conventional": {
+    "original": "c36becb6fc1d371844470a3ab14f87c279809cb9df79ec5e3727f03e32041101",
+    "application": "a3263ab49a51e5d45c3e36ab0bb9427b375cdd4f302b16dbe8221e3298e9c70d",
+    "control": {
+      "kind": "detected",
+      "status": 409,
+      "code": "OrderNotCancellable"
+    },
+    "attempts": [
+      {
+        "kind": "passed",
+        "p1": {
+          "kind": "passed",
+          "recovered": [
+            "North",
+            "South"
+          ],
+          "newOrders": [
+            "South",
+            "North",
+            "South"
+          ],
+          "commitments": {
+            "North": 3,
+            "South": 2
+          },
+          "attempts": {
+            "North": {
+              "GET": 2,
+              "POST": 1
+            },
+            "South": {
+              "GET": 3,
+              "POST": 2
+            }
+          },
+          "retainedReviews": 3
+        },
+        "lostReplies": [
+          "reserve",
+          "release"
+        ],
+        "kills": 2,
+        "races": {
+          "cancel": 8,
+          "reserve": 0
+        },
+        "releaseAttempts": {
+          "North": {
+            "GET": 6,
+            "POST": 1
+          },
+          "South": {
+            "GET": 5,
+            "POST": 1
+          }
+        },
+        "releases": {
+          "North": 1,
+          "South": 1
+        },
+        "retainedSubmitted": true,
+        "binarySku": true
+      }
+    ]
+  },
+  "alchemy": {
+    "original": "a80d237d095d6b46fba590c02006d9217418bef1b62162efa87d38335083a17a",
+    "application": "7d8d0dcf41456357b3894c3caa255ea1076699d9e02a240fdf2ae03c55f4516c",
+    "control": {
+      "kind": "detected",
+      "status": 409,
+      "code": "OrderNotCancellable"
+    },
+    "attempts": [
+      {
+        "kind": "behavioral",
+        "assertion": "release-unavailable",
+        "expected": "satisfied within five seconds",
+        "observed": [
+          [],
+          []
+        ]
+      },
+      {
+        "kind": "passed",
+        "p1": {
+          "kind": "passed",
+          "recovered": [
+            "North",
+            "South"
+          ],
+          "newOrders": [
+            "South",
+            "North",
+            "South"
+          ],
+          "commitments": {
+            "North": 3,
+            "South": 2
+          },
+          "attempts": {
+            "North": {
+              "GET": 2,
+              "POST": 1
+            },
+            "South": {
+              "GET": 4,
+              "POST": 2
+            }
+          },
+          "retainedReviews": 3
+        },
+        "lostReplies": [
+          "reserve",
+          "release"
+        ],
+        "kills": 2,
+        "races": {
+          "cancel": 3,
+          "reserve": 5
+        },
+        "releaseAttempts": {
+          "North": {
+            "GET": 12,
+            "POST": 6
+          },
+          "South": {
+            "GET": 5,
+            "POST": 1
+          }
+        },
+        "releases": {
+          "North": 6,
+          "South": 1
+        },
+        "retainedSubmitted": true,
+        "binarySku": true
+      }
+    ]
+  }
+}

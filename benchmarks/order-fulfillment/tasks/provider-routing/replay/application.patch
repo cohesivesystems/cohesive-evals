@@ -1,0 +1,30 @@
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -388,8 +388,6 @@
+         // The query is advisory. A retry may observe less stock after its own prior reservation;
+         // exact operation replay and the authoritative transition decide whether to mutate.
+         var reserved = await process.Transition(domain.InventoryTransitions.Reserve, input.Sku, new StockQuantity(input.Quantity));
+-        if (reserved.Outcome == StockOutcome.Released)
+-            return process.Unreachable<FulfillmentResult>();
+         if (reserved.Outcome != StockOutcome.Reserved)
+             return new FulfillmentResult(FulfillmentStatus.Rejected, reserved.FulfillmentOutcome);
+         var submitted = await process.Transition(domain.OrderTransitions.Submit, input.OrderId);
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -24,15 +24,7 @@
+ builder.Services.AddHostedService(p => p.GetRequiredService<WarehousePublication>());
+ builder.Services.AddSingleton<ReadReviews>(p => ReviewReader.Prepare(p.GetRequiredService<NpgsqlDataSource>()));
+ builder.Services.AddHostedService<ReviewService>();
+-builder.Services.AddSingleton<PartnerReservationStore>();
+-builder.Services.AddHttpClient("PartnerInventory", client =>
+-{
+-    client.BaseAddress = new Uri("http://127.0.0.1:8181");
+-    client.Timeout = TimeSpan.FromSeconds(1);
+-}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+-builder.Services.AddSingleton(p => new PartnerInventory().Reserve.BindIdempotentJson(
+-    p.GetRequiredService<IHttpClientFactory>().CreateClient("PartnerInventory"), "reservations", "reservations/by-key"));
+-builder.Services.AddHostedService<PartnerReservations>();
++PartnerReservations.Register(builder);
+ var app = builder.Build();
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
+ if (builder.Configuration["seed"] is { } seedFile)

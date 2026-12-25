@@ -1,0 +1,112 @@
+{
+  "patchSha256": "e022622a233af0708667c003f146b68b750fe1db7c70a72b5102f1e03ebbbb4f",
+  "dispatchSha256": "0097a0c26990676413b4452f5d67422f2f0b43a4ddc891eabc561351770371e5",
+  "compliance": "passed",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/FulfillOrder",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257925593520148480",
+              "name": "precheck",
+              "completed": true
+            },
+            {
+              "id": "257925593562091520",
+              "name": "reserve-stock",
+              "completed": true
+            },
+            {
+              "id": "257925593599840256",
+              "name": "submit-order",
+              "completed": true
+            },
+            {
+              "id": "257925593637588992",
+              "name": "create-reservation",
+              "completed": true
+            },
+            {
+              "id": "257925593666949120",
+              "name": "record-result",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/FulfillOrder",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257925601946505216",
+              "name": "precheck",
+              "completed": true
+            },
+            {
+              "id": "257925601984253952",
+              "name": "reserve-stock",
+              "completed": true
+            },
+            {
+              "id": "257925602017808384",
+              "name": "submit-order",
+              "completed": true
+            },
+            {
+              "id": "257925602051362816",
+              "name": "release-stock",
+              "completed": true
+            },
+            {
+              "id": "257925602068140032",
+              "name": "record-result",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

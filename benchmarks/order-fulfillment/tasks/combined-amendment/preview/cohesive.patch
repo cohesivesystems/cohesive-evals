@@ -1,0 +1,72 @@
+--- a/src/Fulfillment.Application/ActivityFixture.cs
++++ b/src/Fulfillment.Application/ActivityFixture.cs
+@@ -25,6 +25,7 @@
+             var pattern = (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText?.TrimStart('/');
+             if (pattern is null || !(pattern is "partners/{partner}/coverage" or "partner/submit-order" or "orders/{id}/origin"
+                 or "orders/{id}/warehouse" or "orders/{id}/warehouse/decisions/{revision:int}"
++                or "orders/{id}/warehouse/decisions/{revision:int}/preview"
+                 or "orders/{id}/delivery" or "orders/{id}/decisions/{revision:int}"
+                 or "partners/{source}/issues/{recordId}/{revision:long}"
+                 || pattern.EndsWith("/activity", StringComparison.Ordinal)
+--- a/src/Fulfillment.Application/Rescheduling.cs
++++ b/src/Fulfillment.Application/Rescheduling.cs
+@@ -1,3 +1,5 @@
++using System.Security.Claims;
++using Cohesive.Transitions.Execution;
+ using Cohesive.Adapters.Postgres;
+ using Cohesive.Api.Execution.Services;
+ using Cohesive.Model;
+@@ -44,8 +46,12 @@
+             .CreatesFrom(new("decision"), x => new SkippedField(x.Id, x.Partition, x.Requested, x.Retained, x.ProtectedBy))
+             .Return(true));
+
++    static Routing AssignmentOf(AcceptedOrder row) => new(row.Warehouse, row.WarehouseOwner);
++    static BlockedWarehouse Explain(SkippedField row) => new(row.Requested, row.Retained, row.ProtectedBy);
++
+     void MapDelivery(WebApplication app, PostgresPersistenceRegistration persistence)
+     {
++        var preview = OfflineTransition.Prepare(assign);
+         var orders = persistence.Repository(domain.Intake);
+         var decisions = persistence.Repository(domain.Decisions);
+         var reschedule = persistence.PrepareAtomic(RescheduleOrder, new("fulfillment", Partition),
+@@ -68,14 +74,38 @@
+         {
+             if (!http.User.HasClaim("origin", "console")) return Results.StatusCode(403);
+             var row = await orders.TryGetEntity(context, id, new(partitionKey: Partition));
+-            return row is null ? Results.NotFound() : Results.Ok(new Routing(row.Warehouse, row.WarehouseOwner));
++            return row is null ? Results.NotFound() : Results.Ok(AssignmentOf(row));
+         });
+         app.MapGet("/orders/{id}/warehouse/decisions/{revision:int}", async (string id, int revision, HttpContext http,
+             OperationContext context) =>
+         {
+             if (!http.User.HasClaim("origin", "console")) return Results.StatusCode(403);
+             var row = await decisions.TryGetEntity(context, WarehouseKey(id, revision), new(partitionKey: Partition));
+-            return row is null ? Results.NotFound() : Results.Ok(new BlockedWarehouse(row.Requested, row.Retained, row.ProtectedBy));
++            return row is null ? Results.NotFound() : Results.Ok(Explain(row));
++        });
++        app.MapGet("/orders/{id}/warehouse/decisions/{revision:int}/preview",
++            async (string id, int revision, ClaimsPrincipal user, OperationContext context) =>
++        {
++            if (!user.HasClaim("origin", "console")) return Results.StatusCode(403);
++            var skipped = await decisions.TryGetEntity(context, WarehouseKey(id, revision), new(partitionKey: Partition));
++            if (skipped is null) return Results.NotFound();
++            var order = await orders.TryGetEntity(context, id, new(partitionKey: Partition));
++            if (order is null) return Results.NotFound();
++
++            var edit = new WarehouseEdit(id, skipped.Requested, user.FindFirstValue(ClaimTypes.NameIdentifier)!);
++            var result = preview.Execute(order, edit, new("warehouse/preview"));
++            if (!result.IsAccepted || !result.Outcome) return Results.Conflict();
++
++            var before = AssignmentOf(order);
++            var after = AssignmentOf(result.State);
++            return Results.Ok(new
++            {
++                orderId = id, order.Partner, order.ExternalId,
++                decisionRevision = revision, currentRevision = order.Revision,
++                decision = Explain(skipped), before, after,
++                warehouseChanged = before.Warehouse != after.Warehouse,
++                ownerChanged = before.ProtectedBy != after.ProtectedBy
++            });
+         });
+         app.MapPost("/orders/{id}/delivery", async (string id, Reschedule input, OperationContext context) =>
+         {

@@ -1,0 +1,240 @@
+--- a/TwoLines.cs
++++ b/TwoLines.cs
+@@ -17,5 +17,5 @@
+ // Lines and event payload are independent of the physical lock order.
+-sealed record Basket(Request Header, Request Low, Request High, string First, string Second)
++sealed record Basket(Request Header, Request Low, Request High, Request First, Request Second)
+ {
+-    internal Basket Ordered() => this with { First = Low.Sku, Second = High.Sku };
++    internal Basket Ordered() => this with { First = Low, Second = High };
+ }
+@@ -25,5 +25,5 @@
+ {
+-    public static readonly Transition<Stock, Unit, bool> Take = Inventory.Transition<bool>(
+-        new("shop/take"), new("1"), t => t.Requires(s => s.Available > 0, _ => false)
+-            .Set(new("take"), s => s.Available, (s, _) => s.Available - 1)
++    public static readonly Transition<Stock, Request, bool> Take = Inventory.Transition<Request, bool>(
++        new("shop/take"), new("1"), t => t.Requires((s, line) => line.Quantity > 0 && s.Available >= line.Quantity, (_, _) => false)
++            .Set(new("take"), s => s.Available, (s, line) => s.Available - line.Quantity)
+             .Set(new("advance"), s => s.Revision, (s, _) => s.Revision + 1).Return(true));
+@@ -32,4 +32,4 @@
+     {
+-        var first = await process.Transition(Take, input.First);
+-        var second = await process.Transition(Take, input.Second);
++        var first = await process.Transition(Take, input.First.Sku, input.First);
++        var second = await process.Transition(Take, input.Second.Sku, input.Second);
+         await process.Transition(Submit, input.Header.Id, input.Header);
+@@ -79,3 +79,3 @@
+             // preflight also exercises an empty second row in a disjoint basket.
+-            int expected = OnLock != null || input.First == input.High.Sku ? 2 : 1;
++            int expected = OnLock != null || input.First.Sku == input.High.Sku ? 2 : 1;
+             if (ops.Count == expected && result.Evidence.InterruptedOperation == null &&
+@@ -119,4 +119,5 @@
+         await using var tx = await ctx.Database.BeginTransactionAsync();
+-        async Task<bool> Debit(string sku)
++        async Task<bool> Debit(Request line)
+         {
++            string sku = line.Sku;
+             var row = await ctx.Set<InventoryRow>()
+@@ -126,3 +127,3 @@
+             if (OnLock != null) await OnLock(sku);
+-            return row.TryDebit(new(input.Header.Id, sku, 1, row.Revision)) == Outcome.Placed;
++            return row.TryDebit(line with { Expected = row.Revision }) == Outcome.Placed;
+         }
+@@ -134,4 +135,4 @@
+         ctx.Add(order);
+-        ctx.Add(new Reservation(input.Low.Id, "local", input.Low.Sku, 1));
+-        ctx.Add(new Reservation(input.High.Id, "local", input.High.Sku, 1));
++        ctx.Add(new Reservation(input.Low.Id, "local", input.Low.Sku, input.Low.Quantity));
++        ctx.Add(new Reservation(input.High.Id, "local", input.High.Sku, input.High.Quantity));
+         ctx.Add(new PlacedEvent(header.Id, "local", header.Sku, header.Quantity, "OrderPlaced"));
+@@ -149,9 +150,11 @@
+         await using var tx = await connection.BeginTransactionAsync();
+-        async Task<bool> Debit(string sku)
++        async Task<bool> Debit(Request line)
+         {
++            string sku = line.Sku;
+             await using var cmd = new NpgsqlCommand("""
+-                UPDATE stock SET available=available-1, revision=revision+1, observation_version=observation_version+1
+-                WHERE tenant='local' AND id=$1 AND available>0
++                UPDATE stock SET available=available-$2, revision=revision+1, observation_version=observation_version+1
++                WHERE tenant='local' AND id=$1 AND $2>0 AND available>=$2
+                 """, connection, tx);
+             cmd.Parameters.AddWithValue(sku);
++            cmd.Parameters.AddWithValue(line.Quantity);
+             if (await cmd.ExecuteNonQueryAsync() != 1) return false;
+@@ -163,5 +166,5 @@
+         await using var create = new NpgsqlCommand("""
+-            WITH submitted AS (INSERT INTO orders VALUES ($1,'local',$2,2,'Submitted',0)),
+-            held AS (INSERT INTO reservations VALUES ($3,'local',$4,1,0), ($5,'local',$6,1,0))
+-            INSERT INTO outbox VALUES ($1,'local',$2,2,'OrderPlaced',0)
++            WITH submitted AS (INSERT INTO orders VALUES ($1,'local',$2,$7,'Submitted',0)),
++            held AS (INSERT INTO reservations VALUES ($3,'local',$4,$8,0), ($5,'local',$6,$9,0))
++            INSERT INTO outbox VALUES ($1,'local',$2,$7,'OrderPlaced',0)
+             """, connection, tx);
+@@ -173,2 +176,5 @@
+         create.Parameters.AddWithValue(input.High.Sku);
++        create.Parameters.AddWithValue(input.Header.Quantity);
++        create.Parameters.AddWithValue(input.Low.Quantity);
++        create.Parameters.AddWithValue(input.High.Quantity);
+         if (await create.ExecuteNonQueryAsync() != 1) throw new InvalidDataException("Missing event");
+--- a/RunPairs.cs
++++ b/RunPairs.cs
+@@ -8,5 +8,6 @@
+     // Derive expected rows from lane numbers, independently of the placement payloads.
+-    internal static Task VerifyPairs(NpgsqlDataSource db, int pairs, int stock, int[] ids, bool emptySecond = false, bool shared = false, int waves = 1, bool clustered = false)
++    internal static Task VerifyPairs(NpgsqlDataSource db, int pairs, int stock, int[] ids, bool emptySecond = false, bool shared = false, int waves = 1, int[]? sharedUnits = null)
+     {
+         var selected = string.Join(',', ids);
++        var units = string.Join(',', sharedUnits ?? Enumerable.Repeat(1, ids.Length).ToArray());
+         int stockRows = shared ? waves*(pairs+1) : 2*pairs;
+@@ -14,10 +15,10 @@
+             WITH requests AS (
+-                SELECT 'o'||i AS id,
++                SELECT 'o'||i AS id, qty,
+                     CASE WHEN {shared} THEN (i/8)*9 ELSE 2*((i%8)/{8/pairs}) END AS lo,
+                     CASE WHEN {shared} THEN (i/8)*9+i%8+1 ELSE 2*((i%8)/{8/pairs})+1 END AS hi
+-                FROM unnest(ARRAY[{selected}]::int[]) i
++                FROM unnest(ARRAY[{selected}]::int[], ARRAY[{units}]::int[]) AS chosen(i,qty)
+             ), headers AS (
+-                SELECT id, 'local' AS tenant, 'sku'||lo||'+sku'||hi AS sku, 2 AS quantity FROM requests
++                SELECT id, 'local' AS tenant, 'sku'||lo||'+sku'||hi AS sku, qty+1 AS quantity FROM requests
+             ), lines AS (
+-                SELECT id||'/'||j AS id, 'local' AS tenant, 'sku'||(CASE WHEN j=0 THEN lo ELSE hi END) AS sku, 1 AS quantity, 0 AS v
++                SELECT id||'/'||j AS id, 'local' AS tenant, 'sku'||(CASE WHEN j=0 THEN lo ELSE hi END) AS sku, CASE WHEN j=0 THEN qty ELSE 1 END AS quantity, 0 AS v
+                 FROM requests CROSS JOIN generate_series(0,1) j
+@@ -25,4 +26,3 @@
+                 SELECT 'sku'||n AS id, 'local' AS tenant,
+-                    CASE WHEN {clustered} AND n%9=0 THEN CASE WHEN n/9%8 < 4 THEN 8 ELSE 0 END
+-                         WHEN n=1 THEN {(emptySecond ? 0 : stock)} ELSE {stock} END-count(lines.id),
++                    CASE WHEN n=1 THEN {(emptySecond ? 0 : stock)} ELSE {stock} END-coalesce(sum(lines.quantity),0),
+                     count(lines.id), count(lines.id)
+@@ -42,10 +42,2 @@
+
+-    // Update the same rows in both cases, including the even four-unit control.
+-    internal static Task SeedShared(NpgsqlDataSource db, int groups, bool clustered) =>
+-        Execute(db, $"""
+-            UPDATE stock SET available=CASE WHEN NOT {clustered} THEN 4 WHEN (g/4)%2=0 THEN 8 ELSE 0 END
+-            FROM generate_series(0,{groups-1}) g
+-            WHERE tenant='local' AND id='sku'||(9*g)
+-            """);
+-
+     internal static Task EmptySecond(NpgsqlDataSource db) =>
+@@ -57,3 +49,3 @@
+     const int Clients = 8;
+-    static Basket Input(int i, int pairs, bool reverse, bool shared = false)
++    static Basket Input(int i, int pairs, bool reverse, bool shared = false, int units = 1)
+     {
+@@ -61,4 +53,6 @@
+         string id = $"o{i}", low = $"sku{k}", high = $"sku{(shared ? k+i%Clients+1 : k+1)}";
+-        return new(new(id, low + "+" + high, 2, 0), new(id + "/0", low, 1, 0),
+-            new(id + "/1", high, 1, 0), reverse ? high : low, reverse ? low : high);
++        var popular = new Request(id + "/0", low, units, 0);
++        var other = new Request(id + "/1", high, 1, 0);
++        return new(new(id, low + "+" + high, units + 1, 0), popular, other,
++            reverse ? other : popular, reverse ? popular : other);
+     }
+@@ -179,3 +173,11 @@
+         await Fixture.VerifyPairs(db, Clients, available, winners, shared: true);
+-        return new { privateLocks, winners, sharedLocks, canonical, held, states, victim, retryLocks, beforeRetry = 1-victim, afterRetry = new[] { 0, 1 },
++        // One unit remains. A three-unit rejection must leave it available for the next buyer.
++        await Fixture.Reset(db, Clients+1, 4);
++        var partial = new List<bool>();
++        foreach (var (id, units) in new[] { (0, 3), (1, 3), (2, 1) })
++            partial.Add(await store.Place(Input(id, Clients, true, shared: true, units: units), 0));
++        if (!partial.SequenceEqual(new[] { true, false, true }))
++            throw new InvalidDataException("Incorrect partial-stock acceptance");
++        await Fixture.VerifyPairs(db, Clients, 4, [0, 2], shared: true, sharedUnits: [3, 1]);
++        return new { partial, privateLocks, winners, sharedLocks, canonical, held, states, victim, retryLocks, beforeRetry = 1-victim, afterRetry = new[] { 0, 1 },
+             insufficientRolledBack = true };
+@@ -186,11 +188,10 @@
+     {
+-        bool continuous = scenario.StartsWith("flow-", StringComparison.Ordinal);
+-        bool clustered = scenario.EndsWith("-clustered", StringComparison.Ordinal);
+-        const int capacity = Clients / 2;
++        bool mixed = scenario.StartsWith("mixed-", StringComparison.Ordinal);
++        int capacity = scenario.EndsWith("-full", StringComparison.Ordinal) ? 16 : 8;
+         int groups = count / Clients;
+-        if (count % (8 * Clients) != 0) throw new InvalidDataException("Incomplete stock cycle");
+         await Fixture.Reset(db, groups * (Clients + 1), capacity);
+-        await Fixture.SeedShared(db, groups, clustered);
+         var ids = Enumerable.Range(0, count).ToArray();
+-        var requests = ids.Select(i => Input(i, Clients, true, shared: true)).ToArray();
++        // Every group demands 16 units. Rotate the size assigned to each buyer.
++        var requests = ids.Select(i => Input(i, Clients, true, shared: true,
++            units: mixed ? 1 + 2 * ((i + i / (Clients * Clients) + round + trial + 2) % 2) : 2)).ToArray();
+         var ticks = new long[count];
+@@ -207,8 +208,2 @@
+
+-        // One outstanding request per lane. Both schedules visit identical keys in lane order.
+-        async Task Lane(int lane)
+-        {
+-            for (int i = lane; i < count; i += Clients) await Place(i);
+-        }
+-
+         var buyers = new Task[Clients];
+@@ -216,14 +211,10 @@
+         start = Stopwatch.GetTimestamp();
+-        if (continuous)
+-        {
+-            for (int j = 0; j < Clients; ++j) buyers[j] = Lane(j);
++        for (int g = 0; g < groups; ++g)
++        {
++            for (int j = 0; j < Clients; ++j)
++            {
++                int lane = (j + g + trial + round + Clients) % Clients;
++                buyers[j] = Place(g * Clients + lane);
++            }
+             await Task.WhenAll(buyers);
+-        }
+-        else
+-        {
+-            for (int offset = 0; offset < count; offset += Clients)
+-            {
+-                for (int j = 0; j < Clients; ++j) buyers[j] = Place(offset + j);
+-                await Task.WhenAll(buyers);
+-            }
+         }
+@@ -231,11 +222,15 @@
+         long allocated = GC.GetTotalAllocatedBytes(true)-memory;
+-        var stock = Enumerable.Range(0, groups)
+-            .Select(g => clustered ? (g % 8 < 4 ? Clients : 0) : capacity).ToArray();
++        var winners = ids.Where(i => placed[i]).ToArray();
++        var quantities = requests.Select(x => x.Low.Quantity).ToArray();
+         for (int g = 0; g < groups; ++g)
+-            if (placed.AsSpan(g * Clients, Clients).Count(true) != stock[g])
+-                throw new InvalidDataException("Wrong number of winners for a shared SKU");
+-        var winners = ids.Where(i => placed[i]).ToArray();
+-        await Fixture.VerifyPairs(db, Clients, capacity, winners, shared: true, waves: groups, clustered: clustered);
+-        return new { arm, scenario, round, capacity, stock, starts, elapsed, cpuNs, allocated, ticks, placed,
+-            first = requests.Select(x => x.First), second = requests.Select(x => x.Second), verified = count };
++        {
++            var group = Enumerable.Range(g * Clients, Clients);
++            int left = capacity - group.Where(i => placed[i]).Sum(i => quantities[i]);
++            if (left < 0 || group.Any(i => !placed[i] && quantities[i] <= left))
++                throw new InvalidDataException("Oversold stock or rejected a basket that still fits");
++        }
++        await Fixture.VerifyPairs(db, Clients, capacity, winners, shared: true, waves: groups,
++            sharedUnits: winners.Select(i => quantities[i]).ToArray());
++        return new { arm, scenario, round, capacity, quantities, starts, elapsed, cpuNs, allocated, ticks, placed,
++            first = requests.Select(x => x.First.Sku), second = requests.Select(x => x.Second.Sku), verified = count };
+     }
+@@ -261,3 +256,2 @@
+             ["sdk"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.PipelinedPrimaryKeyWrites),
+-            ["batched"] = new SdkPair(db, Cohesive.Adapters.Postgres.PostgresAtomicWriteMode.PipelinedLockedUpdates),
+             ["ef"] = new EfPair(db), ["csharp"] = new RawPair(db)
+@@ -269,3 +263,3 @@
+             var samples = new List<object>();
+-            string[] scenarios = ["wave-even", "flow-even", "wave-clustered", "flow-clustered"];
++            string[] scenarios = ["uniform-full", "mixed-full", "uniform-limited", "mixed-limited"];
+             var arms = stores.Keys.ToArray();
+@@ -278,3 +272,3 @@
+                 {
+-                    var arm = arms[(round+4+trial+index+j)%arms.Length];
++                    var arm = arms[(round+3+trial+index+j)%arms.Length];
+                     var row = await Batch(db, stores[arm], arm, scenarios[index], trial, round, count);
+@@ -286,3 +280,3 @@
+                 trial, count, rounds, warmups, timeout, checks, frequency = Stopwatch.Frequency,
+-                strategies = new { sdk = "Ordered", batched = "Pipelined", ef = "EF Core", csharp = "Npgsql" }, samples
++                strategies = new { sdk = "Ordered", ef = "EF Core", csharp = "Npgsql" }, samples
+             }));
