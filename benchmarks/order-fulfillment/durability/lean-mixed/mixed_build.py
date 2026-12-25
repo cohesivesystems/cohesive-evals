@@ -1,9 +1,9 @@
 """Compile unmodified mixed fulfillment deployments and the SDK's live receipt probe."""
 import argparse
+from importlib import import_module
 import json
 from pathlib import Path
 import shutil
-import sys
 import tarfile
 from tempfile import TemporaryDirectory
 
@@ -11,8 +11,7 @@ from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.runtime import capture, run
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "lean-rust"))
-from prepare import PIN
+PIN = import_module("benchmarks.order-fulfillment.durability.lean-rust.prepare").PIN
 
 PROFILES = ("Mixed", "BySku", "ByScopeSku")
 REFERENCE = "BenchmarkDeployment"
@@ -20,6 +19,7 @@ REFERENCE = "BenchmarkDeployment"
 TRANSPORT = ("rust/examples/realization.py", "rust/examples/fulfillment/check.py",
              "lean/Tests/Live.py", "lean/Tests/Aggregates.py", "lean/Tests/Placement.py",
              "eng/materialization-harness/harness.sh")
+EXTRA_PATHS = tuple(name for name in TRANSPORT if name.startswith("eng/"))
 
 
 def hashes(folder):
@@ -45,7 +45,7 @@ def build(repo, folder):
     with TemporaryDirectory() as temp, (folder / "build.log").open("w") as log:
         root = Path(temp)
         archive = root / "sources.tar"
-        run("git", "-C", repo, "archive", "-o", archive, PIN, "lean", "rust", TRANSPORT[-1])
+        run("git", "-C", repo, "archive", "-o", archive, PIN, "lean", "rust", *EXTRA_PATHS)
         with tarfile.open(archive) as files:
             files.extractall(root, filter="data")
         for name in TRANSPORT:

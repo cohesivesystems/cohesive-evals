@@ -1,23 +1,39 @@
 """Run the shared release grader across a real host replacement and a second migration."""
 from contextlib import contextmanager
 from dataclasses import asdict
+from importlib import import_module
+from pathlib import Path
 import json
 import subprocess
 import sys
 
 from cohesive_evals.evidence import dump, sha
 from cohesive_evals.runtime import wait
-from release import CASE, HERE, prepare
-import qualify
+from cohesive_evals.oracles import protocol, release as release_oracle
 
-DRIVER = CASE / "full-stack/driver"
-sys.path.insert(0, str(DRIVER))
-sys.path.insert(0, str(CASE / "full-stack"))
-import grade_release
-import release_oracle
-from checkpoint.lifecycle_checks import Mismatch, before_restart, expect, shipping, state
-
+qualify = import_module("benchmarks.order-fulfillment.durability.lean-rust.qualify")
+prepare = import_module("benchmarks.order-fulfillment.durability.lean-rust.prepare")
+checkpoint = import_module("benchmarks.order-fulfillment.tasks.checkpoint.lean-rust.check")
+contract = import_module("benchmarks.order-fulfillment.tasks.checkpoint.lifecycle_checks")
+expect, shipping, state = contract.expect, contract.shipping, contract.state
+HERE = Path(__file__).resolve().parent
+DRIVER = HERE.parents[1] / "driver"
 MIGRATION = HERE / "migrate.sql"
+
+# The standalone grade_release script imports its local author_database module.
+_search = sys.path.copy()
+try:
+    sys.path.insert(0, str(DRIVER))
+    grade_release = import_module("benchmarks.order-fulfillment.tasks.driver.grade_release")
+finally:
+    sys.path[:] = _search
+
+
+def inputs(*additional):
+    """Pin the HTTP driver and its actual transition and exploration oracles."""
+    return checkpoint.inputs(
+        Path(__file__), Path(grade_release.__file__), Path(release_oracle.__file__),
+        Path(protocol.__file__), checkpoint.HERE / "evidence/shipping.json", *additional)
 
 
 def migrate(case, rejection=None):
@@ -29,7 +45,7 @@ def migrate(case, rejection=None):
     if rejection is None:
         result.check_returncode()
     elif not result.returncode or rejection not in result.stderr:
-        raise Mismatch("migration refusal", rejection, result.stderr)
+        raise contract.Mismatch("migration refusal", rejection, result.stderr)
 
 
 def snapshot(case):
@@ -49,12 +65,6 @@ def reject_wrong_host(case, build, checks):
            "database deployment mismatch" in result.stderr, True, checks)
 
 
-def request(api, operation="shipping", quantity=None, key="legacy"):
-    """Adapt the shared commands to the host's ephemeral loopback port."""
-    return api.request("GET" if operation == "shipping" else "POST", f"/orders/{key}/{operation}",
-                       None if quantity is None else {"quantity": quantity})
-
-
 def carried(case, new):
     """Migrate a held order alongside a completed fulfillment with its original receipt."""
     checks = []
@@ -64,7 +74,7 @@ def carried(case, new):
                    inventory=[dict(sku="stock", available=5)], reservations=[]))
     api = case.launch()
     intent, receipt = api.fulfill("prior", "booked", "stock", 2, "ReservedAndSubmitted")
-    before_restart(api, checks)
+    contract.before_restart(api, checks)
     expect("old restart", shipping(case.restart()), (200, state(3, True)), checks)
     case.kill()
     reject_wrong_host(case, new, checks)
@@ -109,7 +119,7 @@ def carried(case, new):
                (409, dict(code="RequestIdentityConflict")), checks)
         expect("no second debit", api.request("GET", "/inventory/stock"),
                (200, dict(sku="stock", available=3)), checks)
-        yield lambda *args: request(api, *args)
+        yield lambda *args: shipping(api, *args)
         case.kill()
 
     result = grade_release.exercise_host(open_host)
@@ -152,10 +162,10 @@ def explore(case):
     for index, (prefix, before, command, qty, expected, after) in enumerate(edges):
         key = orders[index]["id"]
         for verb, amount in (("hold", None), *prefix):
-            expect("reach " + key, request(api, verb, amount, key)[0], 200, [])
-        expect("before " + key, request(api, key=key), (200, dict(id=key, **asdict(before))), [])
-        status, body = request(api, command, qty, key)
-        actual = request(api, key=key)
+            expect("reach " + key, shipping(api, verb, amount, key)[0], 200, [])
+        expect("before " + key, shipping(api, key=key), (200, dict(id=key, **asdict(before))), [])
+        status, body = shipping(api, command, qty, key)
+        actual = shipping(api, key=key)
         records.append(dict(order=key, command=command, quantity=qty, status=status, state=actual))
         expect("decision " + key, status, expected, [])
         view = dict(id=key, **asdict(after))
@@ -168,25 +178,43 @@ def explore(case):
 
 
 def refuse_drift(case):
-    """Reject unknown deployments and mixed row shapes without publishing any changes."""
+    """Reject changed pins, physical routes and mixed order shapes without backfill."""
     case.seed(qualify.oracle.recovery_seed(False))
+    api = case.launch()
+    api.fulfill("prior", "a", "stock", 2, "ReservedAndSubmitted")
+    case.kill()
     checks = []
+
+    def refuse(reason, label):
+        """Verify the exact migration error and absence of all database changes."""
+        prior = snapshot(case)
+        migrate(case, "release.upgrade." + reason)
+        expect(label + " rollback", snapshot(case), prior, checks)
+
     case.sql("UPDATE cohesive.deployment SET pin = jsonb_set(pin, '{capacity}', '999')")
-    prior = snapshot(case)
-    migrate(case, "release.upgrade.unexpectedDeployment")
-    expect("wrong deployment rollback", snapshot(case), prior, checks)
-    case.sql("""UPDATE cohesive.deployment SET pin = jsonb_set(pin, '{capacity}', '1000');
-        UPDATE cohesive.entities SET route = ARRAY['wrong']
+    refuse("unexpectedDeployment", "wrong deployment")
+    case.sql("UPDATE cohesive.deployment SET pin = jsonb_set(pin, '{capacity}', '1000')")
+
+    def routes(phase):
+        """Corrupt one placement at a time and restore the independently expected route."""
+        clean = snapshot(case)
+        for root, invalid, valid in (
+            ("order", "ARRAY['wrong']", "ARRAY['local']"),
+            ("inventory", "ARRAY['wrong', key]", "ARRAY[key]"),
+            ("reservation", "ARRAY['local', 'line', key]", "ARRAY['line', 'local', key]"),
+        ):
+            case.sql(f"UPDATE cohesive.entities SET route={invalid} WHERE root='example/{root}'")
+            refuse("unexpectedRoute", phase + " " + root + " route")
+            case.sql(f"UPDATE cohesive.entities SET route={valid} WHERE root='example/{root}'")
+            expect(phase + " " + root + " restored", snapshot(case), clean, checks)
+
+    routes("prior")
+    case.sql("""UPDATE cohesive.entities SET body = body || '{"released":1}'::jsonb
         WHERE root='example/order' AND key='c'""")
-    prior = snapshot(case)
-    migrate(case, "release.upgrade.unexpectedOrder")
-    expect("wrong route rollback", snapshot(case), prior, checks)
-    case.sql("""UPDATE cohesive.entities SET route = ARRAY['local'],
-        body = body || '{"released":1}'::jsonb
-        WHERE root='example/order' AND key='c'""")
-    prior = snapshot(case)
-    migrate(case, "release.upgrade.unexpectedOrder")
-    expect("mixed order rollback", snapshot(case), prior, checks)
+    refuse("unexpectedOrder", "mixed order")
+    case.sql("UPDATE cohesive.entities SET body = body - 'released' WHERE root='example/order' AND key='c'")
+    migrate(case)
+    routes("retry")
     return checks
 
 
@@ -217,6 +245,6 @@ def fresh(case, packing, routes):
     expect("clear", shipping(api, "release"), (200, state(3, False, 0)), checks)
     status, created = api.request("POST", "/orders")
     expect("create", status, 201, checks)
-    expect("draft", request(api, key=created["id"]),
+    expect("draft", shipping(api, key=created["id"]),
            (200, dict(id=created["id"], status="Draft", held=False, remaining=1, released=0)), checks)
     return dict(routes=results, checks=checks)

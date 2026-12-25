@@ -18,9 +18,9 @@ Hold and release supply opposite values to one typed command. Ship and
 release-quantity take their input from JSON. On success the declared query
 projects the committed snapshot. The Rust host needs no shipping paths,
 quantity DTO, outcome suffix tests or hand-built order responses. The
-[builder](../../../durability/lean-rust/prepare.py) checks that the Rust
-entry point stays byte-identical. The application still extends the Rust
-seed loader and supplies an offline command driver.
+[builder](../../../durability/lean-rust/prepare.py) checks the entire pinned
+fulfillment host directory. Only the contents of `seed.rs` may change.
+The application also supplies an offline command driver outside that directory.
 
 ## What is qualified
 
@@ -53,8 +53,8 @@ For an independent run, choose fresh build and run directories.
 
 ```sh
 export PYTHONPATH="$PWD" CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
-case_dir=cross-layer/order-fulfillment
-api=$case_dir/full-stack/partial-release/lean-http
+case_dir=benchmarks/order-fulfillment
+api=$case_dir/tasks/partial-release/lean-http
 build=$case_dir/artifacts/http-final
 run=$case_dir/artifacts/http-verified
 python3.13 -B "$api/../lean-rust/release.py" /path/to/cohesive "$build"

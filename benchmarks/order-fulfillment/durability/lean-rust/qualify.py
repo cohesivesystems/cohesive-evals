@@ -2,7 +2,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
-import importlib.util
+from importlib import import_module
 import json
 from pathlib import Path
 import re
@@ -11,15 +11,21 @@ import sys
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture, host, run, wait
-from prepare import HERE, MODEL, verify
 
-ROOT = HERE.parent
-sys.path.insert(0, str(ROOT))
-spec = importlib.util.spec_from_file_location("recovery_verifier", ROOT / "verify.py")
-oracle = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(oracle)
-import invariants
-from pilot import capacity
+prepare = import_module("benchmarks.order-fulfillment.durability.lean-rust.prepare")
+capacity = import_module("benchmarks.order-fulfillment.durability.pilot.capacity")
+ROOT = prepare.HERE.parent
+REPO = ROOT.parents[2]
+
+# The original recovery driver loads its standalone build and verification scripts.
+# Do not export those search paths to the checkpoint and mixed-store callers.
+_search = sys.path.copy()
+try:
+    sys.path.insert(0, str(ROOT))
+    oracle = import_module("benchmarks.order-fulfillment.durability.verify")
+    invariants = import_module("benchmarks.order-fulfillment.verification.invariants")
+finally:
+    sys.path[:] = _search
 
 suite = oracle.suite
 DEADLINE = "Deadline exceeded: recovery completion"
@@ -37,10 +43,11 @@ MUTATIONS = {
 class Scenario(ExitStack):
     """Own a fresh database and successive launches of exactly one active host."""
 
-    def __init__(self, db, build, name):
-        """Assign an internal scenario name and isolated evidence directory."""
+    def __init__(self, db, build, name, *, model=prepare.MODEL):
+        """Select a model relative to the active build, including after an upgrade."""
         super().__init__()
         self.db, self.build = db, build
+        self.model = model
         self.database = "case_" + name.replace("-", "_")
         self.folder = db.output / name
         self.marker = self.folder / "barrier"
@@ -57,15 +64,21 @@ class Scenario(ExitStack):
         """Read one consistent JSON business snapshot without changing application data."""
         return json.loads(self.sql(f"BEGIN READ ONLY; {query}; COMMIT;"))
 
-    def seed(self, seed):
-        """Use only the production setup command, once per database."""
+    def command(self, variant="production"):
+        """Resolve both files together so a host swap cannot keep the old model."""
+        return [self.build / variant, self.build / self.model]
+
+    def seed(self, seed, *, extra_env=None):
+        """Set up one database, retaining provider bindings for later launches."""
         self.folder.mkdir()
         self.sql(f"CREATE DATABASE {self.database}", "postgres")
         self.env = dict(COHESIVE_ADDR="127.0.0.1:0", COHESIVE_POSTGRES_URL=(
             f"postgres://postgres:fixture-only@127.0.0.1:{self.db.port}/{self.database}?sslmode=disable"))
+        if extra_env:
+            self.env.update(extra_env)
         seed_file = self.folder / "seed.json"
         dump(seed_file, seed)
-        run(self.build / "production", self.build / MODEL, "--seed", seed_file,
+        run(*self.command(), "--seed", seed_file,
             env=dict(self.env, FULFILLMENT_SETUP="1"))
 
     def launch(self, point="none"):
@@ -80,8 +93,7 @@ class Scenario(ExitStack):
             env.update(EVAL_MUTANT=self.mutation)
         log = self.folder / "host.log"
         offset = log.stat().st_size if log.exists() else 0
-        self.process = self.enter_context(host(
-            [self.build / binary, self.build / MODEL], self.folder, self.folder, env))
+        self.process = self.enter_context(host(self.command(binary), self.folder, self.folder, env))
 
         def listening():
             """Ignore addresses from previous launches in this log."""
@@ -239,16 +251,16 @@ class Scenario(ExitStack):
         return dict(identities=count, retainedAtCapacity=True, emptyOverflow=True)
 
 
-def verifier_inputs():
+def verifier_inputs(*additional):
     """Bind the oracle, model checks, transport and public baselines to the evidence."""
     paths = [Path(__file__), ROOT / "verify.py", Path(invariants.__file__),
              Path(suite.__file__), Path(capacity.__file__)]
     paths.extend(ROOT / "pilot" / name / "evidence/observations.json"
                  for name in ("conventional", "cohesive"))
-    repo = ROOT.parents[2]
-    paths.extend(repo / "cohesive_evals" / (name + ".py")
-                 for name in ("http_client", "postgres", "runtime", "evidence"))
-    return {str(path.relative_to(repo)): sha(path) for path in paths}
+    paths.extend(REPO / "cohesive_evals" / (name + ".py")
+                 for name in ("http_client", "postgres", "runtime", "evidence",
+                              "oracles/queries", "oracles/protocol", "oracles/decisions"))
+    return {str(path.resolve().relative_to(REPO)): sha(path) for path in (*paths, *additional)}
 
 
 def qualify(build, output, fixture=None):
@@ -256,7 +268,7 @@ def qualify(build, output, fixture=None):
     if not __debug__:
         raise RuntimeError("The reference assertions require an unoptimized Python interpreter")
     with verification_run(output, "lean-recovery", capacity.RequirementFailure) as db:
-        manifest = verify(build, fixture)
+        manifest = prepare.verify(build, fixture)
         inputs = verifier_inputs()
         cases = []
         try:
@@ -288,7 +300,7 @@ def qualify(build, output, fixture=None):
             raise
         except AssertionError as error:
             raise capacity.RequirementFailure(db.condition, str(error)) from error
-        if manifest != verify(build, fixture) or inputs != verifier_inputs():
+        if manifest != prepare.verify(build, fixture) or inputs != verifier_inputs():
             raise ValueError("Build changed during qualification")
         db.report(dict(build=manifest, verifier=inputs, recovery=cases, mutations=mutations,
                        regression=regression, capacity=admissions))

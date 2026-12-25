@@ -1,28 +1,26 @@
 """Replay the public shipping and recovery suites on one freshly deployed Lean HTTP API."""
 import argparse
 from contextlib import contextmanager
+from importlib import import_module
 from pathlib import Path
-import runpy
 import sys
 
 from cohesive_evals.evidence import read_json, sha
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import run
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lean-rust"))
-import release as fixture
-from release import lifecycle, prepare
-import qualify
-import check as checkpoint
-import upgrade
-from checkpoint.lifecycle_checks import Mismatch, expect, lifecycle_routes
+fixture = import_module("benchmarks.order-fulfillment.tasks.partial-release.lean-rust.release")
+upgrade = import_module("benchmarks.order-fulfillment.tasks.partial-release.lean-rust.upgrade")
+checkpoint = import_module("benchmarks.order-fulfillment.tasks.checkpoint.lean-rust.check")
+contract = import_module("benchmarks.order-fulfillment.tasks.checkpoint.lifecycle_checks")
+prepare = import_module("benchmarks.order-fulfillment.durability.lean-rust.prepare")
+qualify = import_module("benchmarks.order-fulfillment.durability.lean-rust.qualify")
+expect = contract.expect
 
 
 def inputs():
-    """Record independent graders and the adapter used to drive them."""
-    paths = [Path(__file__).resolve(), lifecycle.HERE / "evidence/shipping.json", upgrade.HERE / "upgrade.py", upgrade.DRIVER / "grade_release.py",
-             upgrade.DRIVER / "release_oracle.py"]
-    return checkpoint.inputs() | {str(p.relative_to(lifecycle.CASE)): sha(p) for p in paths}
+    """Bind the fresh HTTP adapter to the same live release oracles as migration."""
+    return upgrade.inputs(Path(__file__))
 
 
 def restart(case):
@@ -31,7 +29,7 @@ def restart(case):
                    inventory=[], reservations=[]))
     api = case.launch()
     checks = []
-    expect("initial hold", upgrade.request(api, "hold")[0], 200, checks)
+    expect("initial hold", contract.shipping(api, "hold")[0], 200, checks)
     # Rejected bindings must not dispatch or publish a receipt. A domain
     # rejection consumes an occurrence and returns its declared status and code.
 
@@ -47,7 +45,7 @@ def restart(case):
     expect("type mismatch", status, 422, checks)
     expect("field", [issue["path"] for issue in issues["errors"]], ["/quantity"], checks)
     expect("no invalid receipts", count(), before, checks)
-    expect("guard", upgrade.request(api, "ship", 0),
+    expect("guard", contract.shipping(api, "ship", 0),
            (400, dict(code="orders.ship.InvalidQuantity", status=400)), checks)
     expect("guard receipt", count(), before + 1, checks)
     case.kill()
@@ -56,7 +54,7 @@ def restart(case):
     def open_host():
         """Give each phase a fresh process over the original store."""
         active = case.launch()
-        yield lambda *args: upgrade.request(active, *args)
+        yield lambda *args: contract.shipping(active, *args)
         case.kill()
 
     report = upgrade.grade_release.exercise_host(open_host)
@@ -68,18 +66,18 @@ def verify_http(build, folder):
     """Require the previous offline results and live HTTP behavior in separate fresh stores."""
     if not __debug__:
         raise RuntimeError("The reference assertions require an unoptimized Python interpreter")
-    with verification_run(folder, "lean-http", Mismatch) as db:
+    with verification_run(folder, "lean-http", contract.Mismatch) as db:
         manifest = prepare.verify(build, fixture)
         sources = inputs()
         db.condition = "offline"
-        run(sys.executable, "-B", lifecycle.HERE / "traces.py", build, folder)
+        run(sys.executable, "-B", checkpoint.HERE / "traces.py", build, folder)
         offline = read_json(folder / "comparisons.json")
-        baseline = lifecycle.HERE / "evidence/shipping.json"
+        baseline = checkpoint.HERE / "evidence/shipping.json"
         expect("retained offline results", offline, read_json(baseline)["conditions"]["offline"], [])
         results = dict(offline=offline, baseline=sha(baseline))
         for name, test in (
             ("fresh", lambda case: upgrade.fresh(
-                case, runpy.run_path(str(checkpoint.PACKING)), lifecycle_routes)),
+                case, checkpoint.packing_checks(), contract.lifecycle_routes)),
             ("restart", restart),
             ("bounded", upgrade.explore),
         ):

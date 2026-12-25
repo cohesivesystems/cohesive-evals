@@ -1,33 +1,51 @@
 """Grade a single committed Lean mixed-store profile on disposable loopback databases."""
 import argparse
-from contextlib import contextmanager
+from importlib import import_module, util
 import json
 from pathlib import Path
-import re
 import subprocess
 import sys
 
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.postgres import verification_run
-from cohesive_evals.runtime import capture, host, run, wait
+from cohesive_evals.runtime import capture
 from mixed_build import HERE, PROFILES, REFERENCE, verify
-import qualify
-from qualify import capacity, invariants, suite
-from pilot.capacity import expect
+
+qualify = import_module("benchmarks.order-fulfillment.durability.lean-rust.qualify")
+capacity = qualify.capacity
+expect = capacity.expect
+invariants = qualify.invariants
+suite = qualify.suite
 
 IMAGE = "mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-EN20260810"
 DIGEST = "sha256:6ce44ed4ac69cf69a6cb7982d0536cfaa22696172168fc9fe9a722a189d38f99"
 INVENTORY = "example/inventory"
 BASE = HERE.parent / "lean-rust"
-FACTS = HERE.parents[1] / "full-stack/checkpoint/lean-rust/evidence/invariants.json"
+FACTS = HERE.parents[1] / "tasks/checkpoint/lean-rust/evidence/invariants.json"
 
 
-def inputs():
-    """Include the independent model, the paired observations and the PostgreSQL control."""
-    return qualify.verifier_inputs() | {
-        str(path.relative_to(HERE.parents[3])): sha(path) for path in (
-            Path(__file__).resolve(), BASE / "report.json", BASE / "prepare.py", FACTS)
-    }
+def inputs(*additional):
+    """Pin the independent model, paired observations and PostgreSQL control."""
+    return qualify.verifier_inputs(
+        Path(__file__), BASE / "report.json", BASE / "prepare.py", FACTS, *additional)
+
+
+def transport(build):
+    """Load only this verified build's gateway and isolate its standalone SDK imports."""
+    spec = util.spec_from_file_location("realization", build / "rust/examples/realization.py")
+    sdk = util.module_from_spec(spec)
+    # The pinned script imports its sibling check.py and Lean test helpers by bare name.
+    search = sys.path.copy()
+    helpers = ("check", "Live", "Aggregates", "Placement")
+    prior = {name: sys.modules.pop(name) for name in helpers if name in sys.modules}
+    try:
+        spec.loader.exec_module(sdk)
+    finally:
+        sys.path[:] = search
+        for name in helpers:
+            sys.modules.pop(name, None)
+        sys.modules.update(prior)
+    return sdk
 
 
 def routes(profile, keys):
@@ -65,9 +83,8 @@ def documents(gateway, layout):
     return docs
 
 
-def facts(case, gateway, layout, seed):
+def facts(result, gateway, layout, seed):
     """Use separate observations after completion. PostgreSQL must have no stock rows."""
-    result = case.facts(seed)
     expect(result["inventory"], [], "inventory leaked to PostgreSQL")
     docs = documents(gateway, layout)
     result["inventory"] = sorted(
@@ -93,18 +110,6 @@ def ownership(case, profile):
     expect(actual["inventoryReceipts"], 0, "PostgreSQL stock receipts")
     expect(actual["localReceipts"] > 0, True, "missing PostgreSQL receipts")
     return actual
-
-
-@contextmanager
-def serving(command, case, env):
-    """Run the unmodified host with bounded readiness and an isolated log."""
-    with host(command, case.folder, case.folder, env) as process:
-        def listening():
-            """Return the loopback address once the admitted deployment opens."""
-            log = (case.folder / "host.log").read_text()
-            return re.search(r"^listening (http://127\.0\.0\.1:\d+)$", log, re.M)
-
-        yield wait(process, listening, "mixed host readiness").group(1)
 
 
 def inspect(command, env, reason=None):
@@ -156,7 +161,7 @@ def faults(build, gateway, layout, initial, command, env):
                     if mode == "sibling":
                         document = sibling
                     if mode == "changed" and reads == 2:
-                        document["_etag"] += "-changed"
+                        return 200, dict(etag=document["_etag"] + "-changed", value=document["value"])
                 return 200, dict(etag=document["_etag"], value=document["value"])
 
             gateway.fault = intercept
@@ -204,54 +209,49 @@ def exercise(db, build, sdk, profile, phase, artifact):
     keys = [row["sku"] for row in seed["inventory"]]
     layout = routes(profile, keys)
     db.condition = phase + " setup"
-    with qualify.Scenario(db, build, phase) as case, sdk.emulator() as port:
-        gateway = sdk.Gateway(port)
-        case.folder.mkdir()
-        case.sql(f"CREATE DATABASE {case.database}", "postgres")
-        command = [build / "production", artifact]
-        with sdk.serve(gateway) as inventory:
-            env = dict(COHESIVE_ADDR="127.0.0.1:0", COHESIVE_INVENTORY_PORT=inventory,
-                       COHESIVE_POSTGRES_URL=(
-                           f"postgres://postgres:fixture-only@127.0.0.1:{db.port}/{case.database}?sslmode=disable"))
-            seed_file = case.folder / "seed.json"
-            dump(seed_file, seed)
+    with qualify.Scenario(db, build, phase, model=artifact.name) as case:
+        gateway = sdk.Gateway(case.enter_context(sdk.emulator()))
+        inventory = case.enter_context(sdk.serve(gateway))
+        case.seed(seed, extra_env={"COHESIVE_INVENTORY_PORT": inventory})
+        command = case.command()
+        if phase == "public":
+            missing = case.env.copy()
+            del missing["COHESIVE_INVENTORY_PORT"]
+            inspect(command, missing, "missing Cosmos connection")
+        db.condition = phase + " placement"
+        initial = documents(gateway, layout)
+        if profile != "Mixed":
+            expect(gateway.read("local", "directory")["value"]["keys"], keys, "seed directory")
+        live = inspect(command, case.env)
+        remote, = live["secondary"]
+        expect((remote["subject"], remote["resource"]), (INVENTORY, "inventory"), "secondary")
+        expect(bool(remote["rule"]["assumptions"]), True, "provider assumptions")
+        expect("retainedReceipts" in remote["rule"]["features"], True, "receipt retention")
+        expect(live["deployment"]["witnesses"], read_json(artifact)["model"]["witnesses"], "witnesses")
+        db.condition = phase
+        client = case.launch()
+        try:
             if phase == "public":
-                missing = env.copy()
-                del missing["COHESIVE_INVENTORY_PORT"]
-                inspect(command, missing, "missing Cosmos connection")
-            run(*command, "--seed", seed_file, env=dict(env, FULFILLMENT_SETUP="1"))
-            db.condition = phase + " placement"
-            initial = documents(gateway, layout)
-            if profile != "Mixed":
-                expect(gateway.read("local", "directory")["value"]["keys"], keys, "seed directory")
-            live = inspect(command, env)
-            remote, = live["secondary"]
-            expect((remote["subject"], remote["resource"]), (INVENTORY, "inventory"), "secondary")
-            expect(bool(remote["rule"]["assumptions"]), True, "provider assumptions")
-            expect("retainedReceipts" in remote["rule"]["features"], True, "receipt retention")
-            expect(live["deployment"]["witnesses"], read_json(artifact)["model"]["witnesses"], "witnesses")
-            db.condition = phase
-            with serving(command, case, env) as url:
-                try:
-                    if phase == "public":
-                        result = public(case, url, layout, gateway)
-                    else:
-                        traces = invariants.exercise(suite.Client, url,
-                            lambda seed: facts(case, gateway, layout, seed), case.folder)
-                        dump(case.folder / "invariants.json", traces)
-                        expect(traces, read_json(FACTS), "PostgreSQL settled facts")
-                        result = dict(invariants=sha(case.folder / "invariants.json"),
-                                      commands=sum(t["commands"] for t in traces))
-                except capacity.RequirementFailure:
-                    raise
-                except AssertionError as error:
-                    raise capacity.RequirementFailure(phase, str(error)) from error
-            result.update(sql=ownership(case, profile), partitions=len(layout))
-            if phase == "public":
-                db.condition = "conditional writes and replay"
-                result.update(faults(build, gateway, layout, initial, command, env),
-                              witnesses=live["deployment"]["witnesses"], rule=remote["rule"])
-            return result
+                result = public(case, client.url, layout, gateway)
+            else:
+                traces = invariants.exercise(
+                    suite.Client, client.url,
+                    lambda index: facts(case.facts(index), gateway, layout, index), case.folder)
+                dump(case.folder / "invariants.json", traces)
+                expect(traces, read_json(FACTS), "PostgreSQL settled facts")
+                result = dict(invariants=sha(case.folder / "invariants.json"),
+                              commands=sum(t["commands"] for t in traces))
+        except capacity.RequirementFailure:
+            raise
+        except AssertionError as error:
+            raise capacity.RequirementFailure(phase, str(error)) from error
+        case.kill()
+        result.update(sql=ownership(case, profile), partitions=len(layout))
+        if phase == "public":
+            db.condition = "conditional writes and replay"
+            result.update(faults(build, gateway, layout, initial, command, case.env),
+                          witnesses=live["deployment"]["witnesses"], rule=remote["rule"])
+        return result
 
 
 def grade(build, output, profile):
@@ -262,8 +262,7 @@ def grade(build, output, profile):
         db.condition = "setup"
         manifest = verify(build)
         sources = inputs()
-        sys.path.insert(0, str(build / "rust/examples"))
-        import realization as sdk
+        sdk = transport(build)
         image = emulator_image()
         artifact = build / (profile + ".cohesive")
         reference = read_json(build / (REFERENCE + ".cohesive"))

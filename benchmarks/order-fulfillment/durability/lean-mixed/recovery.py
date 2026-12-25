@@ -1,18 +1,19 @@
 """Qualify the receipt journal with the maintainer oracle and independent mixed-store reads."""
 import argparse
+from copy import deepcopy
+from importlib import import_module
 from pathlib import Path
-import sys
 from threading import Event
-from types import SimpleNamespace
 
-from cohesive_evals.evidence import dump, read_json, sha
+from cohesive_evals.evidence import read_json
 from cohesive_evals.postgres import verification_run
-from cohesive_evals.runtime import run
 import grade
-from grade import capacity, expect, qualify
+from grade import capacity, expect
 import interruption
-import prepare
 from recovery_build import Fixture
+
+prepare = import_module("benchmarks.order-fulfillment.durability.lean-rust.prepare")
+qualify = import_module("benchmarks.order-fulfillment.durability.lean-rust.qualify")
 
 # At these two barriers the production binary must still be waiting for its
 # provider reply. All other crash points use the original evaluator overlay.
@@ -21,7 +22,7 @@ REMOTE = {"after-reserve": "fulfillment/reserve", "after-release": "fulfillment/
 
 def inputs():
     """Bind both the interruption control and the independent verifier to this run."""
-    return grade.inputs() | {p.name: sha(p) for p in (Path(__file__), Path(interruption.__file__))}
+    return grade.inputs(Path(__file__), Path(interruption.__file__))
 
 
 def check_claims(claims, local, remote):
@@ -43,7 +44,7 @@ class Mixed(qualify.Scenario):
 
     def __init__(self, db, build, name, sdk):
         """Own a disposable inventory authority for each PostgreSQL database."""
-        super().__init__(db, build, name)
+        super().__init__(db, build, name, model="DurableMixed.cohesive")
         self.sdk = sdk
         self.release = Event()
         self.withheld = None
@@ -54,8 +55,8 @@ class Mixed(qualify.Scenario):
         """Block after the real conditional write, before the host can see the result."""
         response = self.gateway(path, body)
         if self.armed and path == "/write" and body["etag"] is not None and response[0] == 200:
-            operation = body["value"]["receipts"][-1][2]["operation"]
-            if operation == REMOTE[self.armed]:
+            receipts = body["value"]["receipts"]
+            if receipts and receipts[-1][2]["operation"] == REMOTE[self.armed]:
                 self.withheld, self.armed = self.armed, None
                 self.marker.write_text(self.withheld)
                 if not self.release.wait(30):
@@ -68,15 +69,7 @@ class Mixed(qualify.Scenario):
         self.gateway = self.sdk.Gateway(self.enter_context(self.sdk.emulator()))
         port = self.enter_context(self.sdk.serve(self.transport))
         self.callback(self.release.set)
-        self.folder.mkdir()
-        self.sql(f"CREATE DATABASE {self.database}", "postgres")
-        self.env = dict(COHESIVE_ADDR="127.0.0.1:0", COHESIVE_INVENTORY_PORT=port,
-                        COHESIVE_POSTGRES_URL=(
-                            f"postgres://postgres:fixture-only@127.0.0.1:{self.db.port}/{self.database}?sslmode=disable"))
-        seed_file = self.folder / "seed.json"
-        dump(seed_file, seed)
-        run(self.build / "production", self.build / prepare.MODEL, "--seed", seed_file,
-            env=dict(self.env, FULFILLMENT_SETUP="1"))
+        super().seed(seed, extra_env={"COHESIVE_INVENTORY_PORT": port})
 
     def launch(self, point="none"):
         """Arm the gateway instead of the PostgreSQL barrier for remote writes."""
@@ -94,43 +87,50 @@ class Mixed(qualify.Scenario):
 
     def journal(self):
         """Read both stores at a parked or settled boundary, never during dispatch."""
-        state = super().journal()
+        # Take one PostgreSQL snapshot. Only the remote inventory receipts
+        # require a second read, while dispatch is parked or complete.
+        state = self.observe("""WITH target AS (
+                SELECT * FROM cohesive.invocations WHERE request_id = 'request-a')
+            SELECT json_build_object(
+                'invocation', (SELECT row_to_json(i) FROM target i),
+                'claims', (SELECT coalesce(json_agg(
+                    json_build_array(step,root,key,operation,payload) ORDER BY step),'[]')
+                    FROM cohesive.command_intents WHERE instance = (SELECT instance FROM target)),
+                'local', (SELECT coalesce(json_agg(
+                    json_build_array(step,root,key,operation,payload) ORDER BY step),'[]')
+                    FROM cohesive.receipts WHERE instance = (SELECT instance FROM target)))""")
         row = state["invocation"]
         value = grade.documents(self.gateway, self.layout)["local"]["value"]
         if row is None:
             expect(value["receipts"], [], "unadmitted inventory command")
-            return state
-
-        def rows(table):
-            """Read ordered claims or local receipts for the original request."""
-            return self.observe(f"""SELECT coalesce(json_agg(
-                json_build_array(step,root,key,operation,payload) ORDER BY step),'[]')
-                FROM cohesive.{table} WHERE instance=(
-                    SELECT instance FROM cohesive.invocations WHERE request_id='request-a')""")
+            return dict(invocation=None, effects=[])
 
         remote = [(step, receipt) for instance, step, receipt in value["receipts"]
                   if instance == row["instance"]]
-        state["effects"] = check_claims(rows("command_intents"), rows("receipts"), remote)
-        return state
+        effects = check_claims(state["claims"], state["local"], remote)
+        return dict(invocation=row, effects=effects)
 
     def facts(self, seed):
         """Reuse the independent G0 model with physical inventory from Cosmos."""
-        return grade.facts(SimpleNamespace(facts=super().facts), self.gateway, self.layout, seed)
+        return grade.facts(super().facts(seed), self.gateway, self.layout, seed)
 
     def check_drift(self):
         """Isolate a foreign installation and an unlogged intent table after a clean run."""
         self.kill()
-        command = [self.build / "production", self.build / prepare.MODEL]
+        command = self.command()
         grade.inspect(command, self.env)
 
         def foreign(_key, document):
             """Change only the installation identity in the observed copy."""
-            document["value"]["pin"]["deployment"]["installation"] = "different"
-            return 200, dict(etag=document["_etag"], value=document["value"])
+            value = deepcopy(document["value"])
+            value["pin"]["deployment"]["installation"] = "different"
+            return 200, dict(etag=document["_etag"], value=value)
 
         self.gateway.fault = foreign
-        grade.inspect(command, self.env, "wrong Cosmos scope")
-        self.gateway.fault = None
+        try:
+            grade.inspect(command, self.env, "wrong Cosmos scope")
+        finally:
+            self.gateway.fault = None
         grade.inspect(command, self.env)
         self.sql("ALTER TABLE cohesive.command_intents SET UNLOGGED")
         grade.inspect(command, self.env, "loggedInvocations")
@@ -139,16 +139,10 @@ class Mixed(qualify.Scenario):
 
 def exercise(db, build, sdk):
     """Exercise all schedules, G0, admission capacity and the acknowledged-loss control."""
-    # The unchanged driver opens MODEL relative to its build directory.
-    host = db.output / "host"
-    host.mkdir()
-    for name in ("production", "probe"):
-        (host / name).symlink_to(build / name)
-    (host / prepare.MODEL).symlink_to(build / "DurableMixed.cohesive")
     recovery, withheld = [], []
     for point in qualify.oracle.POINTS:
         db.condition = point
-        with Mixed(db, host, point, sdk) as case:
+        with Mixed(db, build, point, sdk) as case:
             recovery.append(case.recover(point))
             if point in REMOTE:
                 expect(case.withheld, point, "provider reply withheld")
@@ -158,13 +152,13 @@ def exercise(db, build, sdk):
         print(point, "passed", flush=True)
 
     db.condition = "regression"
-    with Mixed(db, host, "regression", sdk) as case:
+    with Mixed(db, build, "regression", sdk) as case:
         regression = case.regression()
         expect(read_json(case.folder / "invariants.json"), read_json(grade.FACTS), "settled inventory")
         ownership = grade.ownership(case, "Mixed")
     print("mixed G0 passed", flush=True)
     db.condition = "capacity"
-    with Mixed(db, host, "capacity", sdk) as case:
+    with Mixed(db, build, "capacity", sdk) as case:
         admissions = case.fill()
     print("capacity passed", flush=True)
     db.condition = "host-local control"
@@ -185,8 +179,7 @@ def verify_mixed(build, output):
     with verification_run(output, "mixed-recovery", capacity.RequirementFailure) as db:
         manifest = prepare.verify(build, Fixture())
         image, verifier = grade.emulator_image(), inputs()
-        sys.path.insert(0, str(build / "rust/examples"))
-        import realization as sdk
+        sdk = grade.transport(build)
         try:
             result = exercise(db, build, sdk)
         except capacity.RequirementFailure:

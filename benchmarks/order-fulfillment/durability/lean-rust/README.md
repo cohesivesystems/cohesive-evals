@@ -30,7 +30,7 @@ Use fresh output directories and leave Python assertions enabled.
 export PYTHONPATH="$PWD"
 export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
 docker pull postgres:17.10-alpine3.24
-case_dir=cross-layer/order-fulfillment
+case_dir=benchmarks/order-fulfillment
 probe=$case_dir/durability/lean-rust
 python3.13 -B "$probe/test_qualification.py"
 python3.13 -B "$case_dir/durability/test_verifier_errors.py"
@@ -40,9 +40,12 @@ python3.13 -B "$probe/qualify.py" "$case_dir/artifacts/lean-build" "$case_dir/ar
 ```
 
 [Preparation](prepare.py) exports only committed Lean and Rust sources and
-builds in a temporary directory. It saves the unmodified host and a single
-verified deployment before applying the [barriers](barriers.patch), then
-builds a third executable with [application defects](mutations.patch).
+builds in a temporary directory. The builder compares the file list and
+contents of `rust/examples/fulfillment/` with the pinned archive before
+compilation and again after fixture projection. Fixtures may change the
+contents of the top-level `seed.rs` only. The builder saves the production
+host and verified deployment before applying the [barriers](barriers.patch),
+then builds a third executable with [application defects](mutations.patch).
 Each variant uses the same locked dependencies. The report includes hashes
 of the archived source, build log, lockfile, overlays, deployment, executables
 and grader inputs. Build and grader identities are checked at both ends of the
@@ -52,16 +55,28 @@ builds. Keep the full local output for inspection. Only the successful
 
 ## Refresh the complete reference
 
-Run this qualification and the [shipping checkpoint](../../full-stack/checkpoint/lean-rust/README.md)
+Run this qualification and the [shipping checkpoint](../../tasks/checkpoint/lean-rust/README.md)
 first. After both pass, retain this report, the checkpoint build manifest,
 baseline row, shipping and recovery reports, and inventory results. The
-[upgrade](../../full-stack/partial-release/lean-rust/README.md) checks those
+[upgrade](../../tasks/partial-release/lean-rust/README.md) checks those
 inputs before evaluating the next application. Reuse its release build
-for the [fresh HTTP run](../../full-stack/partial-release/lean-http/README.md).
-The [evidence tests](../../full-stack/partial-release/lean-http/test_evidence.py)
+for the [fresh HTTP run](../../tasks/partial-release/lean-http/README.md).
+The [evidence tests](../../tasks/partial-release/lean-http/test_evidence.py)
 compare the four reports with each other and the public trace digests from
 the previous SDK. These checks require the retained reports from one run
 of the full sequence.
+
+## Verifier provenance
+
+The retained reports come from fresh runs after the directory move. Each
+verifier records repository-relative paths and SHA-256 digests of the files
+used during the run. The evidence tests compare these entries directly to
+the checkout. Requalify dependent reports after a change to a shared input.
+
+The [December 16 checkout](https://github.com/cohesivesystems/cohesive-evals/tree/43347ba5260079277b1e1dd6bc9815087aa65a87/cross-layer/order-fulfillment)
+keeps the original reports and their matching verifiers together. Use that
+revision to audit an old observation. Its original paths and hashes belong
+to that checkout. Current qualification requires no historical Git objects.
 
 ## Reading the evidence
 

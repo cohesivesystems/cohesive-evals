@@ -37,7 +37,7 @@ inventory collection checks the items twice to detect a changed version.
   60-command sequences after each settled operation. The observer reads stock
   directly from Cosmos and reservations through a read-only SQL transaction.
   It checks that PostgreSQL holds neither stock nor stock receipts. Final facts
-  must equal the [checkpoint facts](../../full-stack/checkpoint/lean-rust/evidence/invariants.json).
+  must equal the [checkpoint facts](../../tasks/checkpoint/lean-rust/evidence/invariants.json).
 - Five inventory decisions are retained in the public run. The submitted SKU
   has a rejected reserve at five units, an applied reserve leaving three and a
   release restoring five. The successful SKU has one debit despite retries.
@@ -90,8 +90,9 @@ The [driver](recovery.py) runs the unchanged [recovery oracle](../verify.py)
 for all ten schedules. For reserve and compensating release it holds the
 successful conditional replacement reply in the gateway until the production
 process has died. Other crash barriers use the existing PostgreSQL probe.
-The observer joins receipts to the original instance and compiled step while
-execution is parked or settled. Each command must match one physical owner's
+The observer reads the invocation, command intents and local receipts in one
+PostgreSQL statement. While dispatch is parked or settled it joins Cosmos
+receipts by instance and step. Each command must match one physical owner's
 receipt, including the root, key, operation and payload. The compensation
 case restores stock to five and records no reservation. Successful cases
 later include follow-up orders B and C in the final physical totals.
@@ -116,22 +117,24 @@ outside this result. No participant scores change.
 
 Use the same tools and Docker images listed below, a checkout containing
 `19a92b20dbfd63fbf91b9f2e7085fb84f45ce830` and fresh output directories.
+The builder exports Lean, Rust and the emulator harness in one Git archive.
+The runner selects each compiled model directly from the resulting build.
 
 ```sh
 set -e
 export PYTHONPATH="$PWD" CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
-case_dir=cross-layer/order-fulfillment
+case_dir=benchmarks/order-fulfillment
 mixed=$case_dir/durability/lean-mixed
 out=$case_dir/artifacts/durable-mixed
 python3.13 -B "$mixed/recovery_build.py" /path/to/cohesive "$out/build"
 python3.13 -B "$mixed/recovery.py" postgres "$out/build" "$out/pg"
 python3.13 -B "$mixed/recovery.py" mixed "$out/build" "$out/mixed"
-python3.13 -B "$mixed/test_recovery.py"
 ```
 
 After reviewing both successful runs, refresh `evidence/postgres.json`
 and `evidence/recovery.json` with the respective `report.json` files.
-Rerun the offline tests to compare the retained reports and verifier inputs.
+Run `python3.13 -B "$mixed/test_recovery.py"` to compare the retained
+reports with one another and the current verifier inputs.
 
 ## Reconciliation with Aspire First
 
@@ -165,7 +168,7 @@ set -e
 export PYTHONPATH="$PWD" CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
 docker pull postgres:17.10-alpine3.24
 docker pull mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-EN20260810
-case_dir=cross-layer/order-fulfillment
+case_dir=benchmarks/order-fulfillment
 mixed=$case_dir/durability/lean-mixed
 out=$case_dir/artifacts/mixed
 python3.13 -B "$mixed/mixed_build.py" /path/to/cohesive "$out/build"
@@ -174,13 +177,17 @@ do
   python3.13 -B "$mixed/grade.py" "$out/build" "$out/$profile" "$profile"
 done
 python3.13 -B "$mixed/interruption.py" "$out/build" "$out/loss"
-python3.13 -B "$mixed/test_mixed.py"
 ```
 
-The final command checks the committed evidence and observer controls.
 To refresh the reports after all commands succeed, copy each profile's
 `report.json` to `evidence/<profile>.json` and `loss/observed.json` to
-`evidence/interruption.json`, then rerun the tests. Keep executable files,
+`evidence/interruption.json`. Run `python3.13 -B "$mixed/test_mixed.py"`
+to verify the recorded hashes and observer controls. Keep executable files,
 emulator helpers, logs, seeds and per-command traces under ignored artifacts.
 The source archive includes the SDK's emulator harness in addition to Lean
 and Rust, so its digest differs from the PostgreSQL-only archive.
+
+Both suites compare recorded inputs directly with the current files. Refresh
+the [PostgreSQL reference and checkpoint](../lean-rust/README.md#refresh-the-complete-reference)
+first if their inputs changed. The [original mixed-store evidence](https://github.com/cohesivesystems/cohesive-evals/tree/43347ba5260079277b1e1dd6bc9815087aa65a87/cross-layer/order-fulfillment/durability/lean-mixed)
+is available with the [original verifiers](../lean-rust/README.md#verifier-provenance).

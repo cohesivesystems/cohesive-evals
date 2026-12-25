@@ -26,12 +26,24 @@ DECLARE
     installed jsonb;
 BEGIN
     SELECT pin INTO STRICT installed FROM cohesive.deployment;
+    IF installed IS DISTINCT FROM prior AND installed IS DISTINCT FROM target THEN
+        RAISE EXCEPTION 'release.upgrade.unexpectedDeployment';
+    END IF;
+    -- Both revisions have the same physical placement contract. Check it
+    -- before the retry return as well as before updating any order.
+    IF EXISTS (
+        SELECT FROM cohesive.entities
+        WHERE route IS DISTINCT FROM CASE root
+            WHEN 'example/order' THEN ARRAY[prior->>'partition']
+            WHEN 'example/inventory' THEN ARRAY[key]
+            WHEN 'example/reservation' THEN ARRAY['line', prior->>'partition', key]
+        END
+    ) THEN
+        RAISE EXCEPTION 'release.upgrade.unexpectedRoute';
+    END IF;
     IF installed = target THEN
         -- A retry after real shipments must leave allowances and versions untouched.
         RETURN;
-    END IF;
-    IF installed IS DISTINCT FROM prior THEN
-        RAISE EXCEPTION 'release.upgrade.unexpectedDeployment';
     END IF;
     IF EXISTS (SELECT FROM cohesive.invocations WHERE NOT failed AND outcome IS NULL) THEN
         RAISE EXCEPTION 'release.upgrade.pendingWork';
@@ -39,8 +51,7 @@ BEGIN
     IF EXISTS (
         SELECT FROM cohesive.entities
         WHERE root = 'example/order' AND (
-            route IS DISTINCT FROM ARRAY[prior->>'partition']
-            OR body ? 'released'
+            body ? 'released'
             OR jsonb_typeof(body->'id') IS DISTINCT FROM 'string'
             OR body->>'id' IS DISTINCT FROM key
             OR coalesce(body->>'status', '') NOT IN

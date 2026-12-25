@@ -35,13 +35,28 @@ def hashes(folder, fixture=None):
     }
 
 
+def host_sources(source):
+    """Fingerprint the whole generic host, allowing only seed.rs contents to vary."""
+    host = source / "rust/examples/fulfillment"
+    if host.is_symlink() or not (host / "seed.rs").is_file():
+        raise ValueError("Expected the pinned generic fulfillment host")
+    files = {}
+    for path in host.rglob("*"):
+        if path.is_symlink():
+            raise ValueError(f"Unexpected link in fulfillment host: {path}")
+        if path.is_file() and path != host / "seed.rs":
+            files[path.relative_to(host)] = sha(path)
+    return files
+
+
 def prepare(repo, folder, fixture=None):
     """Export committed sources only and apply each evaluator overlay in a temporary tree."""
     folder.mkdir(parents=True)
     with tempfile.TemporaryDirectory() as temp, (folder / "build.log").open("w") as log:
         source = Path(temp)
         archive = source / "sources.tar"
-        run("git", "-C", repo, "archive", "-o", archive, runtime_pin(fixture), "lean", "rust")
+        paths = ("lean", "rust", *getattr(fixture, "archive_paths", ()))
+        run("git", "-C", repo, "archive", "-o", archive, runtime_pin(fixture), *paths)
         with tarfile.open(archive) as files:
             files.extractall(source, filter="data")
         lean, rust = source / "lean", source / "rust"
@@ -52,11 +67,10 @@ def prepare(repo, folder, fixture=None):
             """Retain compiler output separately from business observations."""
             run(*command, cwd=cwd, stdout=log, stderr=log, timeout=900)
 
-        entry = rust / "examples/fulfillment/main.rs"
-        original = sha(entry)
+        original = host_sources(source)
         if fixture:
             fixture.install(source, build)
-            if sha(entry) != original or entry.with_name("shipping.rs").exists():
+            if host_sources(source) != original:
                 raise ValueError("Expected the pinned generic fulfillment host")
         build(lean, "lake", "build", "Examples.DurableFulfillment")
         target = rust / "target"
@@ -72,6 +86,8 @@ def prepare(repo, folder, fixture=None):
                 manifest["compiler"] = sha(cli)
                 if fixture:
                     fixture.project(source, folder, cli, build)
+                    if host_sources(source) != original:
+                        raise ValueError("Expected the pinned generic fulfillment host")
         log.flush()
         dump(folder / "build.json", dict(manifest, hashes=hashes(folder, fixture)))
 

@@ -25,9 +25,9 @@ def state(remaining, held, released=None, status='Packed'):
     return view
 
 
-def shipping(client, command='shipping', quantity=None):
-    """Call one public command or read the persisted shipping state."""
-    return client.request('GET' if command == 'shipping' else 'POST', '/orders/legacy/' + command,
+def shipping(client, command='shipping', quantity=None, key='legacy'):
+    """Call a shipping command or read the state of the selected order."""
+    return client.request('GET' if command == 'shipping' else 'POST', f'/orders/{key}/{command}',
                           None if quantity is None else {'quantity': quantity})
 
 
