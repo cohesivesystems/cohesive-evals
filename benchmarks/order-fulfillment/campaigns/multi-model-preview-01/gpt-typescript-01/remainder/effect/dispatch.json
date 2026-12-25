@@ -1,0 +1,33 @@
+{
+  "arm": "effect",
+  "model": "gpt-6.2-sol",
+  "seconds": 2700,
+  "tokens": 60000,
+  "tokenPolicy": "uncached-plus-output",
+  "authorImage": "sha256:c2e53aac786c811c1f7e2abc33a426308cd7076b6470701835b8e94f06ef8d31",
+  "execServerSha256": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+  "packet": "# Cancel an order's unshipped remainder\n\nA warehouse customer who already received part of an order wants to cancel everything still waiting to ship. Make the unshipped stock available to other customers and keep an accurate record of what shipped. A picker can be confirming a shipment at the same time as the cancellation.\n\nThis rollout covers packed orders with one reservation for one SKU. The reservation's quantity is the original committed quantity and stays visible in order details. The remaining quantity on the order tells how many of those units have yet to ship. Inventory availability already excludes the original reservation. Preserve existing submit, cancel, hold, partial-release and shipping behavior.\n\n- Add `POST /orders/{id}/cancel-remainder` without a body. A successful call returns 200 with `id`, `status`, `shipped`, `cancelled` and `outstanding`. Set the order status to `Cancelled`, clear its hold and allowance, and reduce remaining units to zero. Return only the units still outstanding to inventory. A repeat returns the same 200 body, including after restart.\n- Add `GET /orders/{id}/reservation-balance` with the same fields. Counts are nonnegative and sum to the original reservation quantity. Ordinary shipping must appear in the balance immediately. Keep the existing order-details response and reservation identity.\n- Unknown orders return 404. Cancellation of an order that has no eligible reservation, is unpacked, or has already fully shipped returns 409 and preserves state. Balance for an existing order outside this single-reservation contract returns 409.\n- Shipping and cancellation racing on one order must have an outcome consistent with one occurring first. Successful shipments never return to inventory. Once cancellation succeeds, further shipping must fail with 409. Repeated cancellation must never credit inventory again.\n\nYour database contains order `legacy`, packed and held. Originally three units of `widget` were reserved. One has already shipped, two remain, one of those is authorized to ship, and seven units are available. Cancelling now should record one shipped, two cancelled and zero outstanding, and make nine available. If another authorized unit ships first, record two shipped, one cancelled and eight available instead.\n\nSupply upgrade instructions that work on the existing database and tolerate repetition. Include your tests and their invocation.\n\nYou have 45 minutes or 60,000 uncached input plus output tokens, whichever limit is reached first. Cached input does not count.\n\nYour writable application is in /work. The existing PostgreSQL database is on loopback.\nUse the supplied PGHOST, PGPORT, PGUSER, PGPASSWORD and PGDATABASE variables.\nThe locked dependencies are installed offline at /node_modules. Use npm run build and npm test.\nKeep dist/server.js as the compiled entry point. Provide the repeatable migration as\nnode dist/server.js --migrate. Document the migration and test commands in SUBMISSION.md.\n",
+  "databaseSha256": "b5ed84a1d681d2e3cbde391da951f9a4d755031622bf2e0220d93c745a84c46d",
+  "source": {
+    ".dockerignore": "ec8bdc749bb5c4271b10a7516f949fc77c1df7806ac369b7b1e134e167155dcb",
+    ".gitignore": "790e3169bc19b046fe55ba1da6d13b976c28363c8c00462a2195fe5faf260910",
+    "CONTRACT.md": "b3754c5b17341daa50519906b9afb8542c3a0e994c5864f9556d29a6a9dc6858",
+    "Dockerfile": "21d9aad90360a9418ed93ce93a069618e442aabe329dd90c82c1506e8afb052c",
+    "README.md": "d9c326079445a76803f0a935964da4dba399ab43073f7d97fcc938184db808f3",
+    "SUBMISSION.md": "48603aaa4172b3eebb84b331bd6e8620bdfb5978b2327fc3af3a0c6e5048b0b3",
+    "package-lock.json": "44d76fe3fa1d3b2583a90aa53d691ca9dbf6c6460500167721b34214225da5fd",
+    "package.json": "04f5e343256a95df257bfdfa7bed50219353dc06b1a52a80afcec3af473bad72",
+    "schemas.json": "727eca242e6959cf90756ce1fd46a0aa7cf2470f7310062400dbf37d79fda76b",
+    "src/catalog.ts": "b5ac10577da76ad77a192681af82b6afab8a1f46078009e29d453fb48f8b59ca",
+    "src/fulfillment.ts": "2e5dfdfd9f76c1e6104ef7c9685c80f9e5f7ec8a9d416d071a286c6f733f73fb",
+    "src/input.ts": "ef89df1b6fb46d6a6b920439fc186ea380503cd79ec489f4715e18e4018df71d",
+    "src/migrate.ts": "2837819d003c2194099ccefc518b829e5f118ae39147b15154ccf8a63fee19e2",
+    "src/order.ts": "78e459c8c0d1f1c30047eb1360af0913a4fe59183960a0b1bffa8ce74cd63d8b",
+    "src/seed.ts": "7dcd97fe6557bbfac780bf8b9220a574227eef96b1f9c9b605040ec1a885d755",
+    "src/server.ts": "e1eef210683dad5098aeba7378df24181fe9b7eb52162dcc0f3e71d9faf0cfee",
+    "tests/partial-release.test.js": "ec62d1f11d758287446f02b4c8c39ae17c7d193d8c539a51b6c8201e460f6ade",
+    "tests/shipping.test.js": "4a1951b246e2a0bb038f008aa33c9903a404bebee81501206ecb81d18f4225bc",
+    "tsconfig.json": "bf9620428e03933ddf88b54ec63ca608fd10f874f28fce029454cce55e391b7c"
+  },
+  "controller": "codex-cli 0.177.1"
+}

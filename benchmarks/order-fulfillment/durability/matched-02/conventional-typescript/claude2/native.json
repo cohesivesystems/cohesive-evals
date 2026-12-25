@@ -1,0 +1,112 @@
+{
+  "patchSha256": "dc7d54653ed8fe962df350d349ca6357b042322e9a8db18317e61cd2b7e3b20d",
+  "dispatchSha256": "1f234f8620090c32fd601dec754465b808cd0ca18afa97161e156067d6387c02",
+  "compliance": "passed",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "fulfillmentWorkflow",
+          "status": "WORKFLOW_EXECUTION_STATUS_COMPLETED",
+          "activities": [
+            {
+              "id": "5",
+              "name": "decide",
+              "completed": true
+            },
+            {
+              "id": "11",
+              "name": "reserveStock",
+              "completed": true
+            },
+            {
+              "id": "17",
+              "name": "submitOrder",
+              "completed": true
+            },
+            {
+              "id": "23",
+              "name": "createReservation",
+              "completed": true
+            },
+            {
+              "id": "29",
+              "name": "recordResult",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "fulfillmentWorkflow",
+          "status": "WORKFLOW_EXECUTION_STATUS_COMPLETED",
+          "activities": [
+            {
+              "id": "5",
+              "name": "decide",
+              "completed": true
+            },
+            {
+              "id": "11",
+              "name": "reserveStock",
+              "completed": true
+            },
+            {
+              "id": "17",
+              "name": "submitOrder",
+              "completed": true
+            },
+            {
+              "id": "23",
+              "name": "releaseStock",
+              "completed": true
+            },
+            {
+              "id": "29",
+              "name": "recordResult",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

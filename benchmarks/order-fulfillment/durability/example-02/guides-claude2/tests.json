@@ -1,0 +1,14 @@
+{
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "  ok   seed command exits successfully\n1. acknowledged work survives SIGKILL immediately after 202\n  ok   admission 202\n  ok   completes after restart without a new POST\n  ok   stock decremented exactly once\n  ok   one reservation, order submitted\n2. duplicate replay and identity conflict, across restart\n  ok   duplicate returns original admission\n  ok   changed input conflicts\n  ok   duplicate replays after restart\n  ok   conflict persists after restart\n  ok   retained result after restart\n  ok   replay does not change stock\n3. concurrent duplicates admit one operation\n  ok   all duplicates share one operation\n  ok   executed once\n4. domain rejections are retained results; compensation leaves stock unchanged\n  ok   OrderMissing\n  ok   InventoryMissing\n  ok   InvalidQuantity\n  ok   InsufficientStock\n  ok   OrderRejected for a non-Draft order\n  ok   compensated: stock restored after OrderRejected\n  ok   ReservationConflict\n  ok   existing identical reservation: no second effect\n5. repeated kills while a batch is in flight\n  ok   batch 0 admitted\n  ok   batch 1 admitted\n  ok   batch 2 admitted\n  ok   batch 3 admitted\n  ok   batch 4 admitted\n  ok   batch 5 admitted\n  ok   batch order 1 completed\n  ok   batch order 2 completed\n  ok   batch order 3 completed\n  ok   batch order 4 completed\n  ok   batch order 5 completed\n  ok   batch order 6 completed\n  ok   sku-98bebcb7-3: stock reflects each reservation exactly once\n  ok   sku-98bebcb7-4: stock reflects each reservation exactly once\n  ok   sku-98bebcb7-5: stock reflects each reservation exactly once\n6. graceful and abrupt restarts keep results; invalid requests are rejected before admission\n  ok   blank requestId is 400\n  ok   unknown operation is 404\nALL RECOVERY TESTS PASSED\n"
+}

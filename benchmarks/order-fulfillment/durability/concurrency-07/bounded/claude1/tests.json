@@ -1,0 +1,14 @@
+{
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "ok  all six fitting requests acknowledged\nok  scarce requests all acknowledged\nok  unknown order is acknowledged\nok  fitting orders submitted: {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"},{\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"},{\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"},{\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"},{\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"},{\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\nok  scarce: exactly one wins: {\"status\":\"Rejected\",\"outcome\":\"InsufficientStock\"},{\"status\":\"Rejected\",\"outcome\":\"InsufficientStock\"},{\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\nok  missing outcome {\"status\":\"Rejected\",\"outcome\":\"OrderMissing\"}\nok  S6 debited exactly once per order\nok  S1 debited exactly once\nok  fit order has one reservation\nok  fit order has one reservation\nok  fit order has one reservation\nok  fit order has one reservation\nok  fit order has one reservation\nok  fit order has one reservation\nok  rejected order has no reservation\nok  rejected order has no reservation\nok  two scarce orders remain Draft\nok  OrderRejected outcome\nok  compensation restored stock exactly\nok  replay returns original receipt\nok  result retained after restart\nok  replay returns original receipt\nok  result retained after restart\nok  replay returns original receipt\nok  result retained after restart\nok  replay returns original receipt\nok  result retained after restart\nok  replay returns original receipt\nok  result retained after restart\nok  replay returns original receipt\nok  result retained after restart\nok  conflict preserved: {\"code\":\"RequestIdentityConflict\"}\nok  different order conflicts\nok  no extra stock effects after restart\nok  concurrent duplicates share one receipt\nok  dup completes\nok  duplicates debit once\nok  400 for {\"requestId\":\"\",\"orderId\":\"a\",\"sku\":\"b\",\"quantity\":1}\nok  400 for {\"requestId\":\"z\"}\nok  400 for {\nok  400 for {\"requestId\":\"z\",\"orderId\":\"a\",\"sku\":\"b\",\"quantity\":99999999999}\nok  unknown operation 404\nPASS all recovery tests\n"
+}

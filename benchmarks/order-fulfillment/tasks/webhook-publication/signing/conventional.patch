@@ -1,0 +1,45 @@
+--- a/src/Fulfillment.Application/Subscribers.cs
++++ b/src/Fulfillment.Application/Subscribers.cs
+@@ -5,6 +5,17 @@
+ // Provisioned at startup. A preference can only narrow the host's grant.
+ public sealed record Subscriber(string Id, Uri Url, string[] Granted, string[] Requested)
+ {
++    string? keyId;
++    byte[]? secret;
++
++    public void Sign(HttpRequestMessage request, byte[] body)
++    {
++        if (secret is null) return;
++        var tag = System.Security.Cryptography.HMACSHA256.HashData(secret, body);
++        request.Headers.Add("X-Webhook-Key-Id", keyId);
++        request.Headers.Add("X-Webhook-Signature", "v1=" + Convert.ToHexStringLower(tag));
++    }
++
+     public bool Accepts(string topic) => Granted.Contains(topic) && Requested.Contains(topic);
+
+     public static Subscriber[] Load(IConfiguration configuration)
+@@ -20,6 +31,14 @@
+                 subscriber.Url.Scheme is not ("http" or "https") ||
+                 subscriber.Granted is null || subscriber.Requested is null)
+                 throw new InvalidOperationException("Invalid webhook subscription.");
++        Credentials.Bind(configuration, subscribers, (subscriber, label, bytes) =>
++        {
++            if (bytes.Length != 32 || label.Length is 0 or > 128 ||
++                label.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_')))
++                throw new InvalidOperationException("Invalid webhook credential.");
++            subscriber.keyId = label;
++            subscriber.secret = bytes;
++        });
+         return subscribers;
+     }
+ }
+--- a/src/Fulfillment.Application/ShipmentCustomer.cs
++++ b/src/Fulfillment.Application/ShipmentCustomer.cs
+@@ -22,6 +22,7 @@
+             _ => throw new InvalidOperationException("Unexpected event type.")
+         };
+         var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(body, System.Text.Json.JsonSerializerOptions.Web);
++        target.Sign(request, bytes);
+         request.Content = new ByteArrayContent(bytes);
+         request.Content.Headers.ContentType = new("application/json");
+         try

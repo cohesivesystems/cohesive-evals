@@ -1,0 +1,162 @@
+--- /dev/null
++++ b/src/cluster.ts
+@@ -0,0 +1,32 @@
++import { sagaEngine } from "@alchemy.run/domain/EffectCluster";
++import { PgClient } from "@effect/sql-pg";
++import { Effect, Layer, Redacted } from "effect";
++import { ClusterWorkflowEngine, SingleRunner, SqlMessageStorage, SqlRunnerStorage } from "effect/cluster";
++import { Digest } from "effect/crypto";
++import { WorkflowEngine } from "effect/workflow";
++
++const postgres = PgClient.layer({
++  host: process.env.PGHOST,
++  port: process.env.PGPORT ? Number(process.env.PGPORT) : undefined,
++  username: process.env.PGUSER,
++  password: process.env.PGPASSWORD === undefined ? undefined : Redacted.make(process.env.PGPASSWORD),
++  database: process.env.PGDATABASE,
++  startupOptions: process.env.PGOPTIONS
++});
++
++export const fulfillmentEngine = Layer.effect(
++  WorkflowEngine.WorkflowEngine,
++  Effect.map(WorkflowEngine.WorkflowEngine, sagaEngine)
++).pipe(
++  Layer.provide(ClusterWorkflowEngine.layer),
++  Layer.provide(SingleRunner.layer({ shardingConfig: { entityMessagePollInterval: "500 millis" } })),
++  Layer.provide([postgres, Digest.layerWebCrypto])
++);
++
++export function migrateCluster() {
++  const migrations = Layer.merge(
++    SqlMessageStorage.layerMigrations({}),
++    SqlRunnerStorage.layerMigrations({})
++  ).pipe(Layer.provide(postgres));
++  return Effect.runPromise(Effect.scoped(Layer.build(migrations)));
++}
+--- /dev/null
++++ b/src/database.ts
+@@ -0,0 +1,55 @@
++import type pg from "pg";
++
++export async function transaction<A>(db: pg.Pool, run: (connection: pg.PoolClient) => Promise<A>): Promise<A> {
++  const connection = await db.connect();
++  try {
++    await connection.query("BEGIN");
++    const result = await run(connection);
++    await connection.query("COMMIT");
++    return result;
++  } catch (error) {
++    try {
++      await connection.query("ROLLBACK");
++    } catch {
++      connection.release(true);
++      throw error;
++    }
++    throw error;
++  } finally {
++    // The failure path above discards a connection whose transaction state is unknown.
++    if (!connection.released) connection.release();
++  }
++}
++
++export function createBusinessTables(db: pg.Pool, repeatable = false) {
++  const ifMissing = repeatable ? "IF NOT EXISTS" : "";
++  return db.query(`
++    CREATE TABLE ${ifMissing} orders (
++      id text COLLATE "C" PRIMARY KEY, status text NOT NULL,
++      shipping_hold boolean NOT NULL DEFAULT false, remaining integer NOT NULL DEFAULT 1 CHECK (remaining >= 0)
++    );
++    CREATE TABLE ${ifMissing} inventory (
++      sku text COLLATE "C" PRIMARY KEY, available integer NOT NULL CHECK (available >= 0),
++      max_per_order integer NOT NULL DEFAULT 2147483647 CHECK (max_per_order > 0)
++    );
++    CREATE TABLE ${ifMissing} reservations (
++      id text COLLATE "C" PRIMARY KEY, order_id text NOT NULL REFERENCES orders(id),
++      sku text NOT NULL REFERENCES inventory(sku), quantity integer NOT NULL CHECK (quantity > 0)
++    );
++    CREATE TABLE ${ifMissing} operation_receipts (
++      operation_key text PRIMARY KEY, input text NOT NULL, result jsonb NOT NULL
++    );
++  `);
++}
++
++export async function migrateApplication(db: pg.Pool) {
++  await createBusinessTables(db, true);
++  await db.query(`
++    CREATE TABLE IF NOT EXISTS fulfillment_admissions (
++      operation_id text PRIMARY KEY,
++      request_identity text COLLATE "C" NOT NULL,
++      input text NOT NULL,
++      execution_id text
++    );
++  `);
++}
+--- /dev/null
++++ b/src/evaluator.ts
+@@ -0,0 +1,37 @@
++import { writeFile } from "node:fs/promises";
++
++type Boundary = "before-admission-commit" | "after-admission-commit" | "before-dispatch"
++  | "after-reserve" | "after-submit" | "after-reservation" | "after-release" | "before-result-commit";
++
++export function evaluatorHooks() {
++  const {
++    EVAL_CRASH_POINT: crashPoint, EVAL_CRASH_MARKER: crashMarker,
++    EVAL_FAIL_POINT: failPoint, EVAL_FAIL_MARKER: failMarker
++  } = process.env;
++  if (crashPoint && !crashMarker) throw Error("EVAL_CRASH_MARKER is required with EVAL_CRASH_POINT");
++  if (failPoint === "before-reserve" && !failMarker) throw Error("EVAL_FAIL_MARKER is required with EVAL_FAIL_POINT");
++
++  let barrier: Promise<never> | undefined;
++  let markerWrite: Promise<void> | undefined;
++  let failNextReserve = failPoint === "before-reserve";
++  return {
++    async crashAt(point: Boundary) {
++      if (point !== crashPoint || !crashMarker) return;
++      barrier ??= writeFile(crashMarker, point + "\n").then(() => new Promise<never>(() => {}));
++      await barrier;
++    },
++    takeReserveFailure() {
++      if (!failNextReserve) return false;
++      failNextReserve = false;
++      return true;
++    },
++    async markReserveFailure() {
++      if (failPoint === "before-reserve" && failMarker) {
++        markerWrite ??= writeFile(failMarker, "before-reserve\n");
++        await markerWrite;
++      }
++    }
++  };
++}
++
++export type EvaluatorHooks = ReturnType<typeof evaluatorHooks>;
+--- a/src/seed.ts
++++ b/src/seed.ts
+@@ -3,4 +3,5 @@
+ import type pg from "pg";
+ import { z } from "zod";
++import { createBusinessTables } from "./database.js";
+
+ const id = z.string().refine(value => value.trim().length > 0);
+@@ -17,19 +18,5 @@
+   if (process.env.FULFILLMENT_SETUP !== "1") throw Error("Setup disabled");
+   const input = fixture.parse(parseBody(await readFile(filename, "utf8")));
+-  await db.query(`
+-    CREATE TABLE orders (
+-      id text COLLATE "C" PRIMARY KEY, status text NOT NULL,
+-      shipping_hold boolean NOT NULL DEFAULT false, remaining integer NOT NULL DEFAULT 1 CHECK (remaining >= 0)
+-    );
+-    CREATE TABLE inventory (
+-      sku text COLLATE "C" PRIMARY KEY, available integer NOT NULL CHECK (available >= 0),
+-      max_per_order integer NOT NULL DEFAULT 2147483647 CHECK (max_per_order > 0)
+-    );
+-    CREATE TABLE reservations (
+-      id text COLLATE "C" PRIMARY KEY, order_id text NOT NULL REFERENCES orders(id),
+-      sku text NOT NULL REFERENCES inventory(sku), quantity integer NOT NULL CHECK (quantity > 0)
+-    );
+-    CREATE TABLE operation_receipts (operation_key text PRIMARY KEY, input text NOT NULL, result jsonb NOT NULL);
+-  `);
++  await createBusinessTables(db);
+   await db.query(`INSERT INTO orders(id,status,remaining)
+     SELECT * FROM jsonb_to_recordset($1) AS o(id text,status text,remaining integer)`,

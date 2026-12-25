@@ -1,0 +1,165 @@
+{
+  "store": "conventional",
+  "snapshot": "a6899f6fde08a7a1794174fbd83f43d8ad3ced6e331827ea2f6221d38499bb56",
+  "task": "7bd56077b65ea2788154b8c43e9b534e56e8f8429c041d2ca3e4c2a476a920d4",
+  "runner": "563f4dda76c734e80c38a6a6ff9aed533981ebb675fbb95430f38eb0ef583f21",
+  "oracle": "68f02ba060ebf6ba98c7b2d08e8a57f8a1e145f3057927feca5437d0a1202f49",
+  "fixture": {
+    "DocumentVersions.cs": "c95c3b83623c000f8f9f0d9686e32464e1a862180f6139e475dfae8a3ecf2e3b",
+    "authentication.patch": "9034bc2210fd803f86571837a329cb300a887ac2acaadff9597a52dbd4c2c205",
+    "cosmos.patch": "007af0f4904c9a2073f554331c135bf79c8dee64b6fdebef1eb5f9ffbd2b78a4"
+  },
+  "inputs": {
+    "OrderRevisions.cs": "18796ee526075b66089668672d66be60190680c82f9a990a46cc90e4137526ba",
+    "route.patch": "4ec19026fb12289490da9f06a97f281d4f6e48c6b588d8b882c3d9c4c5331533"
+  },
+  "predecessor": "4bb0a86fc41059591efc0fbcb0a9f67b25c2baa9ca090349b89869f51b2eedea",
+  "previousProject": {
+    "Activity.cs": "baee5ecbbd72cbc11a67dfcbd61f46e99822555b0aed32722cd3bbbfb2bf0eb8",
+    "ActivityFixture.cs": "ff4f86e711c10e8eefb043329cd23d6d26ca2c1693387680864344afe1558d7f",
+    "Audit.cs": "b0cf45af9038eba429d66a656a11376da778a9c76c8dd8999ac84793e991b142",
+    "Contracts.cs": "d92083ea2881dec3e9c7042a60bfafd9ac57ab1c9d088268f2bbacc83446697c",
+    "Domain.cs": "ede58ab14301fcdfec3720ea4cfac82a8643cef783074635106a53dc04bc5636",
+    "Fulfillment.Application.csproj": "8943d6a4fc636e4966ec30b3262dc374d2ecdcdb486ed1137c246f686b884c44",
+    "FulfillmentBackend.cs": "c9e11fc72342e72f0f395d7f1a4c6d33ec67765189ca5b4ea90e7852dd6ab03d",
+    "FulfillmentResults.cs": "7edec12c3cfd25873a327ba0753b433bb62cd66a3a4aa9a70e342d9f752ca25f",
+    "OperationQueue.cs": "2900fd73d40df61bf4bd458c66b21fa72fef37dddb3227df18b8873bcc712d13",
+    "OrderStore.cs": "6c7fe62bd7f705e7607306a1f4c4f09a69ef430a3dc8c3cf0f56749fc2e306c9",
+    "Program.cs": "00a1c5aad0081d28bbe1a84ae21489b4cac241fbbd0471ff302763e7adfc3a54",
+    "QuantityLimitInput.cs": "06b4ad1af3f2d80e639349afea16b522710b5e87b3df0e331019375ec72db3c3",
+    "ReadResults.cs": "5034e6e89198e4406c01d85f2ce51afee1d1dcef153430ff4c76953b707fbeb7",
+    "Seeding.cs": "ad0e29c2e464b9fe8501b5a6fec373e5931ef70d762cd79da4ddd4ca4017576b",
+    "packages.lock.json": "5c352ab29eaf8f5d7137568d1a1c1d32d9a3902a068a46b09660b38554d9f320"
+  },
+  "results": {
+    "reference": {
+      "kind": "passed",
+      "rounds": [
+        {
+          "stage": "upgrade",
+          "sample": 3,
+          "legacy": 1
+        },
+        {
+          "stage": "shipment",
+          "sample": 4,
+          "legacy": 1
+        },
+        {
+          "stage": "rollback",
+          "sample": 5,
+          "legacy": 1
+        },
+        {
+          "stage": "restart",
+          "sample": 5,
+          "legacy": 1
+        },
+        {
+          "stage": "complete",
+          "sample": 5,
+          "legacy": 2
+        },
+        {
+          "stage": "reopen",
+          "sample": 5,
+          "legacy": 2
+        }
+      ],
+      "exactBalances": 35
+    },
+    "latest": {
+      "kind": "behavioral",
+      "assertion": "upgrade/sample/1",
+      "expected": [
+        200,
+        "{\"cancelled\": 0, \"held\": true, \"id\": \"sample\", \"released\": 1, \"remaining\": 3, \"revision\": 1, \"shipped\": 0, \"status\": \"Packed\"}"
+      ],
+      "observed": [
+        200,
+        "{\"cancelled\": 0, \"held\": true, \"id\": \"sample\", \"released\": 2, \"remaining\": 3, \"revision\": 1, \"shipped\": 0, \"status\": \"Packed\"}"
+      ]
+    },
+    "shift": {
+      "kind": "behavioral",
+      "assertion": "upgrade/sample/2",
+      "expected": [
+        200,
+        "{\"cancelled\": 0, \"held\": true, \"id\": \"sample\", \"released\": 2, \"remaining\": 3, \"revision\": 2, \"shipped\": 0, \"status\": \"Packed\"}"
+      ],
+      "observed": [
+        200,
+        "{\"cancelled\": 0, \"held\": true, \"id\": \"sample\", \"released\": 1, \"remaining\": 3, \"revision\": 2, \"shipped\": 0, \"status\": \"Packed\"}"
+      ]
+    }
+  },
+  "retained": {
+    "kind": "passed",
+    "checkpoints": [
+      "prior",
+      "rejected",
+      "hold",
+      "no-op",
+      "grant",
+      "ship",
+      "cancel",
+      "rollback",
+      "restart",
+      "retry",
+      "replay",
+      "retained"
+    ],
+    "distinctActions": 5,
+    "commitFaultWitnessed": true,
+    "retained": {
+      "history": {
+        "kind": "passed",
+        "checkpoints": [
+          "opening",
+          "second-order",
+          "rejected",
+          "unchanged",
+          "grant",
+          "shipped",
+          "isolated",
+          "cancelled",
+          "rollback",
+          "restart-rollback",
+          "restart-success",
+          "retried",
+          "upgrade-again",
+          "replayed",
+          "preserved"
+        ],
+        "commitFaultWitnessed": true
+      },
+      "cancellation": [
+        {
+          "schedule": "cancel-first",
+          "seed": 1071,
+          "observations": 68
+        },
+        {
+          "schedule": "ship-first",
+          "seed": 1072,
+          "observations": 69
+        },
+        {
+          "schedule": "race",
+          "seed": 1073,
+          "observations": 57
+        },
+        {
+          "schedule": "race",
+          "seed": 1074,
+          "observations": 59
+        },
+        {
+          "schedule": "race",
+          "seed": 1075,
+          "observations": 57
+        }
+      ]
+    }
+  }
+}

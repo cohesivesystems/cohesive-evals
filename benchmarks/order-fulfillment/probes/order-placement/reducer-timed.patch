@@ -1,0 +1,36 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -1,3 +1,4 @@
++using P = Cohesive.Adapters.Postgres.PlacementSpans;
+ using System.Diagnostics;
+ using System.Text.Json;
+ using Npgsql;
+@@ -46,6 +47,7 @@
+             var ticks = new long[count];
+             var retries = new int[count];
+             var orders = new Order?[count];
++            var spans = Enumerable.Range(0, count).Select(_ => new P()).ToArray();
+             var handed = new bool[count];
+             var stockReads = new int[count];
+             var startBytes = GC.GetTotalAllocatedBytes(true);
+@@ -71,7 +73,7 @@
+                         rows = reader.GetInt64(2), ms = reader.GetDouble(3) });
+             }
+             await Fixture.VerifyBatch(db, skus, count);
+-            Console.WriteLine(JsonSerializer.Serialize(new { arm, round, clients, skus, elapsed, ticks, retries, allocated, statements, handed, stockReads, handoff = true }));
++            Console.WriteLine(JsonSerializer.Serialize(new { arm, round, clients, skus, elapsed, ticks, retries, allocated, statements, spans, handed, stockReads, handoff = true }));
+             async Task Worker(int worker)
+             {
+                 for (int i = worker; i < count; i += clients)
+@@ -95,7 +97,11 @@
+                                 var stock = await store.ReadStock(request.Sku) ?? throw new InvalidDataException("Missing SKU");
+                                 expected = stock.Revision;
+                             }
++                            P.Active = P.Current = spans[i];
++                            var started = P.Now;
+                             outcome = await store.Commit(request with { Expected = expected });
++                            spans[i].Attempt = P.Now - started;
++                            P.Active = P.Current = null;
+                             if (outcome == Outcome.Placed) write.ReleaseCommitted(checked(expected + 1));
+                         }
+                         if (outcome == Outcome.Stale && ++retries[i] < count) continue;

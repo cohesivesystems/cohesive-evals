@@ -1,0 +1,45 @@
+--- a/src/partner.ts
++++ b/src/partner.ts
+@@ -14,8 +14,22 @@
+   const index = process.argv.indexOf("--PartnerSite");
+   const site = process.argv[index + 1];
+   if (index < 0 || (site !== "A" && site !== "B")) throw new Error("Missing warehouse");
+-  const routes = JSON.parse(readFileSync("appsettings.json", "utf8")).PartnerRoutes;
+-  return Schema.decodeUnknownSync(Provider)(routes[site]);
++  const directory = Schema.Record(Schema.String, Schema.String);
++  const config = Schema.decodeUnknownSync(Schema.Struct({
++    PartnerRoutes: Schema.Record(Schema.String, Provider),
++    PartnerAlternates: Schema.optional(Schema.Record(Schema.String, Schema.Array(Provider))),
++    CustomerPreferences: Schema.optional(directory),
++    OrderCustomers: Schema.optional(directory)
++  }))(JSON.parse(readFileSync("appsettings.json", "utf8")));
++  const fallback = config.PartnerRoutes[site];
++  if (!fallback) throw new Error("Missing warehouse assignment");
++  const allowed = new Set(config.PartnerAlternates?.[site]);
++  const overrides = new Map<string, typeof Provider.Type>();
++  for (const [id, customer] of Object.entries(config.OrderCustomers ?? {})) {
++    const choice = config.CustomerPreferences?.[customer];
++    if (Schema.is(Provider)(choice) && allowed.has(choice)) overrides.set(id, choice);
++  }
++  return (id: string) => overrides.get(id) ?? fallback;
+ }
+
+ // The stored v1 event and snapshot have no provider. Every new command requires one.
+@@ -178,7 +192,7 @@
+ }
+
+ export async function registerPartner(app: FastifyInstance, db: pg.Pool, run: Run, sync: (id: string) => Promise<number>) {
+-  const provider = assignment();
++  const forOrder = assignment();
+   // A killed policy can leave its outbox lease held for 60s. Index only IDs
+   // before admission and recover from aggregate state on this single host.
+   await db.query("CREATE TABLE IF NOT EXISTS reservation_members (id text PRIMARY KEY REFERENCES orders)");
+@@ -202,7 +216,7 @@
+     if (!Schema.is(Body)(body) || !body.sku.trim()) return reply.code(400).send();
+     if (await sync(id) === 404) return reply.code(404).send();
+     await watchPartner(db, id);
+-    const command = new Reserve({ id, provider, key: randomUUID(), sku: body.sku, quantity: body.quantity });
++    const command = new Reserve({ id, provider: forOrder(id), key: randomUUID(), sku: body.sku, quantity: body.quantity });
+     const status = await run(Effect.gen(function* () {
+       const admit = yield* Admit;
+       return yield* admit.send(command).pipe(

@@ -1,0 +1,162 @@
+{
+  "arm": "alchemy-native",
+  "image": "sha256:938d3bdd8bd30fa2441299a70fb851ab85b972ba3b806a5716355e34f9333234",
+  "parentImage": "sha256:36c5275d15a93c811a90670dd468519a1458b34be8510408797021d978408860",
+  "parent": "312f2085af8ca1f9a6c6efd6790ae6ba680d95682b3d338701801c1ce084cb0b",
+  "source": "5e4cd8422ac4581b873db9468465daaae0659d4389be0be19f574f8b6b01c16e",
+  "lock": "04b5f70916a35a9889a9c303c5cfdffd870824f28988364c21888a745693d60e",
+  "wire": {
+    "seed": 112,
+    "commands": 64,
+    "groups": 4,
+    "orders": 6,
+    "providerReservations": 6
+  },
+  "moves": {
+    "kind": "passed",
+    "moves": [
+      [
+        "P020-0",
+        "P020",
+        "P001"
+      ],
+      [
+        "P020-0",
+        "P001",
+        "P020"
+      ],
+      [
+        "P020-0",
+        "P020",
+        "P001"
+      ]
+    ],
+    "items": [
+      {
+        "id": "2",
+        "lineId": "P020-0",
+        "previousOrderId": "P020",
+        "orderId": "P001"
+      },
+      {
+        "id": "3",
+        "lineId": "P020-0",
+        "previousOrderId": "P001",
+        "orderId": "P020"
+      },
+      {
+        "id": "4",
+        "lineId": "P020-0",
+        "previousOrderId": "P020",
+        "orderId": "P001"
+      }
+    ],
+    "unrelatedVersion": 1,
+    "restartBoundaries": 3
+  },
+  "reviewsCheckpoint": "285015eaf48dddffd0182aacd7c9ae77e746f6e51e316e1a77ac267f079f794c",
+  "single": {
+    "kind": "passed",
+    "providerReservations": 1,
+    "revision": 1,
+    "retainedReviews": 3,
+    "restarts": 2
+  },
+  "handoff": {
+    "checkpoint": "fdb40f39599e5bab51238ef516dd5fc3a8569d8a07193b332ba960e56d28a176",
+    "database": "4bf05ce097a4a3ecb2de6fc9e6d3b4cef2e20adec3df0a0e257a02093580f4d0",
+    "north": "5fa27438d72ba1516a2f7dcede06d975241042e6f601f070c01b54e75aa483c6",
+    "retained": "665dbdf719b6879a340ef4f9ce1906b7c993949d0eaf1f4fed007612e0778263",
+    "search": "fc3c7bfcbb0be5f8f36a183113a07a610cd55ecc52a83d9f2e8d94a648f7fc01"
+  },
+  "cases": {
+    "reference": {
+      "kind": "passed",
+      "recovered": [
+        "North",
+        "South"
+      ],
+      "newOrders": [
+        "South",
+        "North",
+        "South"
+      ],
+      "commitments": {
+        "North": 3,
+        "South": 2
+      },
+      "attempts": {
+        "North": {
+          "GET": 2,
+          "POST": 1
+        },
+        "South": {
+          "GET": 3,
+          "POST": 2
+        }
+      },
+      "retainedReviews": 3
+    },
+    "reroute": {
+      "kind": "behavioral",
+      "assertion": "inherited/unexpected-attempt/South",
+      "expected": [],
+      "observed": [
+        "GET",
+        "POST"
+      ]
+    },
+    "sticky": {
+      "kind": "behavioral",
+      "assertion": "first-new/wrong-provider",
+      "expected": 2,
+      "observed": 3
+    }
+  },
+  "inputs": {
+    "reviews.ts": "a8d690b3f7a7d9401b597d0e6e1baa65fe564ffebd75c85c1e17c105301b5262",
+    "reviews.patch": "8b37f8ccc2382c5e6e16d69c24893a57a7d5f337c857fe0043743212f7c16547",
+    "partner.ts": "7376e64a529f88d784a26c360398381cf8ad1a9956f93c54937e994ac1613ad0",
+    "partner.patch": "7655dcefa868fb5248661764823965a3c1596d4d6aefd10145f7ee2eeef67fdc",
+    "routing.patch": "e8f7fa5cc158b8d9126096d3226664f4f764b2245f5ad6e97713a82df48699fa",
+    "partner.test.js": "db7c458d192669a1170a1f68b61a6319fdb6e2d670d36ba2bd83c9ab4b526c72",
+    "qualify_alchemy.py": "93618bd061966af130543eb53a4b50a112bf4464b4ab2a46f8f8fdc2038d1669",
+    "../task.md": "638d9e99d80aefee3207e1ae3dfbbee26e8bfc4337b897277eaf14ce695f3771",
+    "../observed_provider.py": "bcd2b157fb4b8a8c7e25ad385bf154eade560b1ae212792cf751274d56e0cef4",
+    "../south.py": "ffd65d063fe26b33269d9b2984138291a6cc5e464590461576900630508a8ca9",
+    "../qualify_routing.py": "7e64237237bb3d58f76806962a3fa1a4c6364fde1507b12217de4cd4f51ffa1d",
+    "../../partner-reservation/verify_partner.py": "baec66ac375320f378dd5d8c3e99502c12140cb7227cff69cd765005d6a5874f",
+    "../../partner-reservation/fuzz_partner.py": "7ba34fa4217f6c322c877d1fb91e022cba373cc034009a7d683b49ed22148394",
+    "../../reassignment/verify_moves.py": "22db083d2e8e442599fd72a9310cb7d748f4baf9c145b2d2cd28561ac6623717",
+    "../../reassignment/repairs/reviews.sql": "2ba457d109afbcc05dbaf708d74105406178c1d21004f265abfd710cceeb0485"
+  },
+  "application": {
+    ".dockerignore": "ec8bdc749bb5c4271b10a7516f949fc77c1df7806ac369b7b1e134e167155dcb",
+    ".gitignore": "790e3169bc19b046fe55ba1da6d13b976c28363c8c00462a2195fe5faf260910",
+    "CONTRACT.md": "b3754c5b17341daa50519906b9afb8542c3a0e994c5864f9556d29a6a9dc6858",
+    "Dockerfile": "21d9aad90360a9418ed93ce93a069618e442aabe329dd90c82c1506e8afb052c",
+    "README.md": "314bee5aa0e721712c5ebab0458b8d3404414198661243eed41d4aafe0bc1b64",
+    "package-lock.json": "04b5f70916a35a9889a9c303c5cfdffd870824f28988364c21888a745693d60e",
+    "package.json": "ad3b17c8c704d85daffd1b8be298de72a8606a4325b9e6a1c9ac956e99d44181",
+    "publish.sql": "55ebef8ce9cd91cb59c4b5b9992532f84b869d2eefd20f5c9314a22ac0927141",
+    "routing.sql": "99f34615a553324b587e600a25a44c75eabb901a8a47fd1cba6327b1c5e0a213",
+    "schemas.json": "727eca242e6959cf90756ce1fd46a0aa7cf2470f7310062400dbf37d79fda76b",
+    "src/balance.ts": "1e2d0d6e0998f2b0d92fa922d77c98d91a6753412f5954375da6f1f0b63df5c6",
+    "src/catalog.ts": "4932cf333d111669550e65c3b7a8e00c7619d4e8217e0f2abc4e0df174996eb6",
+    "src/fulfillment.ts": "2e5dfdfd9f76c1e6104ef7c9685c80f9e5f7ec8a9d416d071a286c6f733f73fb",
+    "src/history.ts": "de0cfd620c24cfd5f5b0f39124d36bed7dca38e7b0406ec19f47f72b8537cac8",
+    "src/host.mjs": "1fdee40b33f559153b448a4342bca1ab0f48486dc0a9f5c80897c80662921fb4",
+    "src/input.ts": "ef89df1b6fb46d6a6b920439fc186ea380503cd79ec489f4715e18e4018df71d",
+    "src/native.mjs": "c34c8f8a87d5bce3e89b160100de5b71f35da513f66c0321ee99e5669acca932",
+    "src/order.ts": "1681f9f02df40c7338ac4de02f6c1d815123d085b33aff34171e256d919196fb",
+    "src/partner.ts": "f67a95c1d66f210333f9e819f666d1d0a734388ed7924a7a6180694516f7f458",
+    "src/publication.ts": "24c48cc8559c58e88075df1184c0d283569e896a95c531a1eb0d58a84eff767c",
+    "src/reviews.ts": "a8d690b3f7a7d9401b597d0e6e1baa65fe564ffebd75c85c1e17c105301b5262",
+    "src/seed.ts": "081417b0ce64ccb57d7035516a267feced4a021c3310a14a6925954626e3fc3b",
+    "src/server.ts": "1e2751b707512f03addff33e073d68d43730f70a4b2953ed39eb5adf0ee78f53",
+    "tests/balance.test.js": "afa77c0d33d1a8bdd4e6fd4888a1479c160b7a8da4e7c0b8e9e103d2ced8ede2",
+    "tests/partner.test.js": "db7c458d192669a1170a1f68b61a6319fdb6e2d670d36ba2bd83c9ab4b526c72",
+    "tests/shipping.test.js": "90eb78af300acfcfe919cba7271bb94442a62b5dc2e813f67d8390209deb4d7d",
+    "tsconfig.json": "23c89c97cea36b827b19111fd90fb70adb62108491002f115ddbdd054a53970b"
+  }
+}

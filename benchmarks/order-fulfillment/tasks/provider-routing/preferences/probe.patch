@@ -1,0 +1,38 @@
+--- a/Inspect.cs
++++ b/Inspect.cs
+@@ -9,12 +9,25 @@
+ {
+     var builder = WebApplication.CreateBuilder(args);
+     builder.Configuration["PartnerSite"] = "A";
+-    builder.Configuration["PartnerRoutes:A"] = provider;
++    var other = provider == "North" ? "South" : "North";
++    builder.Configuration["PartnerRoutes:A"] = other;
++    builder.Configuration["PartnerAlternates:A:0"] = provider;
++    builder.Configuration["OrderCustomers:order"] = "blue";
++    builder.Configuration["OrderCustomers:legacy"] = "old";
++    builder.Configuration["CustomerPreferences:blue"] = provider;
++    builder.Configuration["CustomerPreferences:old"] = "Retired";
+     PartnerReservations.Register(builder);
+     await using var app = builder.Build();
+     var reserve = app.Services.GetRequiredService<EntityRequestEffect<PartnerReservation, PartnerIntent, PartnerReceipt, bool>>();
+     var release = app.Services.GetRequiredService<EntityRequestEffect<PartnerReservation, ReleaseIntent, PartnerReceipt, bool>>();
+-    var key = app.Services.GetRequiredService<RequestDestination>().Pin("original");
++    var choices = app.Services.GetRequiredService<ReservationChoices>();
++    var selected = choices.ForOrder("order");
++    Require(selected.Provider == provider, "permitted preference");
++    Require(choices.ForOrder("legacy").Provider == other, "retired preference");
++    Require(choices.ForOrder("ORDER").Provider == other, "unassigned order");
++    var releases = app.Services.GetRequiredService<RequestProviders<ReleaseIntent, PartnerReceipt>>();
++    Require(releases.Select(provider, selected.Connection) == selected, "matching return account");
++    var key = selected.Pin("original");
+     var initial = new PartnerReservation("order", "local", "6162", 2, key, "", false, "");
+     var confirmed = initial with { Reference = "hold" };
+     var cancelling = initial with { ReleaseRequested = true };
+@@ -36,6 +49,7 @@
+         Require(record.CanApply(row, new("second")) == canRelease, "release admission");
+     }
+
++    Require(reserve.Prepare(ObservationValue.FromObject(initial)).Key == key, "reserve identity");
+     var held = confirm.Execute(cancelling, new("hold"), new("late-confirmation"));
+     Require(held.IsAccepted && held.State == returning, "late receipt preserves cancellation");
+     var (destination, request) = release.Prepare(ObservationValue.FromObject(held.State));

@@ -1,0 +1,136 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -54,9 +54,14 @@
+ long accepted = DateTimeOffset.UtcNow.Ticks;
+-async Task<string> Launch(string mode)
++Process Launch(string mode, string executable)
+ {
+-    var info = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true };
+-    foreach (var arg in new[] { typeof(Shipping).Assembly.Location, "worker", host, app.Urls.Single(),
++    var info = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardInput = true };
++    foreach (var arg in new[] { executable, "worker", host, app.Urls.Single(),
+         mode, accepted.ToString(), trial.ToString(), count.ToString() })
+         info.ArgumentList.Add(arg);
+-    using var child = Process.Start(info)!;
++    return Process.Start(info)!;
++}
++var driver = typeof(Shipping).Assembly.Location;
++async Task<string> Restart(string mode)
++{
++    using var child = Launch(mode, driver);
+     string data = await child.StandardOutput.ReadToEndAsync();
+@@ -72,6 +77,45 @@
+ }
+-await Launch("crash");
++await Restart("crash");
+ await Task.Delay(TimeSpan.FromSeconds(4));
+-var restart = JsonSerializer.Deserialize<JsonElement>(await Launch("resume"));
+-var batches = JsonSerializer.Deserialize<JsonElement>(await Launch("measure"));
++var restart = JsonSerializer.Deserialize<JsonElement>(await Restart("resume"));
++// Separate, long-lived SDK processes. Wait for the complete reply before admitting
++// the matching order on the other worker. Both use this ledger and database.
++async Task<JsonElement> Reply(Process child)
++{
++    var line = await child.StandardOutput.ReadLineAsync() ??
++        throw new EndOfStreamException("Worker stopped before reporting its result");
++    var reply = JsonSerializer.Deserialize<JsonElement>(line);
++    if (reply.TryGetProperty("failure", out _))
++    {
++        Console.WriteLine(line);
++        Environment.Exit(0);
++    }
++    return reply;
++}
++using var baseline = Launch("measure", Path.Combine(AppContext.BaseDirectory, "baseline", Path.GetFileName(driver)));
++var baselineBuild = await Reply(baseline);
++using var candidate = Launch("measure", driver);
++var candidateBuild = await Reply(candidate);
++List<object> pairs = [];
++string[] scenarios = ["clean", "lost", "retry"];
++for (int round = -1; round < count; ++round)
++for (int i = 0; i < (round < 0 ? 6 : 24); ++i)
++{
++    string scenario = scenarios[(trial + round + 1 + i) % scenarios.Length];
++    async Task<JsonElement> Submit(Process child, string arm)
++    {
++        await child.StandardInput.WriteLineAsync($"{(round < 0 ? "warm" : "time")} {scenario}-{arm}-{round}-{i}");
++        return await Reply(child);
++    }
++    bool parentFirst = (trial + round + i) % 2 == 0;
++    var first = parentFirst ? await Submit(baseline, "a") : await Submit(candidate, "b");
++    var second = parentFirst ? await Submit(candidate, "b") : await Submit(baseline, "a");
++    pairs.Add(new { first, second });
++}
++foreach (var child in new[] { baseline, candidate })
++{
++    child.StandardInput.Close();
++    await child.WaitForExitAsync();
++    if (child.ExitCode != 0) throw new InvalidDataException($"Worker exited with {child.ExitCode}");
++}
+ await app.StopAsync();
+@@ -79,4 +123,4 @@
+ {
+-    trial, count, delayMs, frequency = Stopwatch.Frequency, strategies = new[] { "postgres" },
+-    restart, batches, history, effects = effects.Count
++    trial, count, delayMs, frequency = Stopwatch.Frequency, baselineBuild, candidateBuild,
++    restart, pairs, history, effects = effects.Count
+ }));
+--- a/Worker.cs
++++ b/Worker.cs
+@@ -79,37 +79,23 @@
+         }
+-        string[] scenarios = ["clean", "lost", "retry"];
+-        int[] widths = [1, 4, 8];
+-        List<object> batches = [];
+-        for (int round = -1; round < 3; ++round)
+-        for (int step = 0; step < widths.Length; ++step)
++        static string Digest(Type type) => Convert.ToHexStringLower(
++            System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(type.Assembly.Location)));
++        var measured = new MeasuredStore(postgres);
++        var service = new Remote(model.Plan, client, false);
++        var engine = Bind(measured, service, 0);
++        using var process = Process.GetCurrentProcess();
++        Console.WriteLine(JsonSerializer.Serialize(new
+         {
+-            int width = widths[(trial + round + step + widths.Length) % widths.Length];
+-            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+-            // Each lane has independent evidence clocks and a stable worker identity.
+-            // They share the provider, connection pool, HTTP client and compiled model.
+-            async Task<List<object>> Lane(int lane)
+-            {
+-                var remote = new Remote(model.Plan, client, false);
+-                var store = new MeasuredStore(postgres);
+-                var runtime = Bind(store, remote, lane);
+-                var operation = OperationContext.Create();
+-                List<object> rows = [];
+-                await gate.Task;
+-                for (int i = 0; i < (round < 0 ? 3 : count / width); ++i)
+-                {
+-                    string scenario = scenarios[(trial + round + 1 + lane + i) % scenarios.Length];
+-                    string id = $"{scenario}-{width}-{round}-{lane}-{i}";
+-                    rows.Add(await Place(store, runtime, id, round < 0, remote, lane, operation));
+-                }
+-                return rows;
+-            }
+-
+-            var workers = Enumerable.Range(0, width).Select(Lane).ToArray();
+-            long start = Stopwatch.GetTimestamp();
+-            gate.SetResult();
+-            var lanes = await Task.WhenAll(workers);
+-            long elapsed = Stopwatch.GetTimestamp() - start;
+-            batches.Add(new { round, width, start, elapsed, lanes });
++            client = Digest(typeof(Shipping)), adapter = Digest(typeof(PostgresProcessDurableStore))
++        }));
++        while (await Console.In.ReadLineAsync() is string id)
++        {
++            process.Refresh();
++            var cpu = process.TotalProcessorTime;
++            var pause = GC.GetTotalPauseDuration();
++            var row = await Place(measured, engine, id[5..], id.StartsWith("warm "), service, 0, context);
++            var pauseTicks = (GC.GetTotalPauseDuration() - pause).Ticks;
++            process.Refresh();
++            var cpuTicks = (process.TotalProcessorTime - cpu).Ticks;
++            Console.WriteLine(JsonSerializer.Serialize(new { row, cpuTicks, pauseTicks }));
+         }
+-        Console.WriteLine(JsonSerializer.Serialize(batches));
+     }

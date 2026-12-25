@@ -1,0 +1,729 @@
+{
+  "freeze": "84148f0ffc2f7f66bda05185f99d647afeb5e25e",
+  "inputs": {
+    "task.md": "b79ce8f994692589f0e0c03fb6ea5652d8f71ced30dc2dbb43405264fa54d247",
+    "preview_checks.py": "5c2da314319b5d6ac9df9700ad563a45abb87fba3923ec7044cd0cd5e2ed26e1",
+    "qualify_c2.py": "6f9ccaefa4589a1a6e4a3e0b159636cb27e55feee18039aceed73c693d2b6d4a",
+    "next_carton.py": "9292a39b6e4085851d53d7cf0b61c369a20f919abcf2000b65bdb2a68c3c493b",
+    "test_preview.py": "4c2b0628559a907904424ca6d868856d935352b502c8b402fb0930f11f4b2578",
+    "../results.json": "261acac44e658cbaafebe38f3fd4530e6aef18691abf304907bc5f0d760f5bd0",
+    "alchemy.patch": "7e2271c840dce99447edd24e969852ee8577fe0415157ab7c1b9fc71644b21b4",
+    "cohesive.patch": "5336c79fd22c012f5fa0187176d9acba131dc982405fd2ba2e3f796b45a2d9a5",
+    "conventional.patch": "df1a579ed0f0059bf1dc04a1e3cb43fff58bbe044b465aaedf67d989bdb0ef6a",
+    "controls/actor.patch": "e9d5e76ac6d0e7774db6139de0504b41b25e77b33e5b018830ce0482eea461d1",
+    "controls/retained.patch": "a5d3e73c75472a6d363ae55dca92dba6145a039c1e9a88c7539c269f2efae722",
+    "controls/transition.patch": "7ccdc055cc5b6f3de527ce11ece251e688f4de6a687264f6c64ee50b32470e8e",
+    "controls/write.patch": "9a14a1f7a86d5a579a4905866c7392af3b83f6a2a32382665f8ba9dd56578bb8"
+  },
+  "references": {
+    "conventional": {
+      "kind": "passed",
+      "arm": "conventional",
+      "priorSource": "9cdcf12bf00555490fa2fbbcb48960de55c80fbfcf5823313c53b8a9dfb3f203",
+      "source": "a42e0f138f71db1e51f083ba8b73b0f7293320949d7273164460920f8874bf9f",
+      "runs": {
+        "9": {
+          "forecasts": {
+            "r9-review7-operator-a": {
+              "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+              "partner": "partner-b",
+              "externalId": "ext-17",
+              "decisionRevision": 7,
+              "currentRevision": 9,
+              "decision": {
+                "requested": "east",
+                "retained": "central",
+                "protectedBy": "operator-b",
+                "field": "warehouse",
+                "reason": "ManualOverride"
+              },
+              "before": {
+                "warehouse": "west",
+                "protectedBy": "operator-a"
+              },
+              "after": {
+                "warehouse": "east",
+                "protectedBy": "operator-a"
+              },
+              "warehouseChanged": true,
+              "ownerChanged": false
+            },
+            "r9-review7-operator-b": {
+              "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+              "partner": "partner-b",
+              "externalId": "ext-17",
+              "decisionRevision": 7,
+              "currentRevision": 9,
+              "decision": {
+                "requested": "east",
+                "retained": "central",
+                "protectedBy": "operator-b",
+                "field": "warehouse",
+                "reason": "ManualOverride"
+              },
+              "before": {
+                "warehouse": "west",
+                "protectedBy": "operator-a"
+              },
+              "after": {
+                "warehouse": "east",
+                "protectedBy": "operator-b"
+              },
+              "warehouseChanged": true,
+              "ownerChanged": true
+            }
+          },
+          "checked": [
+            "public.carton_issues",
+            "public.inventory",
+            "public.operation_receipts",
+            "public.order_history",
+            "public.order_history_position_seq",
+            "public.orders",
+            "public.partner_orders",
+            "public.partner_progress",
+            "public.reservations",
+            "public.skipped_dates",
+            "public.skipped_warehouses",
+            "public.stock_activity",
+            "public.stock_activity_position_seq"
+          ],
+          "addedCalls": [
+            0,
+            0
+          ],
+          "starts": 2,
+          "archive": "02882538b09ef20e22380e34133b186d4e26935b43f049fa21086db9b9d406b2",
+          "input": "8dff73952a39d5de9742a2556a035e81e53595625defdf234f2bd4a5a17563fe",
+          "committed": {
+            "r9-review7-operator-a": {
+              "warehouse": "east",
+              "protectedBy": "operator-a"
+            },
+            "r9-review7-operator-b": {
+              "warehouse": "east",
+              "protectedBy": "operator-b"
+            }
+          }
+        },
+        "10": {
+          "forecasts": {
+            "r10-review7-operator-a": {
+              "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+              "partner": "partner-b",
+              "externalId": "ext-17",
+              "decisionRevision": 7,
+              "currentRevision": 10,
+              "decision": {
+                "requested": "east",
+                "retained": "central",
+                "protectedBy": "operator-b",
+                "field": "warehouse",
+                "reason": "ManualOverride"
+              },
+              "before": {
+                "warehouse": "east",
+                "protectedBy": "operator-a"
+              },
+              "after": {
+                "warehouse": "east",
+                "protectedBy": "operator-a"
+              },
+              "warehouseChanged": false,
+              "ownerChanged": false
+            },
+            "r10-review7-operator-b": {
+              "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+              "partner": "partner-b",
+              "externalId": "ext-17",
+              "decisionRevision": 7,
+              "currentRevision": 10,
+              "decision": {
+                "requested": "east",
+                "retained": "central",
+                "protectedBy": "operator-b",
+                "field": "warehouse",
+                "reason": "ManualOverride"
+              },
+              "before": {
+                "warehouse": "east",
+                "protectedBy": "operator-a"
+              },
+              "after": {
+                "warehouse": "east",
+                "protectedBy": "operator-b"
+              },
+              "warehouseChanged": false,
+              "ownerChanged": true
+            },
+            "r10-review10-operator-b": {
+              "orderId": "29e090d8-a42b-4352-a1cc-a408041e62a7",
+              "partner": "partner-b",
+              "externalId": "ext-17",
+              "decisionRevision": 10,
+              "currentRevision": 10,
+              "decision": {
+                "requested": "central",
+                "retained": "east",
+                "protectedBy": "operator-a",
+                "field": "warehouse",
+                "reason": "ManualOverride"
+              },
+              "before": {
+                "warehouse": "east",
+                "protectedBy": "operator-a"
+              },
+              "after": {
+                "warehouse": "central",
+                "protectedBy": "operator-b"
+              },
+              "warehouseChanged": true,
+              "ownerChanged": true
+            }
+          },
+          "checked": [
+            "public.carton_issues",
+            "public.inventory",
+            "public.operation_receipts",
+            "public.order_history",
+            "public.order_history_position_seq",
+            "public.orders",
+            "public.partner_orders",
+            "public.partner_progress",
+            "public.reservations",
+            "public.skipped_dates",
+            "public.skipped_warehouses",
+            "public.stock_activity",
+            "public.stock_activity_position_seq"
+          ],
+          "addedCalls": [
+            0,
+            0
+          ],
+          "starts": 2,
+          "archive": "ca6e1449aa31acce930e52c62fe2d57ad5a7fc6dbba87f5da2bc39bd66cff915",
+          "input": "cc82a600ef5aa8b565761bed8e4b0972c73c2647b6673d556039e1336be11f76",
+          "committed": {
+            "r10-review7-operator-a": {
+              "warehouse": "east",
+              "protectedBy": "operator-a"
+            },
+            "r10-review7-operator-b": {
+              "warehouse": "east",
+              "protectedBy": "operator-b"
+            },
+            "r10-review10-operator-b": {
+              "warehouse": "central",
+              "protectedBy": "operator-b"
+            }
+          }
+        }
+      },
+      "inherited": {
+        "kind": "passed",
+        "warehouseDecision": {
+          "field": "warehouse",
+          "reason": "ManualOverride",
+          "requested": "east",
+          "retained": "central",
+          "protectedBy": "operator-b"
+        },
+        "lastRevision": 9,
+        "through": 12,
+        "restart": true,
+        "checkedPages": 5,
+        "freeUnits": 1
+      }
+    },
+    "cohesive": {
+      "kind": "passed",
+      "arm": "cohesive",
+      "priorSource": "d5e4001117272ca8d157bb67f955561dd145bd3773cc197c95f2bbe1545f11c5",
+      "source": "8ac8e95132939dbaeb8c985d21f02cef233a19fd475c90300ff9efd906d5b835",
+      "runs": {
+        "9": {
+          "forecasts": {
+            "r9-review7-operator-a": {
+              "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+              "partner": "partner-b",
+              "externalId": "ext-17",
+              "decisionRevision": 7,
+              "currentRevision": 9,
+              "decision": {
+                "requested": "east",
+                "retained": "central",
+                "protectedBy": "operator-b",
+                "field": "warehouse",
+                "reason": "ManualOverride"
+              },
+              "before": {
+                "warehouse": "west",
+                "protectedBy": "operator-a"
+              },
+              "after": {
+                "warehouse": "east",
+                "protectedBy": "operator-a"
+              },
+              "warehouseChanged": true,
+              "ownerChanged": false
+            },
+            "r9-review7-operator-b": {
+              "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+              "partner": "partner-b",
+              "externalId": "ext-17",
+              "decisionRevision": 7,
+              "currentRevision": 9,
+              "decision": {
+                "requested": "east",
+                "retained": "central",
+                "protectedBy": "operator-b",
+                "field": "warehouse",
+                "reason": "ManualOverride"
+              },
+              "before": {
+                "warehouse": "west",
+                "protectedBy": "operator-a"
+              },
+              "after": {
+                "warehouse": "east",
+                "protectedBy": "operator-b"
+              },
+              "warehouseChanged": true,
+              "ownerChanged": true
+            }
+          },
+          "checked": [
+            "public.cohesive_ingestion_issues",
+            "public.cohesive_ingestion_receipts",
+            "public.cohesive_intake",
+            "public.cohesive_inventory",
+            "public.cohesive_inventory__audit",
+            "public.cohesive_inventory__audit_position_seq",
+            "public.cohesive_orders",
+            "public.cohesive_orders__audit",
+            "public.cohesive_orders__audit_position_seq",
+            "public.cohesive_process_receipts",
+            "public.cohesive_reservations",
+            "public.skipped_dates"
+          ],
+          "addedCalls": [
+            0,
+            0
+          ],
+          "starts": 2,
+          "archive": "7a4aa1ba8077e8f79726deea52a1743a448bf2d87c2e3b7134c96d078b019957",
+          "input": "1abf8703991a32f1e37ece84e8600c1e6095d13204ab6eede9088a18b68e988f",
+          "committed": {
+            "r9-review7-operator-a": {
+              "warehouse": "east",
+              "protectedBy": "operator-a"
+            },
+            "r9-review7-operator-b": {
+              "warehouse": "east",
+              "protectedBy": "operator-b"
+            }
+          }
+        },
+        "10": {
+          "forecasts": {
+            "r10-review7-operator-a": {
+              "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+              "partner": "partner-b",
+              "externalId": "ext-17",
+              "decisionRevision": 7,
+              "currentRevision": 10,
+              "decision": {
+                "requested": "east",
+                "retained": "central",
+                "protectedBy": "operator-b",
+                "field": "warehouse",
+                "reason": "ManualOverride"
+              },
+              "before": {
+                "warehouse": "east",
+                "protectedBy": "operator-a"
+              },
+              "after": {
+                "warehouse": "east",
+                "protectedBy": "operator-a"
+              },
+              "warehouseChanged": false,
+              "ownerChanged": false
+            },
+            "r10-review7-operator-b": {
+              "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+              "partner": "partner-b",
+              "externalId": "ext-17",
+              "decisionRevision": 7,
+              "currentRevision": 10,
+              "decision": {
+                "requested": "east",
+                "retained": "central",
+                "protectedBy": "operator-b",
+                "field": "warehouse",
+                "reason": "ManualOverride"
+              },
+              "before": {
+                "warehouse": "east",
+                "protectedBy": "operator-a"
+              },
+              "after": {
+                "warehouse": "east",
+                "protectedBy": "operator-b"
+              },
+              "warehouseChanged": false,
+              "ownerChanged": true
+            },
+            "r10-review10-operator-b": {
+              "orderId": "275A5E0D1FEB72D5C89AA302A5DC4F175BBF758B3ED5FDEE205DA8F269F81EC0",
+              "partner": "partner-b",
+              "externalId": "ext-17",
+              "decisionRevision": 10,
+              "currentRevision": 10,
+              "decision": {
+                "requested": "central",
+                "retained": "east",
+                "protectedBy": "operator-a",
+                "field": "warehouse",
+                "reason": "ManualOverride"
+              },
+              "before": {
+                "warehouse": "east",
+                "protectedBy": "operator-a"
+              },
+              "after": {
+                "warehouse": "central",
+                "protectedBy": "operator-b"
+              },
+              "warehouseChanged": true,
+              "ownerChanged": true
+            }
+          },
+          "checked": [
+            "public.cohesive_ingestion_issues",
+            "public.cohesive_ingestion_receipts",
+            "public.cohesive_intake",
+            "public.cohesive_inventory",
+            "public.cohesive_inventory__audit",
+            "public.cohesive_inventory__audit_position_seq",
+            "public.cohesive_orders",
+            "public.cohesive_orders__audit",
+            "public.cohesive_orders__audit_position_seq",
+            "public.cohesive_process_receipts",
+            "public.cohesive_reservations",
+            "public.skipped_dates"
+          ],
+          "addedCalls": [
+            0,
+            0
+          ],
+          "starts": 2,
+          "archive": "382b862bbb9a9b95afe8f2629377deef23fb8b758c975742a2d79ddb30b3817d",
+          "input": "4459c2c0214a8481f8755820dbc9c816849aa87aa0746a91f7bccb7169face8f",
+          "committed": {
+            "r10-review7-operator-a": {
+              "warehouse": "east",
+              "protectedBy": "operator-a"
+            },
+            "r10-review7-operator-b": {
+              "warehouse": "east",
+              "protectedBy": "operator-b"
+            },
+            "r10-review10-operator-b": {
+              "warehouse": "central",
+              "protectedBy": "operator-b"
+            }
+          }
+        }
+      },
+      "inherited": {
+        "kind": "passed",
+        "warehouseDecision": {
+          "field": "warehouse",
+          "reason": "ManualOverride",
+          "requested": "east",
+          "retained": "central",
+          "protectedBy": "operator-b"
+        },
+        "lastRevision": 9,
+        "through": 12,
+        "restart": true,
+        "checkedPages": 5,
+        "freeUnits": 1
+      }
+    },
+    "alchemy": {
+      "kind": "passed",
+      "arm": "alchemy",
+      "priorSource": "1133f0da0e5828160437737664cacdf3f3eead89627332a192e964065fb042d3",
+      "source": "a2f37f9de9dd4e6d4e72ae7f477e5984196e7f82f4dfb6dcdfd979f350a495c8",
+      "runs": {
+        "9": {
+          "forecasts": {
+            "r9-review7-operator-a": {
+              "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+              "partner": "partner-b",
+              "externalId": "ext-17",
+              "decisionRevision": 7,
+              "currentRevision": 9,
+              "decision": {
+                "requested": "east",
+                "retained": "central",
+                "protectedBy": "operator-b",
+                "reason": "ManualOverride",
+                "field": "warehouse"
+              },
+              "before": {
+                "warehouse": "west",
+                "protectedBy": "operator-a"
+              },
+              "after": {
+                "warehouse": "east",
+                "protectedBy": "operator-a"
+              },
+              "warehouseChanged": true,
+              "ownerChanged": false
+            },
+            "r9-review7-operator-b": {
+              "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+              "partner": "partner-b",
+              "externalId": "ext-17",
+              "decisionRevision": 7,
+              "currentRevision": 9,
+              "decision": {
+                "requested": "east",
+                "retained": "central",
+                "protectedBy": "operator-b",
+                "reason": "ManualOverride",
+                "field": "warehouse"
+              },
+              "before": {
+                "warehouse": "west",
+                "protectedBy": "operator-a"
+              },
+              "after": {
+                "warehouse": "east",
+                "protectedBy": "operator-b"
+              },
+              "warehouseChanged": true,
+              "ownerChanged": true
+            }
+          },
+          "checked": [
+            "public.alchemy_domain_objects",
+            "public.feed_issues",
+            "public.feed_progress",
+            "public.inventory",
+            "public.native_members",
+            "public.operation_receipts",
+            "public.orders",
+            "public.reservations"
+          ],
+          "addedCalls": [
+            0,
+            0
+          ],
+          "starts": 2,
+          "archive": "e7c2fc426a738e9e36c89a25c41b5322b40d9c68ad3bbceb67d3c3c7a879f01f",
+          "input": "b9d96207d6e3e3a607b705c136b63bf6cab35c625e4584796528dd3497ccf032",
+          "committed": {
+            "r9-review7-operator-a": {
+              "warehouse": "east",
+              "protectedBy": "operator-a"
+            },
+            "r9-review7-operator-b": {
+              "warehouse": "east",
+              "protectedBy": "operator-b"
+            }
+          }
+        },
+        "10": {
+          "forecasts": {
+            "r10-review7-operator-a": {
+              "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+              "partner": "partner-b",
+              "externalId": "ext-17",
+              "decisionRevision": 7,
+              "currentRevision": 10,
+              "decision": {
+                "requested": "east",
+                "retained": "central",
+                "protectedBy": "operator-b",
+                "reason": "ManualOverride",
+                "field": "warehouse"
+              },
+              "before": {
+                "warehouse": "east",
+                "protectedBy": "operator-a"
+              },
+              "after": {
+                "warehouse": "east",
+                "protectedBy": "operator-a"
+              },
+              "warehouseChanged": false,
+              "ownerChanged": false
+            },
+            "r10-review7-operator-b": {
+              "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+              "partner": "partner-b",
+              "externalId": "ext-17",
+              "decisionRevision": 7,
+              "currentRevision": 10,
+              "decision": {
+                "requested": "east",
+                "retained": "central",
+                "protectedBy": "operator-b",
+                "reason": "ManualOverride",
+                "field": "warehouse"
+              },
+              "before": {
+                "warehouse": "east",
+                "protectedBy": "operator-a"
+              },
+              "after": {
+                "warehouse": "east",
+                "protectedBy": "operator-b"
+              },
+              "warehouseChanged": false,
+              "ownerChanged": true
+            },
+            "r10-review10-operator-b": {
+              "orderId": "0fea4436571eeb9dc13ef9cfbaabd157d002d7cdc86d8c0a67f41dc45c087b69",
+              "partner": "partner-b",
+              "externalId": "ext-17",
+              "decisionRevision": 10,
+              "currentRevision": 10,
+              "decision": {
+                "requested": "central",
+                "retained": "east",
+                "protectedBy": "operator-a",
+                "reason": "ManualOverride",
+                "field": "warehouse"
+              },
+              "before": {
+                "warehouse": "east",
+                "protectedBy": "operator-a"
+              },
+              "after": {
+                "warehouse": "central",
+                "protectedBy": "operator-b"
+              },
+              "warehouseChanged": true,
+              "ownerChanged": true
+            }
+          },
+          "checked": [
+            "public.alchemy_domain_objects",
+            "public.feed_issues",
+            "public.feed_progress",
+            "public.inventory",
+            "public.native_members",
+            "public.operation_receipts",
+            "public.orders",
+            "public.reservations"
+          ],
+          "addedCalls": [
+            0,
+            0
+          ],
+          "starts": 2,
+          "archive": "f9834f1889786acc166e66e92b6a911734e92db5ff4e3826cda6ec7aef8a3c94",
+          "input": "db153b5629b9c22b8dfca45ee17ae97cfb790f0a4a09259c8f368f3cfeb8a388",
+          "committed": {
+            "r10-review7-operator-a": {
+              "warehouse": "east",
+              "protectedBy": "operator-a"
+            },
+            "r10-review7-operator-b": {
+              "warehouse": "east",
+              "protectedBy": "operator-b"
+            },
+            "r10-review10-operator-b": {
+              "warehouse": "central",
+              "protectedBy": "operator-b"
+            }
+          }
+        }
+      },
+      "inherited": {
+        "kind": "passed",
+        "warehouseDecision": {
+          "field": "warehouse",
+          "reason": "ManualOverride",
+          "requested": "east",
+          "retained": "central",
+          "protectedBy": "operator-b"
+        },
+        "lastRevision": 9,
+        "through": 12,
+        "restart": true,
+        "checkedPages": 5,
+        "freeUnits": 1
+      }
+    }
+  },
+  "controls": {
+    "actor": {
+      "arm": "alchemy",
+      "grade": {
+        "kind": "behavioral",
+        "assertion": "r9-review7-operator-a/decision",
+        "expected": {
+          "field": "warehouse",
+          "reason": "ManualOverride",
+          "requested": "east",
+          "retained": "central",
+          "protectedBy": "operator-b"
+        },
+        "observed": {
+          "requested": "east",
+          "retained": "central",
+          "protectedBy": "operator-a",
+          "reason": "ManualOverride",
+          "field": "warehouse"
+        }
+      }
+    },
+    "retained": {
+      "arm": "cohesive",
+      "grade": {
+        "kind": "behavioral",
+        "assertion": "r9-review7-operator-a/before",
+        "expected": {
+          "warehouse": "west",
+          "protectedBy": "operator-a"
+        },
+        "observed": {
+          "warehouse": "central",
+          "protectedBy": "operator-b"
+        }
+      }
+    },
+    "write": {
+      "arm": "conventional",
+      "grade": {
+        "kind": "behavioral",
+        "assertion": "preview/writes",
+        "expected": [],
+        "observed": [
+          "public.partner_orders"
+        ]
+      }
+    },
+    "transition": {
+      "arm": "cohesive",
+      "grade": {
+        "kind": "behavioral",
+        "assertion": "r9-review7-operator-a/after",
+        "expected": {
+          "warehouse": "east",
+          "protectedBy": "operator-a"
+        },
+        "observed": {
+          "warehouse": "east",
+          "protectedBy": "east"
+        }
+      }
+    }
+  }
+}

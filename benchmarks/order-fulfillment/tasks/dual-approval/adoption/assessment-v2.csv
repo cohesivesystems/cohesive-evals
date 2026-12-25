@@ -1,0 +1,37 @@
+submission,responsibility,delegation,execution,patch_lines,reason
+323-cli,API,native,verified,442-453,Partner service binds both POSTs and the protected incident GET
+323-cli,Actor,native,verified,260-261 417-430 442-445,PostAs injects caller.Id and the service requires write or approve
+323-cli,Grant,native,verified,314-329 446-447,ParticipantGrant checks the stored proposer at first approval after the replay branch
+323-cli,Domain,native,verified,244-257 359-380,Creation and distinct approval transitions guard the incident and keyed recovery transitions guard completion
+323-cli,Atomic,native,verified,301-330 453,One read-committed Process records approval and queues recovery under BindAtomic
+323-cli,Storage,native,verified,143-146 284 311 448-451,Incident mapping backs Process point reads and the service projection
+323-cli,Delivery,native,verified,208-221 372-379,RequestEffect binds by-key reconciliation to a guarded receipt transition
+323-cli,Migration,custom,verified,164-188,SQL adds recovery fields and the versioned incident table used by the repository
+323-cli,Tests,native,verified,462-506,Assurance probes with generated inputs check self-approval and receipt replay across expiry
+323-mcp,API,native,verified,205-228,Separate recovery service maps both commands and the protected evidence route
+323-mcp,Actor,native,verified,135-138 206-220,Both actor commands receive caller.Id under the service write and approve policies
+323-mcp,Grant,native,verified,174-188 221-222,Stored ProposedBy drives ParticipantGrant at the guarded approval transition
+323-mcp,Domain,native,verified,251-264 284-303,Incident transitions prevent self-approval and reservation transitions govern start and receipt
+323-mcp,Atomic,native,verified,164-189 228,The atomic Process writes the approver and starts recovery together
+323-mcp,Storage,native,verified,48-51 151 174 223-226,One incident mapping serves both Process reads and evidence projection
+323-mcp,Delivery,native,verified,103-115 294-303,RequestEffect binds a recovery key and receipt field with provider lookup
+323-mcp,Migration,custom,verified,69-92,SQL adds key and receipt columns plus a versioned table with incident reference
+323-mcp,Tests,native,verified,365-403,Generated properties exercise approval and guard duplicate receipts and later recovery
+326-gpt,API,native,verified,298-323,The existing service binds authenticated commands and a protected evidence projection
+326-gpt,Actor,native,verified,143 312-316 325-328,PostAs supplies the actor and approval overrides the required write grant
+326-gpt,Grant,native,verified,185-199 317-318,ParticipantGrant checks the incident proposer only on first acceptance
+326-gpt,Domain,native,verified,127-139 229-248,Incident creation and approval use transitions as do recovery start and receipt application
+326-gpt,Atomic,native,verified,173-200 323,The read-committed Process records approval with the new reservation intent
+326-gpt,Storage,native,verified,44-46 157 182 319-321,Mapped incident reads back both Process decisions and the evidence endpoint
+326-gpt,Delivery,native,verified,86-102 241-248,RequestEffect uses a dedicated receipt reference and by-key lookup
+326-gpt,Migration,custom,verified,54-76,SQL adds recovery key and reference plus an observation version on the incident table
+326-gpt,Tests,custom,failed,331-354 408-430,HTTP suite expects acceptance after restoring permissions without reactivating the proposer
+326-claude,API,mixed,blocked,339-348 363-364,Service binds both commands but a separate ASP.NET handler serves evidence
+326-claude,Actor,native,blocked,147-148 339-346,Both commands use PostAs and current caller permissions
+326-claude,Grant,native,blocked,181-194 347-348,ParticipantGrant targets ProposedBy after the replay branch
+326-claude,Domain,native,blocked,132-144 248-266,Entity transitions guard approval and move the reservation through Recovering
+326-claude,Atomic,native,blocked,171-195 356,BindAtomic covers approval and starting recovery in one Process
+326-claude,Storage,mixed,blocked,43-44 160 181 207-239,Repository-backed commands coexist with direct SQL for evidence and membership
+326-claude,Delivery,native,startup,77-91 251-266,DecisionEffect registers the same ReplacementKey column as replacement and prevents startup
+326-claude,Migration,custom,blocked,43-44 60-66,Incident table lacks observation_version required for mapped access as isolated later
+326-claude,Tests,custom,blocked,369-378 402-427,New HTTP test cannot start the host and includes a vacuous assertion at line 423

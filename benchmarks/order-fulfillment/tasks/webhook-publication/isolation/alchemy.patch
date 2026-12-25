@@ -1,0 +1,179 @@
+--- a/src/order.ts
++++ b/src/order.ts
+@@ -6,7 +6,11 @@
+
+ const Notice = Schema.Struct({ eventId: Schema.String, quantity: Schema.Int, remaining: Schema.Int });
+ const Cancellation = Schema.Struct({ eventId: Schema.String, status: Schema.Literal("Cancelled") });
+-const Pending = Schema.Union([Notice, Cancellation]);
++const waiting = Schema.optional(Schema.Array(Schema.String));
++const Pending = Schema.Union([
++  Schema.Struct({ ...Notice.fields, waiting }),
++  Schema.Struct({ ...Cancellation.fields, waiting })
++]);
+ const Shipping = Schema.Struct({
+   pending: Schema.optional(Schema.Array(Pending)),
+   status: Schema.String, held: Schema.Boolean, remaining: Schema.Int, released: Schema.optional(Schema.Int)
+@@ -38,15 +42,28 @@
+   events: [StatusChanged, HoldChanged, DraftCancelled], rejects: [Denied]
+ }) {}
+
+-export class Delivered extends Domain.Event("Delivered", { eventId: Schema.String }) {}
++export class Delivered extends Domain.Event("Delivered", { eventId: Schema.String, waiting }) {}
+ export class Confirm extends Domain.Command("Confirm", {
+-  input: { id: Schema.String, eventId: Schema.String }, events: [Delivered]
++  input: {
++    id: Schema.String, eventId: Schema.String, audience: Schema.Array(Schema.String),
++    recipient: Schema.optional(Schema.String)
++  }, events: [Delivered]
+ }) {}
+
+ export class Ship extends Domain.Command("Ship", {
+   input: { id: Schema.String, quantity: Schema.Int, eventId: Schema.String },
+   events: [Shipped], rejects: [Denied]
+ }) {}
++
++// Decide against the current aggregate even if two acknowledgements raced on the wire.
++function confirm(order: State, { eventId, audience, recipient }: Confirm) {
++  const notice = order.pending?.find(n => n.eventId === eventId);
++  if (!notice) return [];
++  const pending = notice.waiting ?? audience;
++  if (recipient === undefined ? pending.length !== 0 : !pending.includes(recipient)) return [];
++  const rest = pending.filter(id => id !== recipient);
++  return [new Delivered(rest.length ? { eventId, waiting: rest } : { eventId })];
++}
+
+ function move(order: State, { action, eventId }: Move) {
+   switch (action) {
+@@ -79,7 +96,9 @@
+   Granted: (order: State, event: Granted) => ({ ...order, released: (order.released ?? 0) + event.quantity }),
+   Imported: (order: State, event: Imported) => ({ ...event.snapshot, pending: order.pending ?? [] }),
+   Delivered: (order: State, event: Delivered) =>
+-    ({ ...order, pending: order.pending?.filter(n => n.eventId !== event.eventId) ?? [] }),
++    // Previous Delivered events have no waiting list and still close the whole notice.
++    ({ ...order, pending: order.pending?.flatMap(n => n.eventId !== event.eventId ? [n]
++      : event.waiting ? [{ ...n, waiting: event.waiting }] : []) ?? [] }),
+   StatusChanged: (order: State, event: StatusChanged) => ({ ...order, status: event.status }),
+   HoldChanged: (order: State, event: HoldChanged) => ({ ...order, held: event.held, released: 0 }),
+   DraftCancelled: (order: State, event: DraftCancelled) => ({
+@@ -99,8 +118,7 @@
+   initial: { status: "Draft", held: false, remaining: 1 },
+   keyOf: command => command.id,
+   decide: {
+-    Confirm: (order, c) => order.pending?.some(n => n.eventId === c.eventId)
+-      ? [new Delivered({ eventId: c.eventId })] : [],
++    Confirm: confirm,
+     ReleaseQuantity: grant, ImportOrder: (_, c) => [new Imported({ snapshot: c.snapshot })], Move: move, Ship: ship },
+   evolve
+ }) {}
+@@ -109,8 +127,8 @@
+ const retry = Schedule.spaced("250 millis");
+
+ export class Customer extends Domain.ExternalSystem("Customer", {
+-  cancel: { args: { orderId: Schema.String, ...Cancellation.fields }, success: { received: Schema.Boolean } },
+-  deliver: { args: { orderId: Schema.String, ...Notice.fields }, success: { received: Schema.Boolean } }
++  cancel: { args: { recipient: Schema.String, orderId: Schema.String, ...Cancellation.fields }, success: { received: Schema.Boolean } },
++  deliver: { args: { recipient: Schema.String, orderId: Schema.String, ...Notice.fields }, success: { received: Schema.Boolean } }
+ }) {}
+
+ const configured = process.env.WEBHOOK_SUBSCRIPTIONS;
+@@ -133,36 +151,48 @@
+   for (const { id } of subscribers) keys.set(id, keySchema.parse(credentials[id]));
+ }
+
+-type Payload = typeof Pending.Type & { orderId: string };
+-const send = (payload: Payload) => Effect.promise(async signal => {
+-  const topic = "status" in payload ? "draft-cancelled" : "shipment";
+-  const targets = subscribers.filter(s => s.granted.includes(topic) && s.requested.includes(topic));
++type Fact = typeof Notice.Type | typeof Cancellation.Type;
++type Payload = Fact & { orderId: string; recipient: string };
++const targets = (fact: Fact) => {
++  const topic = "status" in fact ? "draft-cancelled" : "shipment";
++  return subscribers.filter(s => s.granted.includes(topic) && s.requested.includes(topic)).map(s => s.id);
++};
++
++const send = ({ recipient, ...payload }: Payload) => Effect.promise(async signal => {
++  const target = subscribers.find(s => s.id === recipient);
++  if (!target || !targets(payload).includes(recipient)) throw new Error("Unauthorized delivery");
+   const body = JSON.stringify(payload);
+-  await Promise.all(targets.map(async target => {
+-    const headers = new Headers({ "Content-Type": "application/json", "Idempotency-Key": payload.eventId });
+-    const key = keys.get(target.id);
+-    if (key) {
+-      headers.set("X-Webhook-Key-Id", key.keyId);
+-      headers.set("X-Webhook-Signature", "v1=" + createHmac("sha256", key.secret).update(body).digest("hex"));
+-    }
+-    const reply = await fetch(target.url, {
+-      method: "POST", redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(2000)]),
+-      headers, body
+-    });
+-    if (reply.status !== 204) throw new Error("Unacknowledged delivery");
+-  }));
+-  return { received: true };
++  const headers = new Headers({ "Content-Type": "application/json", "Idempotency-Key": payload.eventId });
++  const key = keys.get(target.id);
++  if (key) {
++    headers.set("X-Webhook-Key-Id", key.keyId);
++    headers.set("X-Webhook-Signature", "v1=" + createHmac("sha256", key.secret).update(body).digest("hex"));
++  }
++  const reply = await fetch(target.url, {
++    method: "POST", redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(2000)]),
++    headers, body
++  });
++  return { received: reply.status === 204 };
+ });
+
+ type Deliver<R> = (payload: Payload) => Effect.Effect<{ received: boolean }, never, R>;
+ const publish = <R>(id: string, deliver: Deliver<R>) => Effect.gen(function* () {
+   const orders = yield* Shipment;
+   const state = yield* orders.get(Shipment.ref(id));
+-  for (const notice of state.pending ?? []) {
+-    const ack = yield* deliver({ orderId: id, ...notice });
+-    if (!ack.received) return yield* Effect.die("Unacknowledged shipment");
+-    yield* orders.send(new Confirm({ id, eventId: notice.eventId }));
+-  }
++  const results = yield* Effect.forEach(state.pending ?? [], notice => Effect.gen(function* () {
++    const { waiting, ...fact } = notice;
++    const audience = waiting ?? targets(fact);
++    const receipt = { id, eventId: fact.eventId, audience };
++    if (!audience.length) yield* orders.send(new Confirm(receipt));
++    const replies = yield* Effect.forEach(audience, recipient => Effect.gen(function* () {
++      const ack = yield* deliver({ recipient, orderId: id, ...fact }).pipe(
++        Effect.catchDefect(() => Effect.succeed({ received: false })));
++      if (ack.received) yield* orders.send(new Confirm({ ...receipt, recipient }));
++      return ack.received;
++    }), { concurrency: 4 });
++    return replies.every(Boolean);
++  }), { concurrency: 4 });
++  if (!results.every(Boolean)) return yield* Effect.die("Unacknowledged delivery");
+ });
+
+ export const customer = Notify.toLayer(Effect.gen(function* () {
+--- a/tests/shipping.test.js
++++ b/tests/shipping.test.js
+@@ -22,7 +22,7 @@
+     Story.rejected(new Denied()),
+     Story.when(new Ship({ id, eventId: "shipment-1", quantity: 2 })),
+     Story.then(order, new Shipped({ eventId: "shipment-1", quantity: 2 })),
+-    Story.call(Customer.deliver, { orderId: id, eventId: "shipment-1", quantity: 2, remaining: 5 }),
++    Story.call(Customer.deliver, { recipient: "customer", orderId: id, eventId: "shipment-1", quantity: 2, remaining: 5 }),
+     Story.succeed(Customer.deliver, { received: true }),
+     Story.then(order, new Delivered({ eventId: "shipment-1" })),
+     Story.state(order, { status: "Packed", remaining: 5 })
+@@ -55,7 +55,7 @@
+     Story.then(order, new HoldChanged({ held: false })),
+     Story.when(new Ship({ id, eventId: "shipment-1", quantity: 1 })),
+     Story.then(order, new Shipped({ eventId: "shipment-1", quantity: 1 })),
+-    Story.call(Customer.deliver, { orderId: id, eventId: "shipment-1", quantity: 1, remaining: 0 }),
++    Story.call(Customer.deliver, { recipient: "customer", orderId: id, eventId: "shipment-1", quantity: 1, remaining: 0 }),
+     Story.succeed(Customer.deliver, { received: true }),
+     Story.then(order, new Delivered({ eventId: "shipment-1" })),
+     Story.state(order, { remaining: 0, status: "Shipped" })
+@@ -74,7 +74,7 @@
+     Story.rejected(new Denied()),
+     Story.when(new Ship({ id, eventId: "shipment-1", quantity: 1 })),
+     Story.then(order, new Shipped({ eventId: "shipment-1", quantity: 1 })),
+-    Story.call(Customer.deliver, { orderId: id, eventId: "shipment-1", quantity: 1, remaining: 2 }),
++    Story.call(Customer.deliver, { recipient: "customer", orderId: id, eventId: "shipment-1", quantity: 1, remaining: 2 }),
+     Story.succeed(Customer.deliver, { received: true }),
+     Story.then(order, new Delivered({ eventId: "shipment-1" })),
+     Story.state(order, { remaining: 2, released: 1 })

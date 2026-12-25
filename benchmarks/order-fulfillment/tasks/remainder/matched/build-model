@@ -1,0 +1,28 @@
+#!/bin/sh
+# Use only isolated compiler outputs. The SDK and generic interpreter are read-only.
+set -eu
+mkdir -p /tmp/lib/Examples
+for module in /sdk/.lake/build/lib/lean/Examples/*; do
+    ln -sfn "$module" /tmp/lib/Examples/
+done
+lean -o /tmp/lib/Examples/EvalOrder.olean Examples/EvalOrder.lean
+lean Shipping.lean >/tmp/export || { cat /tmp/export; exit 1; }
+python3 - <<'PY'
+"""Package verified Lean output and expose the installation hash for an authored migration."""
+import hashlib
+import json
+from pathlib import Path
+
+raw = Path("/tmp/export").read_text().strip()
+try:
+    model = json.loads(raw)
+except ValueError:
+    print(raw)
+    raise
+offset = raw.index('"program":') + len('"program":')
+program, end = json.JSONDecoder().raw_decode(raw, offset)
+if program != model["program"]:
+    raise ValueError("Unexpected deployment format")
+Path("/tmp/model.sha256").write_text(hashlib.sha256(raw[offset:end].encode()).hexdigest() + "\n")
+Path("/tmp/model.cohesive").write_text('{"sha256":"' + hashlib.sha256(raw.encode()).hexdigest() + '","model":' + raw + '}')
+PY

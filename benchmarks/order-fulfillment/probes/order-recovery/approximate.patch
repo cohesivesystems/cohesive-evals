@@ -1,0 +1,30 @@
+--- a/Worker.cs
++++ b/Worker.cs
+@@ -29,5 +29,5 @@
+             store.TakeCalls();
+             var before = remote.HttpTicks;
+-            long bytes = GC.GetTotalAllocatedBytes(true);
++            long bytes = GC.GetTotalAllocatedBytes(false);
+             long begin = Stopwatch.GetTimestamp();
+             var result = await runtime.RunRequestsAsync(context, model.Plan, start);
+@@ -44,5 +44,5 @@
+             }
+             long elapsed = Stopwatch.GetTimestamp() - begin;
+-            long allocated = GC.GetTotalAllocatedBytes(true) - bytes;
++            long allocated = GC.GetTotalAllocatedBytes(false) - bytes;
+             var calls = store.TakeCalls();
+             var checkpoint = result.Snapshot?.Checkpoint;
+--- a/MeasuredStore.cs
++++ b/MeasuredStore.cs
+@@ -26,9 +26,9 @@
+         try
+         {
+-            long bytes = GC.GetTotalAllocatedBytes(true);
++            long bytes = GC.GetTotalAllocatedBytes(false);
+             long start = Stopwatch.GetTimestamp();
+             var result = await action();
+             long elapsed = Stopwatch.GetTimestamp() - start;
+-            long allocated = GC.GetTotalAllocatedBytes(true) - bytes;
++            long allocated = GC.GetTotalAllocatedBytes(false) - bytes;
+             calls.Add(new { kind, elapsed, allocated });
+             return result;

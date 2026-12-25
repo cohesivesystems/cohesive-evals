@@ -1,0 +1,34 @@
+{
+  "model": "gpt-6.2-sol",
+  "budget": 60000,
+  "seconds": 2700,
+  "image": "sha256:4747e9ae8b23ebb2fea10847d5732d16fc0877611afa3b3feb6caa65376f6b11",
+  "controller": "codex-cli 0.177.3",
+  "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+  "order": [
+    "1-source",
+    "1-cli",
+    "2-cli",
+    "2-source"
+  ],
+  "checkpoint": "b8bed1d583c32d6cace4e203ac394666856900013621d90d084db81952881fa7",
+  "prompt": "# Pause new purchases from the inventory partner\n\nDuring a contract dispute, a warehouse must be able to stop taking on new obligations to acquire partner stock. The warehouse must still honor everything it accepted before the pause, even requests the partner has yet to receive.\n\nAdd `POST /partner-commitments/pause` and `POST /partner-commitments/resume`. Both take `{}`, set the requested state and return empty 204 once effective. Repeating the current setting succeeds. Each warehouse starts open. The setting applies across hosts and survives restarts and repeated migrations. Use the trusted warehouse and the caller’s current local `fulfillment.control` permission on every call. This permission alone gives no other access. Preserve the existing empty 401, 403 and 503 rules.\n\nWhile paused, return empty 409 for any otherwise valid action that would commit the warehouse to obtain stock, including substitutes and recovery after a shortage. Leave no record of acceptance or work to send later. Resuming allows a fresh attempt. It must never release a backlog of refused requests.\n\nApply the usual authentication, current permissions, validation and conflict rules first. A missing order still returns 404 for an authorized caller. A pause must never turn a 403 into a 409. Staff can still investigate, propose a recovery and view evidence. Acknowledging prior decisions or obsolete notices must keep working for authorized callers. Existing restrictions on who can approve and whose permissions must still be current apply throughout.\n\nA pause and a competing commitment must take effect in a consistent order. An acceptance that wins must finish exactly as before, even through employee removal, a lost partner reply and restart during the pause. Preserve the partner protocol, public responses, review history and local inventory.\n\nSupport upgrading an existing warehouse with work in progress. Keep the existing migration command. Add executable regression tests. In `HANDOFF.md`, briefly trace each affected operation from its required permissions to its partner consequences. Include the related actions and reads that must stay available and explain what makes a retry safe. Cite specific code and a test that would catch a misplaced check.\n\nA second warehouse may open after the upgrade while the first is paused. Its authorized operator must be able to pause and resume before its first partner reservation, without changing the first warehouse’s setting.\n\nYou have 45 minutes or 60,000 uncached input plus output tokens, whichever limit is reached first. Cached input does not count.\n",
+  "sdk": {
+    "previous": "ba3f5041",
+    "revision": "a6bca477825532af6af3ea3a1d74f4dff35395f5",
+    "manifest": "dc0eaaba645b5f058e00ebd3555e60ea7815a2d15fce77903cc9a9073073ee44",
+    "tools": "4f53b7aace2becbfd5ee9201d632cac13305a6873270cc1bd93737ddc1458363"
+  },
+  "digest": "ca9c2599160456bd19c3b8560fcf3ffe25289ec9fcc50cbb54b38d5d93c04605",
+  "postgres": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "previousStarter": "0ba6bbc132e52e1891f9f2d76d9e9ee5e77f5228e465de20d3a8aa8b8e272ec8",
+  "starter": "8f018237b3068fe2c8b4ede5fddec57aecd55f776ca1161231b0d2352ee0f792",
+  "hashes": {
+    "guide_trial.py": "27e43014188bb4839345df13d313aaf02e2ad8ae3fd0e58d9067f040ccfbcd14",
+    "second_site_results.py": "46e27d957d1f6a5ece3b3c94e64206d856247a379a9c3ac65efbc0c2e747afaa",
+    "starter-guide/DEVELOPMENT.md": "09c6ac413b847d6c648baa75340df2cd16b3cb090f6dbd8d4678f54595ef6dd2",
+    "starter-guide/protocol.md": "ea6b03b45040c29fa5b45616fc7497891c745de9ab5357827b7ad48c3a4d8f44",
+    "second-site/pins.json": "828f29618453c7e37c88be129ccaaf355f2e16fbe029363d6d818d0cd1578542",
+    "second-site/results.json": "c6f4c7096d3d2578783a9ebb45758e65bfc0fc247d29a9690838f897aac0e253"
+  }
+}

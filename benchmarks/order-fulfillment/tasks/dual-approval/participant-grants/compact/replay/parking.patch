@@ -1,0 +1,16 @@
+--- a/src/Fulfillment.Application/PartnerDelivery.cs
++++ b/src/Fulfillment.Application/PartnerDelivery.cs
+@@ -52,4 +52,5 @@
+             new()
+             {
++                PersistParkReason = true,
+                 Parallelism = 16,
+                 RetryAfter = TimeSpan.FromMilliseconds(1250),
+--- a/src/Fulfillment.Application/FulfillmentStorage.cs
++++ b/src/Fulfillment.Application/FulfillmentStorage.cs
+@@ -82,4 +82,5 @@
+                 ADD COLUMN IF NOT EXISTS delivery_key text,
+                 ADD COLUMN IF NOT EXISTS delivery_attempts integer NOT NULL DEFAULT 0,
++                ADD COLUMN IF NOT EXISTS delivery_park_reason text,
+                 ADD COLUMN IF NOT EXISTS recovery_state text NOT NULL DEFAULT 'None'
+                     CHECK (recovery_state IN ('None', 'Replacing', 'NeedsReview')),

@@ -1,0 +1,86 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStore.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStore.cs
+@@ -491,4 +491,5 @@
+         CancellationToken cancellationToken)
+     {
++        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+         var byFingerprint = aggregate.Pages
+             .GroupBy(static page => page.Fingerprint, StringComparer.Ordinal)
+@@ -498,8 +499,12 @@
+                 StringComparer.Ordinal);
+         ImmutableArray<string> fingerprints = [.. byFingerprint.Keys.Order(StringComparer.Ordinal)];
++        long lookup = System.Diagnostics.Stopwatch.GetTimestamp();
+         var retained = await execute(
+                 sql.FindPages(options.AuthorityId, fingerprints),
+                 cancellationToken)
+             .ConfigureAwait(false);
++        long lookupDone = System.Diagnostics.Stopwatch.GetTimestamp();
++        long build = 0, submit = 0, bytes = 0;
++        int missing = 0, submissions = 0;
+         HashSet<string> existing = retained.Rows
+             .Select(static row => (string)row[0]!)
+@@ -509,9 +514,17 @@
+             if (existing.Contains(pair.Key))
+                 continue;
+-            _ = await execute(
+-                    sql.InsertPage(options.AuthorityId, pair.Value),
+-                    cancellationToken)
+-                .ConfigureAwait(false);
+-        }
++            missing++;
++            bytes += pair.Value.Content.Length;
++            long prepare = System.Diagnostics.Stopwatch.GetTimestamp();
++            var insert = sql.InsertPage(options.AuthorityId, pair.Value);
++            long send = System.Diagnostics.Stopwatch.GetTimestamp();
++            _ = await execute(insert, cancellationToken).ConfigureAwait(false);
++            long end = System.Diagnostics.Stopwatch.GetTimestamp();
++            build += send - prepare;
++            submit += end - send;
++            submissions++;
++        }
++        PageClock.Record(new { unique = fingerprints.Length, retained = existing.Count, missing, bytes, submissions,
++            lookup = lookupDone - lookup, build, submit, total = System.Diagnostics.Stopwatch.GetTimestamp() - start });
+     }
+
+@@ -549,2 +562,10 @@
+     : InvalidOperationException(
+         $"The PostgreSQL Process aggregate '{instanceId.Value}' changed before its root compare-and-swap.");
++
++// Diagnostic worker enforces a single outstanding operation.
++public static class PageClock
++{
++    static object? sample;
++    public static void Record(object value) => sample = value;
++    public static object? Take() => System.Threading.Interlocked.Exchange(ref sample, null);
++}
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStorePaging.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresProcessDurableStorePaging.cs
+@@ -179,13 +179,23 @@
+             cursor++;
+         }
+-        var mask = (ulong)(options.TargetPageBytes - 1);
++        // Gear's low bits depend only on a short suffix. Repeated JSON field names
++        // can miss a low-bit mask for the entire page, forcing fixed-size cuts.
++        // Use the high bits and retain a content-derived cut even on a mask miss.
++        var threshold = ulong.MaxValue / (uint)options.TargetPageBytes;
++        var bestHash = ulong.MaxValue;
++        var boundary = limit;
+         while (cursor < limit)
+         {
+             hash = Roll(hash, content[cursor]);
+             cursor++;
+-            if ((hash & mask) == 0)
+-                break;
+-        }
+-        return cursor - offset;
++            if (hash < bestHash)
++            {
++                bestHash = hash;
++                boundary = cursor;
++                if (hash <= threshold)
++                    break;
++            }
++        }
++        return boundary - offset;
+     }
+

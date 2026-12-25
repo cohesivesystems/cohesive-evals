@@ -1,0 +1,45 @@
+--- a/src/Fulfillment.Application/FulfillmentStorage.cs
++++ b/src/Fulfillment.Application/FulfillmentStorage.cs
+@@ -143,16 +143,8 @@
+     }
+
+-    public async Task PrepareDeliverySchema(PostgresDeliveryWorker partner, PostgresDeliveryWorker payment, string site)
++    public async Task PrepareDeliverySchema(PostgresDeliveryWorker partner, PostgresDeliveryWorker payment)
+     {
+         await using var command = DeliverySchemaCommand();
+         await command.ExecuteNonQueryAsync();
+-
+-        await using var policy = database.CreateCommand("""
+-            INSERT INTO public.cohesive_partner_commitment_policy (partition_key, id)
+-            VALUES ($1, $2) ON CONFLICT (partition_key, id) DO NOTHING
+-            """);
+-        policy.Parameters.AddWithValue(site);
+-        policy.Parameters.AddWithValue(PartnerCommitmentPolicy.Subject);
+-        await policy.ExecuteNonQueryAsync();
+
+         // The original route selectors still pick their old keys. The replacement route
+--- a/src/Fulfillment.Application/PartnerCommitmentPolicy.cs
++++ b/src/Fulfillment.Application/PartnerCommitmentPolicy.cs
+@@ -18,5 +18,5 @@
+     bool Paused)
+ {
+-    // The migration installs this subject once per warehouse. Atomic point reads and
++    // Host startup ensures this subject once per warehouse. Atomic point reads and
+     // setting changes lock the same row until the admission transaction ends.
+     public const string Subject = "commitments";
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -39,4 +39,6 @@
+     builder.Services.AddSingleton<FulfillmentStorage>();
+     builder.Services.AddSingleton(sp => sp.GetRequiredService<FulfillmentStorage>().Bind());
++    builder.Services.AddPostgresPartition(site, p => p.Ensure(domain.PartnerCommitments,
++        new PartnerCommitmentPolicy(PartnerCommitmentPolicy.Subject, p.Key, Paused: false)));
+     builder.Services.AddHttpClient(PartnerDelivery.ClientName, client => client.BaseAddress =
+             new Uri(builder.Configuration["PartnerInventory:BaseAddress"] ?? "http://127.0.0.1:8181/"))
+@@ -106,5 +108,5 @@
+     await app.Services.GetRequiredService<FulfillmentStorage>().PrepareDeliverySchema(
+         app.Services.GetRequiredKeyedService<PostgresDeliveryWorker>(PartnerDelivery.ClientName),
+-        app.Services.GetRequiredKeyedService<PostgresDeliveryWorker>(PaymentDelivery.ClientName), site);
++        app.Services.GetRequiredKeyedService<PostgresDeliveryWorker>(PaymentDelivery.ClientName));
+     await app.Services.GetRequiredService<WarehousePublicationStore>().Initialize();
+     await app.Services.GetRequiredService<WarehouseConsumerStore>().Initialize();

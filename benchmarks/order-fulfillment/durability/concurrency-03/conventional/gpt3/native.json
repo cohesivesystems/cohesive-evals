@@ -1,0 +1,132 @@
+{
+  "patchSha256": "52e7318af23729fe66585a7b952693efd7c58371be76466c2b0315de32ce362d",
+  "dispatchSha256": "b91047dcfefc66b98027a265b55e5ea6cf9ad91290ef901a99e32e6fbaa27827",
+  "compliance": "passed",
+  "protocol": "committed-effects-v2",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "FulfillmentOrchestrator",
+          "status": "Completed",
+          "activities": [
+            {
+              "id": 0,
+              "name": "InspectOrderActivity",
+              "completed": true
+            },
+            {
+              "id": 1,
+              "name": "ReserveStockActivity",
+              "completed": true
+            },
+            {
+              "id": 2,
+              "name": "SubmitOrderActivity",
+              "completed": true
+            },
+            {
+              "id": 3,
+              "name": "CreateReservationActivity",
+              "completed": true
+            },
+            {
+              "id": 4,
+              "name": "PublishResultActivity",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ]
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "FulfillmentOrchestrator",
+          "status": "Completed",
+          "activities": [
+            {
+              "id": 0,
+              "name": "InspectOrderActivity",
+              "completed": true
+            },
+            {
+              "id": 1,
+              "name": "ReserveStockActivity",
+              "completed": true
+            },
+            {
+              "id": 2,
+              "name": "SubmitOrderActivity",
+              "completed": true
+            },
+            {
+              "id": 3,
+              "name": "ReleaseStockActivity",
+              "completed": true
+            },
+            {
+              "id": 4,
+              "name": "PublishResultActivity",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ],
+        [
+          2,
+          5,
+          2
+        ]
+      ]
+    }
+  }
+}

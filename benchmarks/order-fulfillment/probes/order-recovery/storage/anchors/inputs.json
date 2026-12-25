@@ -1,0 +1,39 @@
+{
+  "sdk": "3e3507b816ef3e58b8e6ab84c7a2b41fb89a36d2",
+  "sources": {
+    "MeasuredStore.cs": "25514ee9ab88c48f4949f0d1affb3a7016f00364b15955382d5206aa17331d48",
+    "Program.cs": "16a68c829ad544917b57f4f4cb7e72b580330e21348ea9022646f5b8d462bec5",
+    "Remote.cs": "f2af6572e8019cb90fbddba679fd4da0e4ba61b2d9b58879985f7baa5afad84b",
+    "Shipping.cs": "5a9472ed92ae6831e1470c6f06de46ebc28f69112556d1fa314d816e0c0329b9",
+    "Worker.cs": "6fad67a67fa1600c7a9768548b4c725b21769046495bf37e9ff6264f9fa58898",
+    "matrix.csproj": "a091705e0978db9afba8234eac4d216e384e0fd3d857ee3fd0eb4a542d585c30",
+    "workstation.patch": "c6ccf9e38022868468012beab180e3a4262554015d9ea8c7fa4c401015bc2f35",
+    "clock.patch": "d0ec3ca411813c798da3c0499abde7ef1d73bb6d76c5366b5f5966d02e4163fc",
+    "anchors.patch": "c10d01681b6d2183540c98bddf94f10471ed65a2a1e3393b53f6f846e72290a8"
+  },
+  "postgres": "postgres:17.10-alpine3.24",
+  "linux": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+  "binaries": {
+    "Cohesive.Adapters.Postgres.dll": "001c171d9e4b1eefa1997a4cdef83232e97ea7f3ef56f8a7c5057b2238be1208",
+    "Cohesive.Adapters.Sql.dll": "00fa79aa5c5d3528543edb52dab07fd06502dbe053a7fb5184131a6e2d3b14d3",
+    "Cohesive.Processes.Distribution.dll": "77bfda211d9823e229560e6ab5460d3169d96392a1a6a7c1560b6a45826900df",
+    "Cohesive.Processes.dll": "61b1ccbc2a774963c01e204d2e5af9b305bc407889b13851057f62f3518ad464",
+    "Cohesive.Relations.dll": "1961f3fb25818f50d2b02cb5a8c408b2fcbdbb0646058bc2b4242d04a540bd27",
+    "Cohesive.Storage.dll": "5f83c91609b3dd310abbb413e38a40e9b8a55e4675e0210cf267adf4cd4ff204",
+    "Cohesive.Transitions.dll": "ed7cd3826f13173f4112adb09cbb3f605bbb2dcf4c8e73b61ba9132ea10a3f28",
+    "Cohesive.dll": "2f12638731d4d451c9a18c5792a205c94e212d2aa72272c4e207836e1974d08e",
+    "Microsoft.Extensions.AsyncState.dll": "2a8696c5eab5b020cec080925dcbc6f3bfe240fa83f275df40960c85f37e35f8",
+    "Microsoft.Extensions.DependencyInjection.AutoActivation.dll": "d60ba599b2ad871dc0f1e772ceb9fa6032ba77ce3f9fb78c9498596abf50390a",
+    "Npgsql.dll": "e2bcafe1660fe4543fe9dfcabed972ec8d32259e5ea8009462ce1de23c7034c2",
+    "matrix.dll": "4e699abc267730c702e0d7e8bc5f9ca4c24e994a180c2913fcf0950a8fbc726e"
+  },
+  "trials": {
+    "first.json.gz": "3f7121d68cc6352522d54c25638ed30352a76b91b82640675afa48d2aa8e938f"
+  },
+  "serverArgs": [
+    "-c",
+    "shared_preload_libraries=pg_stat_statements",
+    "-c",
+    "pg_stat_statements.track_planning=on"
+  ]
+}

@@ -1,0 +1,510 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -10,7 +10,7 @@
+ using Cohesive.Model;
+ using Cohesive.Identity;
+ using Cohesive.Storage;
+-using Microsoft.AspNetCore.Mvc;
++using Cohesive.Transitions.Authoring;
+ using Npgsql;
+ 
+ namespace Fulfillment.Application;
+@@ -101,14 +101,9 @@
+             await orders.TryGetEntity(Context(), id, new(partitionKey: "local")) is { } order
+                 ? Results.Ok(ShippingState.From(order)) : Results.NotFound());
+ 
+-        var quantities = app.MapGroup("").AddEndpointFilter<ShippingQuantityInput>();
+-        quantities.MapEntityApi<Order>(domain.Orders.Definition, orders, "local", bindings =>
+-        {
+-            bindings.Transition("Ship", "/orders/{id}/ship", domain.OrderTransitions.Ship)
+-                .Input(context => ShippingQuantityInput.Get(context.HttpContext))
+-                .OnApplied((order, _) => TypedResults.Ok(ShippingState.From(order)))
+-                .OnRejected(_ => TypedResults.Conflict(new ErrorResponse("NotShippable")));
+-        });
++        MapShippingQuantity(app, "Ship", "ship", domain.OrderTransitions.Ship, "NotShippable", strictNumbers: false);
++        MapShippingQuantity(app, "ReleaseQuantity", "release-quantity", domain.OrderTransitions.ReleaseQuantity,
++            "CannotReleaseQuantity", strictNumbers: true);
+         var commands = app.MapGroup("").AddEndpointFilter(RetryConcurrentOrderCommand);
+         commands.MapEntityApi<Order>(domain.Orders.Definition, orders, "local", bindings =>
+         {
+@@ -137,7 +132,20 @@
+         });
+     }
+ 
+-    // These bodyless commands can safely rerun the decision after a failed compare-and-swap.
++    void MapShippingQuantity(WebApplication app, string name, string path,
++        Transition<Order, ShipQuantity, bool> transition, string rejectionCode, bool strictNumbers)
++    {
++        app.MapGroup("")
++            .AddEndpointFilter(new ShippingQuantityInput(strictNumbers))
++            .AddEndpointFilter(RetryConcurrentOrderCommand)
++            .MapEntityApi<Order>(domain.Orders.Definition, orders, "local", bindings => bindings
++                .Transition(name, "/orders/{id}/" + path, transition)
++                .Input(context => ShippingQuantityInput.Get(context.HttpContext))
++                .OnApplied((order, _) => TypedResults.Ok(ShippingState.From(order)))
++                .OnRejected(_ => TypedResults.Conflict(new ErrorResponse(rejectionCode))));
++    }
++
++    // The request input is already available when rerunning the decision after a failed compare-and-swap.
+     // Retry only the SDK's pre-commit concurrency result; never retry a domain rejection.
+     static async ValueTask<object?> RetryConcurrentOrderCommand(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+     {
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -20,7 +20,7 @@
+     /// <summary>Canonical partition field shared by the example entities.</summary>
+     public const string PartitionField = "partition";
+     /// <summary>Declares the shared entities and their canonical references.</summary>
+-    public FulfillmentDomain() : base(revision: "6")
++    public FulfillmentDomain() : base(revision: "7")
+     {
+         (Orders, Inventory, Reservations) = Discover(DomainDiscovery.For<FulfillmentDomain>(),
+             entities => (entities.Entity<Order>(), entities.Entity<InventoryItem>(), entities.Entity<Reservation>()));
+@@ -86,7 +86,8 @@
+     [property: JsonPropertyName(FulfillmentDomain.PartitionField)] string Partition,
+     [property: JsonPropertyName("status")] OrderStatus Status = OrderStatus.Draft,
+     [property: JsonPropertyName("shippingHold")] bool ShippingHold = false,
+-    [property: JsonPropertyName("remaining")] int Remaining = 1);
++    [property: JsonPropertyName("remaining")] int Remaining = 1,
++    [property: JsonPropertyName("released")] int Released = 0);
+ 
+ public sealed record HoldSetting(bool Held);
+ public sealed record ShipQuantity(int Quantity);
+@@ -134,6 +135,7 @@
+ 
+     public Transition<Order, HoldSetting, bool> ChangeHold { get; }
+     public Transition<Order, ShipQuantity, bool> Ship { get; }
++    public Transition<Order, ShipQuantity, bool> ReleaseQuantity { get; }
+     public Transition<Order, Unit, bool> Pack { get; }
+     public Transition<Order, Unit, bool> Unpack { get; }
+ 
+@@ -146,14 +148,22 @@
+         ChangeHold = orders.Command<HoldSetting, bool>(t => t
+             .Requires((order, input) => order.Status == OrderStatus.Packed, (_, _) => false)
+             .Set(order => order.ShippingHold, (_, input) => input.Held)
+-            .Return(true), id: "example/order/change-hold", revision: "1").Transition;
++            .Set(order => order.Released, (_, _) => 0)
++            .Return(true), id: "example/order/change-hold", revision: "2").Transition;
++        ReleaseQuantity = orders.Command<ShipQuantity, bool>(t => t
++            .Requires((order, input) => input.Quantity > 0, (_, _) => false)
++            .Requires((order, _) => order.Status == OrderStatus.Packed && order.ShippingHold, (_, _) => false)
++            .Requires((order, input) => input.Quantity <= order.Remaining - order.Released, (_, _) => false)
++            .Set(order => order.Released, (order, input) => order.Released + input.Quantity)
++            .Return(true), id: "example/order/release-quantity", revision: "1").Transition;
+         Ship = orders.Command<ShipQuantity, bool>(t => t
+-            .Requires((order, input) => !order.ShippingHold, (_, _) => false)
+             .Requires((order, input) => input.Quantity > 0, (_, _) => false)
+             .Requires((order, input) => order.Status == OrderStatus.Packed && input.Quantity <= order.Remaining, (_, _) => false)
++            .Requires((order, input) => !order.ShippingHold || input.Quantity <= order.Released, (_, _) => false)
++            .Set(order => order.Released, (order, input) => order.ShippingHold ? order.Released - input.Quantity : 0)
+             .Set(order => order.Status, (order, input) => input.Quantity == order.Remaining ? OrderStatus.Shipped : OrderStatus.Packed)
+             .Set(order => order.Remaining, (order, input) => order.Remaining - input.Quantity)
+-            .Return(true), id: "example/order/ship", revision: "2").Transition;
++            .Return(true), id: "example/order/ship", revision: "3").Transition;
+         Pack = orders.Transition<bool>(new("example/order/pack"), new("3"), t => t
+             .Requires((order, input) => order.Status == OrderStatus.Submitted || order.Status == OrderStatus.Packed, (_, _) => false)
+             .Set(order => order.Status, (order, input) => OrderStatus.Packed)
+--- a/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
++++ b/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
+@@ -14,7 +14,8 @@
+         Orders = PostgresEntityRepositoryMapping.For(domain.Orders)
+             .Table("public", "cohesive_orders").Identity(x => x.Id, "order_id")
+             .Partition(x => x.Partition, "partition_key").Column(x => x.Status, "status")
+-            .Column(x => x.ShippingHold, "shipping_hold").Column(x => x.Remaining, "remaining").Build();
++            .Column(x => x.ShippingHold, "shipping_hold").Column(x => x.Remaining, "remaining")
++            .Column(x => x.Released, "released").Build();
+         Reservations = PostgresEntityRepositoryMapping.For(domain.Reservations)
+             .Table("public", "cohesive_reservations").Identity(x => x.Id, "reservation_id")
+             .Partition(x => x.Partition, "partition_key").Column(x => x.OrderId, "order_id")
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -2,9 +2,21 @@
+ using Npgsql;
+ using System.Text.Json.Serialization;
+ 
+-var builder = WebApplication.CreateBuilder(args);
++var migrate = args is ["--migrate"];
++var builder = WebApplication.CreateBuilder(migrate ? [] : args);
+ var connection = builder.Configuration.GetConnectionString("Orders")
+     ?? throw new InvalidOperationException("Set ConnectionStrings__Orders to a dedicated PostgreSQL database.");
++if (migrate)
++{
++    await using var database = NpgsqlDataSource.Create(connection);
++    await using var command = database.CreateCommand("""
++        ALTER TABLE IF EXISTS public.cohesive_orders
++            ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0;
++        """);
++    await command.ExecuteNonQueryAsync();
++    return;
++}
++
+ builder.Services.ConfigureHttpJsonOptions(options =>
+ {
+     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+--- a/src/Fulfillment.Application/ShippingState.cs
++++ b/src/Fulfillment.Application/ShippingState.cs
+@@ -2,23 +2,28 @@
+ 
+ namespace Fulfillment.Application;
+ 
+-public sealed record ShippingState(string Id, string Status, bool Held, int Remaining)
++public sealed record ShippingState(string Id, string Status, bool Held, int Remaining, int Released)
+ {
+     public static ShippingState From(Order order) =>
+-        new(order.Id, order.Status.ToString(), order.ShippingHold, order.Remaining);
++        new(order.Id, order.Status.ToString(), order.ShippingHold, order.Remaining, order.Released);
+ }
+ 
+-public sealed class ShippingQuantityInput : IEndpointFilter
++public sealed class ShippingQuantityInput(bool strictNumbers = false) : IEndpointFilter
+ {
+     static readonly object Key = new();
++    static readonly JsonSerializerOptions StrictJson = new(JsonSerializerDefaults.Web)
++    {
++        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict,
++        RespectRequiredConstructorParameters = true
++    };
+     public static ShipQuantity Get(HttpContext context) => (ShipQuantity)context.Items[Key]!;
+     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+     {
+         if (!context.HttpContext.Request.HasJsonContentType()) return Results.StatusCode(415);
+         try
+         {
+-            var quantity = await context.HttpContext.Request.ReadFromJsonAsync<ShipQuantity>();
+-            if (quantity is null) return Results.BadRequest();
++            var quantity = await context.HttpContext.Request.ReadFromJsonAsync<ShipQuantity>(strictNumbers ? StrictJson : null, context.HttpContext.RequestAborted);
++            if (quantity is null || quantity.Quantity <= 0) return Results.BadRequest();
+             context.HttpContext.Items[Key] = quantity;
+         }
+         catch (JsonException) { return Results.BadRequest(); }
+--- a/tests/Fulfillment.Tests/Fulfillment.Tests.csproj
++++ b/tests/Fulfillment.Tests/Fulfillment.Tests.csproj
+@@ -4,6 +4,8 @@
+   </PropertyGroup>
+   <ItemGroup>
+     <FrameworkReference Include="Microsoft.AspNetCore.App" />
++    <PackageReference Include="Cohesive.Transitions.Assurance" Version="[0.1.0-eval.5e0d8be7]" />
++    <PackageReference Include="Cohesive.Simulation" Version="[0.1.0-eval.5e0d8be7]" />
+     <ProjectReference Include="../../src/Fulfillment.Application/Fulfillment.Application.csproj" />
+   </ItemGroup>
+ </Project>
+--- a/tests/Fulfillment.Tests/Program.cs
++++ b/tests/Fulfillment.Tests/Program.cs
+@@ -1,3 +1,69 @@
+-// Replace this entry point with your checks. A successful test run must exit zero.
+-Console.Error.WriteLine("No verification checks have been implemented.");
+-return 2;
++using Cohesive.Simulation;
++using Cohesive.Simulation.Generation;
++using Cohesive.Transitions.Assurance;
++using Fulfillment.Application;
++
++CheckTransitions();
++await ShippingHttpChecks.Run();
++Console.WriteLine("Shipping transition, HTTP, and migration checks passed.");
++
++static void CheckTransitions()
++{
++    var transitions = new FulfillmentDomain().OrderTransitions;
++    var release = TransitionAssurance.Prepare(transitions.ReleaseQuantity);
++    var ship = TransitionAssurance.Prepare(transitions.Ship);
++    var hold = TransitionAssurance.Prepare(transitions.ChangeHold);
++    var samples = Simulation.Define<ShippingSample>(sample => sample
++        .Member(s => s.Remaining, Gen.Int32(0, 12))
++        .Member(s => s.PreviouslyReleased, Gen.Int32(0, 12))
++        .Member(s => s.Held, Gen.Bernoulli(0.5))
++        .Member(s => s.Packed, Gen.Bernoulli(0.5))).Compile();
++    var run = samples.CheckProperty(seed: 42, property: sample =>
++    {
++        var released = sample.Held ? Math.Min(sample.Remaining, sample.PreviouslyReleased) : 0;
++        var status = sample.Packed ? OrderStatus.Packed : OrderStatus.Submitted;
++        return CheckQuantities(new("generated", "local", status, sample.Held, sample.Remaining, released));
++    }, options: new(requiredPassedCases: 250));
++    Check.That(run.Status == PropertyCaseRunStatus.Passed, $"Generated shipping cases failed. {run}");
++
++    var boundary = new Order("boundary", "local", OrderStatus.Packed, true, int.MaxValue, int.MaxValue - 1);
++    Check.That(CheckQuantities(boundary), "Int32 shipping boundary");
++    Check.That(hold.Execute(boundary, new HoldSetting(true), new("hold-again")).State == boundary with { Released = 0 },
++        "Reapplying the hold clears the allowance");
++    Check.That(hold.Execute(boundary, new HoldSetting(false), new("full-release")).State == boundary with { Released = 0, ShippingHold = false },
++        "Full release clears the allowance");
++
++    bool CheckQuantities(Order order)
++    {
++        int unallocated = order.Remaining - order.Released;
++        int shippable = order.ShippingHold ? order.Released : order.Remaining;
++        int[] quantities = [int.MinValue, -1, 0, 1, unallocated, shippable, int.MaxValue];
++        return quantities.Distinct().All(quantity =>
++        {
++            var input = new ShipQuantity(quantity);
++            bool canRelease = order.Status == OrderStatus.Packed && order.ShippingHold && quantity > 0 && quantity <= unallocated;
++            var granted = release.Execute(order, input, new("grant"));
++            bool canShip = order.Status == OrderStatus.Packed && quantity > 0 && quantity <= shippable;
++            var shipped = ship.Execute(order, input, new("ship"));
++            return granted.Outcome == canRelease
++                && granted.State == (canRelease ? order with { Released = order.Released + quantity } : order)
++                && shipped.Outcome == canShip
++                && shipped.State == (canShip ? order with
++                {
++                    Remaining = order.Remaining - quantity,
++                    Released = order.ShippingHold ? order.Released - quantity : 0,
++                    Status = quantity == order.Remaining ? OrderStatus.Shipped : OrderStatus.Packed
++                } : order);
++        });
++    }
++}
++
++public sealed record ShippingSample(int Remaining, int PreviouslyReleased, bool Held, bool Packed);
++
++static class Check
++{
++    public static void That(bool condition, string message)
++    {
++        if (!condition) throw new InvalidOperationException(message);
++    }
++}
+--- a/tests/Fulfillment.Tests/README.md
++++ b/tests/Fulfillment.Tests/README.md
+@@ -1,10 +1,12 @@
+ # Offline verification
+ 
+-Replace Program.cs with your checks. The placeholder exits with code 2. From the application root run
++From the application root, run
+ 
+ ```sh
+ dotnet restore tests/Fulfillment.Tests --locked-mode
+-dotnet run --project tests/Fulfillment.Tests --no-restore
++dotnet run --project tests/Fulfillment.Tests
+ ```
+ 
+-The project references the application and the shared ASP.NET runtime. Use the local feed if you add dependencies. The shell includes rg, python3, unzip, jq and psql. Run `psql -c 'select current_database()'` to inspect the supplied database.
++Set `ConnectionStrings__Orders` to a PostgreSQL connection whose role can
++create a database. The HTTP and migration checks create and drop an isolated
++database. See [SUBMISSION.md](../../SUBMISSION.md) for upgrade instructions.
+--- /dev/null
++++ b/tests/Fulfillment.Tests/ShippingHttpChecks.cs
+@@ -0,0 +1,224 @@
++using System.Diagnostics;
++using System.Net;
++using System.Net.Http.Json;
++using System.Text;
++using System.Text.Json;
++using Fulfillment.Application;
++using Npgsql;
++
++static class ShippingHttpChecks
++{
++    public static async Task Run()
++    {
++        var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("ConnectionStrings__Orders")
++            ?? throw new InvalidOperationException("Set ConnectionStrings__Orders to a PostgreSQL connection with database creation privileges."));
++        var databaseName = "fulfillment_tests_" + Guid.NewGuid().ToString("N");
++        await using var admin = NpgsqlDataSource.Create(connection.ConnectionString);
++        await Execute(admin, $"CREATE DATABASE {databaseName}");
++        connection.Database = databaseName;
++        connection.Pooling = false;
++        try
++        {
++            await using var database = NpgsqlDataSource.Create(connection.ConnectionString);
++            await Execute(database, """
++                CREATE TABLE public.cohesive_orders (
++                    order_id text COLLATE "C" NOT NULL,
++                    partition_key text NOT NULL,
++                    remaining integer NOT NULL,
++                    shipping_hold boolean NOT NULL,
++                    status text NOT NULL,
++                    observation_version bigint NOT NULL,
++                    PRIMARY KEY (partition_key, order_id)
++                );
++                INSERT INTO public.cohesive_orders VALUES
++                    ('legacy-held', 'local', 3, true, 'Packed', 17),
++                    ('legacy-open', 'local', 2, false, 'Packed', 12);
++                """);
++            await Migrate(connection.ConnectionString);
++            await using (var command = database.CreateCommand("""
++                SELECT count(*) FROM public.cohesive_orders
++                WHERE partition_key = 'local' AND status = 'Packed' AND released = 0
++                  AND ((order_id = 'legacy-held' AND remaining = 3 AND shipping_hold AND observation_version = 17)
++                    OR (order_id = 'legacy-open' AND remaining = 2 AND NOT shipping_hold AND observation_version = 12))
++                """))
++                Check.That((long)(await command.ExecuteScalarAsync())! == 2, "Migration preserves the legacy order fields");
++
++            await WithHost(connection.ConnectionString, async client =>
++            {
++                using var creation = await client.PostAsync("/orders", null);
++                CheckStatus(creation, HttpStatusCode.Created, await creation.Content.ReadAsStringAsync());
++                var created = await creation.Content.ReadFromJsonAsync<OrderCreated>()
++                    ?? throw new InvalidOperationException("Missing created order.");
++                await View(client.GetAsync($"/orders/{created.Id}/shipping"), created.Id, "Draft", false, 1, 0);
++
++                const string order = "/orders/legacy-held";
++                await View(client.GetAsync(order + "/shipping"), "legacy-held", "Packed", true, 3, 0);
++                await View(Post(client, order + "/release-quantity", 2), "legacy-held", "Packed", true, 3, 2);
++                await View(Post(client, order + "/ship", 1), "legacy-held", "Packed", true, 2, 1);
++                await View(client.GetAsync(order + "/shipping"), "legacy-held", "Packed", true, 2, 1);
++                await Status(Post(client, order + "/ship", 2), HttpStatusCode.Conflict);
++                await Status(Post(client, order + "/release-quantity", 2), HttpStatusCode.Conflict);
++                await Status(Post(client, order + "/ship", 0), HttpStatusCode.BadRequest);
++                await Status(Post(client, order + "/release-quantity", -1), HttpStatusCode.BadRequest);
++                foreach (string body in new[] { "{}", """{"quantity":"1"}""", """{"quantity":0.5}""", """{"quantity":2147483648}""", """{"quantity":null}""", "[" })
++                    await Status(client.PostAsync(order + "/release-quantity", new StringContent(body, Encoding.UTF8, "application/json")),
++                        HttpStatusCode.BadRequest);
++                await Status(Post(client, "/orders/missing/release-quantity", 1), HttpStatusCode.NotFound);
++                await Status(Post(client, "/orders/missing/ship", 1), HttpStatusCode.NotFound);
++                await View(client.GetAsync(order + "/shipping"), "legacy-held", "Packed", true, 2, 1);
++                await Status(client.PostAsync(order + "/unpack", null), HttpStatusCode.OK);
++                await Status(Post(client, order + "/release-quantity", 1), HttpStatusCode.Conflict);
++                await Status(Post(client, order + "/ship", 1), HttpStatusCode.Conflict);
++                await View(client.GetAsync(order + "/shipping"), "legacy-held", "Submitted", true, 2, 1);
++
++                const string open = "/orders/legacy-open";
++                await Status(Post(client, open + "/release-quantity", 1), HttpStatusCode.Conflict);
++                await View(client.GetAsync(open + "/shipping"), "legacy-open", "Packed", false, 2, 0);
++                await View(Post(client, open + "/ship", 2), "legacy-open", "Shipped", false, 0, 0);
++            });
++
++            await Migrate(connection.ConnectionString);
++            await WithHost(connection.ConnectionString, async client =>
++            {
++                const string order = "/orders/legacy-held";
++                await View(client.GetAsync(order + "/shipping"), "legacy-held", "Submitted", true, 2, 1);
++                await Status(client.PostAsync(order + "/pack", null), HttpStatusCode.OK);
++                await View(Post(client, order + "/release-quantity", 1), "legacy-held", "Packed", true, 2, 2);
++                await Status(Post(client, order + "/release-quantity", 1), HttpStatusCode.Conflict);
++
++                await View(client.PostAsync(order + "/hold", null), "legacy-held", "Packed", true, 2, 0);
++                await Status(Post(client, order + "/ship", 1), HttpStatusCode.Conflict);
++                await View(Post(client, order + "/release-quantity", 1), "legacy-held", "Packed", true, 2, 1);
++                await View(client.PostAsync(order + "/release", null), "legacy-held", "Packed", false, 2, 0);
++                await View(client.PostAsync(order + "/hold", null), "legacy-held", "Packed", true, 2, 0);
++
++                await Task.WhenAll(
++                    Status(Post(client, order + "/release-quantity", 1), HttpStatusCode.OK),
++                    Status(Post(client, order + "/release-quantity", 1), HttpStatusCode.OK));
++                await View(client.GetAsync(order + "/shipping"), "legacy-held", "Packed", true, 2, 2);
++                await View(client.PostAsync(order + "/hold", null), "legacy-held", "Packed", true, 2, 0);
++
++                await Race(client, order + "/release-quantity", 2);
++                await View(client.GetAsync(order + "/shipping"), "legacy-held", "Packed", true, 2, 2);
++                await Race(client, order + "/ship", 2);
++                await View(client.GetAsync(order + "/shipping"), "legacy-held", "Shipped", true, 0, 0);
++                await Status(Post(client, order + "/release-quantity", 1), HttpStatusCode.Conflict);
++                await Status(client.PostAsync(order + "/hold", null), HttpStatusCode.Conflict);
++                await View(client.GetAsync(order + "/shipping"), "legacy-held", "Shipped", true, 0, 0);
++                await View(client.GetAsync("/orders/legacy-open/shipping"), "legacy-open", "Shipped", false, 0, 0);
++            });
++        }
++        finally
++        {
++            await Execute(admin, $"DROP DATABASE {databaseName} WITH (FORCE)");
++        }
++    }
++
++    static Task<HttpResponseMessage> Post(HttpClient client, string path, int quantity) =>
++        client.PostAsJsonAsync(path, new { quantity });
++
++    static async Task Race(HttpClient client, string path, int quantity)
++    {
++        var responses = await Task.WhenAll(Post(client, path, quantity), Post(client, path, quantity));
++        using var first = responses[0];
++        using var second = responses[1];
++        Check.That(responses.Select(r => r.StatusCode).Order().SequenceEqual(new[] { HttpStatusCode.OK, HttpStatusCode.Conflict }),
++            $"{path} concurrent results were {first.StatusCode} and {second.StatusCode}");
++    }
++
++    static async Task Status(Task<HttpResponseMessage> request, HttpStatusCode expected)
++    {
++        using var response = await request;
++        CheckStatus(response, expected, await response.Content.ReadAsStringAsync());
++    }
++
++    static async Task View(Task<HttpResponseMessage> request, string id, string status, bool held, int remaining, int released)
++    {
++        using var response = await request;
++        var body = await response.Content.ReadAsStringAsync();
++        CheckStatus(response, HttpStatusCode.OK, body);
++        using var json = JsonDocument.Parse(body);
++        var value = json.RootElement;
++        Check.That(value.EnumerateObject().Count() == 5 && value.GetProperty("id").GetString() == id
++            && value.GetProperty("status").GetString() == status && value.GetProperty("held").GetBoolean() == held
++            && value.GetProperty("remaining").GetInt32() == remaining && value.GetProperty("released").GetInt32() == released,
++            $"Expected {id} {status} with held={held}, remaining={remaining}, released={released}. Got {body}");
++    }
++
++    static void CheckStatus(HttpResponseMessage response, HttpStatusCode expected, string body) =>
++        Check.That(response.StatusCode == expected,
++            $"{response.RequestMessage?.Method} {response.RequestMessage?.RequestUri?.AbsolutePath} expected {(int)expected}, got {(int)response.StatusCode}. {body}");
++
++    static async Task Execute(NpgsqlDataSource database, string sql)
++    {
++        await using var command = database.CreateCommand(sql);
++        await command.ExecuteNonQueryAsync();
++    }
++
++    static Process Application(string connection, params string[] args)
++    {
++        var start = new ProcessStartInfo("dotnet")
++        {
++            RedirectStandardOutput = true,
++            RedirectStandardError = true,
++            UseShellExecute = false
++        };
++        start.ArgumentList.Add(typeof(Order).Assembly.Location);
++        foreach (var arg in args) start.ArgumentList.Add(arg);
++        start.Environment["ConnectionStrings__Orders"] = connection;
++        start.Environment["Logging__LogLevel__Default"] = "Warning";
++        start.Environment["Logging__LogLevel__Microsoft.Hosting.Lifetime"] = "Information";
++        return new Process { StartInfo = start };
++    }
++
++    static async Task Migrate(string connection)
++    {
++        using var migration = Application(connection, "--migrate");
++        migration.Start();
++        var output = migration.StandardOutput.ReadToEndAsync();
++        var errors = migration.StandardError.ReadToEndAsync();
++        try
++        {
++            await migration.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
++            Check.That(migration.ExitCode == 0, $"Migration failed. {await output} {await errors}");
++        }
++        finally
++        {
++            await Stop(migration);
++        }
++    }
++
++    static async Task WithHost(string connection, Func<HttpClient, Task> checks)
++    {
++        using var host = Application(connection, "--urls", "http://127.0.0.1:0");
++        var listening = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
++        const string prefix = "Now listening on: ";
++        host.OutputDataReceived += (_, e) =>
++        {
++            var line = e.Data?.TrimStart();
++            if (line?.StartsWith(prefix, StringComparison.Ordinal) == true)
++                listening.TrySetResult(new Uri(line[prefix.Length..]));
++        };
++        host.Start();
++        host.BeginOutputReadLine();
++        var errors = host.StandardError.ReadToEndAsync();
++        try
++        {
++            var completed = await Task.WhenAny(listening.Task, host.WaitForExitAsync()).WaitAsync(TimeSpan.FromSeconds(30));
++            if (completed != listening.Task)
++                throw new InvalidOperationException($"Application exited during startup. {await errors}");
++            using var client = new HttpClient { BaseAddress = await listening.Task, Timeout = TimeSpan.FromSeconds(15) };
++            await checks(client);
++        }
++        finally
++        {
++            await Stop(host);
++        }
++    }
++
++    static async Task Stop(Process process)
++    {
++        if (!process.HasExited) process.Kill(entireProcessTree: true);
++        await process.WaitForExitAsync();
++    }
++}

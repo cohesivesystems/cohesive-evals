@@ -1,0 +1,144 @@
+--- a/Payment.cs
++++ b/Payment.cs
+@@ -6,8 +6,9 @@
+ 
+ // One merchant and one authorization per order. The reference comes from
+ // business input and survives loss of both dispatch state and provider keys.
+-sealed class Payment(CompiledProcessPlan plan, HttpClient client, bool reconcileFirst) : IDurableOperationAdapter
++sealed class Payment(CompiledProcessPlan plan, HttpClient client, bool crashAfterLookup) : IDurableOperationAdapter
+ {
++    public List<object> Lookups { get; } = [];
+     public List<object> Invocations { get; } = [];
+ 
+     public DurableOperationAdapterCapabilities Capabilities { get; } = new(
+@@ -58,11 +59,10 @@
+         OperationContext context, DurableOperationInvocation invocation)
+     {
+         var order = Order(invocation.Request);
+-        // A recovery host can require lookup even when the restored ordinal is one.
+         var key = invocation.DeduplicationKey.IdempotencyKey.Value;
+-        Invocations.Add(new { ordinal = invocation.AttemptOrdinal, key, reconcileFirst });
+-        var submit = invocation.AttemptOrdinal == 1 && !reconcileFirst;
+-        var (found, evidence) = await Observe(order, context.CancellationToken, submit ? key : null);
++        // Any call to ExecuteAsync will POST, even on a replacement worker.
++        Invocations.Add(new { ordinal = invocation.AttemptOrdinal, key, reconcileFirst = false });
++        var (found, evidence) = await Observe(order, context.CancellationToken, key);
+         if (found)
+             return new DurableOperationOutcomeObservation(Receipt(order), Shipping.Text(evidence));
+         return new DurableOperationFailureObservation(new(DurableOperationFailurePhase.InCall,
+@@ -74,6 +74,20 @@
+     {
+         var order = Order(request.Request);
+         var (found, evidence) = await Observe(order, context.CancellationToken);
++        var lookup = new
++        {
++            key = request.DeduplicationKey.IdempotencyKey.Value,
++            ordinal = request.Attempt.Ordinal, phase = request.Attempt.Failure?.Phase.ToString(), evidence
++        };
++        if (crashAfterLookup)
++        {
++            // Interrupt a real provider response before the SDK can persist it.
++            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { lookup, Invocations }));
++            Console.Out.Flush();
++            System.Diagnostics.Process.GetCurrentProcess().Kill();
++            throw new InvalidOperationException("Worker survived SIGKILL");
++        }
++        Lookups.Add(lookup);
+         // A temporary absence is not proof that the earlier charge never happened.
+         if (!found) return new DurableOperationUnresolved(Shipping.Text(evidence));
+         return new DurableOperationReconciledOutcome(Receipt(order), Shipping.Text(evidence));
+--- a/Worker.cs
++++ b/Worker.cs
+@@ -18,25 +18,31 @@
+         string connection = CommitFault.Connection(host);
+         await using var db = NpgsqlDataSource.Create(connection);
+         await using var control = await db.OpenConnectionAsync();
+-        var payment = new Payment(model.Plan, client, reconcileFirst: role == "recover");
++        var payment = new Payment(model.Plan, client, crashAfterLookup: role == "guard");
+         var fault = role == "start" ? new CommitFault(order, control, payment) : null;
+         var store = new MeasuredStore(CommitFault.Store(db), fault);
+         var runtime = new ProcessDurableRuntime(store, model,
+             new($"worker-{Environment.ProcessId}", TimeSpan.FromSeconds(3), maxAmbiguousStoreMutationAttempts: 3),
+             model.Bindings, storeMutationExceptionClassifier: PostgresProcessStoreMutationExceptionClassifier.Instance,
+             operationAdapterResolver: new DurableOperationAdapterCatalog([remote, payment]));
++        if (role == "guard")
++        {
++            var snapshot = await store.LoadAsync(context, new(order)) ?? throw new InvalidDataException("Missing order");
++            var pending = snapshot.Checkpoint.DurableOperations.Single(op =>
++                op.Request.Contract.Definition.DefinitionId.Value == "authorize");
++            var marked = await runtime.RequireInitialReconciliationAsync(context, model.Plan, new(order), pending.OperationId);
++            if (marked.Disposition != ProcessDurableRuntimeDisposition.Applied)
++                throw new InvalidDataException($"Guard failed: {marked.Disposition} {string.Join(", ", marked.Diagnostics)}");
++            Console.WriteLine(JsonSerializer.Serialize(new
++            {
++                marked = marked.Operation?.Status.ToString(), revision = marked.Snapshot?.Revision.Ordinal
++            }));
++        }
+         var result = await runtime.RunRequestsAsync(context, model.Plan, start);
+         var steps = new List<string> { result.Disposition.ToString() };
+-        if (role is "resume" or "recover" && result.Disposition == ProcessDurableRuntimeDisposition.Unsupported &&
+-            result.Snapshot?.Checkpoint.DurableOperations.Any(op =>
+-                op.Status == DurableOperationStatus.ReconciliationRequired) == true)
+-        {
+-            result = await runtime.RunRequestsAsync(context, model.Plan, start);
+-            steps.Add(result.Disposition.ToString());
+-        }
+         Console.WriteLine(JsonSerializer.Serialize(new
+         {
+-            payment.Invocations, terminal = result.Snapshot?.Checkpoint.Continuation.Terminal.Kind.ToString(),
++            payment.Invocations, payment.Lookups, terminal = result.Snapshot?.Checkpoint.Continuation.Terminal.Kind.ToString(),
+             steps, failure = (string?)null, revision = result.Snapshot?.Revision.Ordinal
+         }));
+     }
+--- a/Program.cs
++++ b/Program.cs
+@@ -118,7 +118,7 @@
+         Console.WriteLine(messages.Last());
+         Environment.Exit(0);
+     }
+-    if (child.ExitCode != (role == "start" ? 79 : 0))
++    if (child.ExitCode != (role switch { "start" => 79, "guard" => 137, _ => 0 }))
+         throw new InvalidOperationException($"{order} {role} worker exited with {child.ExitCode}");
+     return JsonSerializer.SerializeToElement(new { worker = child.Id, exit = child.ExitCode, messages });
+ }
+@@ -143,6 +143,9 @@
+         activations = checkpoint.Activations.Length,
+         inbox = checkpoint.Inbox.Length, consumed = checkpoint.Inbox.Count(item => item.Receipt != null),
+         receipt = payment.Acknowledgement?.AdapterEvidence?.Value?.String,
++        phase = payment.CurrentAttempt?.Failure?.Phase.ToString(),
++        dispatched = payment.CurrentAttempt?.DispatchedAtUtc != null,
++        recovery = payment.Acknowledgement?.RecoveryIdentity?.Requirement.ToString(),
+         failureCode = payment.Attempts.LastOrDefault()?.Failure?.Code,
+         unresolved = (payment.Reconciliations.SingleOrDefault()?.Observation as DurableOperationUnresolved)
+             ?.Detail?.Value?.String,
+@@ -177,10 +180,17 @@
+         }
+     }
+     await Task.Delay(TimeSpan.FromSeconds(5));
+-    // The host knows it promoted a lagging server. Both guarded cases get
+-    // exactly the same instruction regardless of the provider's actual state.
+-    bool reconcileFirst = order is "guarded" or "unpaid";
+-    var recovery = await Launch(order, reconcileFirst ? "recover" : "resume");
++    JsonElement? interrupted = null;
++    object? marked = null;
++    if (order is "guarded" or "unpaid")
++    {
++        interrupted = await Launch(order, "guard");
++        marked = await Inspect(order, host);
++        await Task.Delay(TimeSpan.FromSeconds(5));
++    }
++    var atCrash = history[order].ToArray();
++    // All replacement processes start with exactly the same unguarded configuration.
++    var recovery = await Launch(order, "resume");
+     var final = await Inspect(order, host);
+     var completed = history[order].ToArray();
+     // Only completed orders can replay a terminal result. Verify that the
+@@ -191,7 +201,7 @@
+     cases.Add(new
+     {
+         order, before, local, replica, lag, start, cut, initial, evicted,
+-        recovery, final, completed, replay, after, ledger = history[order], requests = requests[order]
++        interrupted, marked, atCrash, recovery, final, completed, replay, after, ledger = history[order], requests = requests[order]
+     });
+ }
+ // Re-read every order after the final promotion, including those finished before later crashes.

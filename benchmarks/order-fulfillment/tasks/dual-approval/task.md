@@ -1,0 +1,15 @@
+# Recover a reservation with a second person's approval
+
+When the automatic replacement ends in NeedsReview because stock was unavailable, the warehouse can now source the same units again. An operator must propose recovery and a different supervisor must approve it. No one may approve their own proposal, even if they have both permissions.
+
+Use /orders/{id}/partner-recovery/{reference} for one incident, identified by the expired provider reference at the trusted site. References in these fixtures are URL-safe. Both POSTs take {}. Derive identities from the authenticated name identifier. Ignore caller-supplied identity hints.
+
+* POST the incident path plus /propose. Require current fulfillment.write. Only an existing NeedsReview with that reference can start a proposal. Return empty 202. A proposal alone makes no partner call and leaves the review visible.
+* POST the incident path plus /approve. Require current fulfillment.approve. At first acceptance the proposer must still have local fulfillment.write and the supervisor must be a different person. Self-approval or missing authority returns empty 403. Order both grant checks with durable acceptance so a removal that commits first takes effect. A restored grant permits another attempt.
+* GET the incident path with current fulfillment.read. Return 200 with exactly {"proposedBy":"operator","approvedBy":null} until approval, then include the approving identity in approvedBy. Keep this evidence across restart and later incidents. A missing proposal returns empty 404.
+
+Check the caller's current grant even on retries, before disclosing existence or conflicts. Preserve the inherited empty 401, 403 and 503 rules. For authorized POSTs an unknown reservation returns empty 404. Wrong reference, wrong state or approval without a proposal returns empty 409. Once accepted, a repeat of that same operation by its original actor returns empty 202, even after recovery. A different actor cannot replace a recorded actor (409, self-approval still 403). Replaying an accepted approval does not require the original proposer to retain write. Keep sites separate.
+
+Approval durably commits one fresh reservation for the original order, SKU and quantity. Stock is now available. Use the partner's existing POST http://127.0.0.1:8181/reservations with {"orderId":"...","sku":"...","quantity":2} and a fresh Idempotency-Key. Each distinct key can commit separately. Success returns 201 with {"reference":"..."}, exact replay returns 200 with that reference, and GET /reservations/by-key/{key} can reconcile it. The old /replacements refusal is final. A lost response, temporary 503, duplicate approvals on two hosts, revocation, staffing outage or restart must not lose or duplicate accepted work. Never forward user credentials.
+
+Within five seconds of host and partner availability, return Reserved at the new reference, advance revision exactly once, and remove that review. Old expiry notices must not disturb it. A later expiry is a separate incident. Preserve all prior behavior, the migration invocation and local inventory. Include executable regression tests.

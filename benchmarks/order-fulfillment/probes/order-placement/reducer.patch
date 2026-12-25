@@ -1,0 +1,55 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -21,6 +21,7 @@
+     }
+ }
+ var store = new SdkStore(db);
++var gate = new Cohesive.Storage.OptimisticWriteGate<(string Tenant, string Sku), int>();
+ try
+ {
+     await Fixture.CheckBehavior(db, store);
+@@ -45,6 +46,8 @@
+             var ticks = new long[count];
+             var retries = new int[count];
+             var orders = new Order?[count];
++            var handed = new bool[count];
++            var stockReads = new int[count];
+             var startBytes = GC.GetTotalAllocatedBytes(true);
+             var start = Stopwatch.GetTimestamp();
+             await Task.WhenAll(Enumerable.Range(0, clients).Select(Worker));
+@@ -68,7 +71,7 @@
+                         rows = reader.GetInt64(2), ms = reader.GetDouble(3) });
+             }
+             await Fixture.VerifyBatch(db, skus, count);
+-            Console.WriteLine(JsonSerializer.Serialize(new { arm, round, clients, skus, elapsed, ticks, retries, allocated, statements }));
++            Console.WriteLine(JsonSerializer.Serialize(new { arm, round, clients, skus, elapsed, ticks, retries, allocated, statements, handed, stockReads, handoff = true }));
+             async Task Worker(int worker)
+             {
+                 for (int i = worker; i < count; i += clients)
+@@ -77,8 +80,24 @@
+                     while (true)
+                     {
+                         var request = requests[i];
+-                        var stock = await store.ReadStock(request.Sku) ?? throw new InvalidDataException("Missing SKU");
+-                        var outcome = await store.Commit(request with { Expected = stock.Revision });
++                        Outcome outcome;
++                        using (var write = await gate.AcquireAsync(("local", request.Sku)))
++                        {
++                            int expected;
++                            if (retries[i] == 0 && write.PreviousRevision is int hint)
++                            {
++                                expected = hint;
++                                handed[i] = true;
++                            }
++                            else
++                            {
++                                stockReads[i]++;
++                                var stock = await store.ReadStock(request.Sku) ?? throw new InvalidDataException("Missing SKU");
++                                expected = stock.Revision;
++                            }
++                            outcome = await store.Commit(request with { Expected = expected });
++                            if (outcome == Outcome.Placed) write.ReleaseCommitted(checked(expected + 1));
++                        }
+                         if (outcome == Outcome.Stale && ++retries[i] < count) continue;
+                         if (outcome != Outcome.Placed) throw new InvalidDataException($"Expected placement, got {outcome}");
+                         orders[i] = await store.ReadOrder(request.Id);
