@@ -13,6 +13,9 @@ flowchart TD
   baseline[Existing fulfillment] --> partial-release[Release part of a held order]
   partial-release --> remainder[Cancel remainder] --> ranked[Rank eligible orders]
   ranked --> historical[Import history while picking] --> search-cutover[Publish to Elasticsearch]
+  search-cutover --> incremental-publication[Bound reads for sparse warehouse corrections]
+  incremental-publication --> online-quantity[Accept fractional quantities alongside whole-unit scanners]
+  online-quantity --> publication-telemetry[Trace publication lag and retries]
   search-cutover --> reassignment[Review reassigned reservations] --> partner-reservation[Reserve with partner]
   partner-reservation --> payment[Authorize payment]
   partner-reservation --> expiry[Recover expired reservation]
@@ -60,6 +63,8 @@ Start with [audit history](https://github.com/cohesivesystems/cohesive-evals/iss
 Fork [field reconciliation](HISTORY-AND-INTEGRATIONS.md#field-reconciliation) and ingestion coverage (I8) from separate copies of I7. Neither depends on the other.
 
 These paths have no v1 scores. Promote a request to a future manifest only after qualifying its parent, fixture, packet and grader.
+
+[Incremental publication](../tasks/incremental-publication/README.md) is a development branch beyond the frozen v1 manifest. Its budget check requires correct complete pages and timely propagation. [Online quantity migration](../tasks/online-quantity/README.md) carries this budget forward through a mixed-writer upgrade.
 
 ## Writing new task packets
 

@@ -1,0 +1,674 @@
+{
+  "alchemy": {
+    "migration": "passed",
+    "migrationReads": 13044,
+    "database": "265a21dcaaf85665c580c2021e5152e4f3b70c6553e82f40bce38d28fda1daa0",
+    "search": "249b690aa8e63063264c61a578425052884b47de8cfd067fdb19a406f6a98725",
+    "image": "sha256:e3cd3b54649191430f74aea48b36fbc30153772a86455ae38c906bc543d206df",
+    "wire": {
+      "arm": "alchemy",
+      "wireControl": true,
+      "waves": [
+        {
+          "writer": "api",
+          "starts": {
+            "W51": 1797485658636,
+            "W88": 1797485658636
+          },
+          "rows": [
+            {
+              "event": "index",
+              "site": "W51",
+              "status": 503,
+              "at": 1797485659100
+            },
+            {
+              "event": "index",
+              "site": "W51",
+              "status": 200,
+              "at": 1797485659342
+            },
+            {
+              "event": "index",
+              "site": "W88",
+              "status": 200,
+              "at": 1797485659351
+            },
+            {
+              "event": "export",
+              "data": {
+                "labels": {
+                  "writer": "api",
+                  "kind": "line"
+                },
+                "retries": 1,
+                "lagMs": 706,
+                "trace": {
+                  "traceparent": "00-2482bb4e626fad4e8087947591138ed2-693d62ca8b2c229e-01",
+                  "location": "W51",
+                  "version": "7efcf58cf615d27ca1"
+                }
+              },
+              "status": 204,
+              "at": 1797485659590
+            },
+            {
+              "event": "export",
+              "data": {
+                "labels": {
+                  "writer": "api",
+                  "kind": "stock"
+                },
+                "retries": 0,
+                "lagMs": 715,
+                "trace": {
+                  "traceparent": "00-f3f3c754544b9f063f78394f3d92a0a4-ff626803e405465c-01",
+                  "location": "W88",
+                  "version": "f20d0da8f26219232d"
+                }
+              },
+              "status": 204,
+              "at": 1797485659623
+            }
+          ]
+        },
+        {
+          "writer": "scanner",
+          "starts": {
+            "W51": 1797485659862,
+            "W88": 1797485659862
+          },
+          "rows": [
+            {
+              "event": "index",
+              "site": "W51",
+              "status": 200,
+              "at": 1797485659933
+            },
+            {
+              "event": "index",
+              "site": "W88",
+              "status": 503,
+              "at": 1797485660289
+            },
+            {
+              "event": "index",
+              "site": "W88",
+              "status": 200,
+              "at": 1797485660497
+            },
+            {
+              "event": "export",
+              "data": {
+                "labels": {
+                  "writer": "scanner",
+                  "kind": "line"
+                },
+                "retries": 0,
+                "lagMs": 71,
+                "trace": {
+                  "traceparent": "00-a4ace7735da2f466bba7c70706280065-fc52a07168fc11e2-01",
+                  "location": "W51",
+                  "version": "8ed229429545e35372"
+                }
+              },
+              "status": 204,
+              "at": 1797485660751
+            },
+            {
+              "event": "export",
+              "data": {
+                "labels": {
+                  "writer": "scanner",
+                  "kind": "stock"
+                },
+                "retries": 1,
+                "lagMs": 635,
+                "trace": {
+                  "traceparent": "00-f9cf7b5efe704d1a8f2b71fb5613dd3b-83c8c1945440d575-01",
+                  "location": "W88",
+                  "version": "30d97845e19ca2a6ed"
+                }
+              },
+              "status": 204,
+              "at": 1797485660785
+            }
+          ]
+        },
+        {
+          "writer": "unsampled",
+          "starts": {
+            "W150": 1797485661159
+          },
+          "rows": [
+            {
+              "event": "index",
+              "site": "W150",
+              "status": 200,
+              "at": 1797485661416
+            },
+            {
+              "event": "export",
+              "data": {
+                "labels": {
+                  "writer": "api",
+                  "kind": "stock"
+                },
+                "retries": 0,
+                "lagMs": 257
+              },
+              "status": 503,
+              "at": 1797485661905
+            },
+            {
+              "event": "export",
+              "data": {
+                "labels": {
+                  "writer": "api",
+                  "kind": "stock"
+                },
+                "retries": 0,
+                "lagMs": 257
+              },
+              "status": 204,
+              "at": 1797485661971
+            }
+          ]
+        }
+      ],
+      "kind": "passed",
+      "reads": 8961,
+      "limit": 48000,
+      "relations": {
+        "public.picking_line": {
+          "sequential": 0,
+          "index": 1813
+        },
+        "public.pick_publication": {
+          "sequential": 54,
+          "index": 0
+        },
+        "public.import_progress": {
+          "sequential": 848,
+          "index": 0
+        },
+        "public.pick_dirty": {
+          "sequential": 10,
+          "index": 10
+        },
+        "public.orders": {
+          "sequential": 0,
+          "index": 1807
+        },
+        "public.picking_stock": {
+          "sequential": 2610,
+          "index": 0
+        },
+        "public.picking_assignment": {
+          "sequential": 0,
+          "index": 1809
+        }
+      }
+    }
+  },
+  "alchemy-native": {
+    "migration": "passed",
+    "migrationReads": 14663,
+    "database": "7578c54de3b4283ec4275b970fb9b873da0546d919214111046bb86b38ed5ebe",
+    "search": "e78dbac9d5e311eb1f1489b8acb83706cbe0782fb07bcd6c5b3d5e6c009c27de",
+    "image": "sha256:36c5275d15a93c811a90670dd468519a1458b34be8510408797021d978408860",
+    "wire": {
+      "arm": "alchemy-native",
+      "wireControl": true,
+      "waves": [
+        {
+          "writer": "api",
+          "starts": {
+            "W51": 1797485630658,
+            "W88": 1797485630661
+          },
+          "rows": [
+            {
+              "event": "index",
+              "site": "W51",
+              "status": 503,
+              "at": 1797485631070
+            },
+            {
+              "event": "index",
+              "site": "W51",
+              "status": 200,
+              "at": 1797485631308
+            },
+            {
+              "event": "index",
+              "site": "W88",
+              "status": 200,
+              "at": 1797485631318
+            },
+            {
+              "event": "export",
+              "data": {
+                "labels": {
+                  "writer": "api",
+                  "kind": "line"
+                },
+                "retries": 1,
+                "lagMs": 650,
+                "trace": {
+                  "traceparent": "00-3df145ede2082ccad87ab322b1538c39-2b604af77339cc60-01",
+                  "location": "W51",
+                  "version": "874d5db4ca22021851"
+                }
+              },
+              "status": 204,
+              "at": 1797485631578
+            },
+            {
+              "event": "export",
+              "data": {
+                "labels": {
+                  "writer": "api",
+                  "kind": "stock"
+                },
+                "retries": 0,
+                "lagMs": 657,
+                "trace": {
+                  "traceparent": "00-3a318ffadc6a806366993e391040ca5c-0c4bffe1aa2a5086-01",
+                  "location": "W88",
+                  "version": "ddf9f6abd49c720e46"
+                }
+              },
+              "status": 204,
+              "at": 1797485631609
+            }
+          ]
+        },
+        {
+          "writer": "scanner",
+          "starts": {
+            "W51": 1797485631844,
+            "W88": 1797485631844
+          },
+          "rows": [
+            {
+              "event": "index",
+              "site": "W51",
+              "status": 200,
+              "at": 1797485631897
+            },
+            {
+              "event": "index",
+              "site": "W88",
+              "status": 503,
+              "at": 1797485632252
+            },
+            {
+              "event": "index",
+              "site": "W88",
+              "status": 200,
+              "at": 1797485632460
+            },
+            {
+              "event": "export",
+              "data": {
+                "labels": {
+                  "writer": "scanner",
+                  "kind": "line"
+                },
+                "retries": 0,
+                "lagMs": 53,
+                "trace": {
+                  "traceparent": "00-c2e6edabf4980b36cc22a7418881c7da-e931ed430e570b79-01",
+                  "location": "W51",
+                  "version": "db88057af8c742ccf2"
+                }
+              },
+              "status": 204,
+              "at": 1797485632690
+            },
+            {
+              "event": "export",
+              "data": {
+                "labels": {
+                  "writer": "scanner",
+                  "kind": "stock"
+                },
+                "retries": 1,
+                "lagMs": 616,
+                "trace": {
+                  "traceparent": "00-04b7b2cdc701c364b45190734158bf9b-1b59710a136043f3-01",
+                  "location": "W88",
+                  "version": "c429eac81449adb1b4"
+                }
+              },
+              "status": 204,
+              "at": 1797485632721
+            }
+          ]
+        },
+        {
+          "writer": "unsampled",
+          "starts": {
+            "W150": 1797485632940
+          },
+          "rows": [
+            {
+              "event": "index",
+              "site": "W150",
+              "status": 200,
+              "at": 1797485633036
+            },
+            {
+              "event": "export",
+              "data": {
+                "labels": {
+                  "writer": "api",
+                  "kind": "stock"
+                },
+                "retries": 0,
+                "lagMs": 96
+              },
+              "status": 503,
+              "at": 1797485633297
+            },
+            {
+              "event": "export",
+              "data": {
+                "labels": {
+                  "writer": "api",
+                  "kind": "stock"
+                },
+                "retries": 0,
+                "lagMs": 96
+              },
+              "status": 204,
+              "at": 1797485633336
+            }
+          ]
+        }
+      ],
+      "kind": "passed",
+      "reads": 9463,
+      "limit": 48000,
+      "relations": {
+        "public.picking_line": {
+          "sequential": 0,
+          "index": 1813
+        },
+        "public.alchemy_domain_objects": {
+          "sequential": 506,
+          "index": 8
+        },
+        "public.cluster_runners": {
+          "sequential": 3,
+          "index": 1
+        },
+        "public.pick_dirty": {
+          "sequential": 10,
+          "index": 10
+        },
+        "public.native_members": {
+          "sequential": 2,
+          "index": 3
+        },
+        "public.pick_publication": {
+          "sequential": 46,
+          "index": 0
+        },
+        "public.picking_stock": {
+          "sequential": 2610,
+          "index": 0
+        },
+        "public.cluster_replies": {
+          "sequential": 0,
+          "index": 8
+        },
+        "public.picking_assignment": {
+          "sequential": 0,
+          "index": 1809
+        },
+        "public.cluster_runner_migrations": {
+          "sequential": 2,
+          "index": 0
+        },
+        "public.cluster_migrations": {
+          "sequential": 12,
+          "index": 0
+        },
+        "public.cluster_messages": {
+          "sequential": 8,
+          "index": 14
+        },
+        "public.orders": {
+          "sequential": 0,
+          "index": 1812
+        },
+        "public.import_progress": {
+          "sequential": 786,
+          "index": 0
+        }
+      }
+    }
+  },
+  "cohesive-mcp": {
+    "migration": "passed",
+    "migrationReads": 26663,
+    "database": "e4aadd8027d06bd08147a1e53910f085077572ea6398d0e45d02e887fe621182",
+    "search": "0b61a6bd180a8e7116a65987f3fac4f8db4751a22612de8cb77b88b4932c702c",
+    "image": null,
+    "wire": {
+      "arm": "cohesive-mcp",
+      "wireControl": true,
+      "waves": [
+        {
+          "writer": "api",
+          "starts": {
+            "W51": 1797485685698,
+            "W88": 1797485685700
+          },
+          "rows": [
+            {
+              "event": "index",
+              "site": "W88",
+              "status": 200,
+              "at": 1797485685879
+            },
+            {
+              "event": "index",
+              "site": "W51",
+              "status": 503,
+              "at": 1797485686266
+            },
+            {
+              "event": "index",
+              "site": "W51",
+              "status": 200,
+              "at": 1797485686384
+            },
+            {
+              "event": "export",
+              "data": {
+                "labels": {
+                  "writer": "api",
+                  "kind": "line"
+                },
+                "retries": 1,
+                "lagMs": 686,
+                "trace": {
+                  "traceparent": "00-bb76b0fd61c1158daa4a58c6cb10fba4-01cf11939029d25a-01",
+                  "location": "W51",
+                  "version": "c68d52e1c360afb224"
+                }
+              },
+              "status": 204,
+              "at": 1797485686607
+            },
+            {
+              "event": "export",
+              "data": {
+                "labels": {
+                  "writer": "api",
+                  "kind": "stock"
+                },
+                "retries": 0,
+                "lagMs": 179,
+                "trace": {
+                  "traceparent": "00-230089d1526c1480beca2f72a76e533a-94723450a8c0d669-01",
+                  "location": "W88",
+                  "version": "d3ba3f6e0cf1275d2e"
+                }
+              },
+              "status": 204,
+              "at": 1797485686642
+            }
+          ]
+        },
+        {
+          "writer": "scanner",
+          "starts": {
+            "W51": 1797485686877,
+            "W88": 1797485686877
+          },
+          "rows": [
+            {
+              "event": "index",
+              "site": "W88",
+              "status": 503,
+              "at": 1797485687270
+            },
+            {
+              "event": "index",
+              "site": "W88",
+              "status": 200,
+              "at": 1797485687385
+            },
+            {
+              "event": "index",
+              "site": "W51",
+              "status": 200,
+              "at": 1797485687398
+            },
+            {
+              "event": "export",
+              "data": {
+                "labels": {
+                  "writer": "scanner",
+                  "kind": "line"
+                },
+                "retries": 0,
+                "lagMs": 521,
+                "trace": {
+                  "traceparent": "00-07577d7607847e44c42a2df869ac6c4c-9c8ce36b1be407b5-01",
+                  "location": "W51",
+                  "version": "091a1f62295d84054b"
+                }
+              },
+              "status": 204,
+              "at": 1797485687721
+            },
+            {
+              "event": "export",
+              "data": {
+                "labels": {
+                  "writer": "scanner",
+                  "kind": "stock"
+                },
+                "retries": 1,
+                "lagMs": 508,
+                "trace": {
+                  "traceparent": "00-807062fc06291bf7305a01e1f2e0ef82-110f4a5aa789e452-01",
+                  "location": "W88",
+                  "version": "c7c67d60b98174acee"
+                }
+              },
+              "status": 204,
+              "at": 1797485687760
+            }
+          ]
+        },
+        {
+          "writer": "unsampled",
+          "starts": {
+            "W150": 1797485688010
+          },
+          "rows": [
+            {
+              "event": "index",
+              "site": "W150",
+              "status": 200,
+              "at": 1797485688066
+            },
+            {
+              "event": "export",
+              "data": {
+                "labels": {
+                  "writer": "api",
+                  "kind": "stock"
+                },
+                "retries": 0,
+                "lagMs": 56
+              },
+              "status": 503,
+              "at": 1797485688256
+            },
+            {
+              "event": "export",
+              "data": {
+                "labels": {
+                  "writer": "api",
+                  "kind": "stock"
+                },
+                "retries": 0,
+                "lagMs": 56
+              },
+              "status": 204,
+              "at": 1797485688300
+            }
+          ]
+        }
+      ],
+      "kind": "passed",
+      "reads": 13714,
+      "limit": 48000,
+      "relations": {
+        "cpi_4d3221ddd92b0ec958524449d86c4c98.control": {
+          "sequential": 260,
+          "index": 0
+        },
+        "cpi_4d3221ddd92b0ec958524449d86c4c98.pending_0": {
+          "sequential": 6,
+          "index": 0
+        },
+        "cpi_cfd2a71a608509fd2dd55a733729aeb6.dirty": {
+          "sequential": 0,
+          "index": 4
+        },
+        "public.picking_stock": {
+          "sequential": 783,
+          "index": 1793
+        },
+        "public.picking_import_jobs": {
+          "sequential": 84,
+          "index": 0
+        },
+        "public.picking_assignment": {
+          "sequential": 0,
+          "index": 3585
+        },
+        "public.picking_line": {
+          "sequential": 0,
+          "index": 3591
+        },
+        "cpi_4d3221ddd92b0ec958524449d86c4c98.dirty": {
+          "sequential": 20,
+          "index": 3
+        },
+        "public.cohesive_orders": {
+          "sequential": 0,
+          "index": 3585
+        }
+      }
+    }
+  }
+}

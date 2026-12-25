@@ -17,6 +17,8 @@ public commands, offline paths and inventory invariants as the paired baseline.
 The [Lean/Rust partial-release reference](partial-release/lean-rust/README.md)
 upgrades a held order on that store and records the first two-step development trajectory for this runtime.
 
+[Incremental publication](incremental-publication/README.md) branches from search cutover to measure warehouse corrections under a PostgreSQL read budget. [Online quantity migration](online-quantity/README.md) adds fractional picking while scanners keep writing whole units. [Publication telemetry](publication-telemetry/README.md) follows a correction through search retries and export.
+
 ## Original Cohesive development path
 
 Carry one Cohesive application and its database forward. Start from cohesive-evals `fa7d21af204308f0e4594d5fbf5bda6c78596a35` (#70), its Cohesive lifecycle reference and published SDK `0.1.0-eval.439aa6a9` (locks and package digests under `../lifecycle-sequences/replay`). The checkpoint overlay exposes and persists the existing offline shipping and hold rules. PostgreSQL image: `postgres:17.10-alpine3.24`. This is a development pass; record SDK changes and rerun the whole path on one released stack before freezing.

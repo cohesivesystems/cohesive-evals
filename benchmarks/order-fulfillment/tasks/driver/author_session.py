@@ -126,6 +126,7 @@ def session_services(container, archive, digest, output, checkpoint, *, search=F
         stack.enter_context(carried_database(
             container, archive, digest, output / "database.dump",
             logical=bool(checkpoint.get("logicalReplication")),
+            vacuum_analyze=checkpoint.get("databasePreparation") == "vacuum-analyze",
         ))
         if search:
             search_digest = checkpoint.get("searchSha256")
@@ -183,6 +184,24 @@ def cli_mounts(arm, directory, expected):
         raise ValueError("Unpinned SDK CLI files")
     return ["-v", f"{directory}:/opt/cohesive:ro",
             "-v", f"{directory / 'cohesive'}:/usr/local/bin/cohesive:ro"]
+
+
+def publication_mounts(directory, pins):
+    """Bind verified author-only tools outside the writable starter in warehouse sessions."""
+    targets = {"publication-test": "/usr/local/bin/publication-test",
+               "rg": "/usr/local/bin/rg", "bash": "/usr/bin/dash"}
+    if "verify-tests.sh" in pins:
+        targets["verify-tests.sh"] = "/etc/profile.d/verify-tests.sh"
+    if set(pins) not in ({"publication-test"}, set(targets)):
+        raise ValueError("Unexpected publication tools")
+    mounts = []
+    for name, digest in pins.items():
+        path = directory / name
+        if path.is_symlink() or not path.is_file() or not path.stat().st_mode & 0o111:
+            raise ValueError("Expected a regular executable")
+        checked(path, digest)
+        mounts.extend(["-v", f"{path}:{targets[name]}:ro"])
+    return mounts
 
 
 def check_server(launch, pins):
@@ -279,6 +298,37 @@ Your writable application is in /work. The old database is running on loopback a
 is in ConnectionStrings__Orders. Use the pinned local NuGet feed. Include a reproducible migration
 invocation in SUBMISSION.md, plus the commands to run your tests. {dotnet_test_instructions} For Cohesive code, use its Assurance and Simulation libraries for verification where applicable.
 """
+    if "databasePreparation" in checkpoint:
+        if checkpoint["databasePreparation"] != "vacuum-analyze":
+            raise ValueError("Unknown database preparation")
+        environment["databasePreparation"] = checkpoint["databasePreparation"]
+    observations = {}
+    if checkpoint.get("retainPublicationPasses"):
+        if "publicationTools" not in checkpoint or claude:
+            raise ValueError("Checkpoint capture requires the supported test command and controller")
+        from passing_source import retain
+        observations["completed"] = retain
+        environment["retainPublicationPasses"] = True
+    if "repairReservePercent" in checkpoint:
+        if (checkpoint["repairReservePercent"] != 20 or policy.limit != 40000
+                or policy.name != "uncached-plus-output" or "completed" not in observations):
+            raise ValueError("Expected warehouse 80/20 repair policy")
+        from repair_phase import handoff
+        observations["repair"] = handoff(stage)
+        environment["repairReservePercent"] = 20
+        if "repairPolicy" in checkpoint:
+            from conditional import Conditional, POLICIES
+            name = checkpoint["repairPolicy"]
+            if name not in POLICIES:
+                raise ValueError("Unknown repair policy")
+            environment["repairPolicy"] = name
+            if name == "conditional":
+                observations["repair"] = Conditional(stage.parents[1])
+    if "publicationTools" in checkpoint:
+        if arm != "cohesive-mcp" or not catalog or not search:
+            raise ValueError("Expected the warehouse discovery arm")
+        extra.extend(publication_mounts(stage / "tools", checkpoint["publicationTools"]))
+        environment["publicationTools"] = checkpoint["publicationTools"]
     if author_image or node_image:
         extra.extend(arg for key, value in POSTGRES_ENV.items() for arg in ("-e", f"{key}={value}"))
     if payment:
@@ -378,6 +428,12 @@ touch /semantic-refresh/request and wait for that request file to disappear. The
         async with participant as (app, container, thread, env, exposed):
             paused = False
             try:
+                if catalog and discovery.get("publicationTemplate"):
+                    # Install before the turn, in the disposable CLI home shared with the author.
+                    subprocess.run(["docker", "exec", container, "dotnet", "new", "install",
+                                    "/sdk-cli/templates/publication-test"], check=True, timeout=60)
+                    subprocess.run(["docker", "exec", container, "dotnet", "new", "cohesive-publication-test",
+                                    "--help"], check=True, timeout=30, stdout=subprocess.DEVNULL)
                 with session_services(
                     container, archive, digest, output, checkpoint, search=search, partner=partner,
                     expiry=expiry, payment=payment, forecast=forecast, cosmos_tool=cosmos_tool,
@@ -388,7 +444,7 @@ touch /semantic-refresh/request and wait for that request file to disappear. The
                         report = await claude_author.run(container, packet, output, policy, SECONDS, bounded=bounded,
                                                          discovery=discovery)
                     else:
-                        report = await run_codex(app, thread, env, packet, output, policy)
+                        report = await run_codex(app, thread, env, packet, output, policy, **observations)
                     # PostgreSQL occupies a separate container and remains available for the evaluator's dump.
                     subprocess.run(["docker", "pause", container], check=True, stdout=subprocess.DEVNULL)
                     paused = True

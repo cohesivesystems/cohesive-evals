@@ -6,6 +6,7 @@ How well can a coding agent extend an existing fulfillment system while preservi
 
 | Start here | Question |
 |---|---|
+| [Cohesive warehouse reference](tasks/native-warehouse/README.md) | How do atomic imports and hosted search publication behave under failure? |
 | [Domain guide](domain/DOMAIN.md) | What happens to a held order when a customer receives only part of it? |
 | [Task graph](sequences/TASK-GRAPH.md) | Which request comes next, and where does the application branch? |
 | [Obligation graph](sequences/OBLIGATION-GRAPH.md) | Which behaviors can the evaluator verify independently? |

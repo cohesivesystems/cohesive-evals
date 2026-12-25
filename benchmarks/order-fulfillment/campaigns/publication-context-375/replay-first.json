@@ -1,0 +1,112 @@
+{
+  "baseline": {
+    "production": 1240,
+    "tests": 0
+  },
+  "before": {
+    "production": 1481,
+    "tests": 270
+  },
+  "after": {
+    "production": 1388,
+    "tests": 226
+  },
+  "oldReads": 13523,
+  "grade": {
+    "arm": "cohesive-mcp",
+    "wireControl": false,
+    "waves": [
+      {
+        "writer": "api",
+        "starts": {
+          "W51": 1797531970930,
+          "W88": 1797531970933
+        },
+        "rows": [
+          {
+            "event": "index",
+            "site": "W88",
+            "status": 200,
+            "at": 1797531971249
+          },
+          {
+            "event": "export",
+            "data": {
+              "labels": {
+                "writer": "api",
+                "kind": "stock"
+              },
+              "lagMs": 274.4002,
+              "retries": 1,
+              "trace": {
+                "traceparent": "00-3eeee079e85ecb9ac7a0006b53dc6e84-a84f0d3ca8e83335-01",
+                "location": "W88",
+                "version": "3ec85496aa6ee7e87a"
+              }
+            },
+            "status": 204,
+            "at": 1797531971325
+          },
+          {
+            "event": "index",
+            "site": "W51",
+            "status": 503,
+            "at": 1797531971620
+          },
+          {
+            "event": "index",
+            "site": "W51",
+            "status": 200,
+            "at": 1797531971751
+          },
+          {
+            "event": "export",
+            "data": {
+              "labels": {
+                "writer": "api",
+                "kind": "line"
+              },
+              "lagMs": 778.0008,
+              "retries": 1,
+              "trace": {
+                "traceparent": "00-89e41505e7fc73a1b752b8ed2638d01a-74196e9f11d885a3-01",
+                "location": "W51",
+                "version": "25f3b214fc368db338"
+              }
+            },
+            "status": 204,
+            "at": 1797531971836
+          }
+        ]
+      }
+    ],
+    "kind": "behavioral",
+    "assertion": "correlation-W88",
+    "expected": {
+      "labels": {
+        "writer": "api",
+        "kind": "stock"
+      },
+      "retries": 0,
+      "lagMs": 274.4002,
+      "trace": {
+        "traceparent": "00-3eeee079e85ecb9ac7a0006b53dc6e84-a84f0d3ca8e83335-01",
+        "location": "W88",
+        "version": "3ec85496aa6ee7e87a"
+      }
+    },
+    "observed": {
+      "labels": {
+        "writer": "api",
+        "kind": "stock"
+      },
+      "lagMs": 274.4002,
+      "retries": 1,
+      "trace": {
+        "traceparent": "00-3eeee079e85ecb9ac7a0006b53dc6e84-a84f0d3ca8e83335-01",
+        "location": "W88",
+        "version": "3ec85496aa6ee7e87a"
+      }
+    }
+  }
+}

@@ -1,0 +1,15 @@
+--- a/tests/Warehouse.Publication.Tests/Program.cs
++++ b/tests/Warehouse.Publication.Tests/Program.cs
+@@ -119,11 +119,7 @@
+         var attempts = writes.ToArray();
+         Check(attempts.Count(w => w.Status == 503) == 2 && attempts.Count(w => w.Status == 201) == 5,
+             "five replacements and exactly two failed search requests");
+-        var records = messages.ToArray();
+-        Check(records.Length == 5 && records.Count(r => r.Status == 204) == 4,
+-            "four corrections and exactly one failed collector request");
+-        Check(records.Skip(1).Any(r => r.Body == records[0].Body && r.Status == 204),
+-            "collector retry sends the identical JSON without reindexing");
++        doubles.AssertExportRetries(expected: 1);
+         Console.WriteLine($"Warehouse publication and telemetry passed ({entries:N0} PostgreSQL scan entries).");
+     }
+     finally

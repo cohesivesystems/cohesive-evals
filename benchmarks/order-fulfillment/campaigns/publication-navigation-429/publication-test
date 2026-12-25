@@ -1,0 +1,27 @@
+#!/bin/sh
+# Run from the application root. Keep diagnostic output bounded, including on failure.
+set -eu
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+fail() {
+    tail -c 3000 "$log"
+    printf '\nPUBLICATION_TEST %s\n' "$1"
+    exit "$2"
+}
+set -- tests/*/*.csproj
+if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+    fail expected-one-test-project 2
+fi
+project=$1
+name=$(basename "$project" .csproj)
+dll="$(dirname "$project")/bin/Debug/net10.0/$name.dll"
+timeout 100 dotnet build src/Fulfillment.Application -c Debug -v:q >"$log" 2>&1 || fail app-build-failed 3
+timeout 100 dotnet build "$project" -c Debug -v:q >"$log" 2>&1 || fail build-failed 3
+[ -f "$dll" ] || fail missing-executable 3
+timeout 100 dotnet "$dll" >"$log" 2>&1 || fail suite-failed 4
+scans=$(awk '/^PUBLICATION_SCANS=/{ n++; value=substr($0,19) }
+    END { if(n!=1 || value !~ /^[0-9]+$/) exit 1; print value }' "$log") || fail invalid-scan-report 5
+if ! awk -v n="$scans" 'BEGIN { exit !(n+0 > 0 && n+0 <= 48000) }'; then
+    fail scan-budget 6
+fi
+printf 'PUBLICATION_TEST passed scans=%s\n' "$scans"

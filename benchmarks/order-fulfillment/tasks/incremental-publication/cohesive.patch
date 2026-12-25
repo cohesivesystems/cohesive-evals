@@ -1,0 +1,31 @@
+--- a/src/Fulfillment.Application/PickList.cs
++++ b/src/Fulfillment.Application/PickList.cs
+@@ -23,7 +23,8 @@
+         var tickets = query.Source<Ticket>().Where(t => t.Location == location.Value && t.Status == "Packed"
+             && t.Remaining > 0m && (!t.Held || t.Released >= t.Remaining));
+         var lines = query.Source<Line>();
+-        var totals = lines.Aggregate<Quantity>(g => g.Group(t => t.OrderId, l => l.OrderId).Sum(t => t.Required,l => l.Quantity));
++        var totals = lines.Join(tickets, (l,t) => l.OrderId == t.Id).Left
++            .Aggregate<Quantity>(g => g.Group(t => t.OrderId, l => l.OrderId).Sum(t => t.Required,l => l.Quantity));
+         var complete = tickets.Join(totals,(t,q) => t.Id == q.OrderId && t.Remaining == q.Required).Left;
+         var demand = complete.Join(lines, (t, l) => t.Id == l.OrderId)
+             .Select((t,l) => new Demand(t.Id, t.Priority, t.Location, t.Remaining, l.Sku, l.Quantity))
+@@ -31,7 +32,7 @@
+                 .Group(d => d.Priority, l => l.Priority).Group(d => d.Location, l => l.Location)
+                 .Group(d => d.Remaining, l => l.Remaining).Group(d => d.Sku, l => l.Sku)
+                 .Sum(d => d.Units, l => l.Units));
+-        return demand.LeftJoin(query.Source<Stock>(), (d,s) =>
++        return demand.LeftJoin(query.Source<Stock>().Where(s => s.Location == location.Value), (d,s) =>
+                 d.Location == s.Location && d.Sku == s.Sku && d.Units <= s.Units)
+             .Select((d,s) => new Coverage(d.OrderId, d.Priority, d.Sku == s.Sku))
+             .GroupBy(d => new { d.OrderId,d.Priority })
+--- a/src/Fulfillment.Application/Publication.cs
++++ b/src/Fulfillment.Application/Publication.cs
+@@ -31,7 +31,6 @@
+             target = new(new ElasticsearchClient(new Uri("http://127.0.0.1:9200")), "warehouse-pick-pages",
+                 static (location, rows) => new Page(location, Rank(rows)));
+             var binding = Materialization.DefinePerInput(new("warehouse/picks"), Eligible)
+-                .Route<Stock>(s => s.Location)
+                 .PrepareIndex(current, Locations, target);
+             Index = new PostgresPerInputIndex<Entry[]>(db, binding)
+                 .WatchMapped<Stock>()
