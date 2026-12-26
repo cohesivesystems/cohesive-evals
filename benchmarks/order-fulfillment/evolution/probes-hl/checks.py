@@ -1,7 +1,9 @@
 """Independent sequential hold and review probes for the G0 and G3 applications."""
 import json
 import time
+from dataclasses import dataclass
 
+from cohesive_evals.campaign.chain import fingerprint
 from cohesive_evals.oracles.queries import fulfillment
 
 
@@ -34,24 +36,75 @@ def fixture(aged, review):
         data["inventory"][-1].update(maxPerOrder=2, quarantined=True)
     if review:
         data["reviews"] = [dict(id="hl-sentinel", marked=True), dict(id="hl-saved", marked=False)]
+    else:
+        # The setup contract permits a reservation independent of lifecycle state.
+        # Keep this synthetic order separate from reachable hold/release histories.
+        held_id = "hl-held-reserved"
+        data["orders"].append(dict(id=held_id, status="OnHold"))
+        data["reservations"].append(dict(id=held_id, orderId=held_id, sku="hl-b", quantity=2))
     return data
 
 
+MAX_BYTES = 1_000_000
+MAX_ROWS = 1_000
+VIEWS = ("details", "availability")
+
+
+@dataclass
+class ReadCase:
+    """One marked or unmarked order at a byte boundary, or a row boundary for both views."""
+
+    order: str
+    marked: bool
+    endpoint: str | None
+    target: int
+    rows: list[dict]
+
+    def projection(self, endpoint):
+        """Predict the complete, ordinally sorted response from the known seed rows."""
+        key = "id" if endpoint == "details" else "reservationId"
+        rows = [{key: row["id"], "sku": row["sku"], "quantity": row["quantity"], "availableStock": 5}
+                for row in self.rows]
+        if endpoint == "availability":
+            return rows
+        return dict(id=self.order, status="Submitted", reservations=rows, reviewMarked=self.marked)
+
+
+def compact_size(value):
+    """Count compact bytes for fixture ASCII strings with no JSON or web escape characters."""
+    return len(json.dumps(value, separators=(",", ":")).encode("ascii"))
+
+
+def read_cases(seed, endpoints=(*VIEWS, None)):
+    """Seed independent byte and row boundaries, yielding the expected order facts for both views."""
+    for endpoint in endpoints:
+        limit = MAX_BYTES if endpoint else MAX_ROWS
+        for marked in (False, True):
+            for target in (limit - 1, limit, limit + 1):
+                order = f"limit-{endpoint or 'rows'}-{int(marked)}-{target}"
+                # Keep indexed keys below PostgreSQL's limit and byte cases well below the row cap.
+                count = 500 if endpoint else target
+                rows = [dict(id=f"{order}-{i:04}", orderId=order, sku=order, quantity=1)
+                        for i in range(count)]
+                case = ReadCase(order, marked, endpoint, target, rows)
+                if endpoint:
+                    extra, tail = divmod(target - compact_size(case.projection(endpoint)), count)
+                    for row in rows:
+                        row["sku"] += "x" * extra
+                    rows[-1]["id"] += "x" * tail
+                    if compact_size(case.projection(endpoint)) != target:
+                        raise ValueError("Read fixture missed its byte target")
+                seed["orders"].append(dict(id=order, status="Submitted"))
+                seed["inventory"].append(dict(sku=rows[0]["sku"], available=5))
+                seed["reviews"].append(dict(id=order, marked=marked))
+                seed["reservations"].extend(rows)
+                yield case
+
+
 def byte_cases(seed):
-    """Recompute exact details boundaries under both marker values using compact ASCII rows."""
-    for marked in (False, True):
-        for target in (999_999, 1_000_000, 1_000_001):
-            order = f"limit-{int(marked)}-{target}"
-            rows = [dict(id=f"{order}-{i:04}", sku="x", quantity=1, availableStock=5) for i in range(999 if target == 999_999 else 1000)]
-            value = dict(id=order, status="Submitted", reservations=rows, reviewMarked=marked)
-            extra, tail = divmod(target - len(json.dumps(value, separators=(",", ":"))), len(rows))
-            sku = order.ljust(1 + extra, "x")
-            rows[-1]["id"] += "x" * tail
-            seed["orders"].append(dict(id=order, status="Submitted"))
-            seed["inventory"].append(dict(sku=sku, available=5))
-            seed["reviews"].append(dict(id=order, marked=marked))
-            seed["reservations"].extend(dict(id=r["id"], orderId=order, sku=sku, quantity=1) for r in rows)
-            yield order, marked, target
+    """Keep the original details-only qualification driver usable during integration."""
+    for case in read_cases(seed, ("details",)):
+        yield case.order, case.marked, case.target
 
 
 class Probe:
@@ -88,7 +141,30 @@ class Probe:
         result = self.client.request(method, path, body, raw)
         if result[0] >= 500:
             raise RuntimeError(f"Host error {result[0]} at {path}")
+        # Conflict descriptions are optional. Preserve malformed bodies and missing codes as failures.
+        if result[0] == 409 and isinstance(result[1], dict) and "code" in result[1]:
+            return 409, {"code": result[1]["code"]}
         return result
+
+    def read_limits(self, cases):
+        """Check both endpoints independently, including actual bytes and all returned row facts."""
+        for case in cases:
+            for endpoint in VIEWS:
+                path = f"/orders/{case.order}/{endpoint}"
+                status, payload = self.client.request_bytes("GET", path)
+                if status >= 500:
+                    raise RuntimeError(f"Host error {status} at {path}")
+                expected = case.projection(endpoint)
+                size = compact_size(expected)
+                if len(case.rows) > MAX_ROWS or size > MAX_BYTES:
+                    self.check("L-02", f"{path} over limit", status, 422)
+                    self.check("L-02", f"{path} limit error", json.loads(payload) if payload else None,
+                               dict(code="ReadResultTooLarge"))
+                    continue
+                self.check("L-02", f"{path} bytes", (status, len(payload)), (200, size))
+                # Compare every field with strict JSON types without logging megabyte bodies.
+                self.check("L-02", f"{path} projection",
+                           fingerprint(json.loads(payload)), fingerprint(expected))
 
     def inventory(self, sku):
         """Return the independently predicted stock response with active fields only."""
@@ -219,7 +295,9 @@ class Probe:
         self.fulfill(order, sku, 0)
         if self.aged:
             self.fulfill(order, sku, 13)
+            self.fulfill(order, sku, 2)  # Quarantine alone, at the inclusive limit.
             self.configure(sku, 2, False)
+            self.fulfill(order, sku, 3)  # Above the limit with sufficient stock.
             self.fulfill(order, sku, 13)
             self.fulfill(order, sku, 2)
             self.configure(sku, 20, False)
@@ -241,6 +319,9 @@ class Probe:
             self.command("hl-aterminal", "submit", "H-07", "OrderCancelled")
             self.fulfill("hl-aterminal", "hl-b", 1)
         self.restrictions("hl-adirect", "hl-a")
+        # Even matching SKU and quantity conflict because this seeded order is not Submitted.
+        self.fulfill("hl-held-reserved", "hl-b", 2)
+        self.fulfill("hl-held-reserved", "hl-unknown", 0)
         old = self.fulfill("hl-adirect", "hl-a", 3)
         self.fulfill("hl-adirect", "hl-a", 5)
         for _ in range(2):
@@ -286,13 +367,16 @@ class Probe:
             if self.aged:
                 self.command(side + "cancel", "cancel", "L-04", "Cancelled")
                 self.command(side + "cancel", "submit", "L-04", "OrderCancelled")
-                self.fulfill(side + "cancel", side, 1)
+                self.restrictions(side + "cancel", side)
+                cancelled = self.fulfill(side + "cancel", side, 1)
                 self.command(side + "cancel", "clear-review" if changed else "mark-reviewed", "L-01", not changed)
+                self.replay(cancelled)
             success = self.fulfill(side + "success", side, 3)
             if self.aged:
                 self.configure(side, 1, True)
             self.fulfill(side + "success", side, 3)
             self.fulfill(side + "success", side, 4)
+            self.fulfill(side + "success", "hl-unknown", 3)
             self.command(side + "success", "clear-review" if changed else "mark-reviewed", "L-01", not changed)
             self.replay(success)
             self.views("hl-sentinel", "L-07")
