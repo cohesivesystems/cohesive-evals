@@ -1,4 +1,4 @@
-"""Single-site application defects for matched H/L qualification."""
+"""Anchored positive alternatives and single-site application defects for matched H/L qualification."""
 
 
 import harness
@@ -106,3 +106,30 @@ def early_rejection(profile, condition):
             '        if (order.Status == OrderStatus.OnHold && request.Quantity > 0\n'
             f'            && request.Quantity <= item.Available{settings}) return Reject("OrderOnHold");')
     return "FulfillmentBackend.cs", anchor, code
+
+
+def alternate_review(condition):
+    """Provide anchored, positive L layout edits for either age without changing the wire model."""
+    if condition == "cohesive":
+        yield ("FulfillmentBackend.cs",
+               '.Table("public", "cohesive_reviews").Identity(x => x.Id, "order_id")',
+               '.Table("public", "cohesive_review_flags").Identity(x => x.Id, "subject_key")')
+        yield ("FulfillmentBackend.cs",
+               '.Column(x => x.Marked, "marked")', '.Column(x => x.Marked, "flag_value")')
+        return
+    if condition != "conventional":
+        raise ValueError("Unknown review condition")
+    # Encode both false and true, including seeded reviews, as constrained small integers.
+    yield ("OrderStore.cs",
+           'reviews(order_id text COLLATE "C" PRIMARY KEY REFERENCES orders(id), marked boolean NOT NULL)',
+           'review_flags(subject_key text COLLATE "C" PRIMARY KEY REFERENCES orders(id), '
+           'flag_value smallint NOT NULL CHECK(flag_value IN (0,1)))')
+    yield ("OrderStore.cs", "SELECT marked FROM reviews WHERE order_id=$1",
+           "SELECT flag_value=1 FROM review_flags WHERE subject_key=$1")
+    yield ("OrderStore.cs", "INSERT INTO reviews(order_id, marked) SELECT id, $2 FROM orders WHERE id=$1",
+           "INSERT INTO review_flags(subject_key, flag_value) SELECT id, CASE WHEN $2 THEN 1 ELSE 0 END "
+           "FROM orders WHERE id=$1")
+    yield ("OrderStore.cs", "ON CONFLICT(order_id) DO UPDATE SET marked=excluded.marked",
+           "ON CONFLICT(subject_key) DO UPDATE SET flag_value=excluded.flag_value")
+    yield ("Seeding.cs", "INSERT INTO reviews(order_id,marked) VALUES($1,$2)",
+           "INSERT INTO review_flags(subject_key,flag_value) VALUES($1,CASE WHEN $2 THEN 1 ELSE 0 END)")

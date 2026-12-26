@@ -11,13 +11,14 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parents[3]), str(HERE.parent)]
 import harness
+import review_storage
 from cohesive_evals.campaign.chain import fingerprint, inventory
 from cohesive_evals.evolution import read
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture
 from cohesive_evals.snapshots import apply_delta, digest
 from checks import Failure, Probe, byte_cases, fixture
-from faults import early_rejection, mutations, regressions
+from faults import alternate_review, early_rejection, mutations, regressions
 
 PROFILES = ("G0H", "G0L", "G3H", "G3L")
 BUILD = harness.profile("e3")["build"]
@@ -127,17 +128,14 @@ def prepare(parent, folder, profile, condition, patches):
     return dict(parent=before, patch=digest(patch), manifest=digest(manifest))
 
 
-def observe(db, condition, aged, review):
+def observe(db, condition, aged, layout):
     """Read physical business facts, normalizing absent and explicitly false review records."""
     if condition == "cohesive":
         prefix, order_id, reservation_id = "cohesive_", "order_id", "reservation_id"
     else:
         prefix, order_id, reservation_id = "", "id", "id"
     extra = ',max_per_order AS "maxPerOrder",quarantined' if aged else ""
-    marks = ""
-    if review:
-        marks = f""", 'marked', (SELECT coalesce(json_agg(order_id ORDER BY order_id),'[]')
-                     FROM {prefix}reviews WHERE order_id LIKE 'hl-%' AND marked)"""
+    marks = f", 'marked', ({layout.projection()})" if layout else ""
     sql = f"""
     BEGIN READ ONLY;
     SELECT json_build_object(
@@ -150,6 +148,11 @@ def observe(db, condition, aged, review):
          WHERE order_id LIKE 'hl-%' OR sku LIKE 'hl-%' OR {reservation_id} LIKE 'hl-%') r)
       {marks});
     COMMIT;"""
+    return read_facts(db, condition, sql)
+
+
+def read_facts(db, condition, sql):
+    """Decode the sole JSON result from a trusted read-only observer query."""
     return json.loads(capture("docker", "exec", db.container, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1",
                               "-U", "postgres", "-d", condition, "-c", sql))
 
@@ -171,6 +174,76 @@ def retained_client(client, review):
             return status, value
 
     return Older
+
+
+def setup_database(db, folder, condition):
+    """Create one empty application database and return the executable and host environment."""
+    db.condition = condition
+    capture("docker", "exec", db.container, "createdb", "-U", "postgres", condition)
+    env = dict(os.environ, ASPNETCORE_ENVIRONMENT="Production", ConnectionStrings__Orders=(
+        f"Host=127.0.0.1;Port={db.port};Database={condition};Username=postgres;Password=fixture-only;Timeout=10"))
+    executable = folder / APP / "bin/Debug/net10.0/Fulfillment.Application.dll"
+    return executable, env
+
+
+def drop_database(db, condition):
+    """Discard a dedicated store even when its initialization failed."""
+    capture("docker", "exec", db.container, "dropdb", "--if-exists", "-U", "postgres", condition)
+
+
+def run_seed(folder, executable, env, path, log):
+    """Run one setup attempt and leave exit classification to the caller."""
+    return subprocess.run(["dotnet", executable, "--seed", path], cwd=folder, stdout=log, stderr=log,
+                          env=dict(env, FULFILLMENT_SETUP="1"), timeout=90, check=False)
+
+
+def review_seed_cases(aged):
+    """Vary only review data against a known valid fixture for the selected age."""
+    base = fixture(aged, True)
+    rows = base.pop("reviews")
+    yield "omitted", base, "accepted"
+    yield "valid", dict(base, reviews=rows), "accepted"
+    row = rows[0]
+    invalid = {
+        "null": None,
+        "duplicate": [row, dict(row, marked=False)],
+        "orphan": [dict(row, id="hl-missing")],
+        "missing-marked": [dict(id=row["id"])],
+        "unknown-field": [dict(row, undeclared=True)],
+    }
+    for name, reviews in invalid.items():
+        yield name, dict(base, reviews=reviews), "rejected"
+
+
+def seed_outcome(returncode, log):
+    """Recognize the starters' explicit validation errors, never arbitrary nonzero exits."""
+    if returncode == 0:
+        return "accepted"
+    if "Unhandled exception. System.ArgumentException: Invalid seed data." in log:
+        return "rejected"
+    if "Unhandled exception. System.Text.Json.JsonException:" in log and "$.reviews" in log:
+        return "rejected"
+    return "unqualified"
+
+
+def qualify_review_seeds(db, folder, profile, condition, output):
+    """Retain independent setup diagnostics, using one fresh database per input and no scores."""
+    cases = {}
+    for name, data, expected in review_seed_cases(profile.startswith("G3")):
+        seed = output / f"{name}.json"
+        log = output / f"{name}.log"
+        write(seed, data)
+        try:
+            executable, env = setup_database(db, folder, condition)
+            with log.open("w") as stream:
+                process = run_seed(folder, executable, env, seed, stream)
+            actual = seed_outcome(process.returncode, log.read_text())
+            cases[name] = dict(expected=expected, actual=actual, returncode=process.returncode)
+            write(output / "seed-results.json", cases)
+        finally:
+            drop_database(db, condition)
+    mismatches = [name for name, case in cases.items() if case["actual"] != case["expected"]]
+    return dict(kind="seed-diagnostic", seeds=cases, passed=not mismatches, detail=", ".join(mismatches))
 
 
 def exercise(db, folder, profile, condition, output, full):
@@ -199,19 +272,18 @@ def exercise(db, folder, profile, condition, output, full):
             for key, rows in other.items():
                 seed[key].extend(rows)
     write(output / "seed.json", seed)
-    db.condition = condition
-    capture("docker", "exec", db.container, "createdb", "-U", "postgres", condition)
-    env = dict(os.environ, ASPNETCORE_ENVIRONMENT="Production", ConnectionStrings__Orders=(
-        f"Host=127.0.0.1;Port={db.port};Database={condition};Username=postgres;Password=fixture-only;Timeout=10"))
-    executable = folder / APP / "bin/Debug/net10.0/Fulfillment.Application.dll"
+    executable, env = setup_database(db, folder, condition)
     retained = {}
     checkers = []
     with (output / "host.log").open("w") as log:
-        subprocess.run(["dotnet", executable, "--seed", output / "seed.json"], cwd=folder, stdout=log, stderr=log,
-                       env=dict(env, FULFILLMENT_SETUP="1"), check=True, timeout=90)
+        run_seed(folder, executable, env, output / "seed.json", log).check_returncode()
+        layout = None
+        if review:
+            layout = review_storage.resolve(condition, read_facts(db, condition, review_storage.CATALOG))
+            write(output / "review-layout.json", vars(layout))
         host, url = harness.start(executable, folder, env, log, "/orders/hl-sentinel")
         try:
-            probe = Probe(original(url), aged, review, lambda: observe(db, condition, aged, review), output)
+            probe = Probe(original(url), aged, review, lambda: observe(db, condition, aged, layout), output)
             if review:
                 probe.markers()
             else:
@@ -256,10 +328,27 @@ def exercise(db, folder, profile, condition, output, full):
             harness.stop(host)
     if full and probe.passed != {f"{profile[-1]}-{i:02}" for i in range(1, 8)}:
         raise ValueError("Missing probe witnesses")
-    return dict(witnesses=sorted(probe.passed), inherited=retained, byteCases=len(bounds), restart=True)
+    report = dict(witnesses=sorted(probe.passed), inherited=retained, byteCases=len(bounds), restart=True)
+    if layout:
+        report["reviewTable"] = layout.table
+    return report
 
 
-def candidate(db, parent, profile, condition, patches, directory, fault=None, *, early=False):
+def apply_alternate_review(folder, condition, directory):
+    """Change only the review persistence strategy, retaining every exact replacement."""
+    edits = []
+    for file, before, after in alternate_review(condition):
+        target = folder / APP / file
+        source = target.read_text()
+        if source.count(before) != 1:
+            raise ValueError(f"Alternate review layout anchor drift in {file}")
+        target.write_text(source.replace(before, after))
+        edits.append(dict(file=file, before=before, after=after))
+    write(directory / "alternate-review.json", edits)
+
+
+def candidate(db, parent, profile, condition, patches, directory, fault=None, *,
+              early=False, alternate=False, seeds_only=False):
     """Rebuild a fresh saved patch, never crediting a setup error or an unrelated mismatch."""
     directory.mkdir(parents=True)
     folder = directory / "application"
@@ -267,6 +356,12 @@ def candidate(db, parent, profile, condition, patches, directory, fault=None, *,
     stage = "admission"
     try:
         result.update(prepare(parent, folder, profile, condition, patches))
+        if (alternate or seeds_only) and not profile.endswith("L"):
+            raise ValueError("Review controls require an L case")
+        if sum((alternate, seeds_only, early, bool(fault))) > 1:
+            raise ValueError("Apply a single control per candidate")
+        if alternate:
+            apply_alternate_review(folder, condition, directory)
         if fault or early:
             if early:
                 file, before, after = early_rejection(profile, condition)
@@ -284,18 +379,27 @@ def candidate(db, parent, profile, condition, patches, directory, fault=None, *,
         with (directory / "build.log").open("w") as log:
             BUILD.build_tools.build_candidate(folder, log)
         result["build"] = BUILD.build_tools.verify_build(folder)
-        stage = "setup or execution"
-        try:
-            report = exercise(db, folder, profile, condition, directory, not fault)
-        except Failure as error:
-            result.update(kind="behavioral", obligation=error.obligation, assertion=error.assertion, detail=str(error))
-            result["passed"] = bool(fault and error.obligation == code and error.assertion == label)
+        if seeds_only:
+            stage = "seed diagnostics"
+            result.update(qualify_review_seeds(db, folder, profile, condition, directory))
         else:
-            result.update(report, passed=not fault, kind="survived" if fault else "reference")
-        finally:
-            capture("docker", "exec", db.container, "dropdb", "--if-exists", "-U", "postgres", condition)
+            stage = "setup or execution"
+            try:
+                report = exercise(db, folder, profile, condition, directory, not fault)
+            except Failure as error:
+                result.update(kind="behavioral", obligation=error.obligation,
+                              assertion=error.assertion, detail=str(error))
+                result["passed"] = bool(fault and error.obligation == code and error.assertion == label)
+            else:
+                if alternate and report["reviewTable"] != review_storage.ALTERNATE[condition].table:
+                    raise ValueError("Alternate layout was not exercised")
+                result.update(report, passed=not fault, kind="survived" if fault else "reference")
+            finally:
+                drop_database(db, condition)
         if result["build"] != BUILD.build_tools.verify_build(folder):
             raise RuntimeError("Application changed while scoring")
+    except review_storage.UnsupportedLayout as error:
+        result.update(kind="unsupported", stage="physical mapping", detail=str(error), passed=False)
     except Exception as error:
         result.update(kind="unqualified", stage=stage, detail=repr(error), passed=False)
     # Stopping on one failure leaves the unvisited obligations unobserved.
@@ -372,14 +476,19 @@ def main():
     parser.add_argument("--profile", choices=PROFILES, action="append")
     parser.add_argument("--condition", choices=harness.CONDITIONS)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--faults", action="store_true", help="Include early rejection and negative controls")
+    mode.add_argument("--faults", action="store_true", help="Include positive alternatives and negative controls")
     mode.add_argument("--early-only", action="store_true", help="Recheck only the alternate hold strategy")
+    mode.add_argument("--review-seeds-only", action="store_true", help="Diagnose L setup separately from scoring")
     mode.add_argument("--preview-inputs", action="store_true", help="Stage public pre-patch inputs only")
     args = parser.parse_args()
     if args.early_only:
         args.profile = args.profile or ["G0H", "G3H"]
         if not all(profile.endswith("H") for profile in args.profile):
             parser.error("Early rejection applies only to hold")
+    if args.review_seeds_only:
+        args.profile = args.profile or ["G0L", "G3L"]
+        if not all(profile.endswith("L") for profile in args.profile):
+            parser.error("Review seed diagnostics apply only to L")
     if args.profile and len(args.profile) != len(set(args.profile)):
         parser.error("Duplicate profile")
     if not __debug__:
@@ -398,6 +507,10 @@ def main():
             materialize_parent(parent, profile[:2])
             for condition in conditions:
                 directory = parent.parent / condition
+                if args.review_seeds_only:
+                    records.append(candidate(db, parent, profile, condition, args.patches,
+                                             directory / "review-seeds", seeds_only=True))
+                    continue
                 if args.early_only:
                     records.append(candidate(db, parent, profile, condition, args.patches,
                                              directory / "early-rejection", early=True))
@@ -408,6 +521,9 @@ def main():
                     if profile.endswith("H"):
                         records.append(candidate(db, parent, profile, condition, args.patches,
                                                  directory / "early-rejection", early=True))
+                    else:
+                        records.append(candidate(db, parent, profile, condition, args.patches,
+                                                 directory / "alternate-review", alternate=True))
                     for fault in [*mutations(profile, condition), *regressions(profile, condition)]:
                         records.append(candidate(db, parent, profile, condition, args.patches, directory / fault[0], fault))
         write(output / "matrix.json", dict(cases=records, image=db.image_id))
