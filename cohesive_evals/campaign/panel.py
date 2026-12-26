@@ -5,7 +5,8 @@ from collections import Counter
 from ..evidence import sha
 from ..evolution import count, index_graph, read
 from ..harness.schedule import blocks
-from .chain import PATHS, digest, fingerprint, path_for
+from .admission import validate_registration
+from .chain import PATHS, digest, fingerprint, label, path_for
 
 
 def inspect_panel(path, repo):
@@ -45,14 +46,33 @@ def inspect_panel(path, repo):
                 obligations=counts, release=panel["release"])
 
 
-def enroll(manifests, repeats, seed):
+def check_release(manifest, panel_path, repo):
+    """Link the observed track and phase to the independently retained requirement and oracle graph."""
+    panel = read(panel_path)
+    checked = inspect_panel(panel_path, repo)
+    plan = manifest["plan"]
+    if plan["pins"]["panel"] != checked["panel"] or fingerprint(panel) != checked["panel"]:
+        raise ValueError("Unmatched development panel")
+    track = panel["tracks"].get(plan["track"])
+    if not track or plan["stage"] not in track["tasks"]:
+        raise ValueError("Stage outside the registered panel")
+    task = track["tasks"][plan["stage"]]
+    expected = dict(task=panel["inputs"][task], graph=track["graphSha256"], roles=track["roles"])
+    for field, pin in expected.items():
+        if plan["pins"][field] != pin:
+            raise ValueError(f"Changed {field} for registered stage")
+
+
+def enroll(manifests, repeats, seed, *, differences=None):
     """Freeze matched slots and an identity for reruns changing only the model generation."""
     if len(manifests) < 2:
         raise ValueError("A matched block requires at least two arms")
     first = manifests[0]["plan"]
     cells = {}
     templates = {}
+    varied = set()
     for registration in manifests:
+        validate_registration(registration)
         plan = registration["plan"]
         arm = plan["arm"]
         if arm in cells:
@@ -66,10 +86,20 @@ def enroll(manifests, repeats, seed):
         for key in ("mode", "maxBuilds", "diagnostics"):
             if plan["access"][key] != first["access"][key]:
                 raise ValueError(f"Unmatched {key}")
+        for key in ("tools", "checks", "semanticTools"):
+            if plan["access"][key] != first["access"][key]:
+                varied.add(key)
+        if plan["familiarityControl"] != first["familiarityControl"]:
+            varied.add("familiarityControl")
         cells[arm] = fingerprint(registration)
         # Keep the comparison sensitive to guidance, horizon, harness and reasoning settings.
         templates[arm] = fingerprint(dict(registration, plan=dict(
             plan, model={"reasoning": plan["model"]["reasoning"]})))
+    differences = {} if differences is None else differences
+    if not isinstance(differences, dict) or differences.keys() != varied:
+        raise ValueError(f"Explain exactly the unmatched controls {sorted(varied)}")
+    for key, reason in differences.items():
+        label(reason, key)
     # Only one generation is scheduled at a time, so the seed keeps its arm order stable.
     generation = fingerprint(first["model"])
     slots = list(blocks([generation], [first["stage"]], sorted(cells), repeats, seed))
@@ -77,8 +107,33 @@ def enroll(manifests, repeats, seed):
         slot["id"] = fingerprint([cells, repeats, seed, slot["id"]])
         slot["model"] = first["model"]
         slot["registration"] = cells[slot["arm"]]
+    identity = dict(arms=templates, repeats=repeats, seed=seed, differences=differences)
     return dict(version=1, series=first["series"], lineage=first["lineage"], cells=cells, slots=slots,
-                comparison=fingerprint(dict(arms=templates, repeats=repeats, seed=seed)))
+                differences=differences, comparison=fingerprint(identity))
+
+
+def check_attempt(schedule, ticket, manifest, observation):
+    """Join controller evidence to one pre-issued attempt, even when repeat packets are identical."""
+    for record in (schedule, ticket, observation):
+        if type(record["version"]) is not int or record["version"] != 1:
+            raise ValueError("Unknown schedule or attempt version")
+    if digest(ticket["schedule"]) != fingerprint(schedule):
+        raise ValueError("Unexpected schedule")
+    label(ticket["attempt"], "attempt identifier")
+    key = digest(ticket["slot"])
+    slots = [slot for slot in schedule["slots"] if slot["id"] == key]
+    if len(slots) != 1:
+        raise ValueError("Expected one registered slot")
+    slot = slots[0]
+    plan = manifest["plan"]
+    registration = fingerprint(manifest)
+    if (slot["registration"] != registration or ticket["registration"] != registration
+            or schedule["cells"].get(plan["arm"]) != registration
+            or (slot["arm"], slot["task"], slot["model"]) != (plan["arm"], plan["stage"], plan["model"])):
+        raise ValueError("Slot and registration do not match")
+    for field in ("registration", "schedule", "slot", "attempt"):
+        if observation.get(field) != ticket[field]:
+            raise ValueError(f"Observation belongs to another {field}")
 
 
 def compare(panel, results, control, treatment):

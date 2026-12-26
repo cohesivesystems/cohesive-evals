@@ -46,9 +46,11 @@ def checkpoint(root: Path):
 
 
 def label(value, field):
-    """Require an explicit nonblank identity for a registered run or condition."""
+    """Reject ambiguous labels rather than recording a padded identity as a new arm or model."""
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"Missing {field}")
+    if value != value.strip():
+        raise ValueError(f"Whitespace around {field}")
     return value
 
 
@@ -123,9 +125,10 @@ def summary(graph_path, run):
         row["capped"] = step.get("capped", False)
         row["input"] = step.get("input")
         row["output"] = step.get("output")
-        if any(k in step for k in ("registration", "treatment", "roles")):
-            for key in ("registration", "treatment", "roles"):
+        if any(k in step for k in ("registration", "treatment", "roles", "slot", "schedule", "attempt")):
+            for key in ("registration", "treatment", "roles", "schedule", "slot"):
                 row[key] = digest(step[key])
+            row["attempt"] = label(step["attempt"], "attempt")
     if len({"registration" in row for row in rows[1:]}) > 1:
         raise ValueError("A registered path requires a receipt for each change")
     if any("registration" in row for row in rows[1:]):
@@ -162,9 +165,11 @@ def advance(graph_path, run, inherited, execute):
     return updated
 
 
-def dispatch(graph_path, run, inherited, manifest, expected, packet, delivery, execute):
+def dispatch(graph_path, run, inherited, manifest, expected, packet, delivery, execute, *,
+             panel_path, repo, schedule, ticket):
     """Apply the preregistered environment and checkpoint gates before one authoring step."""
     from .admission import admit, treatment
+    from .panel import check_attempt, check_release
 
     admit(manifest, expected, packet, delivery)
     plan = manifest["plan"]
@@ -179,6 +184,8 @@ def dispatch(graph_path, run, inherited, manifest, expected, packet, delivery, e
     roles = read(graph_path.with_name("interaction-roles-v1.json"))
     if fingerprint(roles) != plan["pins"]["roles"] or roles["graphSha256"] != prefix["graphSha256"]:
         raise ValueError("Changed interaction mapping at launch")
+    check_release(manifest, panel_path, repo)
+    check_attempt(schedule, ticket, manifest, delivery)
     # A valid prior dump alone cannot attest to the code in the author's workspace.
     # Preserve original paths under both parts so a restored file cannot be renamed away.
     for role, part in (("starter", "application"), ("lock", "locks")):
@@ -190,6 +197,7 @@ def dispatch(graph_path, run, inherited, manifest, expected, packet, delivery, e
         """Bind the controller receipt to the admitted bytes before scoring the successor."""
         step, output = execute(task, root)
         return dict(step, registration=expected, treatment=treatment(manifest),
+                    schedule=ticket["schedule"], slot=ticket["slot"], attempt=ticket["attempt"],
                     roles=plan["pins"]["roles"]), output
 
     return advance(graph_path, run, inherited, observed)

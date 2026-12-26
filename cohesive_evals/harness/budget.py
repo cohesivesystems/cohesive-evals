@@ -106,13 +106,17 @@ class Meter:
         if min(delta.values()) < 0 or delta["cachedInputTokens"] > delta["inputTokens"]:
             raise ValueError("Cumulative usage went backwards or cache exceeds new input")
         if self.require_last:
-            if self.usage and delta["totalTokens"] == 0:
-                # A duplicate must not reset the preceding request's context.
+            if delta["totalTokens"] == 0 and (self.usage is not None or last is None):
+                # Duplicates retain the preceding context. Empty initialization
+                # can omit the last request and has no charge.
                 return self.crossing is not None
             if not isinstance(last, dict) or any(
                 type(last.get(k)) is not int or last[k] != v for k, v in delta.items()
             ):
                 raise ValueError("Expected consecutive per-request usage in tokenUsage.last")
+            if delta["totalTokens"] == 0:
+                # A verified zero last request is also initialization.
+                return False
         context = self.delta["totalTokens"] if self.delta else None
         self._charged += self.policy.step(delta, context)
         self.delta = delta

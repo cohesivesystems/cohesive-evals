@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from cohesive_evals.campaign.admission import admit, effort, exposure, freeze
+from cohesive_evals.campaign.admission import admit, effort, exposure, freeze, usage_report
 from cohesive_evals.campaign.chain import fingerprint
 
 
@@ -42,6 +42,11 @@ def example(root):
     delivery["version"] = 1
     from cohesive_evals.evidence import sha
     delivery["opening"] = {name: sha(root / name) for name in ("TASK.md", "AGENTS.md")}
+    delivery["deliveredFiles"] = {
+        "workspace": {name: sha(root / name) for name in ("App.cs", "demo.cs")},
+        "read-only": {name: sha(root / name) for name in ("Guide.md", "tools.json")},
+        "on-demand": {"SKILL.md": sha(root / "SKILL.md")},
+    }
     return plan, delivery
 
 
@@ -139,8 +144,12 @@ class AdmissionTests(unittest.TestCase):
         labels = list(exposure(trials, complete=True))
         self.assertEqual([r["firstScored"] for r in labels], [None, True, False, False, True])
         self.assertEqual(labels[2]["prior"], ["1"])
-        self.assertTrue(labels[2]["firstInArm"])
-        self.assertEqual(labels[3]["priorArm"], ["1"])
+        self.assertTrue(labels[2]["firstScoredInArm"])
+        self.assertTrue(labels[1]["firstScoredInArm"])
+        self.assertFalse(labels[1]["firstExposureInArm"])
+        self.assertTrue(labels[2]["firstExposureInArm"])
+        self.assertEqual(labels[3]["priorScoredInArm"], ["1"])
+        self.assertEqual(labels[3]["priorCalibrationsInArm"], ["0"])
         self.assertTrue(all(r["firstScored"] is None for r in exposure(trials, complete=False)))
         with self.assertRaisesRegex(ValueError, "Repeated"):
             list(exposure(trials * 2, complete=True))
@@ -150,6 +159,60 @@ class AdmissionTests(unittest.TestCase):
         (self.root / "ref").hardlink_to(self.root / "Guide.md")
         with self.assertRaisesRegex(ValueError, "link"):
             admit(self.manifest, self.pin, self.root, self.delivery)
+
+    def test_runtime_inventories(self):
+        """Drift at a mount or skill boundary invalidates unchanged staging and opening bytes."""
+        for mode, files in self.delivery["deliveredFiles"].items():
+            for name in files:
+                for replacement in (None, fingerprint("other")):
+                    changed = deepcopy(self.delivery)
+                    surface = changed["deliveredFiles"][mode]
+                    if replacement is None:
+                        del surface[name]
+                    else:
+                        surface[name] = replacement
+                    with self.subTest(mode=mode, name=name), self.assertRaisesRegex(ValueError, "runtime"):
+                        admit(self.manifest, self.pin, self.root, changed)
+        with self.assertRaisesRegex(ValueError, "runtime"):
+            admit(self.manifest, self.pin, self.root, dict(self.delivery, deliveredFiles={}))
+        self.plan["layout"]["TASK.md"]["delivery"] = "workspace"
+        with self.assertRaisesRegex(ValueError, "prompt"):
+            freeze(self.plan, self.root)
+
+    def test_changed_inherited_exposure(self):
+        """A single inherited role cannot hide a mode swap by retaining both modes."""
+        self.plan["layout"]["demo.cs"] = {"role": "starter", "delivery": "read-only"}
+        with self.assertRaisesRegex(ValueError, "Mixed delivery"):
+            freeze(self.plan, self.root)
+
+    def test_contacts_cannot_reset_an_identity(self):
+        """Reject padded labels, unknown series and incomplete preparation before classifying."""
+        for field in ("provider", "revision", "reasoning", "model"):
+            record = deepcopy(self.manifest)
+            record["plan"]["model"][field] += " "
+            with self.assertRaisesRegex(ValueError, "Whitespace"):
+                list(exposure([("a", record)], complete=True))
+        self.manifest["plan"]["series"] = "calibraton"
+        with self.assertRaisesRegex(ValueError, "series"):
+            list(exposure([("a", self.manifest)], complete=True))
+
+    def test_counter_initialization_is_not_a_request(self):
+        """Match charges with and without empty initialization while retaining consecutive checks."""
+        zero = dict(total=usage(0, 0, 0), last=usage(0, 0, 0))
+        events = receipt()["usage"]
+        for policy in ("positive-growth-plus-output", "uncached-plus-output", "fixed-opening"):
+            limits = dict(self.plan["limits"], policy=policy)
+            self.assertEqual(usage_report(limits, events),
+                             usage_report(limits, [zero, zero, events[0], *events]))
+            with self.assertRaisesRegex(ValueError, "No usage"):
+                usage_report(limits, [zero])
+            with self.assertRaisesRegex(ValueError, "consecutive"):
+                usage_report(limits, [zero, events[1]])
+        first = usage(19800, 0, 100)
+        sample = dict(receipt(), usage=[zero, dict(total=first, last=first)])
+        self.assertEqual(effort(self.plan, sample)["charged"], 458)
+        with self.assertRaisesRegex(ValueError, "No usage"):
+            effort(self.plan, dict(receipt(), usage=[zero]))
 
     def test_receipts_carry_their_own_version(self):
         """In-process checks enforce the same document versions as the command line."""

@@ -90,26 +90,19 @@ def describe(root, layout):
     for name, value in measured.items():
         role = layout[name]["role"]
         mode = layout[name]["delivery"]
-        if role not in INPUTS or mode not in MODES:
-            raise ValueError(f"Unknown delivery or role for {name}")
         path = root / name
-        size = path.stat().st_size
-        if role in GUIDANCE | {"prompt", "starter"} and not size:
-            raise ValueError(f"Empty participant input {name}")
-        artifacts[name] = dict(role=role, delivery=mode, bytes=size, sha256=value)
+        artifacts[name] = dict(role=role, delivery=mode, bytes=path.stat().st_size, sha256=value)
         if role in GUIDANCE:
             lines = path.read_text(encoding="utf-8").splitlines()
             # The digest covers all bytes. Section locations describe the author's view.
             artifacts[name].update(lines=len(lines), sections=[
                 n for n, line in enumerate(lines, 1) if line.startswith("#")
             ])
-    if not {"prompt", "starter"} <= {item["role"] for item in artifacts.values()}:
-        raise ValueError("Missing request or starter")
     return artifacts
 
 
-def freeze(plan, packet: Path):
-    """Validate a private registration and freeze identities before any author is dispatched."""
+def validate_plan(plan):
+    """Reject incomplete or ambiguous registrations even when the packet is no longer staged."""
     if type(plan["version"]) is not int or plan["version"] != 1:
         raise ValueError("Unknown registration version")
     for field in ("owner", "hypothesis", "track", "stage", "language", "arm", "representation",
@@ -118,7 +111,7 @@ def freeze(plan, packet: Path):
     if plan["series"] not in {"fixed", "holdout", "bridge", "calibration"}:
         raise ValueError("Unknown comparison series")
     for key in ("provider", "model", "revision", "reasoning"):
-        if label(plan["model"][key], key).strip().lower() in {"unknown", "latest", "default"}:
+        if label(plan["model"][key], key).lower() in {"unknown", "latest", "default"}:
             raise ValueError("Unpinned model configuration")
     for field in ("panel", "controller", "task", "verifier", "graph", "roles", "fixture",
                   "image", "sdk", "parent"):
@@ -126,8 +119,57 @@ def freeze(plan, packet: Path):
     preparation(plan["preparation"])
     policy(plan["limits"])
     validate_access(plan["access"])
-    artifacts = describe(packet, plan["layout"])
-    return dict(version=1, plan=deepcopy(plan), artifacts=artifacts)
+    inherited = {}
+    roles = set()
+    for path, item in plan["layout"].items():
+        name = Path(label(path, "file name"))
+        if name.is_absolute() or ".." in name.parts or name.as_posix() != path or path == ".":
+            raise ValueError("Invalid participant file name")
+        role, mode = item["role"], item["delivery"]
+        if role not in INPUTS or mode not in MODES:
+            raise ValueError(f"Unknown role or delivery for {path}")
+        roles.add(role)
+        if role == "prompt" and mode != "opening":
+            raise ValueError("Deliver the registered prompt in the opening")
+        # Inherited file names may change across chains. Uniform delivery for
+        # each role keeps its exposure comparable independently of such edits.
+        if role in {"starter", "lock"} and inherited.setdefault(role, mode) != mode:
+            raise ValueError(f"Mixed delivery for inherited {role}")
+    if not {"prompt", "starter"} <= roles:
+        raise ValueError("Missing request or starter")
+
+
+def validate_registration(manifest):
+    """Recheck envelope contents before enrollment or contact accounting without loading private files."""
+    if type(manifest["version"]) is not int or manifest["version"] != 1:
+        raise ValueError("Unknown registration version")
+    plan = manifest["plan"]
+    validate_plan(plan)
+    artifacts = manifest["artifacts"]
+    if artifacts.keys() != plan["layout"].keys():
+        raise ValueError("Incomplete registration inventory")
+    for path, declared in plan["layout"].items():
+        item = artifacts[path]
+        if any(item[key] != declared[key] for key in ("role", "delivery")):
+            raise ValueError(f"Inventory disagrees with layout for {path}")
+        digest(item["sha256"])
+        role = item["role"]
+        required = role in GUIDANCE | {"prompt", "starter"}
+        size = natural(item["bytes"], f"byte count for {path}", 1 if required else 0)
+        if role in GUIDANCE:
+            lines = natural(item["lines"], "lines", 1)
+            sections = item["sections"]
+            if (lines > size or not isinstance(sections, list)
+                    or any(natural(n, "section", 1) > lines for n in sections)
+                    or sections != sorted(set(sections))):
+                raise ValueError(f"Invalid section inventory for {path}")
+
+
+def freeze(plan, packet: Path):
+    """Measure a private packet and freeze the validated registration before author dispatch."""
+    manifest = dict(version=1, plan=deepcopy(plan), artifacts=describe(packet, plan["layout"]))
+    validate_registration(manifest)
+    return manifest
 
 
 def treatment(manifest):
@@ -152,7 +194,7 @@ def admit(manifest, expected, packet, delivery):
     if fingerprint(manifest) != digest(expected):
         raise ValueError("Changed registration")
     plan = manifest["plan"]
-    if freeze(plan, packet) != manifest:
+    if fingerprint(freeze(plan, packet)) != expected:
         raise ValueError("Staged file drift")
     for field in ("model", "access", "layout", "pins", "limits"):
         if fingerprint(delivery[field]) != fingerprint(plan[field]):
@@ -161,6 +203,15 @@ def admit(manifest, expected, packet, delivery):
     opening = {k: v["sha256"] for k, v in manifest["artifacts"].items() if v["delivery"] == "opening"}
     if delivery["opening"] != opening:
         raise ValueError("Missing or changed opening material")
+    # The controller measures each runtime surface independently. On-demand
+    # hashes prove availability only. They are not tool-use observations.
+    observed = delivery.get("deliveredFiles")
+    required = {mode: {} for mode in MODES - {"opening"}}
+    for path, item in manifest["artifacts"].items():
+        if item["delivery"] != "opening":
+            required[item["delivery"]][path] = item["sha256"]
+    if observed != required:
+        raise ValueError("Missing, extra or changed runtime files")
     return expected
 
 
@@ -173,6 +224,7 @@ def exposure(registrations, *, complete):
     rehearsals = {}
     for run, manifest in registrations:
         label(run, "run")
+        validate_registration(manifest)
         if run in seen:
             raise ValueError("Repeated dispatch")
         seen.add(run)
@@ -182,18 +234,19 @@ def exposure(registrations, *, complete):
         earlier = prior.setdefault(generation, [])
         unscored = rehearsals.setdefault(generation, [])
         same_arm = [r for r, arm in earlier if arm == plan["arm"]]
+        same_calibrations = [r for r, arm in unscored if arm == plan["arm"]]
         scored = plan["series"] != "calibration"
         yield dict(run=run, scored=scored, generation=list(generation), prior=[r for r, _ in earlier],
-                   priorArm=same_arm, priorCalibrations=list(unscored),
+                   priorScoredInArm=same_arm, priorCalibrations=[r for r, _ in unscored],
+                   priorCalibrationsInArm=same_calibrations,
                    firstScored=(not earlier if scored and complete else None),
                    firstExposure=(not earlier and not unscored if scored and complete else None),
-                   firstInArm=(not same_arm if scored and complete else None),
+                   firstScoredInArm=(not same_arm if scored and complete else None),
+                   firstExposureInArm=(not same_arm and not same_calibrations if scored and complete else None),
                    familiarityControl=plan["familiarityControl"],
                    guidance={k: v for k, v in manifest["artifacts"].items() if v["role"] in GUIDANCE})
-        if scored:
-            earlier.append((run, plan["arm"]))
-        else:
-            unscored.append(run)
+        contacts = earlier if scored else unscored
+        contacts.append((run, plan["arm"]))
 
 
 def usage_report(limits, updates):

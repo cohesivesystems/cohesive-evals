@@ -6,9 +6,9 @@ from pathlib import Path
 
 from ..evidence import sha
 from ..evolution import read
-from .admission import admit, effort, freeze
+from .admission import admit, effort, freeze, validate_registration
 from .chain import by_depth, fingerprint, summary
-from .panel import compare, enroll, inspect_panel
+from .panel import check_attempt, check_release, compare, enroll, inspect_panel
 from .quality import outcomes
 
 
@@ -46,6 +46,7 @@ def registration(path):
     value = envelope["registration"]
     if envelope["version"] != 1 or value["version"] != 1 or fingerprint(value) != envelope["sha256"]:
         raise ValueError("Registration envelope changed")
+    validate_registration(value)
     return value
 
 
@@ -64,10 +65,15 @@ def main():
     check.add_argument("sha256")
     check.add_argument("packet", type=Path)
     check.add_argument("delivery", type=Path)
+    check.add_argument("--schedule", required=True, type=Path)
+    check.add_argument("--ticket", required=True, type=Path)
+    check.add_argument("--panel", type=Path, default=Path("benchmarks/reset-panel-v1.json"))
+    check.add_argument("--repo", type=Path, default=Path.cwd())
     check.add_argument("--receipt", type=Path)
     match = operations.add_parser("enroll", help="Randomize registered arms for one matched task")
     match.add_argument("--repeats", required=True, type=int)
     match.add_argument("--seed", required=True, type=int)
+    match.add_argument("--differences", type=Path, help="Document intentionally varied access or familiarity")
     match.add_argument("inputs", type=Path, nargs="+")
     paired = operations.add_parser("compare", help="Audit missing slots and paired strict outcomes")
     paired.add_argument("panel", type=Path)
@@ -89,18 +95,23 @@ def main():
         result = dict(version=1, registration=value, sha256=fingerprint(value))
     elif args.command == "admit":
         manifest = registration(args.registration)
-        digest = admit(manifest, args.sha256, args.packet, read(args.delivery))
-        result = dict(version=1, admitted=digest)
+        delivery = read(args.delivery)
+        digest = admit(manifest, args.sha256, args.packet, delivery)
+        check_release(manifest, args.panel, args.repo)
+        schedule, ticket = read(args.schedule), read(args.ticket)
+        check_attempt(schedule, ticket, manifest, delivery)
+        result = dict(version=1, admitted=digest, slot=ticket["slot"], attempt=ticket["attempt"],
+                      schedule=ticket["schedule"])
         if args.receipt:
             receipt = read(args.receipt)
-            if receipt["registration"] != digest:
-                raise ValueError("Effort receipt belongs to another registration")
+            check_attempt(schedule, ticket, manifest, receipt)
             result["effort"] = effort(manifest["plan"], receipt)
     elif args.command == "next":
         result = summary(args.graph, read(args.trajectory))
     elif args.command == "enroll":
         manifests = [registration(path) for path in args.inputs]
-        result = enroll(manifests, args.repeats, args.seed)
+        differences = read(args.differences)["differences"] if args.differences else None
+        result = enroll(manifests, args.repeats, args.seed, differences=differences)
     elif args.command == "compare":
         panel = read(args.panel)
         observations = read(args.results)

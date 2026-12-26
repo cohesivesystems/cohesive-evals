@@ -51,9 +51,9 @@ replacement application as separate observations.
 ## Registration and delivery
 
 All CLI input documents have an integer `version` of `1`, including the
-observed delivery, effort receipt and comparison results. A receipt carries
-`registration` equal to the admitted digest. The controller supplies actual
-observations separately from the plan.
+observed delivery, issued ticket, effort receipt and comparison results.
+The controller supplies actual observations separately from the plan. Keep
+the schedule and ticket outside the participant environment.
 
 1. Keep the controller, oracle and credentials outside the participant tree.
    Check effective access inside the isolated runtime. Inventory only released
@@ -69,25 +69,49 @@ observations separately from the plan.
    for closures and the full restore digest for the parent. Preserve
    preparation prompts by hash, tools, checks, retries, time, token budget,
    measured usage and cost. Missing provenance blocks admission.
+   The prompt must reach the opening context. Give all inherited starter
+   files the same delivery mode and likewise all inherited lock files. This
+   lets a later stage carry a different set of files without hiding a change
+   in how those files are delivered.
 3. Register each same-lineage block with `enroll --repeats N --seed S A B`,
    supplying one envelope per arm. Retain the schedule and its canonical
    fingerprint before dispatch. Publish the sample size, seed, stop policy
    and outcomes for review before a scored cohort. Obtain separate cohort
    approval and confirm the exact provider project can serve the requested
    version. The qualification register schedules zero turns.
+   If checks, tools, semantic tools or the familiarity control intentionally
+   vary, add `--differences FILE`. Its `differences` object maps just those
+   differing fields to written reasons. Such a contrast changes the
+   comparison identity. Build mode, feedback and retry limits must match.
 4. A trusted controller records observed runtime identities, the actual tools
-   and diagnostics, file roles, delivery modes and hashes of what reached the
-   opening context. Run `admit ENVELOPE EXPECTED_SHA PACKET DELIVERY` with
-   the independently retained digest. A copy of the declared plan cannot
-   establish delivery. Append `--receipt RECEIPT` after the attempt to check
+   and diagnostics, file roles, delivery modes and hashes of what reached
+   the opening context. Record the opening files in `opening`. Measure each
+   runtime surface independently in `deliveredFiles`. Its `workspace`,
+   `read-only` and `on-demand` entries each map relative paths to byte
+   hashes and include empty maps. Available skills may never be invoked.
+   Log actual use separately.
+
+   Before each launch, issue a unique ticket with the registration digest,
+   canonical schedule fingerprint, scheduled slot ID and a fresh attempt ID.
+   Retain these fields as `registration`, `schedule`, `slot` and `attempt`
+   in both observations. Keep stopped attempts. Reissuing a ticket or
+   replacing a failed result cannot turn it into an original attempt.
+   Run `admit ENVELOPE EXPECTED_SHA PACKET DELIVERY --schedule SCHEDULE --ticket TICKET`.
+   The CLI checks the task, graph and role pins against the panel in the
+   current checkout. Use `--panel PATH --repo ROOT` for a retained checkout.
+   Append `--receipt RECEIPT` after the attempt to check
    cumulative and last-request counters, tool calls, costs, stop reason,
-   build attempts, visible diagnostics and timing. Keep overrun and build
-   feedback separate from the hidden behavioral grade. See `receipt` in
+   build attempts, visible diagnostics and timing. An empty initialization
+   cannot consume the opening allowance or prove a completion. Record
+   observed overrun separately. Counters alone cannot identify when work
+   already in flight was issued. See `receipt` in
    the example. Each release must pin the controller producing those receipts.
 5. Use [exposure](../cohesive_evals/campaign/admission.py) on the complete
    dispatch ledger, including stopped and calibration turns. Group by
    provider, model and revision. The first scored contact can follow an
-   unscored demonstration. Preserve prior arm exposures and the delivered
+   unscored demonstration. Report `firstScoredInArm` and
+   `firstExposureInArm` separately, including prior calibration contacts
+   in the second measure. Preserve prior arm exposures and the delivered
    materials. Unknown history cannot establish a cold start. Model training
    familiarity is outside this measurement.
 
@@ -118,7 +142,8 @@ establish recoverability. Restore the source and any serving store, probe
 pending work, and observe the restored endpoint independently.
 
 Use `chain.dispatch` before handing a successor to a trusted executor. The
-lineage identifies matched parents. Each trial has its own run ID. Require
+controller supplies the independent panel path, repository root, schedule
+and ticket. The lineage identifies matched parents. Each trial has its own run ID. Require
 the executable's inputs to match the same arm's immediately preceding
 application and lockfiles. Keep the restore outside the participant workspace.
 A valid capped submission gets the ordinary behavioral checks. A running
