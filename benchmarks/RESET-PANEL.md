@@ -91,6 +91,23 @@ observations separately from the plan.
    materials. Unknown history cannot establish a cold start. Model training
    familiarity is outside this measurement.
 
+## Control inputs and regression stores
+
+Before assembling the historical hold and review controls, run
+`python3.13 -B qualify.py --preview-inputs --output /tmp/hl-preview` in
+[probes-hl](order-fulfillment/evolution/probes-hl/README.md) with a fresh output
+directory. Check the eight input digests, offline builds and public checks.
+The G3 public check covers the two inventory fields added since G0. Keep the
+gold patches and private grader outside participant workspaces. A new SDK
+feed or source migration requires its own input register and review.
+
+Record two results for a warehouse cutover. First test migration and startup
+on the actual prior store. Separately test earlier obligations against a
+restore with the same empty external tables required by the current stage
+in every arm. Record original and augmented dump digests and the DDL.
+Do not repair missing business state, add application-owned tables or use
+the conditional result to overwrite a failed migration.
+
 ## Cumulative handoff
 
 [The trajectory example](../tests/test_campaign_chain.py) starts from the
@@ -111,6 +128,12 @@ infrastructure, protocol and unsupported stops earn no participant score.
 Stop all descendants in both cases. Maintain any repair, repeat or reviewed
 restart as a distinct trajectory with its own identity and parent. Never
 replace the original attempt in the primary comparison.
+
+These stop rules apply to the new warehouse chain. Keep the historical
+[evolution protocol](order-fulfillment/protocol.md#isolation-provenance-and-stop-rules)
+for the separate H and L controls, including its treatment of harness faults,
+exhausted budgets and replacements. A disconnected probe cannot extend
+an interrupted primary chain.
 
 Use `next GRAPH TRAJECTORY` for eligibility and `score GRAPH ROLES RUN...`
 for a single treatment. The campaign adds a stop rule above the historical
