@@ -1,0 +1,12 @@
+--- a/tests/contract_tests.py
++++ b/tests/contract_tests.py
+@@ -67,4 +67,9 @@
+   actual,value=self.request(method,path,body,raw)
+   assert actual==status,(label,actual,value)
++  # Earlier examples use the public defaults for later inventory fields.
++  if status == 200 and path.startswith('/inventory/') and isinstance(expected, dict):
++   expected = {'maxPerOrder': 2147483647, 'quarantined': False, **expected}
++   assert type(value.get('maxPerOrder')) is int, (label, value)
++   assert type(value.get('quarantined')) is bool, (label, value)
+   if expected is not None: assert value==expected,(label,value,expected)
+   self.observations.append({'check':label,'status':actual,'body':value})

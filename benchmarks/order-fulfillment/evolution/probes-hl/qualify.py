@@ -6,10 +6,13 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parents[3]), str(HERE.parent)]
 import harness
+from cohesive_evals.campaign.chain import fingerprint, inventory
+from cohesive_evals.evolution import read
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture
 from cohesive_evals.snapshots import apply_delta, digest
@@ -26,27 +29,100 @@ def write(path, data):
     path.write_text(json.dumps(data, indent=2) + "\n")
 
 
-def prepare(parent, folder, profile, condition, patches):
-    """Admit only exact, source-only saved deltas, preserving dependencies and public documents."""
+def inputs(source, condition):
+    """Allow only the repository's public test links, resolved to their known targets."""
+    if source.is_symlink() or source != harness.CASE / "conditions" / condition:
+        return inventory(source)
+    public = HERE.parents[3] / "cohesive_evals"
+    links = {
+        "tests/cohesive_evals/http_client.py": public / "http_client.py",
+        "tests/cohesive_evals/errors.py": public / "errors.py",
+        "tests/contract_tests.py": harness.CASE / "conditions/conventional/tests/contract_tests.py",
+    }
+    files = {}
+    for item in source.rglob("*"):
+        name = item.relative_to(source).as_posix()
+        if item.is_symlink() and item.resolve() != links.get(name):
+            raise ValueError("Unexpected link in gold application")
+        if item.is_dir():
+            continue
+        if not item.is_file() or item.stat().st_nlink != 1:
+            raise ValueError("Unexpected linked or special input")
+        files[name] = digest(item)
+    return files
+
+
+def participant_files(source, profile, condition):
+    """Reject unrecognized material in a trusted gold parent before copying any file."""
+    if profile not in PROFILES or condition not in harness.CONDITIONS:
+        raise ValueError("Unknown hold or review parent")
+    files = inputs(source, condition)
+    allowed = {
+        "Directory.Build.props", "Fulfillment.slnx", "NuGet.config", "README.md", "global.json",
+        "CONTRACT.md", "schemas.json", "tests/contract_tests.py", "tests/cohesive_evals/errors.py",
+        "tests/cohesive_evals/http_client.py", str(APP / "Fulfillment.Application.csproj"),
+        str(APP / "packages.lock.json"),
+    }
+    if profile.startswith("G3"):
+        allowed.update({"contract-examples.json", "seed.schema.json"})
+        allowed.update(f"tests/e{i}_checks.py" for i in range(1, 4))
+    # Only the single application project is editable. Keep grader, history and
+    # other probes out of the packet even when they appear beside valid files.
+    allowed.update(name for name in files if Path(name).parent == APP and name.endswith(".cs"))
+    if any(p.name in (".git", "bin", "obj") for p in source.rglob("*")):
+        raise ValueError("Non-isolated parent")
+    if condition == "cohesive":
+        pin = json.loads((source / "dependency-manifest.json").read_text())
+        expected = {"packages/" + p["file"]: p["sha256"] for p in pin["packages"]}
+        actual = {p: value for p, value in files.items() if p.startswith("packages/")}
+        if (not actual or expected != actual or len(expected) != len(pin["packages"])
+                or any(Path(p).parent != Path("packages") or not p.endswith(".nupkg") for p in actual)):
+            raise ValueError("Pinned package drift")
+        dependencies = json.loads((source / APP / "packages.lock.json").read_text())["dependencies"]
+        required = {f"packages/{name}.{package['resolved']}.nupkg"
+                    for framework in dependencies.values() for name, package in framework.items()
+                    if name == "Cohesive" or name.startswith("Cohesive.")}
+        if required != expected.keys():
+            raise ValueError("Expected only the locked Cohesive packages")
+        allowed.add("dependency-manifest.json")
+        allowed.update(expected)
+    if files.keys() - allowed:
+        raise ValueError("Non-isolated parent")
+    if allowed - files.keys() or str(APP / "Program.cs") not in files:
+        raise ValueError("Parent snapshot drift")
+    return files
+
+
+def stage_parent(parent, folder, profile, condition):
+    """Stage a clean public application plus exactly one probe before any solution is applied."""
     source = parent / condition
-    shutil.copytree(source, folder)
+    before = participant_files(source, profile, condition)
+    folder.mkdir(parents=True, exist_ok=False)
+    for name in before:
+        target = folder / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source / name, target)
+    if inventory(folder) != before:
+        raise ValueError("Staging drift")
+    if profile.startswith("G3"):
+        # Earlier examples omitted later public fields. A clean G3 parent must
+        # already satisfy the visible inventory checks before either edit.
+        apply_delta(folder, HERE / "g3-visible.patch", HERE / "g3-visible.json")
     for name, content in BUILD.contracts.documents(profile[:2], profile[2]).items():
         (folder / name).write_text(content)
     examples = "review_examples.py" if profile.endswith("L") else "hold_examples.py"
     shutil.copy2(HERE / examples, folder / "tests" / examples)
-    if any(p.is_symlink() or p.name in (".git", "bin", "obj") for p in folder.rglob("*")):
-        raise ValueError("Non-isolated parent")
-    if condition == "cohesive":
-        pin = json.loads((source / "dependency-manifest.json").read_text())
-        actual = {p.name: digest(p) for p in (folder / "packages").glob("*.nupkg")}
-        if not actual or actual != {p["file"]: p["sha256"] for p in pin["packages"]}:
-            raise ValueError("Pinned package drift")
+    return BUILD.build_tools.reference_fingerprint(folder)
+
+
+def prepare(parent, folder, profile, condition, patches):
+    """Apply only an exact C# delta to the public inputs used for staging."""
+    before = stage_parent(parent, folder, profile, condition)
     stem = patches / (profile + "-" + condition)
     patch, manifest = stem.with_suffix(".patch"), stem.with_suffix(".json")
     paths = json.loads(manifest.read_text())
     if not paths or any(Path(p).parent != APP or Path(p).suffix != ".cs" for p in paths):
         raise ValueError("Expected application C# source patch")
-    before = BUILD.build_tools.reference_fingerprint(folder)
     apply_delta(folder, patch, manifest)
     return dict(parent=before, patch=digest(patch), manifest=digest(manifest))
 
@@ -234,6 +310,60 @@ def candidate(db, parent, profile, condition, patches, directory, fault=None, *,
     return result
 
 
+def materialize_parent(parent, age):
+    """Check the trusted baseline before composing the aged overlays or copying the fresh app."""
+    for condition in harness.CONDITIONS:
+        participant_files(harness.CASE / "conditions" / condition, "G0H", condition)
+    if age == "G3":
+        BUILD.materialize(parent)
+    elif age == "G0":
+        for condition in harness.CONDITIONS:
+            shutil.copytree(harness.CASE / "conditions" / condition, parent / condition)
+    else:
+        raise ValueError("Unknown checkpoint")
+
+
+def prompt(probe):
+    """Read the sole approved public block for this probe, excluding study instructions."""
+    protocol = (harness.CASE / "protocol.md").read_text()
+    marker = f"**{probe}:**\n\n"
+    if probe not in ("H", "L") or protocol.count(marker) != 1:
+        raise ValueError("Unknown or ambiguous participant prompt")
+    block = protocol.split(marker)[1].split("\n\n", 1)[0].splitlines()
+    if not block or not all(line.startswith("> ") for line in block):
+        raise ValueError("Expected one quoted participant prompt")
+    return "\n".join(line[2:] for line in block) + "\n"
+
+
+def preview(output, profiles, conditions):
+    """Prepare individual public trees and a separate private input register, without grading."""
+    pins = read(HERE / "public-v1.json")["packets"]
+    if pins.keys() != {f"{p}-{c}" for p in PROFILES for c in harness.CONDITIONS}:
+        raise ValueError("Incomplete gold packet register")
+    output.mkdir(parents=True, exist_ok=False)
+    records = {}
+    with tempfile.TemporaryDirectory() as root:
+        for profile in profiles:
+            parent = Path(root) / profile[:2]
+            if not parent.exists():
+                materialize_parent(parent, profile[:2])
+            for condition in conditions:
+                key = f"{profile}-{condition}"
+                packet = Path(root) / key
+                before = stage_parent(parent, packet / "work", profile, condition)
+                (packet / "prompt.md").write_text(prompt(profile[-1]))
+                released = inventory(packet)
+                if fingerprint(released) != pins[key]:
+                    raise ValueError(f"Changed gold inputs in {key}")
+                records[key] = dict(parent=before, files=released, digest=pins[key])
+        for key in records:
+            shutil.copytree(Path(root) / key, output / key)
+            if inventory(output / key) != records[key]["files"]:
+                raise ValueError("Preview copy changed")
+    write(output / "inputs.json", dict(version=1, release="qualification-only", packets=records))
+    return records
+
+
 def main():
     """Qualify the matched matrix or replay a selected profile from a trusted patch archive."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -244,6 +374,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--faults", action="store_true", help="Include early rejection and negative controls")
     mode.add_argument("--early-only", action="store_true", help="Recheck only the alternate hold strategy")
+    mode.add_argument("--preview-inputs", action="store_true", help="Stage public pre-patch inputs only")
     args = parser.parse_args()
     if args.early_only:
         args.profile = args.profile or ["G0H", "G3H"]
@@ -256,17 +387,16 @@ def main():
     output = args.output.resolve()
     if HERE.is_relative_to(output) or output.is_relative_to(harness.CASE):
         parser.error("Keep private evidence outside the case")
+    conditions = [args.condition] if args.condition else harness.CONDITIONS
+    if args.preview_inputs:
+        preview(output, args.profile or PROFILES, conditions)
+        return
     records = []
     with verification_run(output, "probe-hl", Failure) as db:
         for profile in args.profile or PROFILES:
             parent = output / profile / "parent"
-            if profile.startswith("G3"):
-                BUILD.materialize(parent)
-            else:
-                for condition in harness.CONDITIONS:
-                    shutil.copytree(harness.CASE / "conditions" / condition, parent / condition,
-                                    ignore=shutil.ignore_patterns("bin", "obj", "__pycache__"))
-            for condition in [args.condition] if args.condition else harness.CONDITIONS:
+            materialize_parent(parent, profile[:2])
+            for condition in conditions:
                 directory = parent.parent / condition
                 if args.early_only:
                     records.append(candidate(db, parent, profile, condition, args.patches,

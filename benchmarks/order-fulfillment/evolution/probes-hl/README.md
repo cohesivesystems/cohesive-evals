@@ -15,7 +15,31 @@ python3.13 -B -m unittest -v test_hl_fixture
 DOTNET_PROCESSOR_COUNT=2 python3.13 -B qualify.py --faults --output /tmp/hl-qualification
 ```
 
-Choose a new private output directory. Omit `--faults` for references only.
+Choose a new private output directory. To inspect exactly what is staged
+before applying a solution, run
+`python3.13 -B qualify.py --preview-inputs --output /tmp/hl-preview`.
+This creates a separate `prompt.md` and `work/` for each cell. Only the
+single assigned packet belongs in a participant workspace. Keep the
+parent directory, including `inputs.json`, private. The latter records
+all input hashes and the pre-change build fingerprint. Preview uses no
+database or author. It checks the reviewed repository test helpers,
+materializes them as ordinary files and rejects unexpected files, links,
+and local Cohesive packages outside the lockfile. The eight approved
+inventories in [public-v1.json](public-v1.json) cover the exact prompt,
+source, contracts, commands, examples and dependency bytes. A change
+blocks preview until the revised inputs have been independently reviewed.
+For each packet the digest is SHA-256 of the canonical JSON map of
+relative paths to file digests, as implemented by `campaign.chain.fingerprint`.
+
+The G3 overlay updates older public inventory expectations for the
+quantity limit and quarantine fields. An unchanged G3 starter must pass
+these checks. The review task still requires keeping the visible tests
+current when its read shape changes. The independent scorer uses the
+original inherited suites and its own assertions for the new fields.
+This preview covers the historical application pin only. A migrated
+application, feed or build environment needs its own registration.
+
+Omit `--faults` for references only.
 Use `--profile G3H --condition cohesive` to select one cell, or `--early-only`
 to rerun the alternate hold strategy. To rescore a **trusted** saved reference
 from a separate archive, point `--patches` at its directory. Use the same
