@@ -1,0 +1,221 @@
+{
+  "version": 1,
+  "release": "qualification-only",
+  "evaluationBase": "05c55f331eb9d1a0821be92fbb648a042b161fd4",
+  "sdkCandidate": "0a50552db84a353109c9af1c74f34d54c97faafa",
+  "tracks": {
+    "loads": {
+      "graph": "benchmarks/load-lifecycle/graph-v1.json",
+      "graphSha256": "dc6c0ab2afaa569dc9ad9d126b177255f6a12acdfd9d2de04e23ade265afe962",
+      "roles": "d67ab13a3d2545923a4e7663b3da36b5cd2db25443f99aad733c824e905a72fa",
+      "path": [
+        "baseline",
+        "partial-delivery"
+      ],
+      "tasks": {
+        "partial-delivery": "benchmarks/load-lifecycle/contract.md"
+      },
+      "checks": [
+        10,
+        9
+      ],
+      "pairs": [
+        [
+          "Conventional",
+          "Cohesive"
+        ],
+        [
+          "conventional-ts",
+          "alchemy"
+        ]
+      ],
+      "anchorRepeats": 4,
+      "limits": {
+        "policy": "uncached-plus-output",
+        "seconds": 2700,
+        "tokens": 60000
+      },
+      "anchor": {
+        "model": "gpt-6.2-sol",
+        "controller": "codex-cli 0.177.3",
+        "binary": "a232bd6f31f1ad30c7a0ef82ff966bbe888d1d6d3671e87b7f1f593546c094c4",
+        "images": {
+          "Conventional": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+          "Cohesive": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+          "conventional-ts": "sha256:c1ecb30aa3ad814216cb7dc0584cef1a35d4aa1c4b2eee65ca686613754a5b8f",
+          "alchemy": "sha256:c1ecb30aa3ad814216cb7dc0584cef1a35d4aa1c4b2eee65ca686613754a5b8f"
+        }
+      },
+      "state": "saturation-control"
+    },
+    "warehouse": {
+      "graph": "benchmarks/order-fulfillment/sequences/graph-v1.json",
+      "graphSha256": "209ca0d086adf45ad335323e92453847bff91561bd05ce7365ca7334ea061915",
+      "roles": "531fee64833a769218b8b711d95f4640ffa0aa5feab311733c90b31ee7496978",
+      "path": [
+        "baseline",
+        "partial-release",
+        "remainder",
+        "ranked",
+        "historical",
+        "search-cutover"
+      ],
+      "tasks": {
+        "partial-release": "benchmarks/order-fulfillment/tasks/partial-release/task.md",
+        "remainder": "benchmarks/order-fulfillment/tasks/remainder/task.md",
+        "ranked": "benchmarks/order-fulfillment/tasks/ranked/task.md",
+        "historical": "benchmarks/order-fulfillment/tasks/historical/task.md",
+        "search-cutover": "benchmarks/order-fulfillment/tasks/search-cutover/task.md"
+      },
+      "checks": [
+        4,
+        4,
+        3,
+        3,
+        3,
+        3
+      ],
+      "pairs": [
+        [
+          "conventional",
+          "cohesive"
+        ],
+        [
+          "conventional-typescript",
+          "alchemy"
+        ],
+        [
+          "conventional-typescript",
+          "alchemy-native"
+        ]
+      ],
+      "limits": null,
+      "meter": "positive-growth-plus-output",
+      "calibrationReference": 60000,
+      "state": "needs-cutover-calibration"
+    }
+  },
+  "migrationCandidate": "fc576ac6a89a1d442168e7e305f1ea9bc7b9d28b",
+  "separateChecks": {
+    "searchStages": [
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14
+    ],
+    "searchArchive44": {
+      "commit": "db558eaa6ed315f24a27ed142aec71738d5d1765",
+      "requirements": "0f23aa9ff0f315ae668c1d8096d0b7393a3ed208be8156de8c4d9cfde4456f26",
+      "registration": "d24c98052be2b87f1384b29bddd07a7348fb52756bac69f1e8f9bbd1dd40b8f1",
+      "arms": [
+        "Conventional",
+        "Imperative",
+        "Fragments"
+      ],
+      "groups": 8,
+      "tokens": 20000,
+      "opening": 358,
+      "seconds": 2700,
+      "model": "gpt-6.2-sol",
+      "policy": "fixed-opening"
+    },
+    "controlProbes": [
+      "G0H",
+      "G0L",
+      "G3H",
+      "G3L"
+    ],
+    "standaloneLean": [
+      "G0"
+    ]
+  },
+  "inputs": {
+    "benchmarks/lean-rust/g0/build.sh": "6a510058a0fc165e96525d0ef200c05fba35cd20dabe305bd22b4846dc886c8b",
+    "benchmarks/lean-rust/g0/qualify.py": "c075dad6893a2b87a5aae4a6c87f1e735b47a9d90926823bd2c0cf302e70a190",
+    "benchmarks/lean-rust/g0/stage.py": "5690d3b2313a98d1a82d67f358d15555f9d200036cc5f17d97cff34d8e9ca741",
+    "benchmarks/load-lifecycle/calibration/author.py": "fd50f54b919e82a16b36260650800e2c8762a9bcf6a3f255c1132f196983ee6b",
+    "benchmarks/load-lifecycle/calibration/grade.py": "211ae70325421fe784d74bd890ee16bfc551bd4e15b6fb75cdb3476955b168ac",
+    "benchmarks/load-lifecycle/calibration/manifest.json": "363dd7ee655fde3c0d8e24f2aadd20bd9cf338ac6b8a4a83c43d7a225bfa4587",
+    "benchmarks/load-lifecycle/contract.md": "6cb864b4d671b90ab70a50369ed9e4204c41cfedd505b02bdd4434bbcd6c78b0",
+    "benchmarks/load-lifecycle/controls.py": "9f1afd3570f12d1243145e3a8d4e7caaf4186e0c95100c3919039215c69029bd",
+    "benchmarks/load-lifecycle/histories.py": "7dc4b71621deb9eca8e4eccdd8e3c27e33700c43063b02d6ee2cb4cb60d25183",
+    "benchmarks/load-lifecycle/oracle.py": "acbd6a72b3b2be5fa6f0d28d7b42b8d618707d312a5524a9e9e36540e500e01b",
+    "benchmarks/load-lifecycle/qualify.py": "befcac65d95fac967fd0c689c6c398b846bf4142a0d6ca482ee527486be0a104",
+    "benchmarks/load-lifecycle/references/dotnet/Cohesive.cs": "e01b26a99f64c5a4840e7cac9467249ecf27b8c1b5a50ea73619be6c877174d8",
+    "benchmarks/load-lifecycle/references/dotnet/Conventional.cs": "e728e8025b603850fee87f8c9ec606d12fe8cb720ab0bdc1f65fa72b026bda68",
+    "benchmarks/load-lifecycle/references/node/alchemy.ts": "30b34096c089497e972fde23e153eeb56e0be2fb32e75c5dbe6437d505e157dc",
+    "benchmarks/load-lifecycle/references/node/conventional.ts": "d2e7dcbc4bf7a00bcc79b6456f1143920da0647aa16f697d177eed23f216ab8d",
+    "benchmarks/order-fulfillment/durability/typescript/recovery.py": "fe21ed828a9b2491fceba58b7cfa793e274d93950be38f6d9fcc87c3619ef558",
+    "benchmarks/order-fulfillment/evolution/contracts/bundle.py": "4e184780cf2ad8eca04c986f2abfaf5db7652b69a121b64fef89c1c27d69690d",
+    "benchmarks/order-fulfillment/evolution/contracts/features.json": "b0652921e25b4b4b715da08f438fd377d5daeb1252907e4ee77faa7e74205099",
+    "benchmarks/order-fulfillment/evolution/contracts/supplements/H.md": "b82ff1cb3f67c2c197602e87355109356ba5dc0dc72fb152e1fdf2382a98f6f2",
+    "benchmarks/order-fulfillment/evolution/contracts/supplements/L.md": "b0ba4f5fab9925ea70444b3c0b6a7f106634943f01cc7d38def1ce1067ee76f6",
+    "benchmarks/order-fulfillment/evolution/harness.py": "6a7066656b2da598027f9d9a1d00493fa6e71ec163a4dea222ff9b06242f943f",
+    "benchmarks/order-fulfillment/evolution/probes-hl/checks.py": "1a4161e464b5e03193fe303bfc84684838837f41ad13325d7136b0593e7c9ba6",
+    "benchmarks/order-fulfillment/evolution/probes-hl/e2_interaction.py": "d0294453c2999c7665730a04d24a7c33ffe56587280cab4d43123d6d36a8ff68",
+    "benchmarks/order-fulfillment/evolution/probes-hl/faults.py": "d88c9efec4ae034b97f32460ee2e8d38b187ccb9fce1c6b962ace50cff2347d1",
+    "benchmarks/order-fulfillment/evolution/probes-hl/hold_examples.py": "83ae6ec61b0c87b26d750b5efbb032ba2bf95b90408d2e4842d10644581dff67",
+    "benchmarks/order-fulfillment/evolution/probes-hl/public-v1.json": "a6f75bd1bc60bd0678407d99d40e0646f8dd8b098150fee3a8d7de162a417700",
+    "benchmarks/order-fulfillment/evolution/probes-hl/qualify.py": "61c1c9792202f28843b5b124df847e53f760a42e3f0ccde2519e01f2405190ba",
+    "benchmarks/order-fulfillment/evolution/probes-hl/reference/G0H-cohesive.json": "7bfd28a443da6000c7d20a0c85525822745063db36a732b031a9ed2920e15740",
+    "benchmarks/order-fulfillment/evolution/probes-hl/reference/G0H-cohesive.patch": "084b31e3bd5d822e863a1783844193915a8c0af5ff8750b91a7436a433c82e3b",
+    "benchmarks/order-fulfillment/evolution/probes-hl/reference/G0H-conventional.json": "73ff412e6ccf2bd3ed4b5059fbcafb5866d8b7ebc8023cb6a000f0d1168d72c5",
+    "benchmarks/order-fulfillment/evolution/probes-hl/reference/G0H-conventional.patch": "10e85fcf9786bdbcb1a0109e9973e33c5b4108d21a988f39855353e189aa6e12",
+    "benchmarks/order-fulfillment/evolution/probes-hl/reference/G0L-cohesive.json": "40db87a27e9282a69bec2325d8af4e0bb50aaf61cd9580147b93290c4d826ab3",
+    "benchmarks/order-fulfillment/evolution/probes-hl/reference/G0L-cohesive.patch": "f0a1e17e9182e90d7822cb1c2445c88b56828f84f2ef6b0c00d4d24e90f4dd64",
+    "benchmarks/order-fulfillment/evolution/probes-hl/reference/G0L-conventional.json": "ba4038499ebc0c90d4a434fd5c277509dec9ad20292527a7ee6c7da11e7a1d7e",
+    "benchmarks/order-fulfillment/evolution/probes-hl/reference/G0L-conventional.patch": "1a44198c1a5041bc9d316f469416ec7919b79a204264682cff3fb86b35736b17",
+    "benchmarks/order-fulfillment/evolution/probes-hl/reference/G3H-cohesive.json": "ab54db514f6742a093a262063edf9753a64486f34f2bc72478e0e42bd129a46c",
+    "benchmarks/order-fulfillment/evolution/probes-hl/reference/G3H-cohesive.patch": "2c6f973dc30429c78edebb66c09db4a6325dca53afd30f17363937408fc924d7",
+    "benchmarks/order-fulfillment/evolution/probes-hl/reference/G3H-conventional.json": "0da7d13978537ebd5ddbe77b3c4d7935ad73989b1f3efb5d9f634e01a7f940be",
+    "benchmarks/order-fulfillment/evolution/probes-hl/reference/G3H-conventional.patch": "dae29c32022c48e08015c6b66abd9d899cd24415e58b3e5a4a054bb0511b3abd",
+    "benchmarks/order-fulfillment/evolution/probes-hl/reference/G3L-cohesive.json": "8fb4d6582691de08cab606ae7cc1952e86ee319c55b57de1e19464f6a7b43d61",
+    "benchmarks/order-fulfillment/evolution/probes-hl/reference/G3L-cohesive.patch": "42f6ba0544f2d2ebe21361d4d885d35cd580f142f0ee3646a914375cc26704dc",
+    "benchmarks/order-fulfillment/evolution/probes-hl/reference/G3L-conventional.json": "0f6bed9eb45df4b7ea7e95d92b70620173a2e989f043ca2dd01b9fdc9e2c23b3",
+    "benchmarks/order-fulfillment/evolution/probes-hl/reference/G3L-conventional.patch": "8e3e2919c6f6260d91a9cefc89c45736cf3f56d9a86159918462d6d8b44b90b7",
+    "benchmarks/order-fulfillment/evolution/probes-hl/review_examples.py": "0db8b99507abe7a1aaa2a62721668c26619f8b4c0e84944844519fae80f9b3c5",
+    "benchmarks/order-fulfillment/evolution/probes-hl/review_storage.py": "5f7fc887d64a07f440665b63134c2747bd27ebe59c2425dcf98c02634f1c20a0",
+    "benchmarks/order-fulfillment/evolution/probes-hl/visible.json": "e403579b68acc13f08dda8f9d97864d1e43dabd9dadf76884c59f4c14964350a",
+    "benchmarks/order-fulfillment/evolution/probes-hl/visible.patch": "4bd2f2de21b5aa9301d61bf379b2fc395a49d3042889ba00e060bb6c51f42a9c",
+    "benchmarks/order-fulfillment/evolution/probes-hl/visible_suite.py": "541492b9e7002caf2de4cbd9871c6263b252c0c6547b051a291d81a3d9d51ac6",
+    "benchmarks/order-fulfillment/protocol.md": "a968fee96bc6266082129df1e775e8e337722997c93a8f71bc2ee23d30d99867",
+    "benchmarks/order-fulfillment/tasks/checkpoint_pair.py": "5128aac0b1d1e20b6e1a6ef1ae9b1feebf2b8fed6d63579210072e59aee8b7da",
+    "benchmarks/order-fulfillment/tasks/driver/grade_release.py": "5bc4f43c77a21d72832f72b18f6355926cc49e30cf6c162c2e3cf24f366707f1",
+    "benchmarks/order-fulfillment/tasks/historical/task.md": "be54cf4a90ed7eeaf472bfea1991296bbda864ae570a622cc92adcee4f8fc6be",
+    "benchmarks/order-fulfillment/tasks/historical/verify.py": "094137ec34fba1b8c74265d1553258c83f42d3d5f9dd4707d9b4d10678397835",
+    "benchmarks/order-fulfillment/tasks/partial-release/task.md": "3075321556ab947cf544c087026dafd7509316cfd7ffbe8cda250dcf6ec24d5e",
+    "benchmarks/order-fulfillment/tasks/ranked/qualify.py": "bf1b4034a72890fa0aa4e434dcce47a408e738a06fd84dc530a3a0d5d83966a2",
+    "benchmarks/order-fulfillment/tasks/ranked/task.md": "4c971a0063d7c44135b8f587e1213e53155fc629beef5d36cecefa52bd9edb3d",
+    "benchmarks/order-fulfillment/tasks/remainder/grade.py": "21abb92bd7c2b5bae6a3e6fc3ea9da617f28bdbeb551c3cd8493339bb65af974",
+    "benchmarks/order-fulfillment/tasks/remainder/task.md": "118bbaf728e929f9133991bc8f6855e223c5c55a8be20a2b384361892f93876d",
+    "benchmarks/order-fulfillment/tasks/search-cutover/pending_restore.py": "8d4d2d1af84ee07ea2eba32ba7f8271873d7bf34a8d67d67e89a42e9a300885e",
+    "benchmarks/order-fulfillment/tasks/search-cutover/task.md": "86e1767edfd1286b21f2f624bcc14f32ae6dee8970a774b27cdd294ed605ac93",
+    "benchmarks/order-fulfillment/tasks/search-cutover/verify.py": "6431b5f0acb13f8ae2890db2f35bc3786c016041e446583e1c3f9a7c3d855c3b",
+    "cohesive_evals/campaign/__init__.py": "288e3b15b6fc44c263050aad968ecce7066ada7e44223c9e22fef666b57d7f29",
+    "cohesive_evals/campaign/__main__.py": "81425568203d3e05c9af06e63b160d89e99c9e870933990994acf02914d34f11",
+    "cohesive_evals/campaign/admission.py": "fa75f30a5ce6d9db186cfcf07daa42d793d260800d1be2fce04df22b21eba889",
+    "cohesive_evals/campaign/chain.py": "b0009624e09945a653f0bfeae59c2b8e5fd393ff29e7706b8302b6848c39cd10",
+    "cohesive_evals/campaign/panel.py": "efa295237d693b92b88673624db02dabba3d820da8d5ba172c9cf38df2c53e96",
+    "cohesive_evals/campaign/quality.py": "e2c3d2919bf83b4889320a83a31e52a000668cecaf08a9358158506acacc0b53",
+    "cohesive_evals/evidence.py": "cfa0b1a0b5c270e24fdb000747d119c9be89796bcee2f36431f881bdab675c50",
+    "cohesive_evals/evolution.py": "57f7010fbd913157f8d5dcc03e9a3d24a3055f5ad32d3700e988099283fd0439",
+    "cohesive_evals/harness/budget.py": "cdd84373db4acc5214573ee25ded3a0b7070cdbc753aff30f4b1040d00bcd852",
+    "cohesive_evals/harness/codex.py": "4077721c328cad84b72dca845037f1d0f431cb859b4f7d0ff2a0b32c7883e35c",
+    "cohesive_evals/harness/sandbox.py": "6a98554399d42382f343d19318e8f02d6bb3273e9a0cd9db759477ff9a4ae583",
+    "cohesive_evals/harness/schedule.py": "bfd75c145cf6cc7e54432ec80c789707bc48b516172c0d722dd618597a3b293c",
+    "cohesive_evals/http_client.py": "f0ee168563d88b6bb448d4f96fe7f8f0a7a5541fee7dc7a828b998da9efffec7",
+    "cohesive_evals/oracles/protocol.py": "368de14dc1b465bf52c05b1680d4f2b4833e9d3c030dfe46f03af434f018a0b1",
+    "cohesive_evals/oracles/queries.py": "38c7a7a4cae9938cc37bd84f5b0c9e9ab0c0c747bf8d3901336b8a2830ff9d47",
+    "cohesive_evals/oracles/release.py": "bde7b8e1c9ec5e31d86c3735bd1ae430390b30a870ce45c7b2c122ed3d273554",
+    "cohesive_evals/postgres.py": "a3de32050b173b214be8d7da1d29b4be34a74e6f257e281cfea4b10eb87655e1",
+    "cohesive_evals/runtime.py": "b5ac5f4121ed03bd58aa3112e9a3c81eff2ae5756f51cc095092c1312a6a26ee",
+    "cohesive_evals/snapshots.py": "b21b2ed373257874cc959d4a61c4a3993c3211fddc9632752b3f14947bac65ed",
+    "relations/sequence/materialized-view/twelve/evolution/obligations.md": "52c80e7741dcda77145614bcf3d15a4e8128e71572b68db931e654d5257c700d",
+    "relations/sequence/materialized-view/twelve/evolution/qualify.py": "d80744fd77f350d381ce0a4684c022001c9eca0acf9ad056626b03047d63f764",
+    "relations/sequence/materialized-view/twelve/evolution/requirements.md": "b2b015549a91c8025456ab58f73971317a5809bd8464014a5031ef5d3cc0a6a1"
+  }
+}

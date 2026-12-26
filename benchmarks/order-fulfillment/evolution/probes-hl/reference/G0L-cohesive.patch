@@ -1,0 +1,179 @@
+diff --git a/src/Fulfillment.Application/Contracts.cs b/src/Fulfillment.Application/Contracts.cs
+index 858fecf..c863e3f 100644
+--- a/src/Fulfillment.Application/Contracts.cs
++++ b/src/Fulfillment.Application/Contracts.cs
+@@ -1,9 +1,12 @@
+ namespace Fulfillment.Application;
+ 
+-public sealed record OrderSummary(string Id, string Status);
++[System.Text.Json.Serialization.JsonUnmappedMemberHandlingAttribute(
++    System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
++public sealed record Review(string Id, [property: System.Text.Json.Serialization.JsonRequired] bool Marked);
++public sealed record OrderSummary(string Id, string Status, bool ReviewMarked = false);
+ public sealed record OrderCreated(string Id);
+ public sealed record ReservationView(string Id, string Sku, int Quantity, int AvailableStock);
+-public sealed record OrderDetailsView(string Id, string Status, IReadOnlyList<ReservationView> Reservations);
++public sealed record OrderDetailsView(string Id, string Status, IReadOnlyList<ReservationView> Reservations, bool ReviewMarked = false);
+ public sealed record AvailabilityView(string ReservationId, string Sku, int Quantity, int AvailableStock);
+ public sealed record InventoryView(string Sku, int Available);
+ public sealed record FulfillmentRequest(string RequestId, string OrderId, string Sku, int Quantity);
+@@ -20,6 +23,7 @@ public interface IFulfillmentBackend
+     Task<InventoryView?> GetInventory(string sku);
+     Task<OrderDetailsView?> GetDetails(string id);
+     Task<Completion> Fulfill(string operationId, FulfillmentRequest request);
++    Task<Review?> SetReview(string id, bool marked);
+     void MapSubmit(WebApplication app);
+ }
+ 
+@@ -28,9 +32,13 @@ public sealed record SeedInventory(string Sku, int Available);
+ public sealed record SeedReservation(string Id, string OrderId, string Sku, int Quantity);
+ public sealed record SeedData(SeedOrder[] Orders, SeedInventory[] Inventory, SeedReservation[] Reservations)
+ {
++    public Review[] Reviews { get; init; } = [];
+     public void Validate()
+     {
+-        if (Orders is null || Inventory is null || Reservations is null
++        if (Orders is null || Reviews is null
++            || Reviews.Any(r => r is null || string.IsNullOrWhiteSpace(r.Id))
++            || Reviews.Select(x => x.Id).Distinct().Count() != Reviews.Length
++            || Reviews.Any(r => !Orders.Any(o => o.Id == r.Id)) || Inventory is null || Reservations is null
+             || Orders.Any(x => string.IsNullOrWhiteSpace(x.Id) || x.Status is not ("Draft" or "Submitted"))
+             || Inventory.Any(x => string.IsNullOrWhiteSpace(x.Sku) || x.Available < 0)
+             || Reservations.Any(x => string.IsNullOrWhiteSpace(x.Id) || string.IsNullOrWhiteSpace(x.OrderId) || string.IsNullOrWhiteSpace(x.Sku) || x.Quantity <= 0))
+diff --git a/src/Fulfillment.Application/FulfillmentBackend.cs b/src/Fulfillment.Application/FulfillmentBackend.cs
+index 111619f..cb4f7c4 100644
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -18,6 +18,7 @@ namespace Fulfillment.Application;
+ public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillmentBackend
+ {
+     readonly FulfillmentDomain domain = new();
++    IEntityRepository<OrderReview> reviews = null!;
+     IEntityRepository<Order> orders = null!;
+     IEntityRepository<InventoryItem> inventory = null!;
+     IEntityRepository<Reservation> reservations = null!;
+@@ -39,6 +40,9 @@ public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillment
+                     .Check(domain.Inventory, item => item.Available, SqlBinaryOperator.GreaterThanOrEqual, 0);
+             });
+             storage.Entity(domain.Orders, mappings.Orders);
++            storage.Entity(domain.Reviews, PostgresEntityRepositoryMapping.For(domain.Reviews)
++                .Table("public", "cohesive_reviews").Identity(x => x.Id, "order_id")
++                .Partition(x => x.Partition, "partition_key").Column(x => x.Marked, "marked").Build());
+             storage.Entity(domain.Inventory, mappings.Inventory);
+             storage.Entity(domain.Reservations, mappings.Reservations);
+         });
+@@ -47,6 +51,7 @@ public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillment
+         await using (var command = database.CreateCommand(receipts.SchemaSql)) await command.ExecuteNonQueryAsync();
+         var receiptStorage = await receipts.BindAsync(database);
+         var persistence = bindings.Bind(database, authority: "fulfillment");
++        reviews = persistence.Repository(domain.Reviews);
+         orders = persistence.Repository(domain.Orders, transitionReceipts: receiptStorage);
+         inventory = persistence.Repository(domain.Inventory, transitionReceipts: receiptStorage);
+         reservations = persistence.Repository(domain.Reservations, transitionReceipts: receiptStorage);
+@@ -63,6 +68,8 @@ public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillment
+     public async Task Seed(SeedData data)
+     {
+         foreach (var order in data.Orders) await orders.Upsert(Context(), new Order(order.Id, "local", Enum.Parse<OrderStatus>(order.Status)));
++        foreach (var review in data.Reviews)
++            await reviews.Upsert(Context(), new OrderReview(review.Id, "local", review.Marked));
+         foreach (var item in data.Inventory) await inventory.Upsert(Context(), new InventoryItem(item.Sku, "local", item.Available));
+         foreach (var row in data.Reservations) await reservations.Upsert(Context(), new Reservation(row.Id, "local", row.OrderId, row.Sku, row.Quantity));
+     }
+@@ -71,21 +78,40 @@ public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillment
+         var id = Guid.NewGuid().ToString("D");
+         await orders.Upsert(Context(), new Order(id, "local")); return new(id);
+     }
++    async Task<bool> Marked(string id) =>
++        (await reviews.TryGetEntity(Context(), id, new(partitionKey: "local")))?.Marked ?? false;
++
++    public async Task<Review?> SetReview(string id, bool marked)
++    {
++        if (await orders.TryGetEntity(Context(), id, new(partitionKey: "local")) is null)
++            return null;
++        await reviews.Upsert(Context(), new OrderReview(id, "local", marked));
++        return new(id, marked);
++    }
++
++    async ValueTask<object?> WithReview(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
++    {
++        var result = await next(context);
++        if (result is IValueHttpResult { Value: OrderSummary summary })
++            return Results.Ok(summary with { ReviewMarked = await Marked(summary.Id) });
++        return result;
++    }
++
+     public async Task<OrderSummary?> GetOrder(string id) =>
+-        await orders.TryGetEntity(Context(), id, new(partitionKey: "local")) is { } order ? new(order.Id, order.Status.ToString()) : null;
++        await orders.TryGetEntity(Context(), id, new(partitionKey: "local")) is { } order ? new(order.Id, order.Status.ToString(), await Marked(id)) : null;
+     public async Task<InventoryView?> GetInventory(string sku) =>
+         await inventory.TryGetEntity(Context(), sku, new(partitionKey: "local")) is { } item ? new(item.Sku, item.Available) : null;
+     public async Task<OrderDetailsView?> GetDetails(string id)
+     {
+         var result = await details.ReadAsync(id);
+         return result is null ? null : new(result.Id, result.Status.ToString(), result.Reservations
+-            .OrderBy(r => r.Id, StringComparer.Ordinal).Select(r => new ReservationView(r.Id, r.Sku, r.Quantity, r.AvailableStock)).ToArray());
++            .OrderBy(r => r.Id, StringComparer.Ordinal).Select(r => new ReservationView(r.Id, r.Sku, r.Quantity, r.AvailableStock)).ToArray(), await Marked(id));
+     }
+     public void MapSubmit(WebApplication app)
+     {
+         // Preserve the common wire code while the native binding owns exhaustive
+         // outcome classification. This filter changes only the transport envelope.
+-        var routes = app.MapGroup("").AddEndpointFilter(async (context, next) =>
++        var routes = app.MapGroup("").AddEndpointFilter(WithReview).AddEndpointFilter(async (context, next) =>
+         {
+             var result = await next(context);
+             if (result is IValueHttpResult { Value: ProblemDetails problem } && problem.Status == 409
+diff --git a/src/Fulfillment.Application/FulfillmentDomain.cs b/src/Fulfillment.Application/FulfillmentDomain.cs
+index 4b9d0d5..b69480a 100644
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -9,6 +9,12 @@ using Cohesive.Processes.IR;
+ 
+ namespace Fulfillment.Application;
+ 
++[DomainEntity(typeof(FulfillmentDomain), "example/order-review")]
++public sealed record OrderReview(
++    [property: JsonPropertyName("id")] string Id,
++    [property: JsonPropertyName("partition")] string Partition,
++    [property: JsonPropertyName("marked")] bool Marked);
++
+ /// <summary>One domain declaration; persistence and queries attach to these exact entity handles.</summary>
+ public sealed class FulfillmentDomain : DomainModel
+ {
+@@ -19,10 +25,10 @@ public sealed class FulfillmentDomain : DomainModel
+     /// <summary>Canonical partition field shared by the example entities.</summary>
+     public const string PartitionField = "partition";
+     /// <summary>Declares the shared entities and their canonical references.</summary>
+-    public FulfillmentDomain() : base(revision: "3")
++    public FulfillmentDomain() : base(revision: "4")
+     {
+-        (Orders, Inventory, Reservations) = Discover(DomainDiscovery.For<FulfillmentDomain>(),
+-            entities => (entities.Entity<Order>(), entities.Entity<InventoryItem>(), entities.Entity<Reservation>()));
++        (Orders, Inventory, Reservations, Reviews) = Discover(DomainDiscovery.For<FulfillmentDomain>(),
++            entities => (entities.Entity<Order>(), entities.Entity<InventoryItem>(), entities.Entity<Reservation>(), entities.Entity<OrderReview>()));
+         ReservationOrder = Reservations.References(reservation => reservation.OrderId, Orders);
+         ReservationItem = Reservations.References(reservation => reservation.Sku, Inventory);
+         OrderTransitions = new(Orders);
+@@ -39,6 +45,7 @@ public sealed class FulfillmentDomain : DomainModel
+     public ReservationTransitions ReservationTransitions { get; }
+ 
+     /// <summary>Canonical order state authority.</summary>
++    public DomainEntity<OrderReview> Reviews { get; }
+     public DomainEntity<Order> Orders { get; }
+     /// <summary>Canonical inventory state authority.</summary>
+     public DomainEntity<InventoryItem> Inventory { get; }
+diff --git a/src/Fulfillment.Application/Program.cs b/src/Fulfillment.Application/Program.cs
+index ce221e9..43e7168 100644
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -37,6 +37,10 @@ app.MapPost("/orders", async (IFulfillmentBackend backend) =>
+     var created = await backend.CreateOrder();
+     return Results.Created($"/orders/{created.Id}", created);
+ });
++app.MapPost("/orders/{id}/mark-reviewed", async (string id, IFulfillmentBackend backend) =>
++    await backend.SetReview(id, true) is { } result ? Results.Ok(result) : Results.NotFound());
++app.MapPost("/orders/{id}/clear-review", async (string id, IFulfillmentBackend backend) =>
++    await backend.SetReview(id, false) is { } result ? Results.Ok(result) : Results.NotFound());
+ app.MapGet("/orders/{id}", async (string id, IFulfillmentBackend backend) =>
+     await backend.GetOrder(id) is { } order ? Results.Ok(order) : Results.NotFound());
+ app.MapGet("/inventory/{sku}", async (string sku, IFulfillmentBackend backend) =>

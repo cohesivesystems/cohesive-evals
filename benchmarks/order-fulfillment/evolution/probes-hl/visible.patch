@@ -1,0 +1,86 @@
+--- a/tests/contract_tests.py
++++ b/tests/contract_tests.py
+@@ -12,4 +12,11 @@
+  sys.path.append(tests_directory)
+ from cohesive_evals.http_client import HttpClient
++from visible_suite import arguments, check_response, run, stock_defaults, suites
++
++args = arguments() if __name__ == '__main__' else None
++tests = Path(tests_directory)
++STOCK_DEFAULTS = stock_defaults(tests)
++modules = suites(tests, bool(args and args.inherited))
++ORDER_DEFAULTS = {k:v for m in modules for k,v in m.get('ORDER_DEFAULTS', {}).items()}
+
+ SEED = {
+@@ -31,12 +38,15 @@
+ BYTE_CASES = []
+ for endpoint in ['details', 'availability']:
+- for target in [1_000_000, 1_000_001]:
++ for target in [999_999, 1_000_000, 1_000_001]:
+   order = f'bytes-{endpoint}-{target}'
+   sku = order
+   rows = [{'id':f'{order}-{i:04}', 'sku':sku, 'quantity':1, 'availableStock':5} for i in range(1000)]
+   def payload():
+-   if endpoint == 'details': return {'id':order,'status':'Submitted','reservations':rows}
++   """Include every active details field before padding the ASCII payload."""
++   if endpoint == 'details': return {**ORDER_DEFAULTS,'id':order,'status':'Submitted','reservations':rows}
+    return [{'reservationId':r['id'],'sku':r['sku'],'quantity':r['quantity'],'availableStock':r['availableStock']} for r in rows]
+-  def size(): return len(json.dumps(payload(), separators=(',',':')).encode())
++  def size():
++   """Count compact UTF-8 bytes of the expected visible response."""
++   return len(json.dumps(payload(), separators=(',',':')).encode())
+   sku += 'x' * ((target-size()) // 1000)
+   for row in rows: row['sku'] = sku
+@@ -46,5 +56,5 @@
+   SEED['inventory'].append({'sku':sku,'available':5})
+   SEED['reservations'] += [{'id':r['id'],'orderId':order,'sku':sku,'quantity':1} for r in rows]
+-  BYTE_CASES.append((order, endpoint, target))
++  BYTE_CASES.append((order, endpoint, target, payload()))
+
+ def valid_receipt(value):
+@@ -67,5 +77,6 @@
+   actual,value=self.request(method,path,body,raw)
+   assert actual==status,(label,actual,value)
+-  if expected is not None: assert value==expected,(label,value,expected)
++  if expected is not None:
++   check_response(label,status,value,expected,ORDER_DEFAULTS,STOCK_DEFAULTS)
+   self.observations.append({'check':label,'status':actual,'body':value})
+   return value
+@@ -104,5 +115,5 @@
+  status,created=c.request('POST','/orders')
+  assert status==201 and set(created)=={'id'} and created['id']
+- assert c.request('GET','/orders/'+created['id'])==(200,{'id':created['id'],'status':'Draft'})
++ c.expect('created order','GET','/orders/'+created['id'],200,expected={'id':created['id'],'status':'Draft'})
+  c.observations.append({'check':'create','status':201,'body':{'id':'<created>'}})
+  for label,body in [('empty request',{'requestId':'','orderId':'success','sku':'success-sku','quantity':1}),
+@@ -144,14 +155,20 @@
+   rows = value['reservations'] if endpoint == 'details' else value
+   key = 'id' if endpoint == 'details' else 'reservationId'
++  if endpoint == 'details':
++   check_response('unicode details',status,value,dict(id='unicode',status='Submitted',reservations=rows),ORDER_DEFAULTS,STOCK_DEFAULTS)
+   assert status == 200 and [r[key] for r in rows] == ['\U00010000', '\ue000']
+   c.observations.append({'check':'unicode '+endpoint,'status':status,'body':value})
+   status, value = c.request('GET', '/orders/rows-at/'+endpoint)
+   rows = value['reservations'] if endpoint == 'details' else value
++  if endpoint == 'details':
++   check_response('row limit details',status,value,dict(id='rows-at',status='Submitted',reservations=rows),ORDER_DEFAULTS,STOCK_DEFAULTS)
+   assert status == 200 and len(rows) == 1000
+   c.observations.append({'check':'row limit accepted '+endpoint,'status':status,'count':len(rows)})
+   c.expect('row limit exceeded '+endpoint,'GET','/orders/rows-over/'+endpoint,422,expected={'code':'ReadResultTooLarge'})
+- for order, endpoint, target in BYTE_CASES:
++ for order, endpoint, target, expected in BYTE_CASES:
+   status, value = c.request('GET', '/orders/'+order+'/'+endpoint)
+-  if target == 1_000_000:
++  if target <= 1_000_000:
++   assert value == expected, (order, 'unexpected boundary response')
++   check_response(order,status,value,expected,ORDER_DEFAULTS,STOCK_DEFAULTS)
+    assert status == 200 and len(json.dumps(value,separators=(',',':')).encode()) == target
+   else:
+@@ -162,6 +179,3 @@
+
+ if __name__=='__main__':
+- if sys.argv[1:] == ['--seed']:
+-  print(json.dumps(SEED,indent=2))
+- else:
+-  print(json.dumps(exercise(sys.argv[1]),indent=2))
++ run(args, Client, SEED, exercise, modules)

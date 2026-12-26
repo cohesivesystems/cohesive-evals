@@ -27,3 +27,39 @@ The two native repairs use [the published typed document target](https://github.
 An additional fault aborted the local checkpoint after Elasticsearch had acknowledged the replacement. The restart repeated the write, advanced the Elasticsearch document version again, and returned exactly the same logical page. The earlier broker-replica requirement applies to its PostgreSQL observation version. Each native repair also ran its publication model with 64 deterministic schedules of 32 actions and an exhaustive bounded exploration; a lost dirty claim was detected on claim followed by crash. [Database fault check](replay_fault.py) · [Simulation Assurance claim](PublicationSimulation.cs)
 
 Reproduce a repair with `python3 repair.py FROZEN_WORK ARM OUTPUT --release SDK_FEED`, then `python3 verify.py OUTPUT evidence/ARM REPORT --sql OUTPUT/publish.sql` and `python3 replay_fault.py OUTPUT evidence/ARM REPORT`.
+
+## Pending publication restore
+
+`pending_restore.exercise` is a reference diagnostic for the **completed** cutover
+fixture, after P016 moved to B. Run it in a fresh process with the cutover
+verifier on the import path and the same idle, disconnected compiled host used by
+the grader. Supply the two trusted archive digests and a new path outside the
+reference tree. For example, within the compiled host context you can use
+
+```python
+from pending_restore import exercise
+
+build.check_returncode()
+evidence = exercise(
+    host, runtime,
+    checkpoint / "database.dump", database_sha256,
+    checkpoint / "search.tar.gz", search_sha256,
+    output / "pending.dump",
+)
+```
+
+The probe commits a stock shortage while the application is stopped. It restores
+the resulting database into a new instance alongside the **original** search
+snapshot. Before restarting the application it checks the committed stock,
+the old indexed page and, for the dirty-location reference, the pending B row.
+After startup it requires both the HTTP and Elasticsearch pages to converge
+under the existing two-second check. It checks A and H, stops the host and
+verifies the durable replacement and any dirty marker again. For implementations
+without `pick_dirty`, this demonstrates recovery from a source/index mismatch
+without assuming a particular queue implementation.
+
+Keep the returned evidence separate from the graded cutover. This probe uses the
+same application version on both sides of the restore. It does not exercise a
+binary upgrade with an outstanding claim, a crash during delivery or pending
+fulfillment admissions. Report `WrongObservation` separately from fixture or
+build errors.

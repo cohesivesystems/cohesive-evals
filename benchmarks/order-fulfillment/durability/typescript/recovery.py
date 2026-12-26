@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import json
+import secrets
 from pathlib import Path
 import subprocess
 import sys
@@ -165,7 +166,8 @@ def check_completion(client, request, original, record, *, read, poll, facts, or
 def scenario(host, db, record, *, base=NODE, instrumented=None):
     """Recover a single intent, retrying only a dropped admission, then test another restart."""
     point = record["point"]
-    marker = "/tmp/marker-" + point
+    # Timing replays share the host filesystem across fresh schedulers and databases.
+    marker = f"/tmp/marker-{point}-{secrets.token_hex(12)}"
     client = Client(host)
     request = intent("a", 3)
     hook = "FAIL" if point == "terminal-failure" else "CRASH"

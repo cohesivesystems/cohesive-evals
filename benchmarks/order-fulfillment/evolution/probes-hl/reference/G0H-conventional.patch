@@ -1,0 +1,130 @@
+diff --git a/src/Fulfillment.Application/Contracts.cs b/src/Fulfillment.Application/Contracts.cs
+index 858fecf..78ee38b 100644
+--- a/src/Fulfillment.Application/Contracts.cs
++++ b/src/Fulfillment.Application/Contracts.cs
+@@ -20,6 +20,7 @@ public interface IFulfillmentBackend
+     Task<InventoryView?> GetInventory(string sku);
+     Task<OrderDetailsView?> GetDetails(string id);
+     Task<Completion> Fulfill(string operationId, FulfillmentRequest request);
++    void MapHolds(WebApplication app);
+     void MapSubmit(WebApplication app);
+ }
+ 
+@@ -31,7 +32,7 @@ public sealed record SeedData(SeedOrder[] Orders, SeedInventory[] Inventory, See
+     public void Validate()
+     {
+         if (Orders is null || Inventory is null || Reservations is null
+-            || Orders.Any(x => string.IsNullOrWhiteSpace(x.Id) || x.Status is not ("Draft" or "Submitted"))
++            || Orders.Any(x => string.IsNullOrWhiteSpace(x.Id) || x.Status is not ("OnHold" or "Draft" or "Submitted"))
+             || Inventory.Any(x => string.IsNullOrWhiteSpace(x.Sku) || x.Available < 0)
+             || Reservations.Any(x => string.IsNullOrWhiteSpace(x.Id) || string.IsNullOrWhiteSpace(x.OrderId) || string.IsNullOrWhiteSpace(x.Sku) || x.Quantity <= 0))
+             throw new ArgumentException("Invalid seed data.");
+diff --git a/src/Fulfillment.Application/Domain.cs b/src/Fulfillment.Application/Domain.cs
+index eae599e..4fe2dbc 100644
+--- a/src/Fulfillment.Application/Domain.cs
++++ b/src/Fulfillment.Application/Domain.cs
+@@ -1,10 +1,10 @@
+ namespace Fulfillment.Application;
+ 
+-public enum OrderStatus { Draft, Submitted }
++public enum OrderStatus { Draft, OnHold, Submitted }
+ public sealed record Order(string Id, OrderStatus Status);
+ public sealed record InventoryItem(string Sku, int Available);
+ public sealed record Reservation(string Id, string OrderId, string Sku, int Quantity);
+-public enum SubmissionOutcome { Submitted, NotDraft }
++public enum SubmissionOutcome { Submitted, OrderOnHold, NotDraft }
+ public enum StockOutcome { Reserved, Released, InvalidQuantity, InsufficientStock }
+ 
+ public static class OrderRules
+@@ -12,7 +12,8 @@ public static class OrderRules
+     public static (Order State, SubmissionOutcome Outcome) Submit(Order order) =>
+         order.Status == OrderStatus.Draft
+             ? (order with { Status = OrderStatus.Submitted }, SubmissionOutcome.Submitted)
+-            : (order, SubmissionOutcome.NotDraft);
++            : (order, order.Status == OrderStatus.OnHold ? SubmissionOutcome.OrderOnHold
++                : SubmissionOutcome.NotDraft);
+ }
+ 
+ public static class InventoryRules
+diff --git a/src/Fulfillment.Application/FulfillmentBackend.cs b/src/Fulfillment.Application/FulfillmentBackend.cs
+index 4b50932..293a552 100644
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -10,11 +10,25 @@ public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillment
+     public async Task<OrderSummary?> GetOrder(string id) => await store.Order(id) is { } order ? new(order.Id, order.Status.ToString()) : null;
+     public async Task<InventoryView?> GetInventory(string sku) => await store.Inventory(sku) is { } item ? new(item.Sku, item.Available) : null;
+     public Task<OrderDetailsView?> GetDetails(string id) => store.Details(id);
++    public void MapHolds(WebApplication app)
++    {
++        app.MapPost("/orders/{id}/hold", (string id) => Set(id, true));
++        app.MapPost("/orders/{id}/release-hold", (string id) => Set(id, false));
++
++        async Task<IResult> Set(string id, bool hold) => await store.SetHold(id, hold) switch
++        {
++            null => Results.NotFound(),
++            OrderStatus.Draft or OrderStatus.OnHold => Results.Ok(new OrderSummary(id, hold ? "OnHold" : "Draft")),
++            _ => Results.Conflict(new ErrorResponse(hold ? "OrderNotHoldable" : "OrderHoldNotReleasable"))
++        };
++    }
++
+     public void MapSubmit(WebApplication app) => app.MapPost("/orders/{id}/submit", async (string id) =>
+         await store.Submit(id) switch
+         {
+             null => Results.NotFound(),
+             SubmissionOutcome.Submitted => Results.Ok(new OrderSummary(id, "Submitted")),
++            SubmissionOutcome.OrderOnHold => Results.Conflict(new ErrorResponse("OrderOnHold")),
+             SubmissionOutcome.NotDraft => Results.Conflict(new ErrorResponse("OrderNotDraft")),
+             _ => throw new InvalidOperationException("Unknown submission outcome.")
+         });
+@@ -40,7 +54,7 @@ public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillment
+             return new("Submitted", "ReservedAndSubmitted");
+         }
+         await store.Stock(request.Sku, request.Quantity, true, operationId + "/release");
+-        return Reject("OrderRejected");
++        return Reject(submitted == SubmissionOutcome.OrderOnHold ? "OrderOnHold" : "OrderRejected");
+     }
+ }
+ 
+diff --git a/src/Fulfillment.Application/OrderStore.cs b/src/Fulfillment.Application/OrderStore.cs
+index 092942b..6df47e6 100644
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -8,7 +8,7 @@ public sealed class OrderStore(NpgsqlDataSource database)
+     public async Task Initialize()
+     {
+         await using var command = database.CreateCommand("""
+-            CREATE TABLE IF NOT EXISTS orders(id text COLLATE "C" PRIMARY KEY, status text NOT NULL CHECK(status IN ('Draft','Submitted')));
++            CREATE TABLE IF NOT EXISTS orders(id text COLLATE "C" PRIMARY KEY, status text NOT NULL CHECK(status IN ('Draft','OnHold','Submitted')));
+             CREATE TABLE IF NOT EXISTS inventory(sku text COLLATE "C" PRIMARY KEY, available integer NOT NULL CHECK(available >= 0));
+             CREATE TABLE IF NOT EXISTS reservations(id text COLLATE "C" PRIMARY KEY, order_id text COLLATE "C" NOT NULL REFERENCES orders(id),
+                 sku text COLLATE "C" NOT NULL REFERENCES inventory(sku), quantity integer NOT NULL CHECK(quantity > 0));
+@@ -80,6 +80,19 @@ public sealed class OrderStore(NpgsqlDataSource database)
+         }
+         await transaction.CommitAsync(); return result;
+     }
++    public async Task<OrderStatus?> SetHold(string id, bool hold)
++    {
++        var target = hold ? OrderStatus.OnHold : OrderStatus.Draft;
++        await using var command = database.CreateCommand("""
++            UPDATE orders SET status=$2 WHERE id=$1 AND status IN ('Draft','OnHold') RETURNING status
++            """);
++        command.Parameters.AddWithValue(id);
++        command.Parameters.AddWithValue(target.ToString());
++        if (await command.ExecuteScalarAsync() is string status)
++            return Enum.Parse<OrderStatus>(status);
++        return (await Order(id))?.Status;
++    }
++
+     public Task<SubmissionOutcome?> Submit(string id, string? key = null) => Step<SubmissionOutcome?>(key, id, async (connection, transaction) =>
+     {
+         Order order;
+diff --git a/src/Fulfillment.Application/Program.cs b/src/Fulfillment.Application/Program.cs
+index ce221e9..12af54b 100644
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -50,4 +50,5 @@ app.MapGet("/orders/{id}/availability", async (string id, IFulfillmentBackend ba
+ app.MapPost("/fulfillment", (FulfillmentRequest request, OperationQueue queue) => queue.Admit(request));
+ app.MapGet("/fulfillment/results/{operationId}", (string operationId, OperationQueue queue) => queue.Result(operationId));
+ app.Services.GetRequiredService<IFulfillmentBackend>().MapSubmit(app);
++app.Services.GetRequiredService<IFulfillmentBackend>().MapHolds(app);
+ await app.RunAsync();
