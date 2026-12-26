@@ -50,6 +50,11 @@ replacement application as separate observations.
 
 ## Registration and delivery
 
+All CLI input documents have an integer `version` of `1`, including the
+observed delivery, effort receipt and comparison results. A receipt carries
+`registration` equal to the admitted digest. The controller supplies actual
+observations separately from the plan.
+
 1. Keep the controller, oracle and credentials outside the participant tree.
    Check effective access inside the isolated runtime. Inventory only released
    files, including the prompt and any injected guidance. In
