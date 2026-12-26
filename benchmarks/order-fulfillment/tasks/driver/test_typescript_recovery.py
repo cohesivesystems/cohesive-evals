@@ -31,6 +31,20 @@ class RecoveryTests(unittest.TestCase):
                 recovery.verify_completion(client, "db", {}, None, dict(point="before-admission-commit"))
             client.post.assert_called_once_with({})
 
+    def test_repeated_admission_requires_fresh_marker(self):
+        """A previous worker's marker must not witness another admission on the same host."""
+        with patch.object(recovery, "exercise") as exercise, patch.object(
+                recovery, "serve") as serve, patch.object(recovery, "barrier") as barrier:
+            for _ in range(2):
+                recovery.scenario("host", "db", dict(point="after-admission-commit"))
+                callbacks = exercise.call_args.kwargs
+                callbacks["start"](True)
+                callbacks["observe"]()
+                marker = barrier.call_args.args[3]
+                self.assertIn("EVAL_CRASH_MARKER=" + marker, serve.call_args.kwargs["runtime"].program)
+            first, second = barrier.call_args_list
+            self.assertNotEqual(first.args[3], second.args[3])
+
     def test_marker_without_debit(self):
         """A submitted marker cannot stand in for a committed stock debit."""
         state = dict(status="Submitted", available=5, rows=[])
