@@ -147,6 +147,8 @@ def treatment(manifest):
 
 def admit(manifest, expected, packet, delivery):
     """Check actual launch observations against the externally retained registration digest."""
+    if type(delivery.get("version")) is not int or delivery["version"] != 1:
+        raise ValueError("Unknown delivery version")
     if fingerprint(manifest) != digest(expected):
         raise ValueError("Changed registration")
     plan = manifest["plan"]
@@ -204,6 +206,8 @@ def usage_report(limits, updates):
 
 def effort(plan, receipt):
     """Reconcile provider counters, build attempts, elapsed time and terminal limit separately."""
+    if type(receipt.get("version")) is not int or receipt["version"] != 1:
+        raise ValueError("Unknown effort receipt version")
     usage = usage_report(plan["limits"], receipt["usage"])
     elapsed = natural(receipt["elapsedMs"], "elapsed time")
     builds = receipt["builds"]

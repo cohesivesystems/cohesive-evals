@@ -39,6 +39,7 @@ def example(root):
                       ("panel", "controller", "task", "verifier", "graph", "roles", "fixture",
                        "image", "sdk", "parent")})
     delivery = {key: deepcopy(plan[key]) for key in ("model", "access", "layout", "limits", "pins")}
+    delivery["version"] = 1
     from cohesive_evals.evidence import sha
     delivery["opening"] = {name: sha(root / name) for name in ("TASK.md", "AGENTS.md")}
     return plan, delivery
@@ -54,7 +55,7 @@ def receipt():
     """Simulate a failed compile followed by a clean build and two provider notifications."""
     first = usage(510, 100, 100)
     last = usage(750, 240, 120)
-    return dict(usage=[dict(total=first, last=first), dict(total=usage(1260, 340, 220), last=last)],
+    return dict(version=1, usage=[dict(total=first, last=first), dict(total=usage(1260, 340, 220), last=last)],
                 elapsedMs=3000, costMicrosUSD=30, toolCalls=4, stop="completed",
                 builds=[dict(mode="compile", success=ok, diagnostics="full", atMs=i * 1000,
                              visibleSha256=fingerprint(ok)) for i, ok in enumerate([False, True], 1)])
@@ -149,6 +150,14 @@ class AdmissionTests(unittest.TestCase):
         (self.root / "ref").hardlink_to(self.root / "Guide.md")
         with self.assertRaisesRegex(ValueError, "link"):
             admit(self.manifest, self.pin, self.root, self.delivery)
+
+    def test_receipts_carry_their_own_version(self):
+        """In-process checks enforce the same document versions as the command line."""
+        for value in (None, 2, True):
+            with self.assertRaisesRegex(ValueError, "version"):
+                admit(self.manifest, self.pin, self.root, dict(self.delivery, version=value))
+            with self.assertRaisesRegex(ValueError, "version"):
+                effort(self.plan, dict(receipt(), version=value))
 
     def test_actual_usage_and_normalized_effort(self):
         """Opening normalization is applied once, with provider totals unchanged."""
