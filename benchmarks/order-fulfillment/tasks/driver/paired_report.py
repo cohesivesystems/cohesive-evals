@@ -2,12 +2,16 @@
 import argparse
 import json
 from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
 
 import concurrency_audit
+from matched_durability import DURABLE, PILOT, ROOT
 import matched_report
 import native_history
 from paired_durability import ARCHIVE, FROZEN, REPORTS, SPEC, oracle
 from cohesive_evals.evidence import read_json, sha
+from cohesive_evals.snapshots import apply_delta
 
 
 def verify_source(arm, source):
@@ -48,12 +52,23 @@ def inventory(report):
     return winners
 
 
+def measured_recovery(source, archive):
+    """Reconstruct the measured crash marker on a copy, rejecting drift at either end."""
+    with TemporaryDirectory() as directory:
+        folder = Path(directory)
+        shutil.copyfile(source, folder / "recovery.py")
+        apply_delta(folder, archive / "recovery.patch", archive / "recovery.json")
+        return sha(folder / "recovery.py")
+
+
 def measured_oracle():
-    """Recover the three inputs changed since the paired run, keeping other provenance checks live."""
+    """Reconstruct only the changed verifier inputs for the retained #349 comparison."""
     expected = oracle()
-    archive = Path(__file__).resolve().parents[2] / "durability/lean-rust-paired/verifier"
+    archive = DURABLE / "lean-rust-paired/verifier"
     for name in ("tasks/driver/native_history.py", "tasks/driver/author_database.py", "durability/verify.py"):
         expected[name] = sha(archive / (Path(name).name + ".txt"))
+    source = PILOT / "recovery.py"
+    expected[str(source.relative_to(ROOT))] = measured_recovery(source, archive)
     return expected
 
 

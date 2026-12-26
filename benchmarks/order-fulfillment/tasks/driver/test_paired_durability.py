@@ -4,7 +4,7 @@ import shutil
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from cohesive_evals.evidence import dump, read_json
+from cohesive_evals.evidence import dump, read_json, sha
 import lean_durability as lean
 import paired_report
 from matched_durability import DURABLE
@@ -37,6 +37,32 @@ class PairedTests(TestCase):
             dump(folder / "run.json", run)
             with self.assertRaisesRegex(ValueError, "Stale"):
                 paired_report.score(folder, "lean-rust")
+
+    def test_recovery_marker_provenance(self):
+        """An archived report must use the measured marker, while live runs use isolated markers."""
+        name = "durability/typescript/recovery.py"
+        source = DURABLE / "typescript/recovery.py"
+        live = paired_report.oracle()
+        measured = paired_report.measured_oracle()
+        self.assertEqual(live[name], sha(source))
+        self.assertNotEqual(live[name], measured[name])
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "lean"
+            shutil.copytree(REPORT / "lean-rust", folder)
+            run = read_json(folder / "run.json")
+            self.assertEqual(run["oracle"], measured)
+            run["oracle"][name] = live[name]
+            dump(folder / "run.json", run)
+            with self.assertRaisesRegex(ValueError, "Stale"):
+                paired_report.score(folder, "lean-rust", archived=True)
+
+    def test_recovery_delta_requires_exact_source(self):
+        """Even unrelated edits outside the reverse patch must invalidate its parent."""
+        with TemporaryDirectory() as tmp:
+            changed = Path(tmp) / "recovery.py"
+            changed.write_bytes((DURABLE / "typescript/recovery.py").read_bytes() + b"\n")
+            with self.assertRaisesRegex(ValueError, "Parent snapshot drift"):
+                paired_report.measured_recovery(changed, REPORT / "verifier")
 
     def test_observed_pair(self):
         """Compare the retained observations, allowing engine-specific IDs and activity lists."""
