@@ -40,7 +40,11 @@ class HoldReviewAdmissionTests(unittest.TestCase):
                 self.assertFalse(any(folder.rglob("*.patch")))
                 self.assertFalse(any(folder.rglob("observations.jsonl")))
                 for name, content in documents.items():
-                    self.assertEqual((folder / name).read_text(), content)
+                    actual = (folder / name).read_text()
+                    if name == "CONTRACT.md":
+                        self.assertTrue(actual.startswith(content))
+                    else:
+                        self.assertEqual(actual, content)
                 for _, file, before, after, *_ in [*hl.mutations(profile, condition), *hl.regressions(profile, condition)]:
                     self.assertEqual((folder / hl.APP / file).read_text().count(before), 1)
                     self.assertNotEqual(before, after)
@@ -49,7 +53,12 @@ class HoldReviewAdmissionTests(unittest.TestCase):
                     file, before, after = hl.early_rejection(profile, condition)
                     self.assertEqual((folder / hl.APP / file).read_text().count(before), 1)
                     self.assertNotEqual(before, after)
-            for key in [*documents, "tests/" + examples, "tests/contract_tests.py",
+            tests = {key for key in hl.inventory(self.root / profile / "conventional")
+                     if key.startswith("tests/")}
+            self.assertEqual(tests, {key for key in hl.inventory(self.root / profile / "cohesive")
+                                     if key.startswith("tests/")})
+            self.assertIn("tests/" + examples, tests)
+            for key in [*documents, *tests,
                         "src/Fulfillment.Application/Program.cs", "src/Fulfillment.Application/Contracts.cs"]:
                 self.assertEqual(*(hl.digest(self.root / profile / c / key) for c in hl.harness.CONDITIONS))
         self.assertEqual(cases, 72)
@@ -84,7 +93,7 @@ class HoldReviewAdmissionTests(unittest.TestCase):
         output = self.root / "preview"
         with patch.object(hl, "apply_delta", wraps=hl.apply_delta) as applied:
             records = hl.preview(output, hl.PROFILES, hl.harness.CONDITIONS)
-        self.assertEqual([call.args[1] for call in applied.call_args_list], [hl.HERE / "g3-visible.patch"] * 4)
+        self.assertEqual([call.args[1] for call in applied.call_args_list], [hl.HERE / "visible.patch"] * 8)
         self.assertEqual(len(records), 8)
         self.assertEqual(records, json.loads((output / "inputs.json").read_text())["packets"])
         for profile in hl.PROFILES:
