@@ -80,6 +80,26 @@ class CheckTimingTests(unittest.TestCase):
         self.assertEqual(result[0]["exitCode"], 7)
         self.assertIsNone(timing.correlate([sample], [enclosing, enclosing])[0]["commandIndex"])
 
+    def test_late_command_start(self):
+        """Keep the real process duration when the controller clock starts part way through a check."""
+        sample = dict(startedAtMs=100, completedAtMs=830, durationMs=730, exitCode=6)
+        outer = dict(startedAtMs=254, completedAtMs=837, exitCode=0)
+        for command in ("./check", "sh /work/check", "edit && MODE=1 ./check 2>/dev/null",
+                        "/bin/bash -lc 'cat script\n./check || true'"):
+            with self.subTest(command=command):
+                row, = timing.correlate([sample], [dict(outer, command=command)])
+                self.assertIsNone(row["commandIndex"])
+                self.assertEqual(row["exitCommandIndex"], 1)
+                self.assertEqual((row["durationMs"], row["exitCode"]), (730, 6))
+        for command in ("cat ./check", "echo ./check", "./checker", "tail /tmp/check", None):
+            row, = timing.correlate([sample], [dict(outer, command=command)])
+            self.assertIsNone(row["exitCommandIndex"])
+        launch = dict(outer, command="./check")
+        for commands in ([launch, outer], [dict(launch, completedAtMs=829)], [dict(launch, startedAtMs=831)]):
+            row, = timing.correlate([sample], commands)
+            self.assertIsNone(row["exitCommandIndex"])
+        self.assertEqual(timing.correlate([], [launch]), [])
+
     def test_invalid_evidence(self):
         """Malformed, oversized, reordered, duplicate and clock-skewed records must fail closed."""
         start = b"start 1 1700000000000 12.00 -\n"

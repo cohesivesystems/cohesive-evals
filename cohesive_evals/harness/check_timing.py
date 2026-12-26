@@ -5,6 +5,7 @@ describe author activity only. Always grade a sealed copy independently.
 """
 from pathlib import Path
 import re
+import shlex
 import subprocess
 
 LIMIT = 64 * 1024
@@ -96,23 +97,53 @@ def parse(raw):
     return sorted(samples, key=lambda entry: entry["startedAtMs"])
 
 
+def check_launcher(command):
+    """Recognize a literal check in command position as corroboration for an observed exit."""
+    if not isinstance(command, str) or "/check" not in command:
+        return False
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    if len(words) == 3 and words[1] in ("-c", "-lc"):
+        command = words[2]
+    # This is deliberately a narrow signal, never evidence that a process ran.
+    # Accept simple env assignments, shell interpreters and command separators.
+    return bool(re.search(
+        r"(?:^|[\n;&|(])[ \t]*(?:[a-zA-Z_]\w*=[^\s;&|]+[ \t]+)*"
+        r"(?:(?:sh|bash)[ \t]+)?(?:\./|/work/)check(?=$|[\s;&|)<>])", command
+    ))
+
+
 def correlate(samples, commands):
     """Find a unique enclosing command for each complete invocation, using only observed clocks.
 
     Inputs are parsed samples and completed commandExecution items, in controller order.
-    Indices are one-based. An overlapping or missing command leaves the index unset.
+    Indices are one-based. Keep strict containment and exit-only attribution distinct.
+    Missing or ambiguous evidence cannot supply an exit-only association.
     """
     intervals = []
+    launchers = set()
     for index, item in enumerate(commands, start=1):
         start = item.get("startedAtMs")
         end = item.get("completedAtMs")
         if type(start) is int and type(end) is int and start <= end:
             intervals.append((index, start, end))
+            if check_launcher(item.get("command")):
+                launchers.add(index)
     result = []
     for sample in samples:
         first = sample["startedAtMs"]
         last = sample["completedAtMs"]
         matches = [index for index, start, end in intervals
                    if last is not None and start <= first <= last <= end]
-        result.append(dict(sample, commandIndex=matches[0] if len(matches) == 1 else None))
+        # The controller can announce a command after the child has started.
+        # Never widen an interval or fill in a missing exit from the outer shell.
+        exit_match = None
+        if not matches and last is not None and first < last:
+            active = [index for index, start, end in intervals if start <= last <= end]
+            if len(active) == 1 and active[0] in launchers:
+                exit_match = active[0]
+        result.append(dict(sample, commandIndex=matches[0] if len(matches) == 1 else None,
+                           exitCommandIndex=exit_match))
     return result

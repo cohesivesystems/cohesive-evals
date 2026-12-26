@@ -101,6 +101,13 @@ class SessionServicesTests(unittest.TestCase):
         with patch.object(driver.check_timing, "collect", return_value=data):
             row, = driver.check_windows("host", trace)["invocations"]
             self.assertEqual((row["exitCode"], row["durationMs"], row["commandIndex"]), (17, 110, 1))
+        command.update(command="./check || true", startedAtMs=1700000000070)
+        trace.write_text(json.dumps(dict(method="item/completed", params=dict(item=command))) + "\n")
+        with patch.object(driver.check_timing, "collect", return_value=data):
+            row, = driver.check_windows("host", trace)["invocations"]
+            self.assertIsNone(row["commandIndex"])
+            self.assertEqual(row["exitCommandIndex"], 1)
+            self.assertNotIn("command", row)
         with patch.object(driver.check_timing, "collect", return_value=b"invalid"):
             self.assertEqual(driver.check_windows("host", trace)["kind"], "unavailable")
 

@@ -45,6 +45,12 @@ Reading the script or skipping it records no invocation. A missing exit leaves i
 duration and status unset. Missing or ambiguous command attribution leaves the index
 unset. Malformed evidence produces an unavailable diagnostic.
 
+Some controllers announce a command after the check process has already started.
+In this case `commandIndex` stays unset. A separate `exitCommandIndex` records a
+possible link only if exactly one command is active at the measured exit and
+contains a recognizable check invocation. No timestamps are shifted. Report
+strict and exit-only links separately and preregister which ones a study uses.
+
 These are participant-visible activity measurements. Treat a command's token count
 as a snapshot of usage reported by that point. Never infer a suite's token cost from
 it or use timing records as grading evidence. Replay the sealed check with fresh

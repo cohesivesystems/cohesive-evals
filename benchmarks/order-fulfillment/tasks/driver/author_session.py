@@ -68,7 +68,7 @@ def check_windows(container, trace):
                 if event.get("method") == "item/completed":
                     item = event["params"]["item"]
                     if item["type"] == "commandExecution":
-                        commands.append({key: item.get(key) for key in ("startedAtMs", "completedAtMs")})
+                        commands.append({key: item.get(key) for key in ("startedAtMs", "completedAtMs", "command")})
         return dict(kind="observed", invocations=check_timing.correlate(samples, commands))
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
         # A missing diagnostic cannot replace the actual model stop or its sealed source.
