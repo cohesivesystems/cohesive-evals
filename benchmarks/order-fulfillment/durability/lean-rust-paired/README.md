@@ -107,4 +107,9 @@ PYTHONPATH=. python3.13 -B benchmarks/order-fulfillment/tasks/driver/paired_repo
   benchmarks/order-fulfillment/durability/lean-rust-paired
 ```
 
-The archived check uses the measured history, database and durability verifier sources from `e654e9e91` in [verifier](verifier/). New runs use the live sources by default. The result manifests are unchanged.
+The archived check uses the measured history, database and durability verifier sources
+from `e654e9e91` in [verifier](verifier/). It reconstructs the original recovery
+marker on a temporary copy with a [reverse patch](verifier/recovery.patch) and
+checks the source hashes before and after applying it. New runs use the live
+verifier with a unique marker for each recovery attempt. Both result manifests
+remain unchanged.

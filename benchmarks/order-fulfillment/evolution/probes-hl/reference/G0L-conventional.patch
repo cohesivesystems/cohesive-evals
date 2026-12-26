@@ -1,0 +1,136 @@
+diff --git a/src/Fulfillment.Application/Contracts.cs b/src/Fulfillment.Application/Contracts.cs
+index 858fecf..c863e3f 100644
+--- a/src/Fulfillment.Application/Contracts.cs
++++ b/src/Fulfillment.Application/Contracts.cs
+@@ -1,9 +1,12 @@
+ namespace Fulfillment.Application;
+ 
+-public sealed record OrderSummary(string Id, string Status);
++[System.Text.Json.Serialization.JsonUnmappedMemberHandlingAttribute(
++    System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
++public sealed record Review(string Id, [property: System.Text.Json.Serialization.JsonRequired] bool Marked);
++public sealed record OrderSummary(string Id, string Status, bool ReviewMarked = false);
+ public sealed record OrderCreated(string Id);
+ public sealed record ReservationView(string Id, string Sku, int Quantity, int AvailableStock);
+-public sealed record OrderDetailsView(string Id, string Status, IReadOnlyList<ReservationView> Reservations);
++public sealed record OrderDetailsView(string Id, string Status, IReadOnlyList<ReservationView> Reservations, bool ReviewMarked = false);
+ public sealed record AvailabilityView(string ReservationId, string Sku, int Quantity, int AvailableStock);
+ public sealed record InventoryView(string Sku, int Available);
+ public sealed record FulfillmentRequest(string RequestId, string OrderId, string Sku, int Quantity);
+@@ -20,6 +23,7 @@ public interface IFulfillmentBackend
+     Task<InventoryView?> GetInventory(string sku);
+     Task<OrderDetailsView?> GetDetails(string id);
+     Task<Completion> Fulfill(string operationId, FulfillmentRequest request);
++    Task<Review?> SetReview(string id, bool marked);
+     void MapSubmit(WebApplication app);
+ }
+ 
+@@ -28,9 +32,13 @@ public sealed record SeedInventory(string Sku, int Available);
+ public sealed record SeedReservation(string Id, string OrderId, string Sku, int Quantity);
+ public sealed record SeedData(SeedOrder[] Orders, SeedInventory[] Inventory, SeedReservation[] Reservations)
+ {
++    public Review[] Reviews { get; init; } = [];
+     public void Validate()
+     {
+-        if (Orders is null || Inventory is null || Reservations is null
++        if (Orders is null || Reviews is null
++            || Reviews.Any(r => r is null || string.IsNullOrWhiteSpace(r.Id))
++            || Reviews.Select(x => x.Id).Distinct().Count() != Reviews.Length
++            || Reviews.Any(r => !Orders.Any(o => o.Id == r.Id)) || Inventory is null || Reservations is null
+             || Orders.Any(x => string.IsNullOrWhiteSpace(x.Id) || x.Status is not ("Draft" or "Submitted"))
+             || Inventory.Any(x => string.IsNullOrWhiteSpace(x.Sku) || x.Available < 0)
+             || Reservations.Any(x => string.IsNullOrWhiteSpace(x.Id) || string.IsNullOrWhiteSpace(x.OrderId) || string.IsNullOrWhiteSpace(x.Sku) || x.Quantity <= 0))
+diff --git a/src/Fulfillment.Application/FulfillmentBackend.cs b/src/Fulfillment.Application/FulfillmentBackend.cs
+index 4b50932..16938b6 100644
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -7,14 +7,16 @@ public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillment
+     public Task Seed(SeedData data) => Seeding.Write(database, data);
+     public Task Initialize() => store.Initialize();
+     public Task<OrderCreated> CreateOrder() => store.Create();
+-    public async Task<OrderSummary?> GetOrder(string id) => await store.Order(id) is { } order ? new(order.Id, order.Status.ToString()) : null;
++    public async Task<OrderSummary?> GetOrder(string id) => await store.Order(id) is { } order ? new(order.Id, order.Status.ToString(), await store.Marked(id)) : null;
+     public async Task<InventoryView?> GetInventory(string sku) => await store.Inventory(sku) is { } item ? new(item.Sku, item.Available) : null;
+-    public Task<OrderDetailsView?> GetDetails(string id) => store.Details(id);
++    public Task<Review?> SetReview(string id, bool marked) => store.SetReview(id, marked);
++    public async Task<OrderDetailsView?> GetDetails(string id) =>
++        await store.Details(id) is { } details ? details with { ReviewMarked = await store.Marked(id) } : null;
+     public void MapSubmit(WebApplication app) => app.MapPost("/orders/{id}/submit", async (string id) =>
+         await store.Submit(id) switch
+         {
+             null => Results.NotFound(),
+-            SubmissionOutcome.Submitted => Results.Ok(new OrderSummary(id, "Submitted")),
++            SubmissionOutcome.Submitted => Results.Ok(new OrderSummary(id, "Submitted", await store.Marked(id))),
+             SubmissionOutcome.NotDraft => Results.Conflict(new ErrorResponse("OrderNotDraft")),
+             _ => throw new InvalidOperationException("Unknown submission outcome.")
+         });
+diff --git a/src/Fulfillment.Application/OrderStore.cs b/src/Fulfillment.Application/OrderStore.cs
+index 092942b..d032ec0 100644
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -9,6 +9,7 @@ public sealed class OrderStore(NpgsqlDataSource database)
+     {
+         await using var command = database.CreateCommand("""
+             CREATE TABLE IF NOT EXISTS orders(id text COLLATE "C" PRIMARY KEY, status text NOT NULL CHECK(status IN ('Draft','Submitted')));
++            CREATE TABLE IF NOT EXISTS reviews(order_id text COLLATE "C" PRIMARY KEY REFERENCES orders(id), marked boolean NOT NULL);
+             CREATE TABLE IF NOT EXISTS inventory(sku text COLLATE "C" PRIMARY KEY, available integer NOT NULL CHECK(available >= 0));
+             CREATE TABLE IF NOT EXISTS reservations(id text COLLATE "C" PRIMARY KEY, order_id text COLLATE "C" NOT NULL REFERENCES orders(id),
+                 sku text COLLATE "C" NOT NULL REFERENCES inventory(sku), quantity integer NOT NULL CHECK(quantity > 0));
+@@ -16,6 +17,24 @@ public sealed class OrderStore(NpgsqlDataSource database)
+             """);
+         await command.ExecuteNonQueryAsync();
+     }
++    public async Task<bool> Marked(string id)
++    {
++        await using var command = database.CreateCommand("SELECT marked FROM reviews WHERE order_id=$1");
++        command.Parameters.AddWithValue(id);
++        return await command.ExecuteScalarAsync() is true;
++    }
++
++    public async Task<Review?> SetReview(string id, bool marked)
++    {
++        await using var command = database.CreateCommand("""
++            INSERT INTO reviews(order_id, marked) SELECT id, $2 FROM orders WHERE id=$1
++            ON CONFLICT(order_id) DO UPDATE SET marked=excluded.marked
++            """);
++        command.Parameters.AddWithValue(id);
++        command.Parameters.AddWithValue(marked);
++        return await command.ExecuteNonQueryAsync() == 1 ? new(id, marked) : null;
++    }
++
+     public async Task<OrderCreated> Create()
+     {
+         var id = Guid.NewGuid().ToString("D");
+diff --git a/src/Fulfillment.Application/Program.cs b/src/Fulfillment.Application/Program.cs
+index ce221e9..43e7168 100644
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -37,6 +37,10 @@ app.MapPost("/orders", async (IFulfillmentBackend backend) =>
+     var created = await backend.CreateOrder();
+     return Results.Created($"/orders/{created.Id}", created);
+ });
++app.MapPost("/orders/{id}/mark-reviewed", async (string id, IFulfillmentBackend backend) =>
++    await backend.SetReview(id, true) is { } result ? Results.Ok(result) : Results.NotFound());
++app.MapPost("/orders/{id}/clear-review", async (string id, IFulfillmentBackend backend) =>
++    await backend.SetReview(id, false) is { } result ? Results.Ok(result) : Results.NotFound());
+ app.MapGet("/orders/{id}", async (string id, IFulfillmentBackend backend) =>
+     await backend.GetOrder(id) is { } order ? Results.Ok(order) : Results.NotFound());
+ app.MapGet("/inventory/{sku}", async (string sku, IFulfillmentBackend backend) =>
+diff --git a/src/Fulfillment.Application/Seeding.cs b/src/Fulfillment.Application/Seeding.cs
+index 7db10af..f7bdfdd 100644
+--- a/src/Fulfillment.Application/Seeding.cs
++++ b/src/Fulfillment.Application/Seeding.cs
+@@ -23,6 +23,13 @@ public static class Seeding
+             command.Parameters.AddWithValue(reservation.Id); command.Parameters.AddWithValue(reservation.OrderId);
+             command.Parameters.AddWithValue(reservation.Sku); command.Parameters.AddWithValue(reservation.Quantity); await command.ExecuteNonQueryAsync();
+         }
++        foreach (var review in data.Reviews)
++        {
++            await using var command = new NpgsqlCommand("INSERT INTO reviews(order_id,marked) VALUES($1,$2)", connection, transaction);
++            command.Parameters.AddWithValue(review.Id);
++            command.Parameters.AddWithValue(review.Marked);
++            await command.ExecuteNonQueryAsync();
++        }
+         await transaction.CommitAsync();
+     }
+ }

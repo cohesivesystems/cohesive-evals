@@ -1,0 +1,22 @@
+diff --git a/recovery.py b/recovery.py
+index 7e937cd23..81a285bec 100644
+--- a/recovery.py
++++ b/recovery.py
+@@ -2,7 +2,6 @@
+ from concurrent.futures import ThreadPoolExecutor
+ from dataclasses import replace
+ import json
+-import secrets
+ from pathlib import Path
+ import subprocess
+ import sys
+@@ -166,8 +165,7 @@ def check_completion(client, request, original, record, *, read, poll, facts, or
+ def scenario(host, db, record, *, base=NODE, instrumented=None):
+     """Recover a single intent, retrying only a dropped admission, then test another restart."""
+     point = record["point"]
+-    # Timing replays share the host filesystem across fresh schedulers and databases.
+-    marker = f"/tmp/marker-{point}-{secrets.token_hex(12)}"
++    marker = "/tmp/marker-" + point
+     client = Client(host)
+     request = intent("a", 3)
+     hook = "FAIL" if point == "terminal-failure" else "CRASH"

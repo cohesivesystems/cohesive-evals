@@ -2,6 +2,9 @@
 
 The [evaluation plan](EVALUATION-PLAN.md) describes how to sample tasks, measure invariant preservation and test proposed SDK improvements.
 
+The [reset panel](RESET-PANEL.md) records the existing development tasks, offline
+qualification checks and the conditions required before a fresh comparison.
+
 | Family | Question | Start here |
 |---|---|---|
 | [Load Lifecycle](load-lifecycle/README.md) | Can a change preserve reservations, quantities and search results across loads? | [First obligations](load-lifecycle/obligations.md) |

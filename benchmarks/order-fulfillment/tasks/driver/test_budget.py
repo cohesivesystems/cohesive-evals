@@ -50,6 +50,19 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, "consecutive"):
                 Meter(GROWTH).update(usage(300, 0, 2), last)
 
+    def test_empty_initialization(self):
+        """Only an actual request can establish context for the first positive-growth charge."""
+        zero = usage(0, 0, 0)
+        first = usage(19_800, 2_000, 100)
+        meter = Meter(GROWTH)
+        self.assertFalse(meter.update(zero))
+        self.assertFalse(meter.update(zero, zero))
+        self.assertIsNone(meter.usage)
+        with self.assertRaisesRegex(ValueError, "consecutive"):
+            meter.update(zero, first)
+        self.assertFalse(meter.update(first, first))
+        self.assertEqual(meter.summary(), dict(charged=100, updates=1, firstCrossing=None, overrun=0))
+
     def test_alternative_thresholds(self):
         """Threshold changes and renamed policies retain their step and first crossing."""
         growth = Meter(replace(GROWTH, name="trial", limit=40))
