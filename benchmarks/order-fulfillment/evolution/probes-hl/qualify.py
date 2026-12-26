@@ -93,6 +93,38 @@ def participant_files(source, profile, condition):
     return files
 
 
+def public_documents(profile):
+    """Clarify the active summaries and publish both public test commands in the packet."""
+    docs = BUILD.contracts.documents(profile[:2], profile[2])
+    review = profile.endswith("L")
+    if review:
+        operations = "submit and cancel" if profile == "G3L" else "submit"
+        docs["CONTRACT.md"] += (
+            f"\nSuccessful {operations} responses return the current order summary "
+            "with exactly `{id,status,reviewMarked}`. This includes repeated successes. "
+            "Order creation still returns only `{id}`.\n"
+        )
+    example = "review_examples" if review else "hold_examples"
+    docs["CONTRACT.md"] += f"""
+## Visible HTTP checks
+
+Use a fresh database and host for each pair of commands. Follow the setup
+and launch instructions in README.md with the selected seed. Run the URL
+command after starting the host. Use Python without optimization.
+
+| Stage | Generate setup input | Exercise the running host |
+|---|---|---|
+| Before editing | `python3 tests/contract_tests.py --inherited --seed` | `python3 tests/contract_tests.py --inherited http://127.0.0.1:5080` |
+| After editing, full suite | `python3 tests/contract_tests.py --seed` | `python3 tests/contract_tests.py http://127.0.0.1:5080` |
+| New examples alone | `python3 tests/{example}.py --seed` | `python3 tests/{example}.py http://127.0.0.1:5080` |
+
+Redirect the setup command to `/tmp/fulfillment-seed.json`. The full suite
+includes the new examples and checks inherited behavior against the current
+response shapes and byte limits. The two suite modes use different seeds.
+"""
+    return docs
+
+
 def stage_parent(parent, folder, profile, condition):
     """Stage a clean public application plus exactly one probe before any solution is applied."""
     source = parent / condition
@@ -104,14 +136,14 @@ def stage_parent(parent, folder, profile, condition):
         shutil.copy2(source / name, target)
     if inventory(folder) != before:
         raise ValueError("Staging drift")
-    if profile.startswith("G3"):
-        # Earlier examples omitted later public fields. A clean G3 parent must
-        # already satisfy the visible inventory checks before either edit.
-        apply_delta(folder, HERE / "g3-visible.patch", HERE / "g3-visible.json")
-    for name, content in BUILD.contracts.documents(profile[:2], profile[2]).items():
+    apply_delta(folder, HERE / "visible.patch", HERE / "visible.json")
+    for name, content in public_documents(profile).items():
         (folder / name).write_text(content)
     examples = "review_examples.py" if profile.endswith("L") else "hold_examples.py"
-    shutil.copy2(HERE / examples, folder / "tests" / examples)
+    for name in ("visible_suite.py", examples):
+        shutil.copy2(HERE / name, folder / "tests" / name)
+    if profile == "G3L":
+        shutil.copy2(HERE / "e2_interaction.py", folder / "tests/e2_interaction.py")
     return BUILD.build_tools.reference_fingerprint(folder)
 
 
