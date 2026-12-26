@@ -5,7 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from ..harness.budget import CALIBRATION, GROWTH, Meter, uncached
-from .chain import digest, fingerprint, inventory, label
+from .inputs import digest, fingerprint, inventory, label
 
 
 GUIDANCE = {"guide", "instructions", "example", "skill", "tool-catalog"}

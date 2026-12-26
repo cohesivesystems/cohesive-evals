@@ -144,14 +144,19 @@ class ReviewStorageTests(unittest.TestCase):
     def test_matrix_enumeration(self):
         """Add exactly four L positives to the fault suite and keep seed diagnosis opt-in."""
         for mode in ("--faults", "--review-seeds-only"):
-            output = self.root / mode
+            output = self.root.resolve() / mode
             output.mkdir()
             db = Mock(image_id="test")
             argv = ["qualify.py", mode, "--output", str(output)]
-            with patch.object(hl.sys, "argv", argv), patch.object(hl, "materialize_parent"), \
+            with patch.object(hl.sys, "argv", argv), patch.object(hl, "materialize_parent") as materialize, \
                     patch.object(hl, "verification_run", return_value=contextlib.nullcontext(db)), \
                     patch.object(hl, "candidate", return_value=dict(passed=True)) as score:
                 hl.main()
+            self.assertEqual([call.args[1] for call in materialize.call_args_list], ["G0", "G3"])
+            for call in score.call_args_list:
+                parent, profile, condition = call.args[1:4]
+                self.assertEqual(parent, output / "parents" / profile[:2])
+                self.assertEqual(call.args[5].parent, output / profile / condition)
             option = "alternate" if mode == "--faults" else "seeds_only"
             cases = [call for call in score.call_args_list if call.kwargs.get(option)]
             self.assertCountEqual([call.args[2:4] for call in cases],

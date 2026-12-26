@@ -5,6 +5,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from cohesive_evals.campaign.inputs import inventory
 from cohesive_evals.evidence import dump, sha
 
 SDK = "0a50552db84a353109c9af1c74f34d54c97faafa"
@@ -20,19 +21,6 @@ MODULES = (
     "Shared/LocalInfra", "BenchmarkDeployment",
 )
 PUBLIC = Path(__file__).resolve().parents[2] / "order-fulfillment/conditions/cohesive"
-
-
-def inventory(folder):
-    """Hash relative paths and bytes, refusing symlinks and special files."""
-    if not folder.is_dir() or folder.is_symlink():
-        raise ValueError(f"Unexpected package directory {folder}")
-    result = {}
-    for path in sorted(folder.rglob("*")):
-        if path.is_symlink() or not (path.is_file() or path.is_dir()):
-            raise ValueError(f"Unexpected entry {path}")
-        if path.is_file():
-            result[path.relative_to(folder).as_posix()] = sha(path)
-    return result
 
 
 def stage(repo, private, solver, out):

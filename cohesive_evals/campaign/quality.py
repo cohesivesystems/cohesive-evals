@@ -7,7 +7,7 @@ from statistics import median
 from ..evolution import count
 from ..harness.budget import uncached
 from .admission import names, natural
-from .chain import fingerprint, inventory, label
+from .inputs import fingerprint, inventory, label
 
 
 def adherence(required, evidence):

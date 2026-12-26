@@ -30,7 +30,7 @@ inventories in [public-v1.json](public-v1.json) cover the exact prompt,
 source, contracts, commands, examples and dependency bytes. A change
 blocks preview until the revised inputs have been independently reviewed.
 For each packet the digest is SHA-256 of the canonical JSON map of
-relative paths to file digests, as implemented by `campaign.chain.fingerprint`.
+relative paths to file digests, as implemented by `campaign.inputs.fingerprint`.
 
 In each staged application, run the inherited public suite on its starter.
 After making the change, run the full suite on a fresh database. Generate
@@ -57,8 +57,10 @@ to rerun the alternate hold strategy. To rescore a **trusted** saved reference
 from a separate archive, point `--patches` at its directory. Use the same
 `G3H-cohesive.patch` and `G3H-cohesive.json` naming scheme with SHA-256 before
 and after values per file. Each replay applies the saved delta to an untouched
-parent, checks local packages, restores in locked mode, rebuilds without
+copy of its parent, checks local packages, restores in locked mode, rebuilds without
 incremental compilation, and fingerprints inputs and executables.
+The matrix materializes each requested age once under `parents/G0` or
+`parents/G3`. Only the separate per-case application copies receive edits.
 
 Only application C# files are admitted here. These are trusted local
 reference builds. The grader selects a known mapping for review data from
@@ -100,7 +102,10 @@ mutations, output trees and history out of participant workspaces.
   change the marker and retry both the original and a conflicting request.
   Confirm the original operation is still pending before releasing the lock.
   Then check completion, stored effects and retained replay. If the barrier
-  cannot be established, record a setup failure.
+  cannot be established, record a setup failure. Completed L reports set
+  `pendingReplay` even in focused runs. A failed lock release alone blocks
+  qualification. If an assertion already failed, the score keeps that
+  assertion and records the cleanup error in `diagnostics`.
 * The original HTTP and generated invariant suites run on separate identities.
   For L, validate Boolean false before hiding it from the older assertions.
   Check both details and availability independently. Twelve ASCII orders
@@ -110,7 +115,9 @@ mutations, output trees and history out of participant workspaces.
   facts for accepted responses. Distribute padding over many rows to stay
   within PostgreSQL's index key limit.
 * G3 also runs the inherited E1, E2 and E3 examples, traces and restart checks.
-  H-07 and L-07 include retention, with L-07 defined in the [protocol](../../protocol.md).
+  Inherited assertions before and after restart count against H-07 or
+  L-07 as defined in the [protocol](../../protocol.md). The score retains
+  the earlier obligation where available, otherwise it names the suite.
   The probes do not claim crash recovery, live migrations or concurrent safety.
 
 ## Reading results

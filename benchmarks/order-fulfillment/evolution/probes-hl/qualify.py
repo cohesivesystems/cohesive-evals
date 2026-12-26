@@ -13,7 +13,9 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parents[3]), str(HERE.parent)]
 import harness
 import review_storage
-from cohesive_evals.campaign.chain import fingerprint, inventory
+from cohesive_evals.campaign.barrier import table_barrier
+from cohesive_evals.campaign.inputs import fingerprint, inventory
+from cohesive_evals.evidence import dump
 from cohesive_evals.evolution import read
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture, wait
@@ -26,11 +28,6 @@ BUILD = harness.profile("e3")["build"]
 APP = Path("src/Fulfillment.Application")
 
 
-def write(path, data):
-    """Retain structured evidence outside the source and sealed application trees."""
-    path.write_text(json.dumps(data, indent=2) + "\n")
-
-
 def inputs(source, condition):
     """Allow only the repository's public test links, resolved to their known targets."""
     if source.is_symlink() or source != harness.CASE / "conditions" / condition:
@@ -41,17 +38,7 @@ def inputs(source, condition):
         "tests/cohesive_evals/errors.py": public / "errors.py",
         "tests/contract_tests.py": harness.CASE / "conditions/conventional/tests/contract_tests.py",
     }
-    files = {}
-    for item in source.rglob("*"):
-        name = item.relative_to(source).as_posix()
-        if item.is_symlink() and item.resolve() != links.get(name):
-            raise ValueError("Unexpected link in gold application")
-        if item.is_dir():
-            continue
-        if not item.is_file() or item.stat().st_nlink != 1:
-            raise ValueError("Unexpected linked or special input")
-        files[name] = digest(item)
-    return files
+    return inventory(source, allowed_links=links)
 
 
 def participant_files(source, profile, condition):
@@ -184,10 +171,10 @@ def observe(db, condition, aged, layout):
     return read_facts(db, condition, sql)
 
 
-def read_facts(db, condition, sql):
+def read_facts(db, condition, sql, *, timeout=120):
     """Decode the sole JSON result from a trusted read-only observer query."""
     return json.loads(capture("docker", "exec", db.container, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1",
-                              "-U", "postgres", "-d", condition, "-c", sql))
+                              "-U", "postgres", "-d", condition, "-c", sql, timeout=timeout))
 
 
 def retained_client(client, review):
@@ -199,6 +186,8 @@ def retained_client(client, review):
         def request(self, method, path, body=None, raw=None):
             """Require an actual Boolean false for every untouched order."""
             status, value = super().request(method, path, body, raw)
+            if status >= 500:
+                raise RuntimeError(f"Host error {status} at {path}")
             if (review and status == 200 and path.startswith("/orders/")
                     and isinstance(value, dict) and "status" in value):
                 if value.pop("reviewMarked", None) is not False:
@@ -210,33 +199,19 @@ def retained_client(client, review):
 
 @contextmanager
 def pending_barrier(db, condition):
-    """Block the isolated qualifier's stock write. Require a real waiter before changing the marker."""
+    """Block inventory writes until the caller witnesses the dispatch waiting on this lock."""
     table = {"cohesive": "cohesive_inventory", "conventional": "inventory"}[condition]
-    command = ["docker", "exec", "-i", db.container, "psql", "-U", "postgres", "-d", condition,
-               "-XqAt", "-v", "ON_ERROR_STOP=1"]
-    # SHARE allows normal reads by the marker endpoints. The only application
-    # writer at this point is the fresh dispatch to the isolated retry SKU.
-    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as holder:
-        try:
-            holder.stdin.write("BEGIN; SET LOCAL lock_timeout='5s'; "
-                               "SET LOCAL idle_in_transaction_session_timeout='20s'; "
-                               f"LOCK TABLE public.{table} IN SHARE MODE; SELECT pg_backend_pid();\n")
-            holder.stdin.flush()
-            pid = int(holder.stdout.readline())
+    # SHARE still allows reads by the marker endpoints. The isolated retry SKU has a single writer.
+    with table_barrier(db.container, condition, f"LOCK TABLE public.{table} IN SHARE MODE") as (holder, pid):
+        query = f"""SELECT to_json(EXISTS (SELECT FROM pg_locks
+            WHERE relation='public.{table}'::regclass AND NOT granted
+              AND {pid} = ANY(pg_blocking_pids(pid))))"""
 
-            def confirm():
-                """A missing lock witness is an unqualified fixture, never a replay failure."""
-                query = f"""SELECT to_json(EXISTS (SELECT FROM pg_locks
-                    WHERE relation='public.{table}'::regclass AND NOT granted
-                      AND {pid} = ANY(pg_blocking_pids(pid))))"""
-                wait(holder, lambda: read_facts(db, condition, query), "pending stock writer", timeout=5)
+        def confirm():
+            """A missing lock witness is an unqualified fixture, never a replay failure."""
+            wait(holder, lambda: read_facts(db, condition, query, timeout=5), "pending stock writer", timeout=5)
 
-            yield confirm
-        finally:
-            # EOF rolls back the read-only barrier even when an assertion fails.
-            holder.stdin.close()
-            if holder.wait(timeout=8):
-                raise RuntimeError("Could not retain the pending fulfillment barrier")
+        yield confirm
 
 
 def setup_database(db, folder, condition):
@@ -302,18 +277,34 @@ def qualify_review_seeds(db, folder, profile, condition, output):
     for name, data, expected in review_seed_cases(profile.startswith("G3")):
         seed = output / f"{name}.json"
         log = output / f"{name}.log"
-        write(seed, data)
+        dump(seed, data)
         try:
             executable, env = setup_database(db, folder, condition)
             with log.open("w") as stream:
                 process = run_seed(folder, executable, env, seed, stream)
             actual = seed_outcome(process.returncode, log.read_text())
             cases[name] = dict(expected=expected, actual=actual, returncode=process.returncode)
-            write(output / "seed-results.json", cases)
+            dump(output / "seed-results.json", cases)
         finally:
             drop_database(db, condition)
     mismatches = [name for name, case in cases.items() if case["actual"] != case["expected"]]
     return dict(kind="seed-diagnostic", seeds=cases, passed=not mismatches, detail=", ".join(mismatches))
+
+
+@contextmanager
+def retention(profile, suite):
+    """Attribute inherited behavior to H/L-07 without reclassifying setup or transport errors."""
+    try:
+        yield
+    except Failure:
+        raise
+    except AssertionError as error:
+        # The baseline client signals its 20-second poll deadline with an assertion.
+        if error.args and isinstance(error.args[0], tuple) and error.args[0][:1] == ("poll timeout",):
+            raise TimeoutError(str(error)) from error
+        # Evolution checks name their own obligation. Older HTTP suites use bare assertions.
+        assertion = getattr(error, "obligation", suite)
+        raise Failure(profile[-1] + "-07", assertion, str(error), "retained") from error
 
 
 def exercise(db, folder, profile, condition, output, full):
@@ -341,7 +332,7 @@ def exercise(db, folder, profile, condition, output, full):
         for other in seeds:
             for key, rows in other.items():
                 seed[key].extend(rows)
-    write(output / "seed.json", seed)
+    dump(output / "seed.json", seed)
     executable, env = setup_database(db, folder, condition)
     retained = {}
     checkers = []
@@ -350,7 +341,7 @@ def exercise(db, folder, profile, condition, output, full):
         layout = None
         if review:
             layout = review_storage.resolve(condition, read_facts(db, condition, review_storage.CATALOG))
-            write(output / "review-layout.json", vars(layout))
+            dump(output / "review-layout.json", vars(layout))
         host, url = harness.start(executable, folder, env, log, "/orders/hl-sentinel")
         try:
             probe = Probe(original(url), aged, review, lambda: observe(db, condition, aged, layout), output)
@@ -362,20 +353,22 @@ def exercise(db, folder, profile, condition, output, full):
             else:
                 probe.hold()
             if full:
-                retained["examples"] = len(visible.exercise(original, url))
-                retained["http"] = len(base.exercise(url))
-                retained["invariants"] = invariants.exercise(base.Client, url,
-                    lambda s: invariants.observe(harness.run, db.container, condition, s), output)
+                with retention(profile, "examples"):
+                    retained["examples"] = len(visible.exercise(retained_client(original, False), url))
+                with retention(profile, "http"):
+                    retained["http"] = len(base.exercise(url))
+                with retention(profile, "invariants"):
+                    retained["invariants"] = invariants.exercise(base.Client, url,
+                        lambda s: invariants.observe(harness.run, db.container, condition, s), output)
             for p in profiles:
                 generation = p["name"]
                 client = harness.consumer_client(older, "e3", generation)
-                retained["visible-" + generation] = len(p["visible"].exercise(client, url))
+                with retention(profile, "visible-" + generation):
+                    retained["visible-" + generation] = len(p["visible"].exercise(client, url))
                 checker = p["checks"].Checks(client, url, lambda g=generation: harness.observe(
                     db.container, condition, g, "e3"), output)
-                try:
+                with retention(profile, generation):
                     checker.run()
-                except p["checks"].BehavioralFailure as error:
-                    raise Failure(profile[-1] + "-07", error.obligation, str(error), "retained") from error
                 checkers.append((generation, checker, client))
         finally:
             harness.stop(host)
@@ -385,7 +378,8 @@ def exercise(db, folder, profile, condition, output, full):
             probe.restart()
             for generation, checker, client in checkers:
                 checker.c = client(url)
-                checker.after_restart()
+                with retention(profile, generation + " restart"):
+                    checker.after_restart()
                 retained[generation] = len(checker.trace)
         finally:
             harness.stop(host)
@@ -393,7 +387,7 @@ def exercise(db, folder, profile, condition, output, full):
         raise ValueError("Missing probe witnesses")
     byte_cases = sum(case.endpoint is not None for case in bounds)
     report = dict(witnesses=sorted(probe.passed), inherited=retained, byteCases=byte_cases,
-                  rowCases=len(bounds) - byte_cases, pendingReplay=review and full, restart=True)
+                  rowCases=len(bounds) - byte_cases, pendingReplay=review, restart=True)
     if layout:
         report["reviewTable"] = layout.table
     return report
@@ -409,7 +403,7 @@ def apply_alternate_review(folder, condition, directory):
             raise ValueError(f"Alternate review layout anchor drift in {file}")
         target.write_text(source.replace(before, after))
         edits.append(dict(file=file, before=before, after=after))
-    write(directory / "alternate-review.json", edits)
+    dump(directory / "alternate-review.json", edits)
 
 
 def candidate(db, parent, profile, condition, patches, directory, fault=None, *,
@@ -437,7 +431,7 @@ def candidate(db, parent, profile, condition, patches, directory, fault=None, *,
             source = target.read_text()
             if source.count(before) != 1:
                 raise ValueError("Mutation anchor drift")
-            write(directory / "mutation.json", dict(file=file, before=before, after=after, code=code, assertion=label))
+            dump(directory / "mutation.json", dict(file=file, before=before, after=after, code=code, assertion=label))
             target.write_text(source.replace(before, after))
         result["source"] = BUILD.build_tools.reference_fingerprint(folder)
         stage = "build"
@@ -454,6 +448,8 @@ def candidate(db, parent, profile, condition, patches, directory, fault=None, *,
             except Failure as error:
                 result.update(kind="behavioral", obligation=error.obligation,
                               assertion=error.assertion, detail=str(error))
+                if notes := getattr(error, "__notes__", None):
+                    result["diagnostics"] = notes
                 result["passed"] = bool(fault and error.obligation == code and error.assertion == label)
             else:
                 if alternate and report["reviewTable"] != review_storage.ALTERNATE[condition].table:
@@ -467,6 +463,8 @@ def candidate(db, parent, profile, condition, patches, directory, fault=None, *,
         result.update(kind="unsupported", stage="physical mapping", detail=str(error), passed=False)
     except Exception as error:
         result.update(kind="unqualified", stage=stage, detail=repr(error), passed=False)
+        if notes := getattr(error, "__notes__", None):
+            result["diagnostics"] = notes
     # Stopping on one failure leaves the unvisited obligations unobserved.
     codes = [f"{profile[-1]}-{i:02}" for i in range(1, 8)]
     result["obligations"] = {
@@ -474,7 +472,7 @@ def candidate(db, parent, profile, condition, patches, directory, fault=None, *,
                "passed" if result["passed"] and result["kind"] == "reference" else "not-evaluated")
         for code in codes
     }
-    write(directory / "score.json", result)
+    dump(directory / "score.json", result)
     print(profile, condition, result["case"], "pass" if result["passed"] else result.get("detail", "failed")[:350], flush=True)
     return result
 
@@ -490,6 +488,17 @@ def materialize_parent(parent, age):
             shutil.copytree(harness.CASE / "conditions" / condition, parent / condition)
     else:
         raise ValueError("Unknown checkpoint")
+
+
+def profiled_parents(root, profiles):
+    """Yield profiles in request order, sharing one unedited source tree per age."""
+    parents = {}
+    for profile in profiles:
+        age = profile[:2]
+        if age not in parents:
+            parents[age] = root / age
+            materialize_parent(parents[age], age)
+        yield profile, parents[age]
 
 
 def prompt(probe):
@@ -512,10 +521,7 @@ def preview(output, profiles, conditions):
     output.mkdir(parents=True, exist_ok=False)
     records = {}
     with tempfile.TemporaryDirectory() as root:
-        for profile in profiles:
-            parent = Path(root) / profile[:2]
-            if not parent.exists():
-                materialize_parent(parent, profile[:2])
+        for profile, parent in profiled_parents(Path(root), profiles):
             for condition in conditions:
                 key = f"{profile}-{condition}"
                 packet = Path(root) / key
@@ -529,7 +535,7 @@ def preview(output, profiles, conditions):
             shutil.copytree(Path(root) / key, output / key)
             if inventory(output / key) != records[key]["files"]:
                 raise ValueError("Preview copy changed")
-    write(output / "inputs.json", dict(version=1, release="qualification-only", packets=records))
+    dump(output / "inputs.json", dict(version=1, release="qualification-only", packets=records))
     return records
 
 
@@ -567,11 +573,9 @@ def main():
         return
     records = []
     with verification_run(output, "probe-hl", Failure) as db:
-        for profile in args.profile or PROFILES:
-            parent = output / profile / "parent"
-            materialize_parent(parent, profile[:2])
+        for profile, parent in profiled_parents(output / "parents", args.profile or PROFILES):
             for condition in conditions:
-                directory = parent.parent / condition
+                directory = output / profile / condition
                 if args.review_seeds_only:
                     records.append(candidate(db, parent, profile, condition, args.patches,
                                              directory / "review-seeds", seeds_only=True))
@@ -591,7 +595,7 @@ def main():
                                                  directory / "alternate-review", alternate=True))
                     for fault in [*mutations(profile, condition), *regressions(profile, condition)]:
                         records.append(candidate(db, parent, profile, condition, args.patches, directory / fault[0], fault))
-        write(output / "matrix.json", dict(cases=records, image=db.image_id))
+        dump(output / "matrix.json", dict(cases=records, image=db.image_id))
         if not all(record["passed"] for record in records):
             raise SystemExit(1)
         db.report(records)

@@ -7,7 +7,8 @@ from pathlib import Path
 from ..evidence import sha
 from ..evolution import read
 from .admission import admit, effort, freeze, validate_registration
-from .chain import by_depth, fingerprint, summary
+from .chain import by_depth, summary
+from .inputs import fingerprint
 from .panel import check_attempt, check_release, compare, enroll, inspect_panel
 from .quality import outcomes
 
@@ -44,7 +45,8 @@ def registration(path):
     """Reject stale envelopes before using a registration in any scheduled comparison."""
     envelope = read(path)
     value = envelope["registration"]
-    if envelope["version"] != 1 or value["version"] != 1 or fingerprint(value) != envelope["sha256"]:
+    # read and validate_registration each require an integer version on their own document.
+    if fingerprint(value) != envelope["sha256"]:
         raise ValueError("Registration envelope changed")
     validate_registration(value)
     return value

@@ -6,7 +6,8 @@ import tempfile
 import unittest
 
 from cohesive_evals.campaign.admission import admit, effort, exposure, freeze, usage_report
-from cohesive_evals.campaign.chain import fingerprint
+from cohesive_evals.campaign.inputs import fingerprint, inventory
+from cohesive_evals.evidence import sha
 
 
 def example(root):
@@ -159,6 +160,26 @@ class AdmissionTests(unittest.TestCase):
         (self.root / "ref").hardlink_to(self.root / "Guide.md")
         with self.assertRaisesRegex(ValueError, "link"):
             admit(self.manifest, self.pin, self.root, self.delivery)
+
+    def test_public_links_are_specific_to_the_trusted_source(self):
+        """Only a named file with its exact public destination may be followed in a gold tree."""
+        folder = self.root / "trusted"
+        folder.mkdir()
+        source = self.root.resolve() / "Guide.md"
+        link = folder / "public.md"
+        link.symlink_to(source)
+        links = {link.name: source}
+        self.assertEqual(inventory(folder, allowed_links=links), {link.name: sha(source)})
+        with self.assertRaisesRegex(ValueError, "link"):
+            inventory(folder)
+        link.unlink()
+        link.symlink_to(self.root.resolve() / "TASK.md")
+        with self.assertRaisesRegex(ValueError, "link"):
+            inventory(folder, allowed_links=links)
+        link.unlink()
+        link.symlink_to(self.root.resolve())
+        with self.assertRaisesRegex(ValueError, "link"):
+            inventory(folder, allowed_links={link.name: self.root.resolve()})
 
     def test_runtime_inventories(self):
         """Drift at a mount or skill boundary invalidates unchanged staging and opening bytes."""

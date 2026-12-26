@@ -3,7 +3,7 @@ import json
 import time
 from dataclasses import dataclass
 
-from cohesive_evals.campaign.chain import fingerprint
+from cohesive_evals.campaign.inputs import fingerprint
 from cohesive_evals.oracles.queries import fulfillment
 
 

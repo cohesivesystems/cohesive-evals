@@ -14,7 +14,7 @@ from unittest.mock import patch
 from cohesive_evals.campaign.__main__ import main, registration, scorecard
 from cohesive_evals.campaign.admission import freeze, treatment
 from cohesive_evals.campaign.chain import PARTS, by_depth, checkpoint, dispatch, fingerprint
-from cohesive_evals.campaign.panel import check_attempt, compare, enroll, inspect_panel
+from cohesive_evals.campaign.panel import check_attempt, check_release, compare, enroll, inspect_panel
 from cohesive_evals.evidence import dump, sha
 from cohesive_evals.evolution import index_graph, read
 
@@ -68,6 +68,32 @@ class PanelTests(unittest.TestCase):
         request.write_text("revised")
         with self.assertRaisesRegex(ValueError, "Changed panel input"):
             inspect_panel(path, self.root)
+
+    def test_release_checks_one_panel_snapshot(self):
+        """Verify and bind the task to a single read, while still checking checkout drift."""
+        path, request = self.panel()
+        panel = read(path)
+        track = panel["tracks"]["loads"]
+        task = track["tasks"]["partial-delivery"]
+        pins = dict(panel=fingerprint(panel), graph=track["graphSha256"], roles=track["roles"],
+                    task=panel["inputs"][task])
+        manifest = dict(plan=dict(track="loads", stage="partial-delivery", pins=pins))
+        with patch("cohesive_evals.campaign.panel.read", wraps=read) as reader:
+            check_release(manifest, path, self.root)
+        self.assertEqual(sum(call.args[0] == path for call in reader.call_args_list), 1)
+        request.write_text("changed")
+        with self.assertRaisesRegex(ValueError, "Changed panel input"):
+            check_release(manifest, path, self.root)
+
+    def test_registration_versions_require_integers(self):
+        """Booleans and floats cannot substitute for the outer or embedded version."""
+        record = self.arms()[0]
+        target = self.root / "envelope.json"
+        for outer, inner in ((True, 1), (1.0, 1), (1, True), (1, 1.0)):
+            value = dict(record, version=inner)
+            dump(target, dict(version=outer, registration=value, sha256=fingerprint(value)))
+            with self.subTest(outer=outer, inner=inner), self.assertRaises(ValueError):
+                registration(target)
 
     def test_tampered_registration_envelope(self):
         """Enrollment never silently recomputes the purported preflight identity."""

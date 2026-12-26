@@ -67,7 +67,7 @@ class HoldReviewAdmissionTests(unittest.TestCase):
         """Fail on parent drift and non-application deltas before compilation."""
         with self.assertRaisesRegex(ValueError, "Parent snapshot drift"):
             hl.prepare(self.fresh, self.root / "wrong", "G3H", "conventional", hl.HERE / "reference")
-        hl.write(self.root / "G0L-conventional.json", {"../tests/contract_tests.py": {}})
+        hl.dump(self.root / "G0L-conventional.json", {"../tests/contract_tests.py": {}})
         with self.assertRaisesRegex(ValueError, "source patch"):
             hl.prepare(self.fresh, self.root / "unsafe", "G0L", "conventional", self.root)
 
@@ -176,7 +176,7 @@ class HoldReviewAdmissionTests(unittest.TestCase):
         extra = source / "packages/Cohesive.Unused.1.0.0.nupkg"
         extra.write_bytes(b"extra")
         extras["packages"].append(dict(file=extra.name, sha256=hl.digest(extra)))
-        hl.write(manifest, extras)
+        hl.dump(manifest, extras)
         with self.assertRaisesRegex(ValueError, "locked Cohesive"):
             hl.stage_parent(source.parent, self.root / "public", "G0L", "cohesive")
         manifest.write_bytes(original)
@@ -213,3 +213,19 @@ class HoldReviewAdmissionTests(unittest.TestCase):
         exercise.assert_not_called()
         self.assertEqual((result["kind"], result["stage"], result["passed"]), ("unqualified", "build", False))
         self.assertEqual(set(result["obligations"].values()), {"not-evaluated"})
+
+    def test_secondary_cleanup_diagnostic_is_retained(self):
+        """Save the actual mismatch and the failed teardown together in the candidate score."""
+        fault = next(case for case in hl.mutations("G0L", "conventional") if case[0] == "lost-pending")
+        mismatch = hl.Failure("L-06", "pending duplicate", 409, 202)
+        mismatch.add_note("Pending barrier cleanup failed")
+        folder = self.root / fault[0]
+        with contextlib.redirect_stdout(io.StringIO()), patch.object(hl, "drop_database"), \
+                patch.object(hl.BUILD.build_tools, "build_candidate"), \
+                patch.object(hl.BUILD.build_tools, "verify_build", return_value="test"), \
+                patch.object(hl, "exercise", side_effect=mismatch):
+            hl.candidate(None, self.fresh, "G0L", "conventional", hl.HERE / "reference", folder, fault)
+        record = json.loads((folder / "score.json").read_text())
+        self.assertEqual((record["kind"], record["obligation"], record["assertion"]),
+                         ("behavioral", "L-06", "pending duplicate"))
+        self.assertEqual(record["diagnostics"], mismatch.__notes__)

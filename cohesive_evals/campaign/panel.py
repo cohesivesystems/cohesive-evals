@@ -6,12 +6,35 @@ from ..evidence import sha
 from ..evolution import count, index_graph, read
 from ..harness.schedule import blocks
 from .admission import validate_registration
-from .chain import PATHS, digest, fingerprint, label, path_for
+from .inputs import digest, fingerprint, label
+
+
+PATHS = {
+    "warehouse": ("baseline", "partial-release", "remainder", "ranked", "historical", "search-cutover"),
+    "loads": ("baseline", "partial-delivery"),
+}
+
+
+def path_for(track, graph):
+    """Allow only the registered linear prefix, even if later tasks exist in the graph."""
+    if track not in PATHS:
+        raise ValueError("Unknown campaign track")
+    path = PATHS[track]
+    tasks = {task["id"]: task for task in graph["tasks"]}
+    for i, task in enumerate(path):
+        parent = None if i == 0 else path[i - 1]
+        if task not in tasks or tasks[task]["parent"] != parent:
+            raise ValueError(f"Unexpected parent for {task}")
+    return path
 
 
 def inspect_panel(path, repo):
     """Check a development panel against its own checkout without rewriting older records."""
-    panel = read(path)
+    return _inspect_panel(read(path), repo)
+
+
+def _inspect_panel(panel, repo):
+    """Validate the supplied snapshot and return its identity and active obligations."""
     if (type(panel["version"]) is not int or panel["version"] != 1
             or panel["release"] != "qualification-only" or panel["tracks"].keys() != PATHS.keys()):
         raise ValueError("Unexpected panel version, release or track list")
@@ -49,9 +72,9 @@ def inspect_panel(path, repo):
 def check_release(manifest, panel_path, repo):
     """Link the observed track and phase to the independently retained requirement and oracle graph."""
     panel = read(panel_path)
-    checked = inspect_panel(panel_path, repo)
+    checked = _inspect_panel(panel, repo)
     plan = manifest["plan"]
-    if plan["pins"]["panel"] != checked["panel"] or fingerprint(panel) != checked["panel"]:
+    if plan["pins"]["panel"] != checked["panel"]:
         raise ValueError("Unmatched development panel")
     track = panel["tracks"].get(plan["track"])
     if not track or plan["stage"] not in track["tasks"]:

@@ -6,18 +6,19 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import select
 import shutil
 import subprocess
 import sys
 import time
 
+from cohesive_evals.campaign.barrier import table_barrier
+from cohesive_evals.campaign.inputs import inventory
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.http_client import HttpClient
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.qualification import failure
 from cohesive_evals.runtime import host, wait
-from stage import IMAGE, PUBLIC, SDK, SOLVER, inventory
+from stage import IMAGE, PUBLIC, SDK, SOLVER
 
 SUITE = PUBLIC / "tests/contract_tests.py"
 # Run before application code in the same unprivileged, disconnected container.
@@ -139,23 +140,6 @@ def serve(db, runtime, artifact, database, seed=None):
         yield HttpClient(wait(process, address, "Rust HTTP host"))
 
 
-@contextmanager
-def blocked(db):
-    """Hold the entity table until an actual pending poll and duplicate are observed."""
-    command = ["docker", "exec", "-i", db.container, "psql", "-XqAt",
-               "-v", "ON_ERROR_STOP=1", "-U", "postgres"]
-    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as sql:
-        try:
-            sql.stdin.write("BEGIN; LOCK TABLE cohesive.entities IN ACCESS EXCLUSIVE MODE; SELECT 1;\n")
-            sql.stdin.flush()
-            if not select.select([sql.stdout], [], [], 10)[0] or sql.stdout.readline() != "1\n":
-                raise RuntimeError("Could not lock entity table")
-            yield
-        finally:
-            # Closing stdin also releases the lock if an assertion interrupts this probe.
-            sql.communicate("ROLLBACK;\n", timeout=10)
-
-
 def poll(client, path):
     """Return the first terminal observation or fail the bounded polling contract."""
     deadline = time.monotonic() + 20
@@ -172,7 +156,7 @@ REQUEST = dict(requestId="held", orderId="unrelated", sku="unrelated-sku", quant
 
 def pending(db, client):
     """Exercise idempotency and conflict before execution can touch storage."""
-    with blocked(db):
+    with table_barrier(db.container, "postgres", "LOCK TABLE cohesive.entities IN ACCESS EXCLUSIVE MODE"):
         status, receipt = client.request("POST", "/fulfillment", REQUEST)
         check("admission", status, 202)
         path = receipt["resultUrl"]
