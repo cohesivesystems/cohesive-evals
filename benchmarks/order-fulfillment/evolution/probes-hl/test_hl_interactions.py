@@ -1,11 +1,12 @@
 """Offline regression tests for the H/L decision witnesses and wire assertions."""
 import json
+from contextlib import nullcontext
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import Mock
 
-from qualify import Failure, Probe, fixture
+from qualify import Failure, Probe, fixture, retained_client
 from checks import read_cases
 
 
@@ -109,6 +110,48 @@ class InteractionTests(unittest.TestCase):
             else:
                 with self.assertRaises(Failure):
                     probe.replay(({}, receipt, result))
+
+    def test_inherited_conflict_metadata(self):
+        """Earlier suites compare the code only on conflicts and retain all other fields."""
+        class Client:
+            """Provide a controllable HTTP reply without depending on the hidden request helpers."""
+
+            def request(self, *args):
+                """Return the raw response chosen by the test."""
+                return self.response
+
+        for review in (True, False):
+            client = retained_client(Client, review)()
+            for status, body, expected in [
+                (409, {"code": "CannotSubmit", "message": "held"}, {"code": "CannotSubmit"}),
+                (409, {"detail": "held"}, {"detail": "held"}),
+                (200, {"code": "unexpected", "text": "x"}, {"code": "unexpected", "text": "x"}),
+            ]:
+                client.response = status, body
+                self.assertEqual(client.request("POST", "/orders/test/submit"), (status, expected))
+            client.response = 200, {"status": "Draft", "reviewMarked": 0}
+            if review:
+                with self.assertRaises(Failure):
+                    client.request("GET", "/orders/test")
+            else:
+                self.assertEqual(client.request("GET", "/orders/test")[1]["reviewMarked"], 0)
+
+    def test_pending_requires_a_witness_before_retry(self):
+        """An absent barrier cannot yield a passing or behavioral pending-replay observation."""
+        client = Mock()
+        receipt = dict(operationId="r", resultUrl="/fulfillment/results/r")
+        client.request.return_value = 202, receipt
+        probe = Probe(client, False, True, None, self.output)
+        blocked = Mock(side_effect=RuntimeError("no waiter"))
+        with self.assertRaisesRegex(RuntimeError, "no waiter"):
+            probe.pending_replay(nullcontext(blocked))
+        self.assertEqual(client.request.call_count, 1)
+        blocked.assert_called_once()
+        # A completed request observed after a valid barrier cannot satisfy this history either.
+        client.request.side_effect = [(202, receipt), (200, {})]
+        with self.assertRaisesRegex(Failure, "pending before mark"):
+            probe.pending_replay(nullcontext(Mock()))
+        self.assertNotIn("hl-retry", probe.marked)
 
     def test_read_limits(self):
         """Verify seed identities, exact ASCII bytes, row bounds and the two independent read decisions."""

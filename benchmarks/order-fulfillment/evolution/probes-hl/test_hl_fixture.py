@@ -61,7 +61,7 @@ class HoldReviewAdmissionTests(unittest.TestCase):
             for key in [*documents, *tests,
                         "src/Fulfillment.Application/Program.cs", "src/Fulfillment.Application/Contracts.cs"]:
                 self.assertEqual(*(hl.digest(self.root / profile / c / key) for c in hl.harness.CONDITIONS))
-        self.assertEqual(cases, 72)
+        self.assertEqual(cases, 76)
 
     def test_wrong_age_and_protected_files_rejected(self):
         """Fail on parent drift and non-application deltas before compilation."""

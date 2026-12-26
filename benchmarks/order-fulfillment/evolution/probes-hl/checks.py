@@ -36,6 +36,8 @@ def fixture(aged, review):
         data["inventory"][-1].update(maxPerOrder=2, quarantined=True)
     if review:
         data["reviews"] = [dict(id="hl-sentinel", marked=True), dict(id="hl-saved", marked=False)]
+        data["orders"].append(dict(id="hl-retry", status="Draft"))
+        data["inventory"].append(dict(sku="hl-retry", available=2))
     else:
         # The setup contract permits a reservation independent of lifecycle state.
         # Keep this synthetic order separate from reachable hold/release histories.
@@ -101,10 +103,11 @@ def read_cases(seed, endpoints=(*VIEWS, None)):
                 yield case
 
 
-def byte_cases(seed):
-    """Keep the original details-only qualification driver usable during integration."""
-    for case in read_cases(seed, ("details",)):
-        yield case.order, case.marked, case.target
+def conflict(status, value):
+    """Retain the required code on open conflict responses and leave every other body intact."""
+    if status == 409 and isinstance(value, dict) and "code" in value:
+        return status, {"code": value["code"]}
+    return status, value
 
 
 class Probe:
@@ -141,10 +144,7 @@ class Probe:
         result = self.client.request(method, path, body, raw)
         if result[0] >= 500:
             raise RuntimeError(f"Host error {result[0]} at {path}")
-        # Conflict descriptions are optional. Preserve malformed bodies and missing codes as failures.
-        if result[0] == 409 and isinstance(result[1], dict) and "code" in result[1]:
-            return 409, {"code": result[1]["code"]}
-        return result
+        return conflict(*result)
 
     def read_limits(self, cases):
         """Check both endpoints independently, including actual bytes and all returned row facts."""
@@ -239,11 +239,26 @@ class Probe:
         verb = "quarantine" if blocked else "clear-quarantine"
         self.check(code, verb, self.http("POST", f"/inventory/{sku}/{verb}"), (200, self.inventory(sku)))
 
+    def admit(self, request, code):
+        """Require a complete local result address before polling or replaying a receipt."""
+        status, receipt = self.http("POST", "/fulfillment", request)
+        self.check(code, "admission", status, 202)
+        valid = (isinstance(receipt, dict) and set(receipt) == {"operationId", "resultUrl"}
+                 and isinstance(receipt["operationId"], str) and receipt["operationId"]
+                 and receipt["resultUrl"] == "/fulfillment/results/" + receipt["operationId"])
+        self.check(code, "receipt", bool(valid), True)
+        return receipt
+
     def fulfill(self, order, sku, q):
-        """Resolve higher precedence rules before specializing the held lifecycle rejection."""
+        """Issue a fresh identity and verify its settled effect before the next operation."""
         self.count += 1
         request = dict(requestId=f"hl-{self.count}", orderId=order, sku=sku, quantity=q)
         code = "L-04" if self.review else "H-03"
+        return self.settle(request, self.admit(request, code), code)
+
+    def settle(self, request, receipt, code):
+        """Predict and check one result using only the fixture and previously accepted operations."""
+        order, sku, q = request["orderId"], request["sku"], request["quantity"]
         state = self.states.get(order)
         previous = self.reserved.get(order)
         outcome = fulfillment(state, sku, q, self.stock.get(sku),
@@ -251,12 +266,6 @@ class Probe:
                               quarantined=self.aged and sku in self.blocked)
         if outcome == "OrderRejected" and state == "OnHold":
             outcome = "OrderOnHold"
-        status, receipt = self.http("POST", "/fulfillment", request)
-        self.check(code, "admission", status, 202)
-        valid = (isinstance(receipt, dict) and set(receipt) == {"operationId", "resultUrl"}
-                 and isinstance(receipt["operationId"], str) and receipt["operationId"]
-                 and receipt["resultUrl"] == "/fulfillment/results/" + receipt["operationId"])
-        self.check(code, "receipt", bool(valid), True)
         deadline = time.monotonic() + 20
         while True:
             result = self.http("GET", receipt["resultUrl"])
@@ -276,6 +285,23 @@ class Probe:
         if state:
             self.views(order, "L-05" if self.review else "H-06")
         return request, receipt, expected
+
+    def pending_replay(self, barrier):
+        """Change the review marker after admission, proving both retries precede completion."""
+        code, order = "L-06", "hl-retry"
+        request = dict(requestId="hl-pending", orderId=order, sku=order, quantity=1)
+        with barrier as blocked:
+            receipt = self.admit(request, code)
+            blocked()
+            self.check(code, "pending before mark", self.http("GET", receipt["resultUrl"])[0], 202)
+            marked = self.http("POST", f"/orders/{order}/mark-reviewed")
+            self.check(code, "mark while pending", marked, (200, dict(id=order, marked=True)))
+            self.marked.add(order)
+            self.check(code, "pending duplicate", self.http("POST", "/fulfillment", request), (202, receipt))
+            other = self.http("POST", "/fulfillment", dict(request, quantity=2))
+            self.check(code, "pending conflict", other, (409, dict(code="RequestIdentityConflict")))
+            self.check(code, "pending after retries", self.http("GET", receipt["resultUrl"])[0], 202)
+        self.replay(self.settle(request, receipt, code))
 
     def replay(self, saved):
         """Recheck both exact and conflicting reuse after changing business state."""

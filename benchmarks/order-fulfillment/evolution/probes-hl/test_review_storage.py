@@ -134,6 +134,10 @@ class ReviewStorageTests(unittest.TestCase):
         """Require a recognizable loader rejection, including path evidence for JSON errors."""
         error = "Unhandled exception. System.Text.Json.JsonException: missing required properties"
         self.assertEqual(hl.seed_outcome(-6, error + " Path: $.reviews[0]"), "rejected")
+        typed = ("Unhandled exception. System.Text.Json.JsonException: JSON deserialization for type "
+                 "'Fulfillment.Application.Review' was missing required properties including: 'marked'.")
+        self.assertEqual(hl.seed_outcome(-6, typed), "rejected")
+        self.assertEqual(hl.seed_outcome(-6, typed.replace(".Review'", ".Order'")), "unqualified")
         for log in ("", "connection refused", error + " Path: $.orders[0]"):
             self.assertEqual(hl.seed_outcome(-6, log), "unqualified")
 

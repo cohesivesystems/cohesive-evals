@@ -11,7 +11,8 @@ From this directory, with Python 3.13, Git, .NET SDK 10.0.402, the locked
 NuGet dependencies and Docker image `postgres:17.10-alpine3.24` available:
 
 ```sh
-python3.13 -B -m unittest -v test_hl_fixture
+python3.13 -B -m unittest discover -s . -v
+DOTNET_PROCESSOR_COUNT=2 python3.13 -B qualify.py --review-seeds-only --output /tmp/hl-setup
 DOTNET_PROCESSOR_COUNT=2 python3.13 -B qualify.py --faults --output /tmp/hl-qualification
 ```
 
@@ -31,11 +32,22 @@ blocks preview until the revised inputs have been independently reviewed.
 For each packet the digest is SHA-256 of the canonical JSON map of
 relative paths to file digests, as implemented by `campaign.chain.fingerprint`.
 
-The G3 overlay updates older public inventory expectations for the
-quantity limit and quarantine fields. An unchanged G3 starter must pass
-these checks. The review task still requires keeping the visible tests
-current when its read shape changes. The independent scorer uses the
-original inherited suites and its own assertions for the new fields.
+In each staged application, run the inherited public suite on its starter.
+After making the change, run the full suite on a fresh database. Generate
+the seed before starting each host, following the staged contract and README.
+
+| Application | Generate input | Exercise the listening host |
+| --- | --- | --- |
+| Original | `python3 tests/contract_tests.py --inherited --seed` | `python3 tests/contract_tests.py --inherited URL` |
+| Changed | `python3 tests/contract_tests.py --seed` | `python3 tests/contract_tests.py URL` |
+
+The public client uses the inventory defaults for its generation. It
+checks review fields in the full L suite, including successful submit and
+G3 cancel, and adjusts the public byte fixtures for the changed response.
+The private scorer uses the original inherited suites and independent
+assertions. Both compare 409 responses by required code and permit
+descriptive metadata. Closed responses still require the declared shape.
+
 This preview covers the historical application pin only. A migrated
 application, feed or build environment needs its own registration.
 
@@ -49,12 +61,14 @@ parent, checks local packages, restores in locked mode, rebuilds without
 incremental compilation, and fingerprints inputs and executables.
 
 Only application C# files are admitted here. These are trusted local
-reference builds, with the two fixture-specific physical schema mappings.
+reference builds. The grader selects a known mapping for review data from
+the PostgreSQL catalog before starting a host. It supports the original
+mapping and a second representation in each condition. An unknown or
+ambiguous mapping is unsupported and earns no behavioral verdict.
 Arbitrary participant submissions require separate sandboxing, package
 isolation and support for their chosen persistence layouts. The copied
 application contains the active contract and one public example module.
-Run the inherited examples via this driver for current inventory and marker
-shapes. Keep the driver, reference patches, alternate implementations,
+Keep the driver, reference patches, alternate implementations,
 mutations, output trees and history out of participant workspaces.
 
 ## What the checks measure
@@ -71,29 +85,42 @@ mutations, output trees and history out of participant workspaces.
   on lifecycle operations. Each marked world has a matching unmarked world.
   The oracle predicts both independently, including accepted and refused
   requests, current inventory restrictions, replay and identity conflicts.
+  The alternative controls move the flag to a different table and columns.
+  Conventional C# also stores the flag as a constrained small integer.
+* The L setup diagnostic uses seven fresh databases per application.
+  Omitted and valid reviews must load. Null, duplicate, orphaned,
+  missing-marker and unknown-field cases must be rejected. Record the
+  exact validation error. A crash with no such diagnostic cannot establish
+  a rejection. Setup has no behavioral credit.
 * The physical observer checks rows after commands, including untouched
   sentinels. Missing and false review rows have the same public meaning.
   After a clean restart, check the persisted views and make new requests.
   The host-lifetime result cache is deliberately tested before restart.
+  For L, block the stock write in PostgreSQL, witness the blocked writer,
+  change the marker and retry both the original and a conflicting request.
+  Confirm the original operation is still pending before releasing the lock.
+  Then check completion, stored effects and retained replay. If the barrier
+  cannot be established, record a setup failure.
 * The original HTTP and generated invariant suites run on separate identities.
   For L, validate Boolean false before hiding it from the older assertions.
-  Replace the two obsolete details byte cases with six ASCII fixtures at
-  999,999, 1,000,000 and 1,000,001 bytes for both marker values. Check the
-  actual serialized HTTP bytes for accepted responses. Spread padding over
-  many rows so a single indexed SKU does not exceed the database key limit.
-  Availability retains its original independent limits.
+  Check both details and availability independently. Twelve ASCII orders
+  cover 999,999, 1,000,000 and 1,000,001 bytes on each endpoint for both
+  marker values. Six others cover 999, 1,000 and 1,001 rows. Read both
+  endpoints on every order. Compare actual bytes and all expected row
+  facts for accepted responses. Distribute padding over many rows to stay
+  within PostgreSQL's index key limit.
 * G3 also runs the inherited E1, E2 and E3 examples, traces and restart checks.
   H-07 and L-07 include retention, with L-07 defined in the [protocol](../../protocol.md).
   The probes do not claim crash recovery, live migrations or concurrent safety.
 
 ## Reading results
 
-The complete matrix has eight references, four positive alternatives and
-72 planted application defects. Each defect gets a clean build and database,
+The complete matrix has eight references, eight positive alternatives and
+76 planted application defects. Each defect gets a clean build and database,
 and runs the focused probe. It qualifies only on the intended obligation **and**
 assertion. Controls include lost direct and process decisions, precedence,
 terminal reopening, leaked stock, duplicate reservations, lost replay,
-hidden or lost marker state, marker-dependent behavior, and mutations reused
+lost pending duplicates, hidden or lost marker state, marker-dependent behavior, and mutations reused
 from E1–E3. Setup faults, host errors, timeouts and unrelated failures give
 no detection credit.
 
@@ -103,5 +130,9 @@ individual observations and conservatively leaving incomplete obligations
 unevaluated. `matrix.json` records all attempted cases. `report.json` requires
 all selected cases to qualify. Each candidate retains its score, locked build
 evidence, seed, logs and observations. These are fixture checks only.
-Independent idiomaticity and effort review, campaign admission, calibration
-and model sessions remain separate.
+The independent source review retained the eight serial references.
+Hold couples submission decisions to fulfillment and compensation.
+Review changes setup, persistence and projection boundaries. Original
+active implementation time is unavailable, so the conditions cannot
+support an effort-matched claim. Campaign admission, calibration and model
+sessions remain separate.

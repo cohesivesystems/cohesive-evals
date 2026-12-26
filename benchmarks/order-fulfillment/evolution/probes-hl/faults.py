@@ -30,6 +30,9 @@ def mutations(profile, condition):
     yield ("lost-replay", "OperationQueue.cs", "Results.Json(previous.Admission, statusCode: 202)",
            'Results.Conflict(new ErrorResponse("LostReplay"))', "L-06" if review else "H-05", "retained admission")
     if review:
+        yield ("lost-pending", "OperationQueue.cs", "previous.Request == request ?",
+               "previous.Request == request && previous.Result is not null ?",
+               "L-06", "pending duplicate")
         yield ("clear-marks", "Program.cs", "backend.SetReview(id, false)", "backend.SetReview(id, true)",
                "L-01", "clear-review")
         details = "r.AvailableStock)).ToArray(), await Marked(id)" if native else "ReviewMarked = await store.Marked(id)"

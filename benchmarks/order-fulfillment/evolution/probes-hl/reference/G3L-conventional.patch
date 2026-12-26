@@ -1,11 +1,13 @@
 diff --git a/src/Fulfillment.Application/Contracts.cs b/src/Fulfillment.Application/Contracts.cs
-index 4c844f2..158fe0c 100644
+index 4c844f2..1a46bf1 100644
 --- a/src/Fulfillment.Application/Contracts.cs
 +++ b/src/Fulfillment.Application/Contracts.cs
-@@ -1,9 +1,10 @@
+@@ -1,9 +1,12 @@
  namespace Fulfillment.Application;
  
 -public sealed record OrderSummary(string Id, string Status);
++[System.Text.Json.Serialization.JsonUnmappedMemberHandlingAttribute(
++    System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 +public sealed record Review(string Id, [property: System.Text.Json.Serialization.JsonRequired] bool Marked);
 +public sealed record OrderSummary(string Id, string Status, bool ReviewMarked = false);
  public sealed record OrderCreated(string Id);
@@ -15,7 +17,7 @@ index 4c844f2..158fe0c 100644
  public sealed record AvailabilityView(string ReservationId, string Sku, int Quantity, int AvailableStock);
  public sealed record InventoryView(string Sku, int Available, int MaxPerOrder, bool Quarantined);
  public sealed record FulfillmentRequest(string RequestId, string OrderId, string Sku, int Quantity);
-@@ -20,6 +21,7 @@ public interface IFulfillmentBackend
+@@ -20,6 +23,7 @@ public interface IFulfillmentBackend
      Task<InventoryView?> GetInventory(string sku);
      Task<OrderDetailsView?> GetDetails(string id);
      Task<Completion> Fulfill(string operationId, FulfillmentRequest request);
@@ -23,7 +25,7 @@ index 4c844f2..158fe0c 100644
      void MapSubmit(WebApplication app);
      void MapCancel(WebApplication app);
      void MapInventoryLimits(WebApplication app);
-@@ -31,9 +33,13 @@ public sealed record SeedInventory(string Sku, int Available, int MaxPerOrder =
+@@ -31,9 +35,13 @@ public sealed record SeedInventory(string Sku, int Available, int MaxPerOrder =
  public sealed record SeedReservation(string Id, string OrderId, string Sku, int Quantity);
  public sealed record SeedData(SeedOrder[] Orders, SeedInventory[] Inventory, SeedReservation[] Reservations)
  {

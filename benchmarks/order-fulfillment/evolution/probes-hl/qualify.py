@@ -1,5 +1,6 @@
 """Score trusted saved H/L patches on clean parents, one PostgreSQL database at a time."""
 import argparse
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -15,9 +16,9 @@ import review_storage
 from cohesive_evals.campaign.chain import fingerprint, inventory
 from cohesive_evals.evolution import read
 from cohesive_evals.postgres import verification_run
-from cohesive_evals.runtime import capture
+from cohesive_evals.runtime import capture, wait
 from cohesive_evals.snapshots import apply_delta, digest
-from checks import Failure, Probe, byte_cases, fixture
+from checks import Failure, Probe, conflict, fixture, read_cases
 from faults import alternate_review, early_rejection, mutations, regressions
 
 PROFILES = ("G0H", "G0L", "G3H", "G3L")
@@ -190,9 +191,7 @@ def read_facts(db, condition, sql):
 
 
 def retained_client(client, review):
-    """Check the new default on older orders before projecting away the marker."""
-    if not review:
-        return client
+    """Project only contract-approved response differences from the inherited suites."""
 
     class Older(client):
         """Adapt only responses of the inherited summary and details shapes."""
@@ -200,12 +199,44 @@ def retained_client(client, review):
         def request(self, method, path, body=None, raw=None):
             """Require an actual Boolean false for every untouched order."""
             status, value = super().request(method, path, body, raw)
-            if status == 200 and path.startswith("/orders/") and isinstance(value, dict) and "status" in value:
+            if (review and status == 200 and path.startswith("/orders/")
+                    and isinstance(value, dict) and "status" in value):
                 if value.pop("reviewMarked", None) is not False:
                     raise Failure("L-07", "inherited marker", value, False)
-            return status, value
+            return conflict(status, value)
 
     return Older
+
+
+@contextmanager
+def pending_barrier(db, condition):
+    """Block the isolated qualifier's stock write. Require a real waiter before changing the marker."""
+    table = {"cohesive": "cohesive_inventory", "conventional": "inventory"}[condition]
+    command = ["docker", "exec", "-i", db.container, "psql", "-U", "postgres", "-d", condition,
+               "-XqAt", "-v", "ON_ERROR_STOP=1"]
+    # SHARE allows normal reads by the marker endpoints. The only application
+    # writer at this point is the fresh dispatch to the isolated retry SKU.
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as holder:
+        try:
+            holder.stdin.write("BEGIN; SET LOCAL lock_timeout='5s'; "
+                               "SET LOCAL idle_in_transaction_session_timeout='20s'; "
+                               f"LOCK TABLE public.{table} IN SHARE MODE; SELECT pg_backend_pid();\n")
+            holder.stdin.flush()
+            pid = int(holder.stdout.readline())
+
+            def confirm():
+                """A missing lock witness is an unqualified fixture, never a replay failure."""
+                query = f"""SELECT to_json(EXISTS (SELECT FROM pg_locks
+                    WHERE relation='public.{table}'::regclass AND NOT granted
+                      AND {pid} = ANY(pg_blocking_pids(pid))))"""
+                wait(holder, lambda: read_facts(db, condition, query), "pending stock writer", timeout=5)
+
+            yield confirm
+        finally:
+            # EOF rolls back the read-only barrier even when an assertion fails.
+            holder.stdin.close()
+            if holder.wait(timeout=8):
+                raise RuntimeError("Could not retain the pending fulfillment barrier")
 
 
 def setup_database(db, folder, condition):
@@ -253,8 +284,15 @@ def seed_outcome(returncode, log):
         return "accepted"
     if "Unhandled exception. System.ArgumentException: Invalid seed data." in log:
         return "rejected"
-    if "Unhandled exception. System.Text.Json.JsonException:" in log and "$.reviews" in log:
-        return "rejected"
+    prefix = "Unhandled exception. System.Text.Json.JsonException: "
+    for line in log.splitlines():
+        if line.startswith(prefix):
+            # .NET can identify the missing required member by declaring type
+            # alone. Do not count unrelated deserialization or database errors.
+            if ("$.reviews[" in line or
+                    ("'Fulfillment.Application.Review'" in line and
+                     ("missing required properties" in line or "could not be mapped" in line))):
+                return "rejected"
     return "unqualified"
 
 
@@ -296,7 +334,7 @@ def exercise(db, folder, profile, condition, output, full):
             base.BYTE_CASES = [case for case in base.BYTE_CASES if case[1] != "details"]
             base.SEED["reservations"] = [r for r in base.SEED["reservations"]
                                          if not r["orderId"].startswith("bytes-details-")]
-            bounds = list(byte_cases(seed))
+            bounds = list(read_cases(seed))
         seeds = [base.SEED, visible.SEED, invariants.fixture()]
         for profile_checks in profiles:
             seeds.extend([profile_checks["visible"].SEED, profile_checks["checks"].fixture()])
@@ -318,18 +356,11 @@ def exercise(db, folder, profile, condition, output, full):
             probe = Probe(original(url), aged, review, lambda: observe(db, condition, aged, layout), output)
             if review:
                 probe.markers()
+                probe.pending_replay(pending_barrier(db, condition))
+                if full:
+                    probe.read_limits(bounds)
             else:
                 probe.hold()
-            for order, marked, size in bounds:
-                status, payload = probe.client.request_bytes("GET", f"/orders/{order}/details")
-                if status >= 500:
-                    raise RuntimeError("Details host error")
-                if size <= 1_000_000:
-                    probe.check("L-02", "inclusive byte limit", (status, len(payload)), (200, size))
-                    probe.check("L-02", "boundary marker", json.loads(payload)["reviewMarked"], marked)
-                else:
-                    probe.check("L-02", "over byte limit", (status, json.loads(payload)),
-                                (422, dict(code="ReadResultTooLarge")))
             if full:
                 retained["examples"] = len(visible.exercise(original, url))
                 retained["http"] = len(base.exercise(url))
@@ -360,7 +391,9 @@ def exercise(db, folder, profile, condition, output, full):
             harness.stop(host)
     if full and probe.passed != {f"{profile[-1]}-{i:02}" for i in range(1, 8)}:
         raise ValueError("Missing probe witnesses")
-    report = dict(witnesses=sorted(probe.passed), inherited=retained, byteCases=len(bounds), restart=True)
+    byte_cases = sum(case.endpoint is not None for case in bounds)
+    report = dict(witnesses=sorted(probe.passed), inherited=retained, byteCases=byte_cases,
+                  rowCases=len(bounds) - byte_cases, pendingReplay=review and full, restart=True)
     if layout:
         report["reviewTable"] = layout.table
     return report
