@@ -56,6 +56,61 @@ class SessionServicesTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "requires codex-cli 0.169.0.*found codex-cli 0.177.1"):
                 prepare_ranked_sdk(self.root, self.root, self.root, self.root, self.root)
 
+    def test_check_timing_dispatch(self):
+        """The pinned overlay changes the effective check without changing the source manifest."""
+        arm = "conventional"
+        work = self.root / arm / "work"
+        work.mkdir(parents=True)
+        check = work / "check"
+        check.write_text("#!/bin/sh\nset -eu\ntrue\n")
+        check.chmod(0o755)
+        seed = self.root / "evidence" / arm
+        seed.mkdir(parents=True)
+        (self.root / "task.md").write_text("original")
+        overlay = self.root / "pins"
+        driver.check_timing.overlay(check, overlay)
+        checkpoint = dict(source=driver.files(work), databaseSha256="test", checkTiming=driver.files(overlay))
+
+        def attempt(folder):
+            """Launch with a disposable output tree and intercept the controller."""
+            driver.record(seed / "checkpoint.json", checkpoint)
+            asyncio.run(driver.author(arm, self.root, self.root / "exec", self.root / folder,
+                                      None, None, stage=self.root))
+
+        with patch.object(driver.subprocess, "check_output", return_value="stable"), patch.object(
+                driver, "controller", side_effect=RuntimeError("intercepted")) as controller:
+            with self.assertRaisesRegex(RuntimeError, "intercepted"):
+                attempt("timed")
+            dispatch = json.loads((self.root / "timed/dispatch.json").read_bytes())
+            self.assertEqual(dispatch["checkTiming"], checkpoint["checkTiming"])
+            self.assertEqual(dispatch["source"], driver.files(self.root / "timed/work"))
+            mounts = controller.call_args.kwargs["extra_args"]
+            self.assertTrue(any(value.endswith(":/work/check:ro") for value in mounts))
+            checkpoint["checkTiming"]["check"] = "changed"
+            with self.assertRaisesRegex(ValueError, "timing overlay"):
+                attempt("drift")
+            self.assertEqual(controller.call_count, 1)
+
+    def test_check_timing_receipt(self):
+        """Keep inner status and duration even when the outer command took longer and succeeded."""
+        trace = self.root / "events.jsonl"
+        command = dict(type="commandExecution", startedAtMs=1700000000000, completedAtMs=1700000002000,
+                       durationMs=2000, exitCode=0)
+        trace.write_text(json.dumps(dict(method="item/completed", params=dict(item=command))) + "\n")
+        data = b"start 7 1700000000010 1.01 -\nend 7 1700000000120 1.12 17\n"
+        with patch.object(driver.check_timing, "collect", return_value=data):
+            row, = driver.check_windows("host", trace)["invocations"]
+            self.assertEqual((row["exitCode"], row["durationMs"], row["commandIndex"]), (17, 110, 1))
+        command.update(command="./check || true", startedAtMs=1700000000070)
+        trace.write_text(json.dumps(dict(method="item/completed", params=dict(item=command))) + "\n")
+        with patch.object(driver.check_timing, "collect", return_value=data):
+            row, = driver.check_windows("host", trace)["invocations"]
+            self.assertIsNone(row["commandIndex"])
+            self.assertEqual(row["exitCommandIndex"], 1)
+            self.assertNotIn("command", row)
+        with patch.object(driver.check_timing, "collect", return_value=b"invalid"):
+            self.assertEqual(driver.check_windows("host", trace)["kind"], "unavailable")
+
     def test_pinned_dispatch_rejects_drift_before_inference(self):
         """Reject changes to the model packet or execution binary before opening a controller."""
         arm = "conventional"

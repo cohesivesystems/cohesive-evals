@@ -8,6 +8,26 @@ The evaluator blocks initial search writes, commits a stock change through the w
 
 The unchanged predecessor passes the initial page comparisons and fails the publication start with 404. The model and authoring limits carry forward unchanged. No implementation is supplied to the participant before authoring.
 
+## Grading a restored cutover
+
+[The restore check](cutover_restore.py) first loads a fresh PostgreSQL database and
+Elasticsearch snapshot with the application stopped. It compares the full sources and
+document versions for A, B and H with the captured documents. A mismatch here invalidates
+the fixture. Starting the application first could hide a damaged restore.
+
+After startup, the publisher must be active. Both interfaces must return the correct
+locations and complete ordered rows, and the HTTP endpoint must return an empty page for
+an unknown location. A publisher may write the same public page again on restart.
+`restoredVersions` records the archive versions before launch. `restartVersions` records
+the versions observed with the application running. Version changes alone carry no
+cutover penalty. The [subsequent reassignment task](../reassignment/task.md) explicitly
+requires the unrelated page's version to stay fixed during its own operations.
+
+Historical results and their [original replay rules](../driver/warehouse_replay.py)
+remain available. Replay a sealed answer into a new output directory to compare grader
+revisions. Keep independently executed tests and the [offline pending-write
+probe](pending_restore.py) separate from the author's [timed checks](../../../../cohesive_evals/harness/README.md#timing-the-warehouse-check).
+
 ## Frozen authoring
 
 | Arm | Elapsed | Reported model tokens | Frozen result |

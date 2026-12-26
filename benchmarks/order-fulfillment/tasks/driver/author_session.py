@@ -15,6 +15,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 # Frozen discovery and registration drivers import the session observer here.
 from cohesive_evals.harness.codex import observe as observe
+from cohesive_evals.harness import check_timing
 from cohesive_evals.harness.codex import MODEL, SECONDS, controller, run as run_codex
 from author_database import CONNECTION, POSTGRES_ENV, carried_database, seed_for
 from cohesive_evals.harness.budget import CALIBRATION, GROWTH, ORIGINAL
@@ -54,6 +55,24 @@ def output_mounts(output, image, claude):
 def record(path, value):
     """Write structured evaluator evidence outside the participant's writable filesystem."""
     path.write_text(json.dumps(value, indent=2) + "\n")
+
+
+def check_windows(container, trace):
+    """Retain measured test exits separately from controller status, even when a shell masks a failure."""
+    try:
+        samples = check_timing.parse(check_timing.collect(container))
+        commands = []
+        with trace.open() as stream:
+            for line in stream:
+                event = json.loads(line)
+                if event.get("method") == "item/completed":
+                    item = event["params"]["item"]
+                    if item["type"] == "commandExecution":
+                        commands.append({key: item.get(key) for key in ("startedAtMs", "completedAtMs", "command")})
+        return dict(kind="observed", invocations=check_timing.correlate(samples, commands))
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
+        # A missing diagnostic cannot replace the actual model stop or its sealed source.
+        return dict(kind="unavailable", error=type(error).__name__)
 
 
 async def refresh_requests(work, template, published, requests):
@@ -298,6 +317,16 @@ Your writable application is in /work. The old database is running on loopback a
 is in ConnectionStrings__Orders. Use the pinned local NuGet feed. Include a reproducible migration
 invocation in SUBMISSION.md, plus the commands to run your tests. {dotnet_test_instructions} For Cohesive code, use its Assurance and Simulation libraries for verification where applicable.
 """
+    if "checkTiming" in checkpoint:
+        if claude or shell_runner:
+            raise ValueError("Check timing requires the Codex command trace")
+        overlay = output / "check-overlay"
+        extra.extend(check_timing.overlay(source / "check", overlay))
+        environment["checkTiming"] = files(overlay)
+        if environment["checkTiming"] != checkpoint["checkTiming"]:
+            raise ValueError("Unexpected check timing overlay")
+        # The read-only mount hides the checkout entry only during authoring.
+        (work / "check").chmod(0o755)
     if "databasePreparation" in checkpoint:
         if checkpoint["databasePreparation"] != "vacuum-analyze":
             raise ValueError("Unknown database preparation")
@@ -445,6 +474,8 @@ touch /semantic-refresh/request and wait for that request file to disappear. The
                                                          discovery=discovery)
                     else:
                         report = await run_codex(app, thread, env, packet, output, policy, **observations)
+                        if "checkTiming" in checkpoint:
+                            report["checkTiming"] = check_windows(container, output / "events.jsonl")
                     # PostgreSQL occupies a separate container and remains available for the evaluator's dump.
                     subprocess.run(["docker", "pause", container], check=True, stdout=subprocess.DEVNULL)
                     paused = True
