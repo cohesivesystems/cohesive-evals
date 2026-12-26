@@ -1,0 +1,129 @@
+diff --git a/src/Fulfillment.Application/Contracts.cs b/src/Fulfillment.Application/Contracts.cs
+index 4c844f2..171c5fe 100644
+--- a/src/Fulfillment.Application/Contracts.cs
++++ b/src/Fulfillment.Application/Contracts.cs
+@@ -20,6 +20,7 @@ public interface IFulfillmentBackend
+     Task<InventoryView?> GetInventory(string sku);
+     Task<OrderDetailsView?> GetDetails(string id);
+     Task<Completion> Fulfill(string operationId, FulfillmentRequest request);
++    void MapHolds(WebApplication app);
+     void MapSubmit(WebApplication app);
+     void MapCancel(WebApplication app);
+     void MapInventoryLimits(WebApplication app);
+@@ -34,7 +35,7 @@ public sealed record SeedData(SeedOrder[] Orders, SeedInventory[] Inventory, See
+     public void Validate()
+     {
+         if (Orders is null || Inventory is null || Reservations is null
+-            || Orders.Any(x => string.IsNullOrWhiteSpace(x.Id) || x.Status is not ("Draft" or "Submitted" or "Cancelled"))
++            || Orders.Any(x => string.IsNullOrWhiteSpace(x.Id) || x.Status is not ("OnHold" or "Draft" or "Submitted" or "Cancelled"))
+             || Inventory.Any(x => string.IsNullOrWhiteSpace(x.Sku) || x.Available < 0 || x.MaxPerOrder <= 0)
+             || Reservations.Any(x => string.IsNullOrWhiteSpace(x.Id) || string.IsNullOrWhiteSpace(x.OrderId) || string.IsNullOrWhiteSpace(x.Sku) || x.Quantity <= 0))
+             throw new ArgumentException("Invalid seed data.");
+diff --git a/src/Fulfillment.Application/FulfillmentBackend.cs b/src/Fulfillment.Application/FulfillmentBackend.cs
+index 3174a97..837863a 100644
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -118,6 +118,18 @@ public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillment
+             .OnApplied((state, _) => TypedResults.Ok(new OrderSummary(state.Id, state.Status.ToString())))
+             .OnRejected(_ => TypedResults.Conflict(new ErrorResponse("OrderNotCancellable"))));
+     }
++    public void MapHolds(WebApplication app)
++    {
++        app.MapGroup("").MapEntityApi<Order>(domain.Orders.Definition, orders, "local", bindings => bindings
++            .Transition("Hold", "/orders/{id}/hold", domain.OrderTransitions.Hold)
++            .OnApplied((state, _) => TypedResults.Ok(new OrderSummary(state.Id, state.Status.ToString())))
++            .OnRejected(_ => TypedResults.Conflict(new ErrorResponse("OrderNotHoldable"))));
++        app.MapGroup("").MapEntityApi<Order>(domain.Orders.Definition, orders, "local", bindings => bindings
++            .Transition("ReleaseHold", "/orders/{id}/release-hold", domain.OrderTransitions.ReleaseHold)
++            .OnApplied((state, _) => TypedResults.Ok(new OrderSummary(state.Id, state.Status.ToString())))
++            .OnRejected(_ => TypedResults.Conflict(new ErrorResponse("OrderHoldNotReleasable"))));
++    }
++
+     public void MapSubmit(WebApplication app)
+     {
+         app.MapGroup("").MapEntityApi<Order>(domain.Orders.Definition, orders, "local", bindings => bindings
+@@ -126,6 +138,7 @@ public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillment
+             .OnRejected(result => TypedResults.Conflict(new ErrorResponse(result.Outcome switch
+             {
+                 SubmissionOutcome.OrderCancelled => "OrderCancelled",
++                SubmissionOutcome.OrderOnHold => "OrderOnHold",
+                 SubmissionOutcome.NotDraft => "OrderNotDraft",
+                 _ => throw new InvalidOperationException("Unexpected submission rejection.")
+             }))));
+diff --git a/src/Fulfillment.Application/FulfillmentDomain.cs b/src/Fulfillment.Application/FulfillmentDomain.cs
+index 64b0fa3..3bc2d07 100644
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -19,7 +19,7 @@ public sealed class FulfillmentDomain : DomainModel
+     /// <summary>Canonical partition field shared by the example entities.</summary>
+     public const string PartitionField = "partition";
+     /// <summary>Declares the shared entities and their canonical references.</summary>
+-    public FulfillmentDomain() : base(revision: "7")
++    public FulfillmentDomain() : base(revision: "8")
+     {
+         (Orders, Inventory, Reservations) = Discover(DomainDiscovery.For<FulfillmentDomain>(),
+             entities => (entities.Entity<Order>(), entities.Entity<InventoryItem>(), entities.Entity<Reservation>()));
+@@ -92,6 +92,7 @@ public enum OrderStatus
+ {
+     /// <summary>Order may be submitted.</summary>
+     [JsonStringEnumMemberName("Draft")] Draft,
++    [JsonStringEnumMemberName("OnHold")] OnHold,
+     /// <summary>Order has been submitted.</summary>
+     [JsonStringEnumMemberName("Submitted")] Submitted,
+     /// <summary>Terminal cancelled order.</summary>
+@@ -105,6 +106,7 @@ public enum SubmissionOutcome
+     /// <summary>The order was submitted.</summary>
+     [JsonStringEnumMemberName("Submitted")] Submitted,
+     /// <summary>The current lifecycle does not permit submission.</summary>
++    [JsonStringEnumMemberName("OrderOnHold")] OrderOnHold,
+     [JsonStringEnumMemberName("OrderNotDraft")] NotDraft,
+     /// <summary>Cancelled orders cannot be submitted.</summary>
+     [JsonStringEnumMemberName("OrderCancelled")] OrderCancelled
+@@ -124,6 +126,8 @@ public sealed class OrderTransitions
+ {
+     /// <summary>Only draft orders may be submitted; a rejected decision produces no commit.</summary>
+     public Transition<Order, Cohesive.Prelude.Unit, SubmitOrderResult> Submit { get; }
++    public Transition<Order, Cohesive.Prelude.Unit, bool> Hold { get; }
++    public Transition<Order, Cohesive.Prelude.Unit, bool> ReleaseHold { get; }
+     public Transition<Order, Cohesive.Prelude.Unit, CancellationOutcome> Cancel { get; }
+ 
+     /// <summary>Declares guarded order operations against the supplied entity.</summary>
+@@ -137,10 +141,19 @@ public sealed class OrderTransitions
+                     _ => CancellationOutcome.NotCancellable)
+                 .Set(order => order.Status, OrderStatus.Cancelled)
+                 .Return(CancellationOutcome.Cancelled));
++        Hold = orders.Transition<bool>(new("example/order/hold"), new("1"), t => t
++            .Requires(order => order.Status == OrderStatus.Draft || order.Status == OrderStatus.OnHold, _ => false)
++            .Set(order => order.Status, OrderStatus.OnHold)
++            .Return(true));
++        ReleaseHold = orders.Transition<bool>(new("example/order/release-hold"), new("1"), t => t
++            .Requires(order => order.Status == OrderStatus.OnHold || order.Status == OrderStatus.Draft, _ => false)
++            .Set(order => order.Status, OrderStatus.Draft)
++            .Return(true));
+         Submit = orders.Transition<SubmitOrderResult>(
+-            id: new("example/order/submit"), revision: new("6"),
++            id: new("example/order/submit"), revision: new("7"),
+             transition => transition
+                 .Requires(order => order.Status != OrderStatus.Cancelled, order => new SubmitOrderResult(order.Status, SubmissionOutcome.OrderCancelled, FulfillmentOutcome.OrderCancelled))
++                .Requires(order => order.Status != OrderStatus.OnHold, order => new SubmitOrderResult(order.Status, SubmissionOutcome.OrderOnHold, FulfillmentOutcome.OrderOnHold))
+                 .Requires(order => order.Status == OrderStatus.Draft, order => new SubmitOrderResult(order.Status, SubmissionOutcome.NotDraft, FulfillmentOutcome.OrderRejected))
+                 .Set(order => order.Status, OrderStatus.Submitted)
+                 .Return(new SubmitOrderResult(OrderStatus.Submitted, SubmissionOutcome.Submitted, FulfillmentOutcome.ReservedAndSubmitted))
+@@ -181,6 +194,7 @@ public enum FulfillmentOutcome
+     InsufficientStock,
+     /// <summary>Order submission rejected; reserved stock was released.</summary>
+     OrderRejected,
++    OrderOnHold,
+     OrderCancelled,
+     /// <summary>An existing reservation conflicts with this fulfillment intent.</summary>
+     ReservationConflict
+diff --git a/src/Fulfillment.Application/Program.cs b/src/Fulfillment.Application/Program.cs
+index d5b525c..d58f4b5 100644
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -53,4 +53,5 @@ app.Services.GetRequiredService<IFulfillmentBackend>().MapSubmit(app);
+ app.Services.GetRequiredService<IFulfillmentBackend>().MapInventoryLimits(app);
+ app.Services.GetRequiredService<IFulfillmentBackend>().MapCancel(app);
+ app.Services.GetRequiredService<IFulfillmentBackend>().MapQuarantine(app);
++app.Services.GetRequiredService<IFulfillmentBackend>().MapHolds(app);
+ await app.RunAsync();
