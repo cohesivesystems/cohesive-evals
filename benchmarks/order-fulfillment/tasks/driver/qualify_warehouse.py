@@ -98,21 +98,6 @@ FOR EACH ROW EXECUTE FUNCTION enqueue_pick_change('id');
     return substitute(server, "registerCatalog(app, db);", "await registerCatalog(app, db);")
 
 
-def restore_search(host, dump, search, docs):
-    """Require the same document versions and active HTTP pages after both stores are replaced."""
-    from checkpoint import pages
-    from verify import app, check_page, equal, expected, warehouse_search
-
-    checksum = sha(search)
-    with carried_database(host, dump, sha(dump)), warehouse_search(host, archive=search, digest=checksum):
-        with serve(host, runtime=NODE):
-            equal("restore-documents-and-versions", docs, pages(host))
-            for site in docs:
-                check_page(host, site, expected(site, moved=True))
-            equal("restore-active", (200, {"state": "Active"}), app(host, "/warehouse-publications"))
-    return dict(searchSha256=checksum, restoredVersions={k: v["version"] for k, v in docs.items()})
-
-
 def preserve(host, db):
     """Check the inherited order and independent stock after the new task's final restart."""
     from qualify import WrongObservation, get
@@ -170,14 +155,14 @@ def qualify(parent, output, arm, task, mode):
                     preserve(host, db)
                     result["preserved"] = ["cancelled-balance", "widget-stock"]
                     if task == SEARCH:
-                        sys.path.insert(0, str(TASKS / "reassignment"))
-                        from checkpoint import pages
+                        from cutover_restore import pages, restore_cutover
 
                         docs = pages(host)
             if save:
                 result["databaseSha256"] = sha(dump)
                 if task == SEARCH:
-                    result.update(restore_search(host, dump, search, docs))
+                    result.update(restore_cutover(host, dump, search, docs, runtime=NODE))
+                    result["searchSha256"] = sha(search)
         except WrongObservation as error:
             return {**result, **error.result}
     return dict(result, kind="passed")

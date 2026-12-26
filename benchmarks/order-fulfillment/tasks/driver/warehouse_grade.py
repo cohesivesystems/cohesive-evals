@@ -124,21 +124,6 @@ def scenario(stage, commit_fault, fuzz, decline_fault):
     return exercise
 
 
-def confirm_cutover(host, output, documents):
-    """Cold-restore both new stores and check the public pages, versions and publication status before handoff."""
-    sys.path.insert(0, str(ROOT / "reassignment"))
-    from checkpoint import pages
-    from verify import app, check_page, equal, expected
-
-    pg = output / "database.dump"
-    search = output / "search.tar.gz"
-    with carried_database(host, pg, sha(pg)), warehouse_search(host, archive=search, digest=sha(search)), serve(host):
-        equal("restore-documents-and-versions", documents, pages(host))
-        for site in documents:
-            check_page(host, site, expected(site, moved=True))
-        equal("restore-active", (200, {"state": "Active"}), app(host, "/warehouse-publications"))
-
-
 def verify_reservation(folder, seed, grade):
     """Reject a changed provider archive or substitution of the order carried into payment."""
     rows = read_json(checked(folder / "provider-ledger.json", seed["providerSha256"]))
@@ -225,15 +210,14 @@ def grade(args, *, settlement_observer=None):
             else:
                 result = exercise(host, pg)
             if args.stage == "search-cutover" and args.carry:
-                sys.path.insert(0, str(ROOT / "reassignment"))
-                from checkpoint import pages
+                from cutover_restore import pages, restore_cutover
 
                 documents = pages(host)
         if args.stage == "partner-reservation" and args.carry:
             verify_handoff(host, args.carry, result, documents, items)
         if args.stage == "search-cutover" and args.carry:
-            confirm_cutover(host, args.carry, documents)
-            result["restoredVersions"] = {site: value["version"] for site, value in documents.items()}
+            result.update(restore_cutover(host, args.carry / "database.dump",
+                                          args.carry / "search.tar.gz", documents))
         return result
 
 
